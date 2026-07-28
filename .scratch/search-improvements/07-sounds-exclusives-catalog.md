@@ -693,3 +693,60 @@ container path are spelled identically at all six sites including
 `programmesCrawler.ts`. `ansible-playbook --syntax-check` exit 0.
 
 Still open in group 4: 4.1–4.3, the merged-path lookup leg itself.
+
+### 2026-07-28 — step 3, tasks 4.1–4.3: the merged-path lookup leg
+
+The index is now consulted. `mergedSearch.ts` gains `setProgrammesIndex`, a
+`programmesIndexSearch` leg contributing at most one token match plus one
+phonetic assist, a `programmesIndexCount`, and a three-way `mergeAndDedupe`;
+`index.ts` warms and starts the refresher. Candidates carry `source: "tier3"`
+with `/sounds/brand/<pid>` for both kinds, are excluded from `tier1_count` and
+from the short-circuit, and never enter `catalogCache`. Offline suite 546 →
+**563 passed / 0 skipped**.
+
+**The 40-page crawl cap was truncating the catalogue, and only a full live crawl
+found it.** The cap was mine, fitted to the largest letter I had sampled
+(`c`, 874 rows → 30 pages). Letters `s` and `t` are both over 1,200 rows, so
+they were being cut short on every crawl — the built index came out at 5,059
+entries and `Today` was missing entirely. Raised to a genuine runaway backstop
+of 200 (the real terminator is `offset + returned >= total`), and the re-crawl
+gives **523 pages / 5,265 entries with no truncation warnings** — exactly the
+figure step 2's sizing measured, which is the strongest evidence the two
+measurements now agree. The truncation warning also names the letter's reported
+total, so a recurrence is diagnosable from one log line. No unit test could have
+caught this: it needed all 27 letters against the live endpoint.
+
+**`The World at One` was never actually missing.** The 2026-07-27 note recording
+it as absent was wrong — it is present as `World at One` (`b006qptc`); the probe
+compared exact title strings, and the index carries canonical `/programmes`
+titles, which often drop a leading article. Corrected in the spec delta, with
+the lesson stated where it matters: an elimination decision consulting this
+index must match titles the way the resolver's scorer does, not by string
+equality. `The News Quiz` IS genuinely absent (0 of 5,265), so the churn caveat
+stands on a verified example instead of a half-wrong pair.
+
+Two design holes caught in review:
+
+- **An RSS-promoted browser candidate could be silently demoted.** If
+  `probeBrandRssFeeds` promoted a browser candidate to `source: "tier1"`, the
+  index's feedless duplicate of the same PID would win the PID dedupe and undo
+  the promotion — a regression against shipped behaviour. Now filtered on the
+  RSS-playable PID set, pinned by a test. (Found by the implementer against my
+  brief, which had reasoned only about directory-vs-index.)
+- **The leg ran on the short-circuit fast path and threw the result away** — two
+  linear scans over 5,265 entries, one running Levenshtein per entry, on the one
+  path the short-circuit exists to make fast. Moved below the early return, and
+  the test counts map scans rather than trusting the resulting count, which a
+  discarded-work implementation would also satisfy.
+
+Latency at the real corpus, measured rather than assumed: 3.1–9.5 ms typical,
+19.1 ms worst case (a query matching nothing, where no early-out fires).
+Determinism is stronger than task 4.3 asked for: a total order (kind, recency,
+then PID) rather than reliance on `preferredOf`'s stability plus a caller
+iteration order we do not control, so the winner cannot flap with crawl order.
+
+Deferred, and recorded as tasks rather than omitted: 4.6 index candidates are
+not RSS-probed; **4.7 `catalogMatch()` still reads `catalogCache` only** — the
+probe [[02-provider-routing-index-probe]] calls — because widening it changes
+what a hit MEANS (from "RSS-playable" to "the BBC currently lists this"), and
+that is 02's decision to make.

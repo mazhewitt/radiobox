@@ -92,12 +92,27 @@
   success). `refresher.ts` keeps its 60 s and is unchanged.
 - [x] 3.3 The 523-request crawl MUST NOT sit on the startup path: warm from
   snapshot, crawl in the background, log when the background crawl completes.
+- [x] 3.5 **Per-letter page cap corrected against a real crawl.** The first full
+  27-letter crawl (2026-07-28) showed `DEFAULT_MAX_PAGES = 40` firing on letters
+  `s` and `t`, both >1,200 rows: the cap had been fitted to the largest letter
+  anybody had sampled (`c`, 874 rows → 30 pages) rather than set as a runaway
+  backstop. It silently truncated the two biggest letters — 5,059 entries
+  instead of 5,265, with `Today` and `The World at One` (two of the five titles
+  this index exists to recover) among the losses. Raised to 200, with the
+  measurement recorded in the constant's comment so it is not re-derived from a
+  small letter again, and the truncation warning now names the rows collected
+  and the reported total so a recurrence is diagnosable from one log line
+  instead of a 3.5-minute re-crawl. Pinned by a test that drives the SHIPPED
+  default (no `maxPages` override) through a 60-page letter; verified red at 40
+  (`expected […40 pages] to have a length of 60`).
+  Re-verified live after the fix: **523 pages, 5,265 entries, 146.0 s, zero
+  truncation warnings**, matching the proposal's measured 5,265 exactly.
 - [x] 3.4 Snapshot is a single-FILE bind mount, so the in-place-overwrite rule in
   `writeSnapshot` applies — no write-temp-then-rename.
 
-## 4. Merged-path wiring (4.1-4.3 NOT this iteration; 4.4 deployment plumbing done)
+## 4. Merged-path wiring
 
-- [ ] 4.1 Second lookup leg in `mergedSearch.ts`, consulted after the directory
+- [x] 4.1 Second lookup leg in `mergedSearch.ts`, consulted after the directory
   catalog, producing `/sounds/brand/<pid>` candidates carrying `source: "tier3"`
   so they play via `brandEpisode.ts`. That href shape applies to **both** kinds:
   `resolveBrandEpisodeVpid` works from the PID and never inspects the href, and
@@ -105,15 +120,49 @@
   `m000j2tz`, `m000fp5h`, `p07snlvs` in 245–398 ms). Do NOT emit
   `/sounds/series/<pid>` — `BRAND_HREF_RE` in `soundsHref.ts` would not match it
   and the candidate would go to the browser.
-- [ ] 4.2 The index is NOT added to `catalogCache`; a test asserts the directory
+- [x] 4.2 The index is NOT added to `catalogCache`; a test asserts the directory
   catalog's size is unchanged by it. These candidates must also be excluded from
   `tier1_count` and from the deterministic-clear Tier 1 short-circuit, whose
   contract is that the chosen candidate plays via RSS — assert both.
-- [ ] 4.3 Title collisions resolved with `preferredOf` before a candidate is
-  emitted. `preferredOf` is stable on a tie (returns `a`), so determinism
-  depends on the CALLER's iteration order: build the collision groups from an
-  ordered structure, not from an unordered one over pages arriving in crawl
-  order, or which entry wins a tie will flap between deploys. Test it.
+- [x] 4.3 Title collisions resolved with `preferredOf` before a candidate is
+  emitted, and the result is deterministic across deploys — tested by running
+  the same query against two indexes built from the same entries in OPPOSITE
+  insertion orders and asserting the same winning PID.
+  **Deliberate deviation from the wording above.** This task asked for the
+  collision groups to be built from an ordered structure, so that
+  `preferredOf`'s stability-on-a-tie (it returns `a`) resolves ties predictably.
+  What shipped is stronger and cheaper: `compareIndexEntries` in
+  `mergedSearch.ts` makes the comparison a TOTAL order, so iteration order
+  cannot matter at all. It detects a genuine tie — `preferredOf(a, b) === a`
+  AND `preferredOf(b, a) === b`, which holds only when neither entry is strictly
+  preferred — and breaks it on the lexicographically smaller `programme_id`.
+  No pre-grouping and no sort is needed, and there is nothing for a future
+  change to get wrong by feeding the leg an unordered structure. The ordering
+  the original wording depended on was not ours to control in any case: the leg
+  scans the live, in-place-mutated map owned by `ProgrammesIndexRefresher`,
+  which is refilled in crawl order on every refresh.
+  Verified by mutation: dropping the PID tie-break and relying on
+  `preferredOf`'s stability alone makes the opposite-insertion-order test fail
+  (`expected 'b000bbbb' to be 'b000aaaa'`).
+- [x] 4.5 Observability. `MergedResult` gains `programmesIndexCount`, logged as
+  `programmes_index_count` by `resolver/src/resolver/searchAudio.ts`, folded
+  into neither `tier1_count` (forbidden by 4.2) nor `tier3_count` (which means
+  "the browser search returned it"). Recorded as a MODIFIED delta on
+  `content-resolution`'s "Resolver logs catalog short-circuit observability".
+  The tier spans in `resolver/src/resolver/index.ts` are deliberately UNCHANGED:
+  `resolver.tier1`'s `win`/`miss` outcome must keep meaning "the curated catalog
+  won", and an index hit is not that.
+- [x] 4.6 **Deferred measurement (not a silent omission):** index candidates are
+  NOT fed to `probeBrandRssFeeds`. That probe exists to promote brands the
+  BROWSER search found that turn out to have a public feed — `tier3BrandsProbed`
+  / `tier3BrandsPromoted` mean exactly that — while index entries are feedless by
+  premise, and the ~916 that do overlap `podcasts.json` are already in
+  `catalogCache`, so the directory leg finds them first and the PID dedupe keeps
+  the tier1 version. An HTTP HEAD per query to rediscover that is waste. If
+  production logs later show index candidates that would have promoted, revisit.
+  What IS handled: when the probe promotes a browser candidate to `tier1`, the
+  index's feedless duplicate of that PID is dropped, so the promotion is not
+  undone by merge order (pinned by a test).
 - [x] 4.4 Deployment plumbing for the snapshot, parallel to
   `catalog-snapshot.json`: add `RADIOBOX_PROGRAMMES_SNAPSHOT_PATH` to
   `deploy/ansible/roles/env_rendering/templates/resolver.env.j2` and the
@@ -127,6 +176,29 @@
   only for as long as nothing instantiates `ProgrammesIndexRefresher`, so this
   task is a hard prerequisite of 4.1, not an optional follow-up.
 
+- [x] 4.7 **Deferred to issue 02, recorded not omitted:** `catalogMatch()` in
+  `mergedSearch.ts` — the read-only probe that
+  `.scratch/search-improvements/02-provider-routing-index-probe.md` calls via
+  `/catalog/match` — still consults `catalogCache` ONLY and does not see this
+  index. That is deliberate and it is 02's decision to make, not this change's:
+  02 uses a hit to decide Spotify elimination, and today "in `catalogCache`"
+  also means "RSS-playable". Widening the probe to this index breaks that
+  equivalence — a hit would then mean "the BBC currently lists this", which is a
+  churn index with holes (see the availability caveat in the content-resolution
+  delta), so 02 must first decide what a hit means before the probe changes.
+  Noted here because this change's own proposal justifies itself partly by
+  saying 02's elimination default cannot ship until a broader index exists: the
+  index now exists, and wiring it to 02 is the remaining step.
+- [x] 4.8 The index leg is called BELOW the short-circuit's early return, not
+  beside `tier1Search` above it. It is two linear scans over ~5,265 entries, one
+  Levenshtein-per-entry — measured 3-5 ms typical and 19.1 ms for a query
+  matching nothing (the worst case, because no early-out fires) — and a
+  short-circuited query discards the result, so running it up there taxed the
+  one path the short-circuit exists to make fast. Pinned by a test that counts
+  scans of the index map itself: `programmesIndexCount: 0` is satisfied by both
+  "never called" and "called and discarded", so it could not pin this. Verified
+  red at the old call site (`expected 2 to be +0`).
+
 ## 5. Close-out
 
 - [x] 5.1 `make test-local` green (exit 0); `npm run typecheck` clean;
@@ -135,11 +207,15 @@
     - after groups 1 + 2: 521 passed
     - after group 3: **546 passed / 0 skipped, 42 files** (+25 — the
       `programmesCrawler.test.ts` suite)
+    - after group 4: **563 passed / 0 skipped, 42 files** (+17 — 16 for the
+      programmes-index leg suite added to `mergedSearch.test.ts`, 1 for the
+      page-cap regression in `programmesCrawler.test.ts`; no new file)
   The "21 skipped" recorded here previously came from a bare `vitest run` that
   also picks up `tests/integration` (live-gated, skipped offline); the offline
   suite this project gates on reports 0 skipped.
-- [x] 5.2 Groups 1 + 2 + 3 landed; groups 4–5 continue in later iterations of
-  `.scratch/search-improvements/07-sounds-exclusives-catalog.md` step 3.
+- [x] 5.2 Groups 1 + 2 + 3 landed; group 4 (the merged-path wiring, including
+  the startup wiring in `resolver/src/index.ts`) landed in the iteration after
+  it. `.scratch/search-improvements/07-sounds-exclusives-catalog.md` step 3.
 - [x] 5.3 Critic pass addressed. One blocking finding: calling this "a second
   Tier 1 index" collides with the shipped vocabulary, where `source: "tier1"`
   means "played by parsing RSS" — an implementer trusting that phrasing in

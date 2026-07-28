@@ -24,6 +24,10 @@ export async function searchAudio(
     rank_path_pre: result.rankPathPre,
     tier1_count: result.tier1Count,
     tier3_count: result.tier3Count,
+    // Deliberately its own count, folded into neither of the two above:
+    // `tier1_count` means "played via RSS" and these entries have no feed,
+    // while `tier3_count` means "the browser search returned it".
+    programmes_index_count: result.programmesIndexCount,
     tier3_brands_probed: result.tier3BrandsProbed,
     tier3_brands_promoted: result.tier3BrandsPromoted,
     merged_count: result.candidates.length,

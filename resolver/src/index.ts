@@ -12,7 +12,8 @@ import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
 import { gotoDomContentLoaded } from './navigation.js'
 import { createRefresher } from './catalog/refresher.js'
-import { setCatalogCache } from './mergedSearch.js'
+import { ProgrammesIndexRefresher } from './catalog/programmesCrawler.js'
+import { setCatalogCache, setProgrammesIndex } from './mergedSearch.js'
 import { registerCatalogMatchRoute } from './catalogMatchRoute.js'
 import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
@@ -306,6 +307,19 @@ async function start() {
   await refresher.warm()
   setCatalogCache(refresher.entries())
   refresher.start()
+
+  // The supplementary /programmes A-Z index, alongside — never merged into —
+  // the directory catalog above. `warm()` is snapshot-ONLY and never fetches,
+  // which is exactly why it is safe to await here: `start()` then kicks the
+  // ~523-request crawl off in the background. `entries()` hands out the live,
+  // in-place-mutated map, so this one call stays current across refreshes.
+  const programmesRefresher = new ProgrammesIndexRefresher({
+    warn: (msg) => app.log.warn(msg),
+    info: (msg) => app.log.info(msg),
+  })
+  await programmesRefresher.warm()
+  setProgrammesIndex(programmesRefresher.entries())
+  programmesRefresher.start()
 
   // Speaker-zone state (pipewire-airplay-zones). The PipeWire controller is
   // only wired when audio is routed through PipeWire; otherwise zone state is

@@ -1610,8 +1610,8 @@
     "semantic_hash": "2b08c7895375a197cf625ec576f5902c"
   },
   "resolver/src/index.ts": {
-    "mtime": 1785157243.6702309,
-    "ast_hash": "d48827a8e4b95617dc79efc8807d5226",
+    "mtime": 1785236787.3709047,
+    "ast_hash": "faede4bfd961a81181500cdb649fa633",
     "semantic_hash": ""
   },
   "resolver/src/liveShim.ts": {
@@ -1620,8 +1620,8 @@
     "semantic_hash": ""
   },
   "resolver/src/mergedSearch.ts": {
-    "mtime": 1785220957.1462862,
-    "ast_hash": "66a6d74cdf017c1b2f41db8de107580e",
+    "mtime": 1785237651.955352,
+    "ast_hash": "073710f079ce8eed56bcfc212b2a2a75",
     "semantic_hash": ""
   },
   "resolver/src/navigation.ts": {
@@ -1660,9 +1660,9 @@
     "semantic_hash": "c38367aebd020d138de8ec9f253aa033"
   },
   "resolver/src/resolver/searchAudio.ts": {
-    "mtime": 1785089411.9434655,
-    "ast_hash": "6021eb783b6aa14fee04a8c834548453",
-    "semantic_hash": "6021eb783b6aa14fee04a8c834548453"
+    "mtime": 1785236774.7822037,
+    "ast_hash": "38d6b67e73d791640718af6d041e439f",
+    "semantic_hash": ""
   },
   "resolver/src/resolver/vpidExtraction.ts": {
     "mtime": 1785089411.9435942,
@@ -1835,8 +1835,8 @@
     "semantic_hash": "956f4c1fce602cb29069e4f8a4ffa92f"
   },
   "resolver/tests/unit/mergedSearch.test.ts": {
-    "mtime": 1785172378.804376,
-    "ast_hash": "856a32a7d35750d4bad5402e508671ff",
+    "mtime": 1785237639.1818738,
+    "ast_hash": "6e6cc0c859a6988feb03502799b1fca7",
     "semantic_hash": ""
   },
   "resolver/tests/unit/playRoute.test.ts": {
@@ -6620,13 +6620,13 @@
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/proposal.md": {
-    "mtime": 1785229252.4207025,
-    "ast_hash": "2803f867c7c91dda1221954d14d0cc1d",
+    "mtime": 1785237902.180647,
+    "ast_hash": "a0f3140433d309cebdcf3c87c5a9f843",
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md": {
-    "mtime": 1785229229.6209753,
-    "ast_hash": "a949b73af006744b48b6cb5678e6bcd5",
+    "mtime": 1785237902.1808028,
+    "ast_hash": "6824b4617a15e0de6eb2d18313271062",
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/specs/podcasts/spec.md": {
@@ -6635,8 +6635,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/tasks.md": {
-    "mtime": 1785234314.636073,
-    "ast_hash": "9e4032760b3323865a4a67eaea434db8",
+    "mtime": 1785238025.9584734,
+    "ast_hash": "d24d77687a0167ae7edddd18a54a0a27",
     "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/azPlayerLetterC.json": {
@@ -6645,13 +6645,13 @@
     "semantic_hash": ""
   },
   "resolver/src/catalog/programmesCrawler.ts": {
-    "mtime": 1785232304.333938,
-    "ast_hash": "a7a600cc48027a57a2cd70a501c603e0",
+    "mtime": 1785237702.4503005,
+    "ast_hash": "4f0d126bf6f42cd8524b338b7141d5c8",
     "semantic_hash": ""
   },
   "resolver/tests/unit/programmesCrawler.test.ts": {
-    "mtime": 1785232285.740246,
-    "ast_hash": "838a8332a6ad28e62070e41a8a1408f0",
+    "mtime": 1785237690.7670436,
+    "ast_hash": "a611eec3940815ca9febfb3150f45934",
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/specs/resolver-packaging/spec.md": {

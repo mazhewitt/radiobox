@@ -2,6 +2,7 @@ import type { Page } from 'playwright'
 import { Candidate, searchCandidates } from './resolver/vpidExtraction.js'
 import { scoreTitle } from './resolver/candidatePick.js'
 import { phoneticEncode, type CatalogEntry } from './catalog/directory.js'
+import { preferredOf, type ProgrammesIndexEntry } from './catalog/programmesIndex.js'
 import { BRAND_HREF_RE } from './soundsHref.js'
 
 const HIGH_CONFIDENCE = parseFloat(
@@ -33,6 +34,7 @@ export interface MergedResult {
   rankPathPre: 'catalog_short_circuit' | 'merged'
   tier1Count: number
   tier3Count: number
+  programmesIndexCount: number
   tier3BrandsProbed: number
   tier3BrandsPromoted: number
   shortCircuitedTier3: boolean
@@ -45,6 +47,21 @@ let catalogCache: ReadonlyMap<string, CatalogEntry> = new Map()
 
 export function setCatalogCache(cache: ReadonlyMap<string, CatalogEntry>): void {
   catalogCache = cache
+}
+
+/**
+ * The supplementary `/programmes` A–Z player-slice index (see
+ * `catalog/programmesIndex.ts`). Deliberately a SEPARATE module-level map, and
+ * deliberately never merged into `catalogCache`: membership of the directory
+ * catalog is itself the claim that an RSS feed exists, and these entries have
+ * none. Keeping the two stores apart is what makes the `tier1_count` /
+ * short-circuit exclusion true by construction rather than by a filter a later
+ * change can quietly delete.
+ */
+let programmesIndex: ReadonlyMap<string, ProgrammesIndexEntry> = new Map()
+
+export function setProgrammesIndex(index: ReadonlyMap<string, ProgrammesIndexEntry>): void {
+  programmesIndex = index
 }
 
 function toCandidate(entry: CatalogEntry): Candidate {
@@ -212,6 +229,119 @@ export function catalogMatch(query: string): { pid: string; title: string; score
   return { pid: best.entry.programme_id, title: best.entry.title, score: best.score }
 }
 
+/**
+ * Total order over two index entries competing for the SAME query — the
+ * title-collision tie-break of task 4.3, strengthened.
+ *
+ * `preferredOf` decides kind (brand beats series) then recency, and is
+ * deliberately STABLE: on a genuine tie (same kind, both dateless or equal
+ * dates) it returns its first argument. Task 4.3 proposed leaning on that
+ * stability and feeding it from an ordered structure. We do something stronger
+ * and cheaper: detect the genuine tie — `preferredOf(a, b) === a` AND
+ * `preferredOf(b, a) === b`, which only holds when neither is strictly
+ * preferred — and break it on the lexicographically smaller `programme_id`.
+ * The comparison is then a total order, so the winner cannot depend on the
+ * order the crawl happened to fill the map in, and no pre-grouping or sort is
+ * needed at all. (Iteration order is not something we control: the map is the
+ * live, in-place-mutated cache owned by `ProgrammesIndexRefresher`, refilled
+ * from crawl order on every refresh.)
+ *
+ * Negative when `a` should win.
+ */
+function compareIndexEntries(a: ProgrammesIndexEntry, b: ProgrammesIndexEntry): number {
+  const strictlyTied = preferredOf(a, b) === a && preferredOf(b, a) === b
+  if (strictlyTied) {
+    if (a.programme_id === b.programme_id) return 0
+    return a.programme_id < b.programme_id ? -1 : 1
+  }
+  return preferredOf(a, b) === a ? -1 : 1
+}
+
+function toIndexCandidate(entry: ProgrammesIndexEntry): Candidate {
+  return {
+    programme_id: entry.programme_id,
+    title: entry.title,
+    // `/sounds/brand/<pid>` for BOTH kinds. `resolveBrandEpisodeVpid` works
+    // from the PID against the /programmes API and never inspects the href, and
+    // a `series` PID resolves through it identically (verified live
+    // 2026-07-28). Emitting `/sounds/series/<pid>` would fail `BRAND_HREF_RE`
+    // and send the candidate to the browser instead.
+    href: `/sounds/brand/${entry.programme_id}`,
+    // Never 'tier1': these entries have no RSS feed, and `source: 'tier1'` is
+    // precisely the claim that one exists (see `tier1Search`'s doc-comment).
+    source: 'tier3',
+  }
+}
+
+/**
+ * Second lookup leg: match the heard name against the supplementary programmes
+ * index. Mirrors `tier1Search`'s shape — one best token match plus at most one
+ * phonetic assist, same PHONETIC_MAX_DISTANCE / MIN_PHONETIC_CODE_LEN rules —
+ * but differs from it in two ways that matter:
+ *
+ *  1. It NEVER short-circuits, not even at score 1.0. That is not because the
+ *     candidates carry `source: 'tier3'` — the short-circuit deliberately can
+ *     fire on a tier3 candidate (the not-in-catalog raw PID). The reason is
+ *     different: a raw PID is exact BY CONSTRUCTION, whereas an index hit is a
+ *     fuzzy TITLE match against a catalogue whose entries resolve to a playable
+ *     episode only ~95.7% of the time (measured — see the change proposal).
+ *     Short-circuiting would skip the browser search that could have rescued the
+ *     ~1-in-23 that does not resolve. So an index match always joins the merged
+ *     set and Tier 3 is always awaited.
+ *  2. Ties are resolved by `compareIndexEntries` (kind, then recency, then PID)
+ *     rather than by publish freshness, and that order is total, so the result
+ *     does not depend on the map's iteration order.
+ *
+ * Bounded contribution — at most one token match plus one phonetic assist — for
+ * the same reason `tier1Search` bounds itself, with more force: this corpus is
+ * ~5,265 entries, five times the directory's.
+ */
+function programmesIndexSearch(name: string): Candidate[] {
+  // A raw PID is already handled end-to-end by `tier1Search`'s passthrough
+  // (which short-circuits on it); a title scan over a PID string would only
+  // mint noise.
+  if (PID_RE.test(name) || programmesIndex.size === 0) return []
+
+  let best: { entry: ProgrammesIndexEntry; score: number } | null = null
+  for (const entry of programmesIndex.values()) {
+    const score = scoreTitle(name, entry.title)
+    if (
+      best === null ||
+      score > best.score ||
+      (score === best.score && compareIndexEntries(entry, best.entry) < 0)
+    ) {
+      best = { entry, score }
+    }
+  }
+
+  const contributed: Candidate[] = []
+  if (best && best.score > 0) contributed.push(toIndexCandidate(best.entry))
+
+  // A confident token winner makes the phonetic assist pure noise — same
+  // early-out as `tier1Search`, minus the short-circuit it is paired with there.
+  if (best && best.score >= HIGH_CONFIDENCE) return contributed
+
+  const q = phoneticEncode(name)
+  if (!q[0] && !q[1]) return contributed
+  let phon: { entry: ProgrammesIndexEntry; distance: number } | null = null
+  for (const entry of programmesIndex.values()) {
+    const distance = phoneticDistance(q, entry.title_phonetic)
+    if (distance > PHONETIC_MAX_DISTANCE) continue
+    if (
+      phon === null ||
+      distance < phon.distance ||
+      (distance === phon.distance && compareIndexEntries(entry, phon.entry) < 0)
+    ) {
+      phon = { entry, distance }
+    }
+  }
+
+  if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
+    contributed.push(toIndexCandidate(phon.entry))
+  }
+  return contributed
+}
+
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
   const cands = await searchCandidates(page, name)
   return cands.map(c => ({ ...c, source: 'tier3' as const }))
@@ -230,11 +360,27 @@ async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
  * substring match (e.g. "today" ⊂ "Farming Today") must not sit ahead of the
  * genuine Tier 3 match just because Tier 1 candidates were always spliced in
  * first.
+ *
+ * The programmes-index list is a THIRD argument rather than something spliced
+ * into `tier1` at the call site, and its position between the two is chosen,
+ * not incidental:
+ *  - AFTER `tier1`, because an index entry and a directory entry for the same
+ *    programme share a PID and the dedupe keeps whichever was inserted first —
+ *    the directory version is RSS-playable and must win.
+ *  - BEFORE `tier3`, because at an equal score a catalogue-quality title should
+ *    outrank a browser-scraped one.
+ * Splicing it into `tier1` instead would put these candidates into
+ * `tier1.length`, which is both `tier1Count` and the short-circuit gate.
  */
-function mergeAndDedupe(tier1: Candidate[], tier3: Candidate[], query: string): Candidate[] {
+function mergeAndDedupe(
+  tier1: Candidate[],
+  programmesIndexCands: Candidate[],
+  tier3: Candidate[],
+  query: string,
+): Candidate[] {
   const merged: Candidate[] = [...tier1]
   const seen = new Set(tier1.map(c => c.programme_id))
-  for (const c of tier3) {
+  for (const c of [...programmesIndexCands, ...tier3]) {
     if (seen.has(c.programme_id)) continue
     merged.push(c)
     seen.add(c.programme_id)
@@ -295,6 +441,11 @@ async function probeBrandRssFeeds(
  *
  * Otherwise wait for both legs, run a parallel RSS probe on Tier 3 brand
  * candidates to promote any with public RSS feeds to tier1, then merge.
+ *
+ * A third, synchronous leg consults the supplementary programmes index. It is
+ * NOT a Tier 1 source: its candidates carry `source: 'tier3'`, are counted
+ * separately in `programmesIndexCount`, and can never trigger the short-circuit
+ * (which is why the gate below reads `tier1[]` and nothing else).
  */
 export async function mergedAudioSearch(page: Page, name: string): Promise<MergedResult> {
   // Start both legs concurrently. Wrap tier3 in a swallowed catch so a Tier 3
@@ -332,6 +483,7 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
         rankPathPre: 'catalog_short_circuit',
         tier1Count: isCatalogHit ? 1 : 0,
         tier3Count: isCatalogHit ? 0 : 1,
+        programmesIndexCount: 0,
         tier3BrandsProbed: 0,
         tier3BrandsPromoted: 0,
         shortCircuitedTier3: true,
@@ -340,15 +492,48 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
     }
   }
 
+  // Second lookup leg, consulted AFTER the directory catalog and kept in its
+  // own array. It must never join `tier1[]`: that array's length is both
+  // `tier1Count` and the short-circuit gate, and these candidates are excluded
+  // from both (see `programmesIndexSearch`).
+  //
+  // Called HERE, below the short-circuit's early return, not beside
+  // `tier1Search` above it. The leg is two linear scans over ~5,265 entries,
+  // one of them Levenshtein-per-entry (measured 3-5 ms typical, 19.2 ms for a
+  // query that matches nothing — the worst case precisely because no early-out
+  // fires). A short-circuited query discards the result, so running it up there
+  // would put that cost on the one path the short-circuit exists to make fast.
+  const programmesIndexRaw = programmesIndexSearch(name)
+
   const tier3Raw = await tier3Promise
   const tier1Pids = new Set(tier1.map(c => c.programme_id))
+  // Index candidates are deliberately NOT fed to the probe. It exists to
+  // promote brands the BROWSER search found that turn out to have a public
+  // feed — `tier3BrandsProbed`/`tier3BrandsPromoted` mean exactly that — while
+  // index entries are feedless by premise, and the ~916 that do overlap
+  // `podcasts.json` are already in `catalogCache`, so the directory leg finds
+  // them first and the PID dedupe keeps its tier1 version. An HTTP HEAD per
+  // query to rediscover that is waste.
   const { promoted: tier3, probed, promoted_count } = await probeBrandRssFeeds(tier3Raw, tier1Pids)
-  const merged = mergeAndDedupe(tier1, tier3, name)
+  // …but if the probe DID promote a browser candidate to tier1, that RSS path
+  // must beat the index's feedless duplicate of the same PID, which merge order
+  // alone would not achieve (the index list is inserted first).
+  const rssPlayablePids = new Set(
+    [...tier1, ...tier3].filter(c => c.source === 'tier1').map(c => c.programme_id),
+  )
+  const programmesIndexCands = programmesIndexRaw.filter(
+    c => !rssPlayablePids.has(c.programme_id),
+  )
+  const merged = mergeAndDedupe(tier1, programmesIndexCands, tier3, name)
   return {
     candidates: merged,
     rankPathPre: 'merged',
     tier1Count: tier1.length,
     tier3Count: tier3Raw.length,
+    // Counted like `tier3Count`: what the leg PRODUCED, before dedupe — so the
+    // observability question "how often does this index have something to say?"
+    // is answerable independently of whether the directory also had it.
+    programmesIndexCount: programmesIndexRaw.length,
     tier3BrandsProbed: probed,
     tier3BrandsPromoted: promoted_count,
     shortCircuitedTier3: false,

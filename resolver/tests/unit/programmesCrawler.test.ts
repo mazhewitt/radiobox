@@ -199,7 +199,35 @@ describe('crawlLetter', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(pages).toHaveLength(2)
     expect(logger.warn).toHaveBeenCalledTimes(1)
-    expect(String(logger.warn.mock.calls[0][0])).toMatch(/truncat/i)
+    const warning = String(logger.warn.mock.calls[0][0])
+    expect(warning).toMatch(/truncat/i)
+    // Actionable: the rows collected and the reported total, so a recurrence is
+    // diagnosable from the one log line instead of a 3.5-minute re-crawl.
+    expect(warning).toContain('60 of a reported 100000 rows')
+  })
+
+  // Regression, first full 27-letter crawl (2026-07-28): the shipped cap was 40
+  // pages, fitted to letter `c` (874 rows → 30 pages). Letters `s` and `t` both
+  // exceed 1,200 rows, so the backstop fired on real data and silently dropped
+  // the tail of the two biggest letters — taking `Today`, `The World at One`
+  // and `The News Quiz` with it. This drives the SHIPPED default (no `maxPages`
+  // override) through a letter larger than any real one.
+  it('the shipped page cap does not truncate a letter far larger than any real one', async () => {
+    const logger = makeLogger()
+    const TOTAL = 1_800 // 60 pages — 50% above the largest real letter
+    const fetchImpl = vi.fn(async (url: string) => {
+      const page = Number(new URL(url).searchParams.get('page'))
+      const offset = (page - 1) * 30
+      if (offset >= TOTAL) return ok(pageBody(page, TOTAL, offset, []))
+      return ok(pageBody(page, TOTAL, offset, rows(30, `p${page}`)))
+    })
+
+    const pages = await crawlLetter('s', logger, { fetchImpl, delayMs: 0, baseUrl: BASE })
+
+    expect(pages).toHaveLength(TOTAL / 30)
+    expect(pages.reduce((n, p) => n + p.tleo_titles.length, 0)).toBe(TOTAL)
+    // Terminated on `offset + returned >= total`, not on the backstop.
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 
   it('spaces requests by the production default delay when delayMs is not overridden', async () => {

@@ -18,10 +18,17 @@ vi.mock('../../src/resolver/vpidExtraction.js', () => ({
 // (An earlier version mocked scoreTitle via resolveRoute.js — an inert mock,
 // since mergedSearch never imported from there; that dead mock has been removed.)
 
-import { mergedAudioSearch, setCatalogCache } from '../../src/mergedSearch.js'
+import {
+  mergedAudioSearch,
+  setCatalogCache,
+  setProgrammesIndex,
+  catalogMatch,
+} from '../../src/mergedSearch.js'
 import { scoreTitle } from '../../src/resolver/candidatePick.js'
 import { searchCandidates } from '../../src/resolver/vpidExtraction.js'
 import { phoneticEncode, type CatalogEntry } from '../../src/catalog/directory.js'
+import type { ProgrammesIndexEntry } from '../../src/catalog/programmesIndex.js'
+import { BRAND_HREF_RE } from '../../src/soundsHref.js'
 
 // Dummy page — Tier 1 search doesn't use the Page at all.
 const mockPage = {} as Page
@@ -44,6 +51,12 @@ let fetchStub: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   fetchStub = vi.spyOn(global, 'fetch').mockResolvedValue(new Response('', { status: 404 }))
+  // The programmes index is module state, like the catalog cache. Reset it for
+  // EVERY test so (a) an index-leg test can never leak into an unrelated suite
+  // and (b) every pre-existing test in this file runs with an empty index —
+  // which is itself the "default path unchanged" guarantee of task 4.2, applied
+  // to the whole file rather than to one bespoke assertion.
+  setProgrammesIndex(new Map())
 })
 
 function makeEntry(pid: string, title: string, lastPublishDate = ''): CatalogEntry {
@@ -646,5 +659,302 @@ describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task
     const result = await mergedAudioSearch(mockPage, 'billie eilish')
     expect(result.chosenProgrammeId).toBeNull()
     expect(result.rankPathPre).toBe('merged')
+  })
+})
+
+// ── 4.1-4.3 (sounds-programmes-index) — the programmes-index lookup leg ───────
+//
+// These live in this file rather than a sibling because every one of them needs
+// the file-level `searchCandidates` module mock, the `global.fetch` RSS-probe
+// stub and the shared `makeEntry` helper; a sibling file would have to duplicate
+// all three, and the index leg is only observable THROUGH `mergedAudioSearch`.
+
+function makeIndexEntry(
+  pid: string,
+  title: string,
+  kind: 'brand' | 'series' = 'brand',
+  firstBroadcastDate = '',
+): ProgrammesIndexEntry {
+  return {
+    programme_id: pid,
+    title,
+    kind,
+    network_id: 'radio4',
+    first_broadcast_date: firstBroadcastDate,
+    title_phonetic: phoneticEncode(title),
+  }
+}
+
+function indexMap(...entries: ProgrammesIndexEntry[]): Map<string, ProgrammesIndexEntry> {
+  return new Map(entries.map(e => [e.programme_id, e]))
+}
+
+/**
+ * A map that counts scans of itself. The index leg is module-private and its
+ * only way into the map is `values()`, so this is the observable that
+ * distinguishes "never called" from "called and its result discarded" — the
+ * `programmesIndexCount: 0` assertion is satisfied by both.
+ */
+class CountingIndexMap extends Map<string, ProgrammesIndexEntry> {
+  scans = 0
+  override values() {
+    this.scans++
+    return super.values()
+  }
+}
+
+describe('mergedAudioSearch — programmes index leg (tasks 4.1-4.3)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    setCatalogCache(new Map())
+  })
+
+  // 4.1 — both kinds emit the brand href and the tier3 source.
+  it('4.1: a brand entry absent from the directory yields a tier3 /sounds/brand/<pid> candidate', async () => {
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'The World at One')))
+
+    const result = await mergedAudioSearch(mockPage, 'the world at one')
+
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0]).toMatchObject({
+      programme_id: 'b006qptc',
+      title: 'The World at One',
+      href: '/sounds/brand/b006qptc',
+      source: 'tier3',
+    })
+  })
+
+  it('4.1: a SERIES entry also yields /sounds/brand/<pid>, never /sounds/series/<pid>', async () => {
+    setProgrammesIndex(indexMap(makeIndexEntry('m000fp5h', 'The Californian Century', 'series')))
+
+    const result = await mergedAudioSearch(mockPage, 'the californian century')
+
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0].href).toBe('/sounds/brand/m000fp5h')
+    expect(result.candidates[0].source).toBe('tier3')
+  })
+
+  // 4.1 — pin the failure mode rather than assume it: an href BRAND_HREF_RE
+  // does not match is sent to the browser instead of brandEpisode.ts.
+  it('4.1: the emitted href matches BRAND_HREF_RE (so brandEpisode.ts, not the browser, resolves it)', async () => {
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('b006qptc', 'The World at One'),
+      makeIndexEntry('m000fp5h', 'The Californian Century', 'series'),
+    ))
+
+    for (const query of ['the world at one', 'the californian century']) {
+      const result = await mergedAudioSearch(mockPage, query)
+      const c = result.candidates[0]
+      expect(BRAND_HREF_RE.test(c.href)).toBe(true)
+      expect(BRAND_HREF_RE.exec(c.href)![1]).toBe(c.programme_id)
+    }
+  })
+
+  // 4.2 — the load-bearing exclusion. An index title scoring a perfect 1.0
+  // must STILL take the merged path: unlike a raw PID (exact by construction),
+  // an index hit is a fuzzy title match against a catalogue whose entries
+  // resolve to a playable episode only ~95.7% of the time, so the Tier 3
+  // search that could rescue the remainder must never be skipped.
+  it('4.2: a 1.0-scoring index match does NOT short-circuit and still awaits Tier 3', async () => {
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qj9z', 'Today')))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b0000zzz', title: 'Todayish', href: '/sounds/play/b0000zzz' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'today')
+
+    expect(scoreTitle('today', 'Today')).toBe(1)
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.shortCircuitedTier3).toBe(false)
+    expect(result.chosenProgrammeId).toBeNull()
+    // Tier 3 was awaited, not abandoned.
+    expect(result.candidates.map(c => c.programme_id)).toContain('b0000zzz')
+    expect(result.tier3Count).toBe(1)
+  })
+
+  // 4.2 — counting.
+  it('4.2: index matches are excluded from tier1Count and counted in programmesIndexCount', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qj9z', 'Today')))
+
+    const result = await mergedAudioSearch(mockPage, 'the today programme')
+
+    expect(result.tier1Count).toBe(1) // the directory's "Farming Today" ride-along
+    expect(result.tier3Count).toBe(0) // the browser leg returned nothing
+    expect(result.programmesIndexCount).toBe(1)
+    expect(result.candidates.find(c => c.programme_id === 'b006qj9z')!.source).toBe('tier3')
+  })
+
+  it('4.2: the short-circuit early-return path reports programmesIndexCount 0', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qj9z', 'In Our Time')))
+
+    const result = await mergedAudioSearch(mockPage, 'in our time')
+
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.programmesIndexCount).toBe(0)
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0].programme_id).toBe('b006qykl')
+  })
+
+  // 4.2 / perf — the leg must not merely be excluded from the short-circuit's
+  // RESULT, it must not RUN on that path at all: it is two linear scans over
+  // ~5,265 entries (one Levenshtein-per-entry), and the short-circuit exists to
+  // make exactly that path fast.
+  it('4.2: the index leg is not scanned at all when the short-circuit fires', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    const counting = new CountingIndexMap([
+      ['b006qj9z', makeIndexEntry('b006qj9z', 'Today')],
+    ])
+    setProgrammesIndex(counting)
+
+    const result = await mergedAudioSearch(mockPage, 'in our time')
+
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(counting.scans).toBe(0)
+  })
+
+  it('4.2: …and the same probe DOES observe the scan on the merged path', async () => {
+    // Control for the test above: proves `scans` can detect the leg running,
+    // so a 0 there is evidence of a skipped scan, not of a broken probe.
+    setCatalogCache(new Map())
+    const counting = new CountingIndexMap([
+      ['b006qj9z', makeIndexEntry('b006qj9z', 'Today')],
+    ])
+    setProgrammesIndex(counting)
+
+    const result = await mergedAudioSearch(mockPage, 'the today programme')
+
+    expect(result.rankPathPre).toBe('merged')
+    expect(counting.scans).toBeGreaterThan(0)
+  })
+
+  // 4.2 — the index is NOT written into catalogCache. `catalogMatch` is the
+  // read-only probe over that cache, so an index-only title must not be
+  // findable through it.
+  it('4.2: setProgrammesIndex does not write to the directory catalog', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('b006qj9z', 'Today'),
+      makeIndexEntry('b006qptc', 'The World at One'),
+    ))
+
+    // Still exactly the one directory entry: the index title is invisible here.
+    expect(catalogMatch('today')).toBeNull()
+    expect(catalogMatch('the world at one')).toBeNull()
+    expect(catalogMatch('in our time')!.pid).toBe('b006qykl')
+  })
+
+  // D7 — merge order: the directory (RSS-playable) entry must win the PID
+  // dedupe against the index's feedless duplicate.
+  it('4.1: a PID in BOTH the directory and the index yields ONE candidate, the tier1 one', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qj8q', 'Farming Today')))
+
+    const result = await mergedAudioSearch(mockPage, 'today')
+
+    const hits = result.candidates.filter(c => c.programme_id === 'b006qj8q')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].source).toBe('tier1')
+  })
+
+  // D7 — a browser candidate PROMOTED to tier1 by the RSS probe must likewise
+  // beat the index's feedless duplicate of the same PID, or the promotion is
+  // silently undone.
+  it('4.1: an RSS-promoted Tier 3 candidate beats the index duplicate of the same PID', async () => {
+    setProgrammesIndex(indexMap(makeIndexEntry('b01klvhq', 'The Kitchen Cabinet')))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b01klvhq', title: 'The Kitchen Cabinet', href: '/sounds/brand/b01klvhq' },
+    ])
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response('', { status: 200 }))
+
+    const result = await mergedAudioSearch(mockPage, 'the kitchen cabinet')
+
+    const hits = result.candidates.filter(c => c.programme_id === 'b01klvhq')
+    expect(hits).toHaveLength(1)
+    expect(hits[0].source).toBe('tier1')
+  })
+
+  // 4.3 / D4 — determinism must NOT depend on the map's insertion order.
+  it('4.3: a genuine tie picks the same PID whichever order the index was built in', async () => {
+    const a = makeIndexEntry('b000aaaa', 'Sunday Service')
+    const b = makeIndexEntry('b000bbbb', 'Sunday Service')
+
+    setProgrammesIndex(indexMap(a, b))
+    const forwards = await mergedAudioSearch(mockPage, 'sunday service')
+
+    setProgrammesIndex(indexMap(b, a))
+    const backwards = await mergedAudioSearch(mockPage, 'sunday service')
+
+    expect(forwards.candidates).toHaveLength(1)
+    expect(backwards.candidates).toHaveLength(1)
+    expect(forwards.candidates[0].programme_id).toBe('b000aaaa')
+    expect(backwards.candidates[0].programme_id).toBe('b000aaaa')
+  })
+
+  // 4.3 — preferredOf really is consulted. Both cases put the LOSER first
+  // lexicographically, so the PID tie-break alone would give the wrong answer.
+  it('4.3: a brand beats a series on the same title (even with a later-sorting PID)', async () => {
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('a0000001', 'Sunday Service', 'series'),
+      makeIndexEntry('z0000001', 'Sunday Service', 'brand'),
+    ))
+
+    const result = await mergedAudioSearch(mockPage, 'sunday service')
+
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0].programme_id).toBe('z0000001')
+  })
+
+  it('4.3: within a kind, the later first_broadcast_date wins', async () => {
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('a0000002', 'Sunday Service', 'brand', '2001-01-01T00:00:00Z'),
+      makeIndexEntry('z0000002', 'Sunday Service', 'brand', '2020-01-01T00:00:00Z'),
+    ))
+
+    const result = await mergedAudioSearch(mockPage, 'sunday service')
+
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0].programme_id).toBe('z0000002')
+  })
+
+  // D3 — bounded contribution: at most one token match plus one phonetic
+  // assist, exactly as the directory leg, over a much larger corpus.
+  it('4.1: the phonetic assist works over the index and the leg contributes at most 1 + 1', async () => {
+    setProgrammesIndex(indexMap(
+      // "moralless" → MRLS; "moreorless" → MRRLS, distance 1 → phonetic assist.
+      makeIndexEntry('p02nrss1', 'More or Less'),
+      // Token match on "less" at 0.5, phonetically nowhere near MRLS.
+      makeIndexEntry('b006qk11', 'Less Ordinary'),
+      // Neither.
+      makeIndexEntry('b000zzzz', 'Countdown'),
+    ))
+
+    const result = await mergedAudioSearch(mockPage, 'moral less')
+
+    expect(result.programmesIndexCount).toBe(2)
+    expect(result.candidates).toHaveLength(2)
+    expect(result.candidates.map(c => c.programme_id).sort()).toEqual(['b006qk11', 'p02nrss1'])
+  })
+
+  // The most important guarantee: an empty index leaves the shipped merged
+  // behaviour byte-identical.
+  it('4.2: an empty index changes nothing about the existing merged result', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+    ])
+
+    setProgrammesIndex(new Map())
+    const result = await mergedAudioSearch(mockPage, 'the today programme')
+
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.programmesIndexCount).toBe(0)
+    expect(result.tier1Count).toBe(1)
+    expect(result.tier3Count).toBe(1)
+    expect(result.candidates.map(c => c.programme_id)).toEqual(['b006qj9z', 'b006qj8q'])
+    expect(result.candidates[0].source).toBe('tier3')
   })
 })

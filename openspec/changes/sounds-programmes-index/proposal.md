@@ -41,10 +41,15 @@ titles above. The two sets are complementary rather than nested — 100 of the
 1,004 directory entries are absent from the player slice entirely — which is one
 of the reasons this index must not be merged into `catalogCache`.
 
-The prerequisite that made this worth building has already shipped: a brand PID
-is a catalogue node, not a playable address, and
-`brand-episode-play-resolution` now resolves one to a playable VPID at play time
-via the `/programmes` JSON API. Sampled over 300 net-new entries, **95.7% resolve
+The prerequisite that made this worth building is merged and exercised, though
+not yet archived: a brand PID is a catalogue node, not a playable address, and
+`brand-episode-play-resolution` resolves one to a playable VPID at play time via
+the `/programmes` JSON API. Its code is in `resolver/src/resolver/brandEpisode.ts`
+and this change depends on it at runtime, but the change itself is still open in
+`openspec/changes/` with task 5.11 outstanding — a human has yet to play one
+recovered brand end to end on the dev VM. So the dependency is on merged,
+test-covered code, not on an archived capability; if that human check finds a
+problem, the play path for every candidate this index produces is affected. Sampled over 300 net-new entries, **95.7% resolve
 to a playable episode** through that path (65.3% before its `children.json`
 fallback landed). At 65% this index would have been a third dead weight; at 96%
 it is close to what the player slice claims.

@@ -18,10 +18,11 @@ import {
  * RSS feed, and these entries have no feed. Nothing here writes to
  * `catalogCache`.
  *
- * NOTHING INSTANTIATES THIS YET — this is deliberate, not an oversight.
- * `src/index.ts` is untouched; the merged-path wiring (which decides where the
- * index is consulted and how a match becomes a `source: "tier3"` candidate)
- * lands with task group 4 of the `sounds-programmes-index` change.
+ * `src/index.ts` instantiates this at startup: `warm()` (snapshot-only, no
+ * network) then `setProgrammesIndex(refresher.entries())` then `start()`. The
+ * merged-path leg that consults it lives in `mergedSearch.ts`
+ * (`programmesIndexSearch`); it writes to its own module-level map, never to
+ * `catalogCache`.
  *
  * Snapshot format — deliberately NOT the raw payload, unlike `directory.ts`.
  * The raw crawl is 500+ pages of multi-megabyte JSON that would have to be
@@ -41,8 +42,22 @@ const DEFAULT_BASE_URL =
 const DEFAULT_TIMEOUT_MS = 10_000
 /** Polite spacing between requests. Tests pass 0. */
 const DEFAULT_DELAY_MS = 200
-/** Per-letter backstop. Largest observed letter is 874 rows → 30 pages. */
-const DEFAULT_MAX_PAGES = 40
+/**
+ * Runaway backstop, NOT a fitted bound. The real terminator is
+ * `offset + returned >= total` (plus the end-of-letter 404); this cap exists
+ * only so that a malformed or missing `total` cannot spin the loop forever, so
+ * it belongs far above any plausible letter rather than just above the largest
+ * one anybody happened to sample.
+ *
+ * It was previously 40, derived from "largest observed letter is 874 rows → 30
+ * pages" — but that was letter `c`. The first full 27-letter crawl (2026-07-28)
+ * showed `s` and `t` both exceed 1,200 rows (>40 pages), so the cap was firing
+ * on real data and SILENTLY TRUNCATING the two biggest letters: the index came
+ * out at 5,059 entries instead of 5,265, and `Today`, `The World at One` and
+ * `The News Quiz` — three of the five titles this index exists to recover —
+ * were missing, all three sorting under S/T.
+ */
+const DEFAULT_MAX_PAGES = 200
 const DEFAULT_LETTERS = 'abcdefghijklmnopqrstuvwxyz@'.split('')
 
 const REFRESH_INTERVAL_MS = 60 * 60 * 1_000
@@ -202,7 +217,17 @@ export async function crawlLetter(
     if (parsed.offset + returned >= parsed.total) return pages
   }
 
-  logger.warn(`programmes A–Z: letter '${letter}' truncated at the ${maxPages}-page cap`)
+  // Actionable by design: the cap firing means either a genuinely enormous
+  // letter or a `total` the pagination could not use, and the two are only
+  // distinguishable from the reported total against the rows actually
+  // collected. Without them the previous message ("truncated at the N-page
+  // cap") cost a full 3.5-minute re-crawl to diagnose.
+  const collected = pages.reduce((n, p) => n + p.tleo_titles.length, 0)
+  const total = pages.length > 0 ? pages[pages.length - 1].total : 0
+  logger.warn(
+    `programmes A–Z: letter '${letter}' truncated at the ${maxPages}-page cap ` +
+      `after ${collected} of a reported ${total} rows`,
+  )
   return pages
 }
 
