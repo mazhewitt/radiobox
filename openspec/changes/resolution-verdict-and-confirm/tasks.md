@@ -406,14 +406,98 @@ routing, and the orchestrator's guard reads the flag rather than the capped scor
 
 ## 5. Answer re-entry and the end-to-end gates
 
-- [ ] 5.1 End-to-end: an ambiguous query opens a window; `answer:<id>` plays that
+- [x] 5.1 End-to-end: an ambiguous query opens a window; `answer:<id>` plays that
       candidate; an out-of-set id is discarded; silence plays nothing (D2); a new wake
-      mid-window supersedes and cancels cleanly
-- [ ] 5.2 Note the known cost and leave it: `RunAnswer` re-enters the skill with the
+      mid-window supersedes and cancels cleanly.
+
+      All four in `crates/radiobox-orchestrator/tests/http_listen_follow_up.rs`, driving
+      the real executor end to end — ASR → decider → `RunAnswer` → `dispatch_to_skill`
+      → BBC scoped extraction → ranked on-demand → the resolver's `/play/chosen`. Only
+      Ollama, the resolver and ASR are stubbed.
+      - **Silence (D2) was already covered** by group 4's
+        `a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing` (task 4.5c),
+        which opens a real `PickFrom`, proves a live one IS visible to the executor,
+        then expires it and asserts nothing resolves and no offered id or label is
+        echoed. Checked against what 5.1 asks for; not duplicated.
+      - `answering_a_pick_from_plays_the_named_candidate_not_the_one_the_box_favoured`
+        — **answers with the SECOND option**, deliberately. Group 4 offers the pick
+        first, so answering with the first cannot distinguish "played the answer" from
+        "played the pick it was going to play anyway": the two are the same PID and
+        that distinction is the entire feature. Asserts `/play/chosen` was called
+        **exactly once and with the answered PID** (`b006qk11`), not `p02nrss1`.
+      - `an_out_of_set_answer_id_is_discarded_and_plays_nothing` — window stays open,
+        round not consumed, `expecting_followup` still set, nothing played, and the
+        skill is never re-entered (scoped-LLM call count 0: the membership check is
+        upstream of `dispatch_to_skill`).
+      - `a_new_wake_mid_window_supersedes_the_pick_from_and_plays_nothing_from_it` —
+        `/listening/start` clears `pending` *and* `deadline`; the new turn plays its own
+        content; a LATE `source=follow_up` capture (the satellite was already armed for
+        the dead window) is handled as an ordinary utterance; and no offered id or label
+        appears in either response.
+
+      **A stub bug found by mutation, worth recording because it is the failure mode
+      this kind of test is prone to.** The first Ollama stub returned a FIXED extraction
+      name, which made the whole chain insensitive to which candidate `RunAnswer`
+      re-entered with — the scenario-1 assertion passed even against a mutant that
+      always answered `candidates[0]`. The stub now ECHOES the utterance it was given,
+      which is what a real scoped extraction does for a bare programme title. Mutation
+      evidence after the fix: re-entering with `pending.candidates[0]` instead of the
+      matched candidate fails scenario 1 (`["p02nrss1"]` vs `["b006qk11"]`); replacing
+      the anti-hallucination `None => Discard` arm with a `RunAnswer` fails scenario 2;
+      dropping the `s.pending = None; s.deadline = None` supersede from
+      `Conversation::begin_turn` fails scenario 4. Each mutation fails only its own test
+- [x] 5.2 Note the known cost and leave it: `RunAnswer` re-enters the skill with the
       candidate's **label** as utterance text, so BBC re-searches by exact catalogue title
       — scores 1.0, deterministic-clears, correct, but costs a second scoped-LLM call and
-      resolver round trip. A candidate-id-carrying path is the follow-on if it feels slow
-- [ ] 5.3 `make test-all` (local + Fusion VM) green
+      resolver round trip. A candidate-id-carrying path is the follow-on if it feels slow.
+
+      **Verified against the code, and the description is accurate — nothing
+      short-circuits it.** `SkillRouter::dispatch_to_skill` (`skills/mod.rs:564-589`)
+      re-enters with `Claim::empty()`, so `BbcSkill::dispatch`'s `stored_resolved` arm is
+      never taken and the only remaining path is the scoped `ollama::chat`. It does not
+      consult `claim()` either, so even a label the live-station regex WOULD claim still
+      pays for the LLM call. Then `dispatch_audio` → `execute_resolve_and_play` →
+      `on_demand::execute` makes a fresh `/resolve/candidates` call for the label.
+      Measured, not argued: the scenario-1 test counts exactly **one** further scoped-LLM
+      call and asserts the resolver query was the candidate's LABEL (`"Less Ordinary"`,
+      case-sensitively — so a re-entry by raw utterance or by id would fail it).
+      Cost: one scoped-LLM call (~0.3–0.7 s at the intent config's `think: false`) plus
+      one resolver round trip on the fast catalog-short-circuit path (~1 s), paid AFTER
+      the user has already spoken their answer. The follow-on remains a
+      candidate-id-carrying `RunAnswer`; left undone deliberately, as the proposal's
+      "Out of scope" already records.
+
+      **Group 4's `phonetic: false`-on-re-entry claim: verified, and it holds.** It is
+      load-bearing, not cosmetic — `select` refuses to deterministic-clear a
+      `phonetic: true` candidate (4.6) and `may_open_window` refuses a second window on
+      an `is_follow_up` turn (4.4), so a re-search that still read `phonetic: true` would
+      make confirming a sound-alike **refuse**, not loop. It cannot: the phonetic pass is
+      gated behind a token miss on both legs, and an exact catalogue title is a token hit
+      at 1.0 — `tier1Search` returns at `best.score >= HIGH_CONFIDENCE`
+      (`mergedSearch.ts:192`) before the phonetic loop, and `programmesIndexSearch`
+      early-outs at the same gate (`:337`). Pinned on both sides:
+      - producer — `resolver/tests/unit/mergedSearch.test.ts` → "an answered candidate
+        re-searched by its exact title", on the directory leg (which short-circuits) AND
+        the programmes-index leg (which does NOT — the route 4.4 leans on);
+      - consumer — `confirming_the_phonetic_candidate_plays_it_rather_than_asking_again`,
+        plus its counterfactual
+        `confirming_a_sound_alike_refuses_if_the_re_search_still_reads_phonetic`, which
+        makes the dependency executable: the two tests differ only in that flag, and the
+        second demonstrates the refusal that would follow if the claim ever stopped
+        being true
+- [x] 5.3 `make test-all` (local + Fusion VM) green — **on the second attempt; the first
+      run failed and the failure is recorded rather than waved through.** Run 1 exited 2 at
+      the Desert Island Discs play step: orchestrator 502 because the resolver's
+      `/play/chosen` returned 422 after `resolver.tier1 outcome=miss` (709 ms). Run 2
+      (`make test-vm`, identical deployed images, no code change between) passed every leg
+      including that one. Attribution checked rather than assumed: `test-all` does NOT
+      deploy — it exercises whatever is already on the VM — and the VM's orchestrator image
+      was `8a11a22`, ~23 hours old, predating every commit in this change; an earlier
+      `test-all` the same day passed against it. A DID episode had also played successfully
+      minutes earlier in the *failing* run. So the miss is not attributable to this change.
+      Filed as [[12-tier1-rss-play-miss]] — the leading hypothesis is that a 6.6 MB feed
+      fetched through gluetun intermittently exceeds a fetch timeout and surfaces as
+      `outcome: miss`, which is a real fragility on the play path, not test noise
 - [ ] 5.4 Human check on the VM: force an Ollama outage, speak a query that reaches the
       merged path, confirm the box asks rather than plays, and that answering plays the
       named programme

@@ -20,6 +20,8 @@ use radiobox_orchestrator::conversation::{Candidate, Clarification, Clarificatio
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tonic::{transport::Server, Request as TonicRequest, Response as TonicResponse, Status};
@@ -389,4 +391,686 @@ async fn a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing() {
             "an unanswered PickFrom played or echoed an offered candidate ({offered}): {body}"
         );
     }
+}
+
+// ── Task 5.1 — answer re-entry, end to end ────────────────────────────────────
+//
+// The three scenarios task 5.1 asks for that were not already covered by 4.5c's
+// expiry test (D2 — silence plays nothing, which
+// `a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing` above
+// already asserts on a real `PickFrom`):
+//
+//   1. `answer:<id>` PLAYS THAT CANDIDATE. The load-bearing word is *that*.
+//      Group 4 offers the box's own pick FIRST, so a test that answers with the
+//      first option cannot tell "played the answer" from "played the pick it was
+//      going to play anyway" — the two are the same PID. Every test below
+//      answers with the SECOND option, and asserts the PID the resolver was told
+//      to play.
+//   2. An out-of-set id is DISCARDED: the window stays open, the round is not
+//      consumed, and nothing plays.
+//   4. A new wake mid-window SUPERSEDES: the window is gone, nothing from it
+//      plays, and the new turn runs normally.
+//
+// These drive the REAL executor over the real router: ASR → follow-up decider →
+// `RunAnswer` → `dispatch_to_skill("bbc")` → BBC scoped extraction → the ranked
+// on-demand path → the resolver's `/play/chosen`. Nothing about the re-entry is
+// stubbed except the two remote services (Ollama, the resolver) and ASR.
+
+/// The two catalogue entries the stubs know about. `p02nrss1` is the sound-alike
+/// the box was about to play; `b006qk11` is the one the user actually asks for.
+const STUB_CATALOG: &[(&str, &str)] = &[("p02nrss1", "More or Less"), ("b006qk11", "Less Ordinary")];
+
+/// What the resolver stub observed, so a test can assert on WHICH candidate was
+/// played rather than merely that the turn returned 200. A status code cannot
+/// make this distinction: the turn is 200 either way, and both candidates are
+/// playable — only the PID on the wire separates "played the answer" from
+/// "played the pick".
+#[derive(Clone, Default)]
+struct ResolverProbe {
+    /// Bodies POSTed to `/play/chosen` (the ranked on-demand play). Each is the
+    /// serialised candidate, so `["programme_id"]` is the PID actually played.
+    play_chosen: Arc<Mutex<Vec<Value>>>,
+    /// `name`s POSTed to `/resolve/candidates` — the queries the re-entry made.
+    queries: Arc<Mutex<Vec<String>>>,
+    /// Calls to the legacy `/play` (live radio, the unranked path).
+    legacy_plays: Arc<AtomicUsize>,
+}
+
+impl ResolverProbe {
+    fn played_pids(&self) -> Vec<String> {
+        self.play_chosen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|b| b["programme_id"].as_str().unwrap_or("<none>").to_string())
+            .collect()
+    }
+
+    fn queries(&self) -> Vec<String> {
+        self.queries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+/// A resolver stub for the answer re-entry.
+///
+/// It models the one resolver property the re-entry leans on, verified against
+/// `resolver/src/mergedSearch.ts`: a search by a candidate's EXACT catalogue
+/// title is a token match, so it comes back at score 1.0 with `phonetic: false`
+/// — `tier1Search` short-circuits at `best.score >= HIGH_CONFIDENCE` before the
+/// phonetic pass runs at all, and `programmesIndexSearch` early-outs at the same
+/// gate. That is what lets the re-entry deterministic-clear (task 5.2's note).
+async fn spawn_answer_resolver_stub() -> (TestServer, ResolverProbe) {
+    spawn_answer_resolver_stub_marking(false).await
+}
+
+/// The same stub with the re-search's `phonetic` flag under the test's control.
+///
+/// `phonetic: true` is the COUNTERFACTUAL — the world in which group 4's claim
+/// were false. It exists so the dependency is executable rather than asserted in
+/// prose: see `confirming_a_sound_alike_refuses_if_the_re_search_still_reads_phonetic`.
+async fn spawn_answer_resolver_stub_marking(phonetic: bool) -> (TestServer, ResolverProbe) {
+    let probe = ResolverProbe::default();
+
+    let candidates_probe = probe.clone();
+    let play_probe = probe.clone();
+    let legacy_probe = probe.clone();
+
+    let router = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(json!({
+                    "vpn": { "connected": true, "detected_country": "GB", "last_check": "2026-07-28T12:00:00Z" },
+                    "browser": { "running": true }
+                }))
+            }),
+        )
+        .route(
+            "/resolve/candidates",
+            post(move |Json(body): Json<Value>| {
+                let probe = candidates_probe.clone();
+                async move {
+                    let name = body["name"].as_str().unwrap_or_default().to_string();
+                    probe
+                        .queries
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(name.clone());
+                    let key = name.trim().to_lowercase();
+                    let candidates: Vec<Value> = STUB_CATALOG
+                        .iter()
+                        .filter(|(_, title)| title.to_lowercase() == key)
+                        .map(|(pid, title)| {
+                            json!({
+                                "programme_id": pid,
+                                "title": title,
+                                "href": format!("/sounds/series/{pid}"),
+                                "source": "tier1",
+                                "score": 1.0,
+                                // An exact-title hit is a TOKEN hit — pinned on
+                                // the producing side by `mergedSearch.test.ts` →
+                                // "an answered candidate re-searched by its exact
+                                // title".
+                                "phonetic": phonetic,
+                            })
+                        })
+                        .collect();
+                    Json(json!({ "query": name, "candidates": candidates }))
+                }
+            }),
+        )
+        .route(
+            "/play/chosen",
+            post(move |Json(body): Json<Value>| {
+                let probe = play_probe.clone();
+                async move {
+                    let title = body["title"].clone();
+                    probe
+                        .play_chosen
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(body);
+                    Json(json!({
+                        "state": "playing",
+                        "title": title,
+                        "source": "tier1",
+                        "started_at": "2026-07-28T12:00:00Z"
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/play",
+            post(move || {
+                let probe = legacy_probe.clone();
+                async move {
+                    probe.legacy_plays.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({ "state": "playing", "title": "BBC Radio 4", "source": "tier1" }))
+                }
+            }),
+        )
+        .route(
+            "/pause",
+            post(|| async { Json(json!({ "state": "paused", "title": "nothing" })) }),
+        )
+        .route(
+            "/output/zone",
+            get(|| async { Json(json!({ "active": true, "zone": "kitchen" })) }),
+        )
+        .route("/state", get(|| async { Json(json!({ "state": "playing" })) }));
+
+    (spawn_server(router).await, probe)
+}
+
+/// The marker that identifies the follow-up DECIDER's system prompt: only the
+/// closed-clarification branch of `build_decider_prompt` emits the literal
+/// `answer:<id>` menu line. Everything else hitting `/api/chat` in these tests is
+/// the BBC scoped extraction call.
+const DECIDER_PROMPT_MARKER: &str = "answer:<id>";
+
+/// One Ollama stub serving BOTH `/api/chat` consumers a re-entry turn makes, told
+/// apart by the request body:
+///
+/// - the follow-up decider (`pick_skill`) → `decider_verdict` as message content;
+/// - the BBC scoped extraction (`chat` with tools) → a `play_audio` tool call.
+///
+/// The extraction deliberately ECHOES the utterance it was given rather than
+/// returning a fixed name. That is what a real scoped extraction does for a bare
+/// programme title, and it is load-bearing for the test: with a fixed name the
+/// whole chain is insensitive to WHICH candidate `RunAnswer` re-entered with, so
+/// scenario 1's central assertion would hold even against an implementation that
+/// always re-entered with `candidates[0]`. (Found by mutation, not by inspection —
+/// the first version of this stub was exactly that vacuous.)
+///
+/// The counter of scoped-extraction calls is not incidental either: it is the
+/// direct evidence for task 5.2's cost note — answering costs a SECOND scoped-LLM
+/// call, because `dispatch_to_skill` re-enters with `Claim::empty()` and the BBC
+/// skill's only no-claim path is the scoped `ollama::chat`.
+async fn spawn_answer_ollama_stub(
+    decider_verdict: &'static str,
+) -> (TestServer, Arc<AtomicUsize>) {
+    let scoped_calls = Arc::new(AtomicUsize::new(0));
+    let for_route = scoped_calls.clone();
+
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(payload): Json<Value>| {
+                let scoped_calls = for_route.clone();
+                async move {
+                    let is_decider = payload.to_string().contains(DECIDER_PROMPT_MARKER);
+                    if is_decider {
+                        return Json(json!({
+                            "message": { "role": "assistant", "content": decider_verdict },
+                            "done": true,
+                            "done_reason": "stop"
+                        }));
+                    }
+                    scoped_calls.fetch_add(1, Ordering::SeqCst);
+                    // Echo the utterance the skill was re-entered with.
+                    let utterance = payload["messages"]
+                        .as_array()
+                        .and_then(|msgs| msgs.iter().rev().find(|m| m["role"] == "user"))
+                        .and_then(|m| m["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "play_audio",
+                                    "arguments": {
+                                        "name": utterance,
+                                        "heard_text": utterance
+                                    }
+                                }
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+
+    (spawn_server(router).await, scoped_calls)
+}
+
+/// Save/restore for the process-global env vars these tests set. Paired with
+/// `env_guard()`, which serialises them.
+#[derive(Default)]
+struct EnvVars {
+    prev: Vec<(String, Option<String>)>,
+}
+
+impl EnvVars {
+    fn set(&mut self, key: &str, value: &str) {
+        self.prev.push((key.to_string(), std::env::var(key).ok()));
+        std::env::set_var(key, value);
+    }
+}
+
+impl Drop for EnvVars {
+    fn drop(&mut self) {
+        for (key, value) in self.prev.drain(..).rev() {
+            match value {
+                Some(v) => std::env::set_var(&key, v),
+                None => std::env::remove_var(&key),
+            }
+        }
+    }
+}
+
+/// Config for a turn that must really talk to the resolver: `dry_run` off (it
+/// short-circuits every resolver call, including `/play/chosen`, so the play
+/// assertions would be vacuous under it) and a live ASR stub.
+fn answering_config(resolver_url: String, asr_url: String) -> radiobox_orchestrator::config::Config {
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver_url;
+    cfg.asr_url = asr_url;
+    cfg
+}
+
+/// **Task 5.1, scenario 1 — `answer:<id>` plays THAT candidate.**
+///
+/// The answer names `b006qk11` ("Less Ordinary"), which is the SECOND option in
+/// the window. The first is `p02nrss1` ("More or Less") — the pick the box was
+/// about to play, which group 4 offers at the head of the spoken list. So the
+/// two are distinguishable, and the assertion is on the PID the resolver was told
+/// to play: exactly one `/play/chosen`, carrying the ANSWER's PID.
+///
+/// Also pins task 5.2's cost note as measured fact rather than as a claim: the
+/// re-entry made a second scoped-LLM call and a second `/resolve/candidates`
+/// round trip, and the query it re-searched by is the candidate's LABEL.
+#[tokio::test]
+async fn answering_a_pick_from_plays_the_named_candidate_not_the_one_the_box_favoured() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:b006qk11").await;
+    let asr_url = spawn_asr_stub("less ordinary").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-answer-second",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+
+    // THE assertion. Not "a turn succeeded" — WHICH programme was played.
+    assert_eq!(
+        probe.played_pids(),
+        vec!["b006qk11".to_string()],
+        "the answer must play the candidate the USER named, exactly once — not the \
+         pick the box offered first (p02nrss1): {body}"
+    );
+    assert_eq!(
+        body["result"]["chosen_programme_id"].as_str(),
+        Some("b006qk11"),
+        "the response envelope must name the answered candidate: {body}"
+    );
+
+    // The window resolved: an answered reply closes it (unlike a discard).
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "an answered PickFrom must close its window"
+    );
+
+    // Task 5.2, measured rather than asserted: re-entry costs one more scoped-LLM
+    // call and one more resolver round trip, and it re-searches by the LABEL.
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        1,
+        "re-entry is expected to make exactly one further scoped-LLM call"
+    );
+    assert_eq!(
+        probe.queries(),
+        vec!["Less Ordinary".to_string()],
+        "re-entry re-searches by the candidate's LABEL, not by its id"
+    );
+}
+
+/// **Task 5.1, scenario 2 — an out-of-set id is discarded.**
+///
+/// The decider is made to name a candidate that was never offered (the
+/// hallucination `classify`'s membership check exists to catch). The window must
+/// stay OPEN — a discard does not consume the round — and nothing may play. The
+/// skill is never re-entered at all, which the scoped-call counter pins: an
+/// out-of-set id must not reach `dispatch_to_skill`.
+#[tokio::test]
+async fn an_out_of_set_answer_id_is_discarded_and_plays_nothing() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    // `b006qykl` (In Our Time) is a real BBC PID and a plausible-looking answer —
+    // it is simply not one of the two this window offered.
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:b006qykl").await;
+    let asr_url = spawn_asr_stub("in our time").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-answer-out-of-set",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "an id that was never offered must be discarded, not played: {body}"
+    );
+    assert_eq!(
+        body["result"]["expecting_followup"],
+        json!(true),
+        "a discard keeps listening for the remaining window: {body}"
+    );
+    assert!(
+        state.conversation.is_awaiting_follow_up().await,
+        "a discarded answer must NOT close the window or consume the round"
+    );
+    assert!(
+        probe.played_pids().is_empty(),
+        "a hallucinated id played something: {:?}",
+        probe.played_pids()
+    );
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        0,
+        "an out-of-set id must never reach the skill — the membership check is \
+         upstream of `dispatch_to_skill`"
+    );
+}
+
+/// **Task 5.1, scenario 4 — a new wake mid-window supersedes and cancels cleanly.**
+///
+/// "Cleanly" is three separate facts, and each is asserted:
+///
+/// 1. the window is GONE the moment the wake lands (`begin_turn` clears
+///    `pending`/`deadline`/`phase` in one lock);
+/// 2. nothing from the abandoned window ever plays — asserted on the resolver's
+///    `/play/chosen`, which is never called at all;
+/// 3. the new turn proceeds NORMALLY rather than being poisoned by the stale
+///    window: "play radio 4" routes through the BBC regex fast path and plays.
+///
+/// Plus the race the supersede has to survive in the field: the satellite was
+/// already armed for the old window, so a `source=follow_up` capture can arrive
+/// AFTER the wake. It must be handled as an ordinary utterance — no follow-up
+/// resolution against a window that no longer exists.
+#[tokio::test]
+async fn a_new_wake_mid_window_supersedes_the_pick_from_and_plays_nothing_from_it() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    // An Ollama that would answer the OLD window if it were ever consulted — so a
+    // leaked resolution would show up as a `/play/chosen`, not as silence.
+    let (ollama, _scoped) = spawn_answer_ollama_stub("answer:b006qk11").await;
+    let asr_url = spawn_asr_stub("play radio 4").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+    assert!(state.conversation.is_awaiting_follow_up().await);
+
+    // The new wake.
+    let start = router(state.clone())
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/listening/start")
+                .body(axum::body::Body::empty())
+                .expect("listening/start request"),
+        )
+        .await
+        .expect("listening/start response");
+    assert_eq!(start.status(), StatusCode::OK);
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "a fresh wake must abandon the outstanding PickFrom window"
+    );
+    assert!(
+        state.conversation.pending().await.is_none(),
+        "the superseded clarification must be cleared, not merely un-phased"
+    );
+
+    // The new turn runs normally.
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-supersede-wake",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_eq!(
+        probe.legacy_plays.load(Ordering::SeqCst),
+        1,
+        "the superseding turn must play its own content: {body}"
+    );
+
+    // A capture the satellite had already armed for the OLD window arrives late.
+    let late = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-supersede-late",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("late listen response");
+    let late_body = result_json(late).await;
+    assert!(
+        late_body["result"]["follow_up"].is_null(),
+        "a late follow-up capture resolved against a superseded window: {late_body}"
+    );
+
+    // Nothing the abandoned window offered was ever played, on either request.
+    assert!(
+        probe.played_pids().is_empty(),
+        "a superseded PickFrom played one of its candidates: {:?}",
+        probe.played_pids()
+    );
+    let rendered = format!("{body}{late_body}");
+    for offered in ["p02nrss1", "b006qk11", "More or Less", "Less Ordinary"] {
+        assert!(
+            !rendered.contains(offered),
+            "a superseded PickFrom echoed an offered candidate ({offered}): {rendered}"
+        );
+    }
+}
+
+/// **Confirming a sound-alike plays it.** The `phonetic` trigger is the whole
+/// reason the window exists (design D6), so the case where the user says "yes,
+/// that one" to the sound-alike is the load-bearing one, and it is the case with
+/// the most machinery stacked against it:
+///
+/// - `ranking::select` refuses to deterministic-clear a `phonetic: true`
+///   candidate at all (task 4.6);
+/// - `skills::bbc::may_open_window` refuses a SECOND window on an `is_follow_up`
+///   turn (task 4.4).
+///
+/// Together those mean a re-search that still read `phonetic: true` would REFUSE
+/// the confirmation rather than honour it. It does not, because the re-search is
+/// by exact title and an exact title is a token hit — pinned at the producer in
+/// `resolver/tests/unit/mergedSearch.test.ts`. This asserts the consequence at the
+/// consumer: the sound-alike plays, exactly once, on the confirming turn.
+#[tokio::test]
+async fn confirming_the_phonetic_candidate_plays_it_rather_than_asking_again() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, _scoped) = spawn_answer_ollama_stub("answer:p02nrss1").await;
+    let asr_url = spawn_asr_stub("more or less").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-confirm-phonetic",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(
+        probe.played_pids(),
+        vec!["p02nrss1".to_string()],
+        "confirming the sound-alike must PLAY it: {body}"
+    );
+    assert!(
+        body["result"]["clarify"].is_null(),
+        "the confirming turn asked a second question instead of playing: {body}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "a confirmed answer must not leave (or re-open) a window"
+    );
+}
+
+/// The counterfactual for the test above, and the reason it is not decoration:
+/// if the re-search DID come back `phonetic: true`, confirming a sound-alike
+/// would not loop — it would flatly refuse, and the user who just said "yes"
+/// would hear "I couldn't find that".
+///
+/// This asserts that failure explicitly, so the dependency on the resolver's
+/// behaviour is executable rather than a sentence in a report. If a future
+/// resolver change ever started marking exact-title hits phonetic, THIS test
+/// keeps passing and its sibling above fails — which is the right way round: the
+/// sibling is the promise, this one is the mechanism.
+#[tokio::test]
+async fn confirming_a_sound_alike_refuses_if_the_re_search_still_reads_phonetic() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub_marking(true).await;
+    let (ollama, _scoped) = spawn_answer_ollama_stub("answer:p02nrss1").await;
+    let asr_url = spawn_asr_stub("more or less").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-confirm-phonetic-counterfactual",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+
+    assert!(
+        probe.played_pids().is_empty(),
+        "a still-phonetic re-search must not play: {:?}",
+        probe.played_pids()
+    );
+    assert_eq!(
+        body["error"]["kind"].as_str(),
+        Some("unknown_entity"),
+        "a still-phonetic re-search refuses (it cannot ask again on a follow-up \
+         turn) — that is exactly why the resolver's exact-title behaviour is \
+         load-bearing: {body}"
+    );
 }

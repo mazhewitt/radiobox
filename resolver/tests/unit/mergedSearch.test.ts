@@ -1187,3 +1187,79 @@ describe('mergedAudioSearch — a phonetic candidate\'s emitted score is capped'
     expect(ids.indexOf('b000cccc')).toBeLessThan(ids.indexOf('b000bbbb'))
   })
 })
+
+// ── Group 5 (resolution-verdict-and-confirm, task 5.2) — the re-entry re-search ─
+//
+// When the user answers a `PickFrom`, the orchestrator's `RunAnswer` re-enters the
+// BBC skill with the chosen candidate's LABEL as the utterance, so the resolver is
+// asked again — this time for the candidate's EXACT catalogue title.
+//
+// Group 4's report claimed that second search comes back `phonetic: false`, and
+// that claim is load-bearing rather than cosmetic. `ranking.rs`'s `select` refuses
+// to deterministic-clear a `phonetic: true` candidate (task 4.6), and
+// `skills::bbc::may_open_window` refuses to open a SECOND window on a turn that
+// arrived through one. So if the re-search still read `phonetic: true`, confirming
+// a sound-alike would route to `Ambiguous` on a `is_follow_up` turn and REFUSE —
+// the user would say "yes, that one" and be told the box could not find it.
+//
+// It holds, and these pin why: the phonetic pass is gated behind a token miss on
+// BOTH legs, and an exact title is a token hit at 1.0. `tier1Search` returns at
+// `best.score >= HIGH_CONFIDENCE` before the phonetic loop; `programmesIndexSearch`
+// early-outs at the same gate. There is no route by which the re-search re-marks
+// the candidate.
+describe('mergedAudioSearch — an answered candidate re-searched by its exact title', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    setCatalogCache(new Map())
+    setProgrammesIndex(new Map())
+  })
+
+  const byId = (cands: readonly { programme_id: string }[], pid: string) =>
+    cands.find(c => c.programme_id === pid)!
+
+  it('directory leg: the sound-alike that was offered comes back as a token match', async () => {
+    setCatalogCache(new Map([
+      ['p02nrss1', makeEntry('p02nrss1', 'More or Less')],
+      ['b006qk11', makeEntry('b006qk11', 'Less Ordinary')],
+    ]))
+
+    // Turn 1 — the mishearing that opens the window. p02nrss1 is offered BECAUSE
+    // it was matched by sound.
+    const asked = await mergedAudioSearch(mockPage, 'moral less')
+    expect(byId(asked.candidates, 'p02nrss1').phonetic).toBe(true)
+
+    // Turn 2 — the answer. `RunAnswer` re-enters with the LABEL, so the query is
+    // the candidate's own title.
+    const answered = await mergedAudioSearch(mockPage, 'More or Less')
+
+    expect(answered.candidates).toHaveLength(1)
+    expect(answered.candidates[0].programme_id).toBe('p02nrss1')
+    expect(answered.candidates[0].phonetic).toBe(false)
+    // Above HIGH_CONFIDENCE and uncapped — so the orchestrator can deterministic-
+    // clear it and play without asking a second time.
+    expect(answered.candidates[0].score).toBe(1)
+    expect(answered.rankPathPre).toBe('catalog_short_circuit')
+  })
+
+  it('index leg: same, on the route that does NOT short-circuit', async () => {
+    // The programmes index never joins `tier1[]`, so an answered index title takes
+    // the merged path rather than the catalog short-circuit — a genuinely
+    // different route out of `mergedAudioSearch`, and the one `tasks.md` 4.4 leans
+    // on when it says "an answered programmes-index title never short-circuits".
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('p02nrss1', 'More or Less'),
+      makeIndexEntry('b006qk11', 'Less Ordinary'),
+    ))
+
+    const asked = await mergedAudioSearch(mockPage, 'moral less')
+    expect(byId(asked.candidates, 'p02nrss1').phonetic).toBe(true)
+
+    const answered = await mergedAudioSearch(mockPage, 'More or Less')
+
+    const chosen = byId(answered.candidates, 'p02nrss1')
+    expect(chosen.phonetic).toBe(false)
+    expect(chosen.score).toBe(1)
+    expect(answered.rankPathPre).toBe('merged')
+  })
+})
