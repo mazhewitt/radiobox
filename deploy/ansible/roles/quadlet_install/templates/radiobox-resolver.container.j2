@@ -33,6 +33,12 @@ Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
 # without this mount a restart while bbc.co.uk is unreachable starts from an
 # empty catalog instead of the last good directory fetch.
 Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z
+# Programmes-index snapshot survives the per-start `podman rm -f` too. Unlike
+# the catalog (one HTTP request to re-fetch), this is a ~523-request crawl of
+# bbc.co.uk/programmes: without this mount every deploy triggers a full cold
+# crawl, hammering the BBC from an IP already shared with the
+# podcast-directory fetch and the Tier 3 browser search.
+Volume=/var/lib/radiobox/programmes-index-snapshot.json:/app/programmes-index-snapshot.json:Z
 {% if pipewire_enabled | default(false) | bool %}
 # §2.5: shared PipeWire/Pulse socket from the engine. mpv (--ao=pipewire) and the
 # zone controller (pw-dump/pw-metadata) reach the graph here. PIPEWIRE_RUNTIME_DIR

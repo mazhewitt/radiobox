@@ -5385,8 +5385,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/env_rendering/tasks/main.yml": {
-    "mtime": 1785089411.6222649,
-    "ast_hash": "33a4d6953bc3282cbc638120aa629c03",
+    "mtime": 1785234485.3526862,
+    "ast_hash": "767b480ebe95e4ef35f53d336151d2c9",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/handlers/main.yml": {
@@ -6635,8 +6635,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/tasks.md": {
-    "mtime": 1785232349.1557395,
-    "ast_hash": "df53c0d446dd6a666bff0f7b53a79f71",
+    "mtime": 1785234314.636073,
+    "ast_hash": "9e4032760b3323865a4a67eaea434db8",
     "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/azPlayerLetterC.json": {
@@ -6652,6 +6652,11 @@
   "resolver/tests/unit/programmesCrawler.test.ts": {
     "mtime": 1785232285.740246,
     "ast_hash": "838a8332a6ad28e62070e41a8a1408f0",
+    "semantic_hash": ""
+  },
+  "openspec/changes/sounds-programmes-index/specs/resolver-packaging/spec.md": {
+    "mtime": 1785234325.7418473,
+    "ast_hash": "4ac609caacf503bf51c5262da9d018e8",
     "semantic_hash": ""
   }
 }

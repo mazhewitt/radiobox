@@ -95,7 +95,7 @@
 - [x] 3.4 Snapshot is a single-FILE bind mount, so the in-place-overwrite rule in
   `writeSnapshot` applies — no write-temp-then-rename.
 
-## 4. Merged-path wiring (NOT this iteration)
+## 4. Merged-path wiring (4.1-4.3 NOT this iteration; 4.4 deployment plumbing done)
 
 - [ ] 4.1 Second lookup leg in `mergedSearch.ts`, consulted after the directory
   catalog, producing `/sounds/brand/<pid>` candidates carrying `source: "tier3"`
@@ -114,7 +114,7 @@
   depends on the CALLER's iteration order: build the collision groups from an
   ordered structure, not from an unordered one over pages arriving in crawl
   order, or which entry wins a tie will flap between deploys. Test it.
-- [ ] 4.4 Deployment plumbing for the snapshot, parallel to
+- [x] 4.4 Deployment plumbing for the snapshot, parallel to
   `catalog-snapshot.json`: add `RADIOBOX_PROGRAMMES_SNAPSHOT_PATH` to
   `deploy/ansible/roles/env_rendering/templates/resolver.env.j2` and the
   single-FILE bind mount to

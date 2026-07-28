@@ -25,6 +25,12 @@ __RESOLVER_AUDIO_GROUP_DIRECTIVE__
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
 # Catalog snapshot survives the per-start `podman rm -f` (design D3 follow-up).
 Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z
+# Programmes-index snapshot survives the per-start `podman rm -f` too. Unlike
+# the catalog (one HTTP request to re-fetch), this is a ~523-request crawl of
+# bbc.co.uk/programmes: without this mount every deploy triggers a full cold
+# crawl, hammering the BBC from an IP already shared with the
+# podcast-directory fetch and the Tier 3 browser search.
+Volume=/var/lib/radiobox/programmes-index-snapshot.json:/app/programmes-index-snapshot.json:Z
 Pull=never
 # --ipc=host lets resolver mpv share ALSA dmix shared memory with piper TTS
 # and the wakeword earcon so all three can write to the Chat 50 concurrently.

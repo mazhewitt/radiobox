@@ -660,3 +660,36 @@ Deferred to group 4, now recorded as task 4.4 and marked a hard prerequisite of
 parallel to `catalog-snapshot.json`. Without them the container writes the
 snapshot into its ephemeral overlay, it vanishes on restart, and every deploy
 triggers a cold 523-request crawl.
+
+### 2026-07-28 — step 3, task 4.4: deployment plumbing for the snapshot
+
+The hard prerequisite recorded last iteration, done ahead of the merged-path
+wiring so the wiring cannot be deployed into the trap. Four sites, mirroring
+`catalog-snapshot.json` exactly: `RADIOBOX_PROGRAMMES_SNAPSHOT_PATH` in
+`resolver.env.j2`, the seed + permissions pair in `env_rendering/tasks/main.yml`,
+and the single-FILE bind mount in **both** `radiobox-resolver.container.j2` and
+`deploy/satellite/quadlets/radiobox-resolver.container` — both, or the two
+deployment paths diverge.
+
+Checking `openspec/specs/` first turned up something the task hadn't
+anticipated: `resolver-packaging` already carries an explicit requirement for
+the *catalog* snapshot mount, so shipping a second mount with no matching
+requirement would have left the capability under-described. Added as an ADDED
+delta in the change, mirroring its structure and both scenarios.
+
+**Verified by a real dev-VM deploy, not by reading the templates**, because this
+change's failure mode is silent: without the seed, podman creates a *directory*
+at the mount source and the in-container write fails at runtime. After
+`make deploy-vm` (exit 0, 7/7 services healthy), on the VM
+`/var/lib/radiobox/programmes-index-snapshot.json` exists 0-byte root:root 0640,
+the env var renders to `/app/programmes-index-snapshot.json`, the `Volume=` line
+is in the installed quadlet, and inside the container `stat` reports **"regular
+empty file"** and it is writable. The empty seed is deliberate: it fails JSON
+parse, so `warm()` reports `source: empty` rather than a fake 0-entry snapshot.
+
+Two things the implementer had inferred rather than checked, now checked:
+`resolver/Containerfile` really is `WORKDIR /app`, and the env var / host path /
+container path are spelled identically at all six sites including
+`programmesCrawler.ts`. `ansible-playbook --syntax-check` exit 0.
+
+Still open in group 4: 4.1–4.3, the merged-path lookup leg itself.

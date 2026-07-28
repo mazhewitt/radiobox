@@ -323,6 +323,30 @@
     group: root
     mode: "0640"
 
+# Programmes-index snapshot bind-mount seed. Same podman-creates-a-directory
+# hazard as the catalog snapshot above, but the stakes are higher: the catalog
+# is one HTTP request to re-fetch, while the programmes index is a ~523-request
+# crawl of bbc.co.uk/programmes. Losing it on every restart means every deploy
+# re-hammers the BBC from an IP already shared with the podcast-directory
+# fetch and the Tier 3 browser search. Seeded empty (not '{"entries":[]}') so
+# a never-written snapshot fails JSON parse and ProgrammesIndexRefresher.warm()
+# correctly reports `source: empty` instead of a fake 0-entry index.
+- name: Initialize resolver programmes index snapshot file if absent
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/programmes-index-snapshot.json"
+    content: ''
+    owner: root
+    group: root
+    mode: "0640"
+    force: false
+
+- name: Ensure resolver programmes index snapshot file has correct permissions
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/programmes-index-snapshot.json"
+    owner: root
+    group: root
+    mode: "0640"
+
 # Spotify state directory + token file. The orchestrator container
 # bind-mounts the DIRECTORY (not the single file) so SpotifyClient's
 # atomic-rename-write of rotated refresh_tokens works.
