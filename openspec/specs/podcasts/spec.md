@@ -34,7 +34,7 @@ The orchestrator SHALL resolve any on-demand audio name (curated podcast or othe
 
 ### Requirement: Catalog source is the BBC podcast directory
 
-The Tier 1 catalog SHALL be sourced from the BBC podcast directory at `https://www.bbc.co.uk/podcasts.json`, fetched once at resolver startup and re-fetched when the held copy is older than 24 hours. Each catalog entry SHALL carry the programme ID (`shortTitle`), canonical title, RSS feed URL, network ID, and last-publish date taken directly from the directory; the resolver SHALL NOT fetch per-entry RSS feeds to build the catalog. The catalog SHALL live in memory inside the resolver process and SHALL be the only source consulted by the merged on-demand path's Tier 1 leg.
+The Tier 1 **RSS-backed** catalog SHALL be sourced from the BBC podcast directory at `https://www.bbc.co.uk/podcasts.json`, fetched once at resolver startup and re-fetched when the held copy is older than 24 hours. Each catalog entry SHALL carry the programme ID (`shortTitle`), canonical title, RSS feed URL, network ID, and last-publish date taken directly from the directory; the resolver SHALL NOT fetch per-entry RSS feeds to build the catalog. The catalog SHALL live in memory inside the resolver process and SHALL be the only source of **RSS-playable** Tier 1 candidates: membership of this catalog is the claim that a feed exists for the entry, so no other index may add entries to it. Titles the directory does not carry MAY still be matched by the separate `/programmes` A–Z index (see "A supplementary programmes index sourced from the /programmes A–Z player slice" in `content-resolution`), but a match there is NOT a Tier 1 candidate: it carries `source: "tier3"`, plays via brand→episode resolution rather than RSS, and is excluded from `tier1_count` and from the Tier 1 short-circuit.
 
 #### Scenario: Directory is loaded at startup before the listener binds
 
@@ -75,6 +75,12 @@ The Tier 1 catalog SHALL be sourced from the BBC podcast directory at `https://w
 - **THEN** the resolver SHALL exclude those entries from the catalog
 - **AND** SHALL log the count of skipped entries
 - **AND** SHALL load all well-formed entries normally
+
+#### Scenario: The A–Z index does not enter the directory catalog
+
+- **WHEN** the `/programmes` A–Z index is built and refreshed
+- **THEN** no entry from it is added to the podcast directory catalog
+- **AND** the directory catalog's entry count is unchanged by it
 
 ### Requirement: Podcast name resolution
 

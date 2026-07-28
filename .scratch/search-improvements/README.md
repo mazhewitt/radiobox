@@ -94,8 +94,18 @@ elimination default is **not** shipped — see stage 4a. Both vocabulary phrases
 are verified playing against a VM running this code, and `make test-all` is
 green including all three follow-up-clarify classes.
 
-**Stage 4a — the gate nobody expected.** [[07-sounds-exclusives-catalog]] moved
-onto the critical path: `podcasts.json` doesn't contain Today, PM, The World at
+**Stage 4a — the gate nobody expected. ✅ SHIPPED TO PROD 2026-07-28.**
+[[07-sounds-exclusives-catalog]] is **done**: promoted to
+`openspec/changes/sounds-programmes-index/` (archived
+`2026-07-28-sounds-programmes-index`) and landed across four loop iterations —
+the pure builder, the crawler + refresher, the snapshot deploy plumbing, and the
+merged-path lookup leg. The index carries **5,264 entries** on the Pi against a
+1,004-entry `podcasts.json`. `make test-all` green, deployed with `make
+update-pi` (198 ok / 0 failed, 11/11 containers healthy), and the human check
+passed: an index-only title (`The Autism Curve`) played end to end from voice.
+**D6's flip is still a separate decision** — see D13, and note the new
+[[11-bbc-intent-live-radio-misfire]] found during that check. The original
+framing, kept because the reasoning still explains why this got promoted: `podcasts.json` doesn't contain Today, PM, The World at
 One, The World This Weekend or The News Quiz, so "no BBC match" is not yet
 evidence of "not on the BBC" — 8 of 11 utterances from the prod evidence table
 below would go to Spotify, four of them wrongly. Data source found and measured:
@@ -137,10 +147,13 @@ everything above; can go any time. **Shares a root cause with stage 3** — see
 below.
 
 **Adjacent, off the critical path.** [[07-sounds-exclusives-catalog]]
-*(re-scoped 2026-07-27 — no longer adjacent: it **gates stage 1's Spotify
-elimination default**, because Today/PM/TWTW aren't in `podcasts.json`. Triaged
-the same day to `ready-for-agent`; see stage 4a)*,
+*(**done 2026-07-28**, shipped to prod and archived — see stage 4a)*,
 [[08-spotify-query-extraction-misfires]] *(needs-info)*,
+[[11-bbc-intent-live-radio-misfire]] *(needs-triage — "play the world at one"
+plays BBC World Service; scoped intent extraction picks `kind: live_radio`, so
+the merged path is never consulted. A **kind** error, which means 03/05's
+verdict layer structurally cannot catch it, and a general case: any programme
+title containing a station word is exposed)*,
 [[09-mergedsearch-test-flake]] *(done 2026-07-27 — the flake was real network
 I/O in the unit test, not worker contention; that file is now network-free by
 default, so stage 1–2 test additions inherit the guarantee)*,
@@ -162,12 +175,15 @@ rule — the sequencing below encodes couplings the individual issue files don't
    Remaining: 3.4 (activations recording), group 4's gates, and 2.1–2.3 which
    need rewriting or closing — their premise is wrong, both clue phrasings
    already claim today.
-3. **[[07-sounds-exclusives-catalog]]** — triaged 2026-07-27, decisions recorded
-   in the issue file. Sits here because it gates the half of 02 that didn't ship.
-   Read the "must NOT go into `catalogCache`" section before writing any code:
-   the obvious implementation breaks every Sounds-only turn with
-   `tier_exhausted`.
+3. ~~**[[07-sounds-exclusives-catalog]]**~~ — ✅ **done 2026-07-28**, shipped to
+   prod and archived as `2026-07-28-sounds-programmes-index`. Two deferrals it
+   deliberately recorded rather than dropped, both belonging to *other* issues:
+   index candidates are not RSS-probed (task 4.6), and **`catalogMatch()` still
+   reads `catalogCache` only** (task 4.7) — which is why the probe scored 0.667
+   and fell through on the very first real prod query. That one is 02's to
+   decide, because widening it changes what a probe hit *means*.
 4. **[[10-ranker-liveness-probe]]** — independent of 02; keeps D1 true over time.
+   **Next up.**
 5. **[[03-never-blind-play]] + [[05-resolution-verdict-and-confirm]]** — last,
    and as ONE change via OpenSpec promotion. Never split them: 03's two paths are
    05's only triggers, and shipping 03 alone opens a window where an Ollama
