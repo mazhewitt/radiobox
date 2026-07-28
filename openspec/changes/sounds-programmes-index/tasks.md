@@ -73,20 +73,26 @@
   (8 + 12) — the exact shape the group-3 crawler will use. Both captures and both
   synthetic pages are kept; `fixtures/README.md` records which pins what.
 
-## 3. Crawler and refresher (NOT this iteration)
+## 3. Crawler and refresher
 
-- [ ] 3.1 Letter crawl over 26 + `@`, `?page=N` until `offset + returned >= total`,
+- [x] 3.1 Letter crawl over 26 + `@`, `?page=N` until `offset + returned >= total`,
   politely spaced, with a per-request timeout. Note `parseAzPage` coerces a
   missing or non-numeric `total` to `0`, which that loop condition reads as
   "done after page 1" — a malformed page would silently truncate a letter rather
   than fail loudly. Distinguish `total: 0` on a NON-empty `tleo_titles` from a
   genuinely exhausted letter, and log the truncation.
-- [ ] 3.2 Reuse `CatalogRefresher`'s `network → snapshot → empty` ladder, 24 h
+- [x] 3.2 Reuse `CatalogRefresher`'s `network → snapshot → empty` ladder, 24 h
   max-age, hourly ticker, degraded fast-retry, and the "0 usable entries is a
   soft failure, don't clobber the snapshot" guard.
-- [ ] 3.3 The 523-request crawl MUST NOT sit on the startup path: warm from
+  **Deliberate deviation (see 5.4):** the degraded cadence is NOT
+  `CatalogRefresher`'s flat 60 s. That figure is right for a one-request fetch
+  racing the gluetun tunnel; here it would re-run a 523-request crawl
+  back-to-back for ever under a sustained failure. This refresher uses an
+  exponential backoff instead (5m → 10m → 20m → 40m → 1h ceiling, reset on
+  success). `refresher.ts` keeps its 60 s and is unchanged.
+- [x] 3.3 The 523-request crawl MUST NOT sit on the startup path: warm from
   snapshot, crawl in the background, log when the background crawl completes.
-- [ ] 3.4 Snapshot is a single-FILE bind mount, so the in-place-overwrite rule in
+- [x] 3.4 Snapshot is a single-FILE bind mount, so the in-place-overwrite rule in
   `writeSnapshot` applies — no write-temp-then-rename.
 
 ## 4. Merged-path wiring (NOT this iteration)
@@ -108,13 +114,31 @@
   depends on the CALLER's iteration order: build the collision groups from an
   ordered structure, not from an unordered one over pages arriving in crawl
   order, or which entry wins a tie will flap between deploys. Test it.
+- [ ] 4.4 Deployment plumbing for the snapshot, parallel to
+  `catalog-snapshot.json`: add `RADIOBOX_PROGRAMMES_SNAPSHOT_PATH` to
+  `deploy/ansible/roles/env_rendering/templates/resolver.env.j2` and the
+  single-FILE bind mount to
+  `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2`
+  (beside the existing mount at line ~35) and
+  `deploy/satellite/quadlets/radiobox-resolver.container` (line ~27). WITHOUT
+  this the container writes the snapshot into its ephemeral overlay, it vanishes
+  on restart, and every deploy triggers a full cold 523-request crawl —
+  precisely what `warm()`-from-snapshot exists to avoid. Deferring it is safe
+  only for as long as nothing instantiates `ProgrammesIndexRefresher`, so this
+  task is a hard prerequisite of 4.1, not an optional follow-up.
 
 ## 5. Close-out
 
 - [x] 5.1 `make test-local` green (exit 0); `npm run typecheck` clean;
-  `openspec validate --strict sounds-programmes-index` passes; resolver suite
-  521 passed / 21 skipped (was 489/21 — 32 new).
-- [x] 5.2 Group 1 + 2 landed; groups 3–5 continue in later iterations of
+  `openspec validate --strict sounds-programmes-index` passes. Resolver offline
+  suite (`npm run test:offline`, which is what `make test-local` runs):
+    - after groups 1 + 2: 521 passed
+    - after group 3: **546 passed / 0 skipped, 42 files** (+25 — the
+      `programmesCrawler.test.ts` suite)
+  The "21 skipped" recorded here previously came from a bare `vitest run` that
+  also picks up `tests/integration` (live-gated, skipped offline); the offline
+  suite this project gates on reports 0 skipped.
+- [x] 5.2 Groups 1 + 2 + 3 landed; groups 4–5 continue in later iterations of
   `.scratch/search-improvements/07-sounds-exclusives-catalog.md` step 3.
 - [x] 5.3 Critic pass addressed. One blocking finding: calling this "a second
   Tier 1 index" collides with the shipped vocabulary, where `source: "tier1"`
@@ -126,3 +150,23 @@
   the churn caveat is carried into the spec, same-PID last-write-wins is pinned
   by a test with deliberately divergent payloads, and the `series` href question
   is settled in 4.1 against a live check.
+- [x] 5.4 Critic pass on group 3 addressed. One blocking finding: the degraded
+  retry cadence was copied verbatim from `refresher.ts` (`DEGRADED_RETRY_MS =
+  60_000`), whose own comment justifies 60 s for a ONE-request fetch losing the
+  startup race with the gluetun tunnel. Applied to a ~523-request crawl it meant
+  that a sustained failure — schema drift or a block, both of which complete the
+  requests and simply yield nothing usable, taking the zero-entry soft-failure
+  branch that deliberately leaves `lastFetchAt` at 0 — would re-run the entire
+  crawl back-to-back indefinitely against the same shared egress IP the podcast
+  directory fetch and the Tier 3 browser search use, degrading unrelated
+  capabilities. Replaced with an exponential backoff scoped to this refresher
+  (5m → 10m → 20m → 40m → 1h ceiling, reset by a successful refresh);
+  `refresher.ts` is deliberately unchanged. Measured by mutation: reverting to a
+  flat 60 s produces 181 crawls in three simulated hours versus ≤8 with backoff.
+  Three smaller findings also fixed: the shipped 200 ms request spacing is now
+  pinned by a test that does not override `delayMs` (previously all tests passed
+  0, so the politeness default was unverified), the `start()`-arms-before-the-
+  crawl-resolves interaction is documented as deliberate and pinned by a test
+  that runs through a full crawl plus the first tick into the hourly cadence,
+  and the stale suite numbers in 5.1 are refreshed. The critic also flagged the
+  missing snapshot bind mount, recorded as task 4.4.

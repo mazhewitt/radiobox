@@ -6635,13 +6635,23 @@
     "semantic_hash": ""
   },
   "openspec/changes/sounds-programmes-index/tasks.md": {
-    "mtime": 1785229435.0699337,
-    "ast_hash": "cdb8699d963ff675b3e210ec8bdedb28",
+    "mtime": 1785232349.1557395,
+    "ast_hash": "df53c0d446dd6a666bff0f7b53a79f71",
     "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/azPlayerLetterC.json": {
     "mtime": 1785228460.5415742,
     "ast_hash": "9585efeacd7ad3fc043bd2b68e4428a5",
+    "semantic_hash": ""
+  },
+  "resolver/src/catalog/programmesCrawler.ts": {
+    "mtime": 1785232304.333938,
+    "ast_hash": "a7a600cc48027a57a2cd70a501c603e0",
+    "semantic_hash": ""
+  },
+  "resolver/tests/unit/programmesCrawler.test.ts": {
+    "mtime": 1785232285.740246,
+    "ast_hash": "838a8332a6ad28e62070e41a8a1408f0",
     "semantic_hash": ""
   }
 }

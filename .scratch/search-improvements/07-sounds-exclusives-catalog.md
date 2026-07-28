@@ -614,3 +614,49 @@ Three smaller findings also addressed:
   `resolveBrandEpisodeVpid` in 245–398 ms, because it works from the PID and
   never inspects the href. Emitting `/sounds/series/<pid>` would miss
   `BRAND_HREF_RE` and send the candidate to the browser instead.
+
+### 2026-07-28 — step 3, group 3: the A–Z crawler and its refresher
+
+`resolver/src/catalog/programmesCrawler.ts` (new, with 25 tests): the 27-letter
+crawl over `a-z/by/<letter>/player.json?page=N`, the snapshot format, and
+`ProgrammesIndexRefresher`. Nothing instantiates it yet — `src/index.ts` is
+untouched on purpose, because where the index is consulted is group 4's
+decision. Tasks 3.1–3.4 ticked; offline suite 521 → **546 passed / 0 skipped**;
+`typecheck` and `openspec validate --strict` clean.
+
+**Verified against the live endpoint, not just stubs**, because this is network
+and timing code: `@` paginated through all 14 pages (416 rows) via
+`encodeURIComponent`, `z` terminated on the real 404-past-the-last-page, `q`
+went through `crawlAllLetters`; 171 entries built and the snapshot round-tripped
+identically, 6.2 s. Two live facts the code is now built to rather than assuming:
+**a page beyond the last returns HTTP 404 with an HTML body**, not an empty JSON
+page, so a 404 on page > 1 is the normal end of a letter; and `@` is served both
+raw and percent-encoded.
+
+**The critic's one blocking finding was a copied constant.** The 60 s degraded
+retry was lifted from `CatalogRefresher`, where its own comment justifies it for
+a **single** request losing the startup race with the gluetun tunnel. Governing
+a ~523-request crawl it meant that a crawl which completes but yields zero
+usable entries — schema drift, or a sustained block — restarts back-to-back
+forever, against the same egress IP the podcast-directory fetch and the Tier 3
+browser search share, so a failure here could have degraded unrelated
+capabilities. Replaced with 5 min → 1 h exponential backoff, reset on success,
+with the 1-request-vs-523-request reasoning written next to the constant.
+Measured by mutation: flattening it back to 60 s produces **181 full crawls in
+three simulated hours against 8** with the backoff.
+
+Also: the `total: 0` truncation hazard recorded in task 3.1 is handled (a page
+claiming total 0 with rows is treated as unknown-length and paginated to
+exhaustion, warned once per letter) and mutation-pinned; the production
+`delayMs` default is now pinned by a test rather than left unverified because
+every test overrode it; and four tests were found to be **passing for the wrong
+reason** — `mockResolvedValue` hands out one `Response` whose body can only be
+read once, so every crawl after the first was silently failing into the
+soft-failure branch. That is precisely the failure mode that would have hidden
+the backoff bug.
+
+Deferred to group 4, now recorded as task 4.4 and marked a hard prerequisite of
+4.1: the Quadlet single-file bind mount and `RADIOBOX_PROGRAMMES_SNAPSHOT_PATH`,
+parallel to `catalog-snapshot.json`. Without them the container writes the
+snapshot into its ephemeral overlay, it vanishes on restart, and every deploy
+triggers a cold 523-request crawl.
