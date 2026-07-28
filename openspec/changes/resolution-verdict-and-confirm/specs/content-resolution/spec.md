@@ -17,6 +17,21 @@ The confirmation trigger SHALL be logged as its own attribute and SHALL NOT be e
 
 When both triggers apply to the same turn, `confirm_trigger` SHALL be `"no_opinion"`: it is the stronger statement, describing a turn in which nothing formed a judgement at all.
 
+The `confirm_trigger` attribute's **presence is conditional on which branch produced the log event**, and a consumer cannot infer this from the value set alone:
+
+- On an event recording a **selected candidate**, `confirm_trigger` SHALL always be present, taking the sentinel value `"none"` when neither trigger applies. It is emitted unconditionally rather than only on confirmed turns so that the event keeps a fixed field shape and the value set stays closed at `"no_opinion" | "phonetic" | "none"` — a query may therefore treat its absence on such an event as a defect, and MAY count `"none"` to obtain the unconfirmed-selection rate directly.
+- On an event recording a **refusal reached without any confirmation having been offered** — an empty candidate list, an LLM decline, a malformed LLM response, or Ollama unreachable with nothing plausible — `confirm_trigger` SHALL NOT be present. Such a turn selected nothing, so there is no candidate whose selection could be confirmed, and emitting `"none"` there would assert a decision that was never reached. (A refusal caused by an *unanswered* confirmation is a different event and does carry the attribute — see "Low-confidence on-demand match is treated as not-found".)
+- The `deterministic_clear` and `low_confidence` events SHALL NOT carry the attribute. Neither branch evaluates a confirmation trigger at all: the first is the fast path, which SHALL NOT confirm (see "The fast path never opens a window"), and the second selected nothing.
+
+#### Scenario: The confirmation trigger is logged as its own attribute with a closed value set
+
+- **WHEN** the orchestrator logs a selected candidate on the LLM branch
+- **THEN** the event carries a `confirm_trigger` attribute whose value is one of `"no_opinion"`, `"phonetic"` or `"none"`
+- **AND** no `confirm_trigger` value is also a `rank_path` value, so the two dimensions can be queried independently
+- **AND** `rank_path` on that event is unchanged by the presence or value of `confirm_trigger` — in particular a confirmed LLM pick still logs `rank_path: "llm_ranked"`
+- **WHEN** the orchestrator logs a refusal that was reached without offering a confirmation
+- **THEN** the event carries no `confirm_trigger` attribute
+
 The LLM ranker's pick SHALL NOT be subject to a score floor. The ranker is the best-judged component in this path: its prompt already refuses rather than picking the least-bad option, and flooring it would add a spoken round trip to turns that were going to be correct. There is deliberately no tunable band anywhere in this requirement — both triggers are categorical.
 
 An unanswered clarification SHALL play nothing. Treating silence as tacit assent would be blind play with added latency, and would break the guarantee that a sound-alike never plays without a human saying yes. At most one confirmation SHALL be offered per turn.

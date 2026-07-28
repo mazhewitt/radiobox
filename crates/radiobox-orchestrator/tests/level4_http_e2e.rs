@@ -1069,7 +1069,7 @@ async fn ranking_ollama_unreachable_below_floor_returns_404() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The `rank_path` log contract (resolution-verdict-and-confirm, group 2)
+// The `rank_path` log contract (resolution-verdict-and-confirm, groups 2–3)
 //
 // These `tracing::info!` events are not just for humans: the NAS Loki/Grafana
 // stack queries them by value. `deploy/nas/loki-grafana/grafana/provisioning/
@@ -1080,10 +1080,11 @@ async fn ranking_ollama_unreachable_below_floor_returns_404() {
 // test and goes dark in Grafana, so the emitted events are pinned here by
 // assertion rather than by care.
 //
-// Group 2 is a pure refactor, so this test asserts today's output verbatim.
-// Group 3 deliberately renames `fallback_deterministic` → `fallback_no_opinion`
-// and adds an orthogonal `confirm_trigger` attribute; that group updates these
-// expectations *and* the NAS stack together.
+// Group 3 renamed `fallback_deterministic` → `fallback_no_opinion` and added the
+// orthogonal `confirm_trigger` attribute. Breaking this test is the *mechanism*
+// that stops that rename landing without the NAS stack moving in the same step:
+// `deploy/nas/loki-grafana/` (alert YAML, dashboard JSON, README fire drill) was
+// updated together with these expectations.
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[derive(Clone)]
@@ -1146,9 +1147,15 @@ const SHIPPED_RANK_PATHS: [&str; 7] = [
     "llm_ranked",
     "llm_none",
     "llm_invalid",
-    "fallback_deterministic",
+    "fallback_no_opinion",
     "fallback_low_confidence",
 ];
+
+/// Every `confirm_trigger` value the on-demand path is allowed to emit. This is a
+/// SECOND, orthogonal closed set: the NAS alert's ratio is computed over
+/// `SHIPPED_RANK_PATHS` only and must never see a confirmation reason, because a
+/// phonetic confirm fires on turns where the ranker was demonstrably alive.
+const SHIPPED_CONFIRM_TRIGGERS: [&str; 3] = ["no_opinion", "phonetic", "none"];
 
 fn on_demand_log_lines(haystack: &str) -> String {
     haystack
@@ -1287,7 +1294,32 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // ── fallback_deterministic ────────────────────────────────────────────────
+    // ── llm_ranked on a phonetic pick (confirm_trigger, rank_path unchanged) ──
+    // The ranker was reached, answered and picked — an LLM-branch SUCCESS — and
+    // the turn still wants confirming because the candidate was matched by sound.
+    // `rank_path` must stay `llm_ranked` so the NAS alert's denominator does not
+    // move; the reason rides on `confirm_trigger` instead.
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "p02nrss1", "title": "More or Less", "href": "/sounds/brand/p02nrss1", "score": 0.5, "phonetic": true }),
+            json!({ "programme_id": "b006qk11", "title": "Less Ordinary", "href": "/sounds/series/b006qk11", "score": 0.45 }),
+        ],
+        RankOllama::Responds(json!({
+            "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"closest match\"}"},
+            "done": true
+        })),
+        None,
+        "logcontract phonetic confirm",
+    )
+    .await;
+    // Group 3 is observability only: an `Ambiguous` verdict still plays its pick.
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "group 3 must not open a confirmation window — the pick still plays"
+    );
+
+    // ── fallback_no_opinion (the rename of fallback_deterministic) ────────────
     let (status, _) = run_ranked_turn(
         vec![
             json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
@@ -1295,7 +1327,7 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
         ],
         RankOllama::Unreachable,
         Some("0.99"),
-        "logcontract fallback deterministic",
+        "logcontract fallback no opinion",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1328,7 +1360,12 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
     );
     assert_logged_once(
         &logs,
-        r#"on-demand ranked: candidate selected rank_path="llm_ranked" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false llm_reason=Some("PM is the main programme") ollama_err=None query=logcontract llm ranked"#,
+        r#"on-demand ranked: candidate selected rank_path="llm_ranked" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false confirm_trigger="none" llm_reason=Some("PM is the main programme") ollama_err=None query=logcontract llm ranked"#,
+    );
+    // The phonetic confirm: same `rank_path`, a different `confirm_trigger`.
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: candidate selected rank_path="llm_ranked" chosen_programme_id=p02nrss1 chosen_title=More or Less chosen_index=0 below_min_plausible=false confirm_trigger="phonetic" llm_reason=Some("closest match") ollama_err=None query=logcontract phonetic confirm"#,
     );
     assert_logged_once(
         &logs,
@@ -1342,9 +1379,9 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
     // reproducible verbatim, so they are pinned up to it, plus the trailing query.
     assert_logged_once(
         &logs,
-        r#"on-demand ranked: candidate selected rank_path="fallback_deterministic" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false llm_reason=None ollama_err=Some("#,
+        r#"on-demand ranked: candidate selected rank_path="fallback_no_opinion" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false confirm_trigger="no_opinion" llm_reason=None ollama_err=Some("#,
     );
-    assert_logged_once(&logs, r#"query=logcontract fallback deterministic"#);
+    assert_logged_once(&logs, r#"query=logcontract fallback no opinion"#);
     assert_logged_once(
         &logs,
         r#"on-demand ranked: refused as unknown_entity rank_path="fallback_low_confidence" below_min_plausible=true ollama_err=Some("#,
@@ -1353,16 +1390,143 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
 
     // …and no *other* `rank_path` value is emitted anywhere in this binary's run.
     // A new label added without updating the NAS alert and dashboard fails here.
-    for line in logs.lines() {
+    for value in field_values(&logs, "rank_path") {
+        assert!(
+            SHIPPED_RANK_PATHS.contains(&value.as_str()),
+            "unexpected rank_path {value:?} — the NAS alerting rule and the \
+             on-demand ranking dashboard only know {SHIPPED_RANK_PATHS:?}"
+        );
+    }
+
+    // The same closure over the orthogonal dimension. In particular, this is what
+    // fails if a confirmation reason is ever expressed as a `rank_path`: the value
+    // would have to be added to SHIPPED_RANK_PATHS above, which is the set the
+    // `log-aggregation` alert's ratio membership is specified over in SHALL text.
+    for value in field_values(&logs, "confirm_trigger") {
+        assert!(
+            SHIPPED_CONFIRM_TRIGGERS.contains(&value.as_str()),
+            "unexpected confirm_trigger {value:?} — only {SHIPPED_CONFIRM_TRIGGERS:?} \
+             are shipped"
+        );
+        assert!(
+            !SHIPPED_RANK_PATHS.contains(&value.as_str()),
+            "confirm_trigger {value:?} collides with a rank_path value — the two \
+             dimensions must stay disjoint so the NAS ranker-health ratio cannot \
+             move as a side effect of a confirmation"
+        );
+    }
+}
+
+/// Every quoted value of `field` appearing in `haystack`, e.g. `rank_path="x"`.
+fn field_values(haystack: &str, field: &str) -> Vec<String> {
+    let needle = format!("{field}=\"");
+    let mut out = Vec::new();
+    for line in haystack.lines() {
         let mut rest = line;
-        while let Some(at) = rest.find("rank_path=\"") {
-            rest = &rest[at + "rank_path=\"".len()..];
-            let value = rest.split('"').next().unwrap_or_default();
-            assert!(
-                SHIPPED_RANK_PATHS.contains(&value),
-                "unexpected rank_path {value:?} — the NAS alerting rule and the \
-                 on-demand ranking dashboard only know {SHIPPED_RANK_PATHS:?}"
-            );
+        while let Some(at) = rest.find(&needle) {
+            rest = &rest[at + needle.len()..];
+            out.push(rest.split('"').next().unwrap_or_default().to_string());
         }
     }
+    out
+}
+
+/// Task 3.6 — the ranker prompt never learns that a candidate was a sound-alike.
+///
+/// `ranking.rs` documents that `phonetic` MUST NOT be surfaced to the ranker
+/// prompt. Through group 2 that held only vacuously, because nothing read the flag
+/// at all. Group 3 reads it, so the claim is now real and needs pinning: the ranker
+/// must judge titles, and telling it "this one was a mishearing" would leak the
+/// confirmation policy into the ranking decision — the model would start avoiding
+/// exactly the candidates the confirmation exists to double-check.
+///
+/// This is the same guarantee `content-resolution` already ships for the `source`
+/// tier annotation ("a server-side tier annotation … NOT serialised into the
+/// orchestrator's ranker prompt"), asserted against the real HTTP body the
+/// orchestrator sends to Ollama rather than against a hand-built prompt.
+#[tokio::test]
+async fn ranker_prompt_never_mentions_the_phonetic_flag() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "p02nrss1", "title": "More or Less", "href": "/sounds/brand/p02nrss1", "score": 0.5, "phonetic": true }),
+        json!({ "programme_id": "b006qk11", "title": "Less Ordinary", "href": "/sounds/series/b006qk11", "score": 0.45, "phonetic": false }),
+    ];
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    let (ollama, captured) = spawn_capturing_ranking_ollama_stub(json!({
+        "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"closest match\"}"},
+        "done": true
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "moral less").await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+
+    let request = captured
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .expect("the ranker must have been called");
+
+    // The prompt is exactly the `messages` contents; everything else in the body
+    // is transport (`stream: false`, `think: false`, options…) and is not prompt.
+    let prompt: String = request
+        .get("messages")
+        .and_then(Value::as_array)
+        .expect("messages array")
+        .iter()
+        .filter_map(|m| m.get("content").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(
+        prompt.contains("More or Less") && prompt.contains("Less Ordinary"),
+        "sanity: both candidate titles should be in the prompt:\n{prompt}"
+    );
+    assert!(
+        !prompt.to_lowercase().contains("phonetic"),
+        "the `phonetic` field name leaked into the ranker prompt:\n{prompt}"
+    );
+    // No boolean token that could only have come from serialising the flag. The
+    // system prompt and the numbered title list contain neither word today, so any
+    // occurrence is a leak rather than a coincidence.
+    for token in ["true", "false"] {
+        assert!(
+            !prompt.to_lowercase().contains(token),
+            "a `{token}` token attributable to the phonetic flag leaked into the \
+             ranker prompt:\n{prompt}"
+        );
+    }
+}
+
+/// Like [`spawn_ranking_ollama_stub`], but records the request body so a test can
+/// assert on the prompt the orchestrator actually sent.
+async fn spawn_capturing_ranking_ollama_stub(
+    ranking_response: Value,
+) -> (TestServer, std::sync::Arc<Mutex<Option<Value>>>) {
+    let ranking_response = std::sync::Arc::new(ranking_response);
+    let captured: std::sync::Arc<Mutex<Option<Value>>> =
+        std::sync::Arc::new(Mutex::new(None));
+    let sink = captured.clone();
+
+    let router = Router::new()
+        .route(
+            "/api/chat",
+            post(move |Json(payload): Json<Value>| {
+                let rr = ranking_response.clone();
+                let sink = sink.clone();
+                async move {
+                    *sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload);
+                    (StatusCode::OK, Json((*rr).clone()))
+                }
+            }),
+        )
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }));
+
+    (spawn_server(router).await, captured)
 }

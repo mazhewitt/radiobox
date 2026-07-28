@@ -172,7 +172,7 @@ Two provisioned surfaces make it visible (openspec:
   (`grafana/provisioning/alerting/rank-fallback.yml`, folder Radiobox,
   evaluated every 15 min): fires when, over a rolling 24 h window, **≥ 3
   LLM-branch outcomes occurred and all of them are failures**
-  (`fallback_deterministic | fallback_low_confidence | llm_invalid`, vs
+  (`fallback_no_opinion | fallback_low_confidence | llm_invalid`, vs
   successes `llm_ranked | llm_none`). Ratio 1.0 by design — on-demand traffic
   is a few turns/day and the ranker's own retry absorbs blips, so anything
   less than "never succeeds" would false-positive. `deterministic_clear` /
@@ -191,9 +191,21 @@ policy; do not build a new channel just for this rule.
 > **LogQL matching gotcha:** the orchestrator's tracing output is
 > ANSI-coloured, so `rank_path="x"` is *not* a contiguous string in the raw
 > line (escape codes surround the `=`). Both the rule and the dashboard match
-> the quoted outcome value (e.g. `"fallback_deterministic"`) scoped by
+> the quoted outcome value (e.g. `"fallback_no_opinion"`) scoped by
 > `|= `on-demand ranked``, and the breakdown panel extracts the label with
 > `regexp `rank_path\S*?"(?P<rank_path>[a-z_]+)"``.
+>
+> **Renamed 2026-07-28** (openspec: `resolution-verdict-and-confirm`, group 3):
+> `fallback_deterministic` → `fallback_no_opinion`. A pure rename — same
+> condition (Ollama errored while ≥ 1 candidate cleared `MIN_PLAUSIBLE`), same
+> membership of the failure set, same cardinality. The same lines now also carry
+> an orthogonal `confirm_trigger` attribute (`no_opinion | phonetic | none`)
+> saying *why* a turn wants spoken confirmation. **The alert deliberately does
+> not read it**: a `phonetic` confirm fires on turns where the ranker was alive
+> and picked (`rank_path="llm_ranked"`), so counting it would bias the rule
+> toward firing under healthy traffic. Note the failure regex requires the
+> `fallback_` prefix *inside* the quotes, which is exactly what stops it matching
+> `confirm_trigger="no_opinion"`.
 
 **Fire drill / verification:** the rule should be exercised against real
 data. If the Pi has recent real fallback lines the rule fires on its own;
@@ -204,9 +216,59 @@ the rule fire within one 15-min evaluation, e.g.:
 # one synthetic failure line (repeat 3×, vary the ts)
 TS=$(date +%s%N)
 curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
-{"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"fallback_deterministic\" chosen_index=0 query=fire drill"]]}]}
+{"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"fallback_no_opinion\" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false confirm_trigger=\"no_opinion\" llm_reason=None ollama_err=Some(\"connection refused\") query=fire drill"]]}]}
 EOF
 ```
+
+The field list mirrors what `on_demand.rs` actually emits (pinned by
+`level4_http_e2e::on_demand_rank_path_log_contract_is_unchanged`); keep them in
+step, because a fixture that no longer looks like real traffic would "pass" a
+drill against a rule that matches nothing in production — worse than no drill.
+
+**Negative half of the drill.** Two lines, testing two different things. Run both
+once after the rename.
+
+**N1 — a healthy-ranker confirm must count as a success, not a failure.** Real
+traffic: the ranker was reached and picked, and the turn wants confirming only
+because the match was made by sound.
+
+```sh
+TS=$(date +%s%N)
+curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+{"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"llm_ranked\" chosen_programme_id=p02nrss1 chosen_title=More or Less chosen_index=0 below_min_plausible=false confirm_trigger=\"phonetic\" llm_reason=Some(\"closest match\") ollama_err=None query=fire drill phonetic"]]}]}
+EOF
+```
+
+Expected: the **success** count goes up, the failure count does not. The ranker was
+alive and picked; the confirmation is about the *match*, not about ranker health.
+This is a semantic check, **not** a regex near-miss — neither `llm_ranked` nor
+`phonetic` appears anywhere in the failure alternation, so it cannot match by
+construction. It is here to catch someone deciding a confirmed turn is a failure.
+
+**N2 — the actual regex near-miss: a bare `"no_opinion"` with no `fallback_`
+prefix.** The failure regex is `` `"(fallback_no_opinion|…)"` ``, and the *only*
+thing stopping it matching the new `confirm_trigger="no_opinion"` attribute is that
+required prefix inside the quotes. This line proves it:
+
+```sh
+TS=$(date +%s%N)
+curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+{"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"deterministic_clear\" chosen_programme_id=b006qnmr chosen_title=Desert Island Discs chosen_index=0 below_min_plausible=false confirm_trigger=\"no_opinion\" llm_reason=None ollama_err=None query=fire drill prefix probe"]]}]}
+EOF
+```
+
+Expected: **neither** count moves. `deterministic_clear` is on neither side of the
+ratio, so this line isolates the one question being asked — does the bare substring
+`"no_opinion"` trip the failure regex? If the failure count moves, someone has
+loosened the regex to something like `` `"(no_opinion|…)"` `` and every
+Ollama-unreachable *and* every no-opinion-confirmed turn is now being counted twice,
+or worse, unrelated lines are being counted at all.
+
+This combination (`deterministic_clear` with a `confirm_trigger`) is **not a shape
+production emits** — the fast path never evaluates a trigger, and `no_opinion` only
+ever accompanies `rank_path="fallback_no_opinion"`. That unreality is deliberate: it
+is a probe for the regex, not a simulation of traffic, and picking a `rank_path` on
+neither side of the ratio is what makes the result unambiguous.
 
 The `synthetic="fire-drill"` label keeps drill lines distinguishable from
 real traffic. Recovery: once a real turn logs `"llm_ranked"` (or a synthetic

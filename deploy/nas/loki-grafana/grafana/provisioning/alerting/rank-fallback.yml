@@ -19,6 +19,17 @@
 # scoped by the `on-demand ranked` message prefix — the outcome values only
 # appear quoted in that position on those lines.
 #
+# `fallback_no_opinion` is a RENAME of `fallback_deterministic`
+# (openspec: resolution-verdict-and-confirm) — identical condition, identical
+# membership of the failure set, so neither the 3-outcome floor nor the ratio
+# moved. The same lines now also carry an orthogonal `confirm_trigger` attribute
+# (`no_opinion | phonetic | none`) recording why a turn sought spoken
+# confirmation. This rule deliberately does NOT read it: a phonetic confirm
+# fires on turns where the ranker was alive and picked, so counting it as a
+# failure would bias the rule toward firing under healthy traffic. The `"…"`
+# quoting and the `fallback_` prefix are what keep the failure regex from
+# matching `confirm_trigger="no_opinion"` — do not loosen either.
+#
 # No contact point is configured in this stack (LAN-only, no SMTP), so the
 # delivery surface is Grafana alert state: the alert list panel on the
 # "Radiobox — On-demand Ranking" dashboard and the Alerting page.
@@ -41,11 +52,11 @@ groups:
         annotations:
           summary: >-
             Every LLM-branch on-demand ranking outcome in the last 24 h was a
-            failure (fallback_deterministic / fallback_low_confidence /
+            failure (fallback_no_opinion / fallback_low_confidence /
             llm_invalid) across >= 3 turns. The ranker is effectively dead and
-            ambiguous queries are being served as resolver merge-order
-            index 0. Check Ollama on the Mac Studio and the orchestrator's
-            ollama_err field on the `on-demand ranked` lines.
+            ambiguous queries are resolved with no opinion at all — resolver
+            merge-order index 0. Check Ollama on the Mac Studio and the
+            orchestrator's ollama_err field on the `on-demand ranked` lines.
           runbook: >-
             deploy/nas/loki-grafana/README.md section "On-demand ranking
             alert"; outage post-mortem in
@@ -66,7 +77,7 @@ groups:
               expr: >-
                 sum(count_over_time({unit="radiobox-orchestrator.service"}
                 |= `on-demand ranked`
-                |~ `"(fallback_deterministic|fallback_low_confidence|llm_invalid)"`
+                |~ `"(fallback_no_opinion|fallback_low_confidence|llm_invalid)"`
                 [24h]))
           # B: LLM-branch successes in the last 24 h.
           - refId: B

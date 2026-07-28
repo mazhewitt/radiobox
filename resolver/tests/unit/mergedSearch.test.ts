@@ -162,7 +162,7 @@ describe('mergedAudioSearch', () => {
   })
 
   // Regression: when the LLM ranker is unavailable, the orchestrator's
-  // fallback_deterministic path blindly plays candidates[0]. Tier 1 used to
+  // fallback_no_opinion path blindly plays candidates[0]. Tier 1 used to
   // always be spliced in first regardless of relevance, so the spurious
   // "today" ⊂ "Farming Today" subset match (tier1) outranked the genuine
   // "Today" brand (tier3) purely by merge position — live incident

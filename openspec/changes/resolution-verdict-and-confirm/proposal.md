@@ -130,7 +130,9 @@ on data, not in advance.
 
 Making `phonetic_confirm` a `rank_path` value was the obvious first design and it is wrong,
 because `rank_path` is not free — `log-aggregation`'s "Persistent on-demand ranker failure
-raises a provisioned alert" computes a ratio over exactly six of its values.
+raises a provisioned alert" computes a ratio over exactly five of its values
+(`fallback_no_opinion`, `fallback_low_confidence`, `llm_invalid` against
+`llm_ranked`, `llm_none`).
 
 The phonetic trigger can fire on a turn where `rank_path` is `llm_ranked`: the ranker was
 reached, answered, and picked. Relabelling that turn would remove an LLM-branch **success**

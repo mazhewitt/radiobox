@@ -336,7 +336,7 @@ sequenceDiagram
             T-->>O: TTS diagnostic
             O-->>W: { ok: false, error: { kind: "unknown_entity" }, result: { tts } }
         else Ollama unreachable
-            Note over O: rank_path="fallback_deterministic" — use highest deterministic candidate
+            Note over O: rank_path="fallback_no_opinion", confirm_trigger="no_opinion" — no opinion was formed; highest deterministic candidate is a guess
             O->>R: POST /play/chosen { programme_id, title, href }
             R-->>O: { state: "playing", title: "PM" }
             O->>T: speak("Playing PM")

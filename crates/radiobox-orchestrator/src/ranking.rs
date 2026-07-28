@@ -29,10 +29,11 @@ use serde::{Deserialize, Serialize};
 ///
 /// It MUST NOT be surfaced to the ranker prompt — the ranker judges titles, and
 /// telling it "this one was a mishearing" would leak the confirmation policy into
-/// the ranking decision. That is a constraint on the code that first *reads* the
-/// flag, not a property this module currently enforces: today nothing reads it at
-/// all, so the guarantee holds only vacuously and no test pins it. The test lands
-/// with the first reader (`resolution-verdict-and-confirm` task 3.6), modelled on
+/// the ranking decision. As of group 3 the flag has a real reader
+/// ([`crate::on_demand::verdict_for_outcome`]), so that guarantee is no longer
+/// vacuous and is pinned by an end-to-end test that captures the request body the
+/// orchestrator actually sends to Ollama
+/// (`level4_http_e2e::ranker_prompt_never_mentions_the_phonetic_flag`), modelled on
 /// the shipped sibling clause for the `source` tier annotation.
 ///
 /// It is skipped on serialisation when false, which matters because the
@@ -122,14 +123,13 @@ pub enum RankDecision {
 /// was made, and this says *what the box now believes*. Ranking and confirmation are
 /// different questions and the `rank_path` log label stays the answer to the first.
 ///
-/// `Ambiguous` is the branch that does not exist yet. As of group 2 it is
-/// constructed nowhere on the live path — every arm maps to `Confident` or
-/// `Nothing`, exactly as before — and it still **plays its `pick`** wherever it is
-/// constructed, so the type can land without moving a single outcome. Group 3 routes
-/// the two no-opinion paths (Ollama unreachable with a plausible candidate; a chosen
-/// candidate carrying `phonetic: true`) onto it while it still plays, which buys the
-/// trigger-rate measurement in Loki. Group 4 is where it stops playing and starts
-/// asking.
+/// `Ambiguous` is the branch that does not exist yet. As of group 3 it IS
+/// constructed on the live path — the two no-opinion paths (Ollama unreachable with
+/// a plausible candidate; a chosen candidate carrying `phonetic: true`) route onto
+/// it — but it still **plays its `pick`**, so the routing lands without moving a
+/// single outcome. What it buys is the [`ConfirmTrigger`] attribute in the logs, and
+/// therefore the trigger-rate measurement in Loki. Group 4 is where it stops playing
+/// and starts asking.
 ///
 /// `alternatives` is the rest of the shortlist the ranker saw — already ordered
 /// score-descending and deduped by the resolver — kept in that order because group 4
@@ -148,6 +148,51 @@ pub enum ResolutionVerdict {
     /// Nothing to play — the caller refuses as `unknown_entity`.
     Nothing,
 }
+
+/// Why a turn concluded it has no positive opinion about the candidate it would
+/// otherwise play — i.e. why it will (from group 4) ask before playing.
+///
+/// This is deliberately **not** a `rank_path` value, and that is load-bearing rather
+/// than tidy-minded. `rank_path` answers "how did ranking go?" and the
+/// `log-aggregation` ranker-failure alert computes a ratio over exactly five of its
+/// values. [`ConfirmTrigger::Phonetic`] fires on turns where the ranker was reached,
+/// answered and picked — `rank_path: "llm_ranked"`, an LLM-branch *success*. Folding
+/// the trigger into `rank_path` would move such a turn out of that alert's
+/// denominator without adding it to the numerator, biasing a ranker-health rule
+/// toward firing under exactly the traffic that proves the ranker healthy, as a side
+/// effect of a change with nothing to do with ranker health. So the two dimensions
+/// are logged as two attributes and the alert reads only the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmTrigger {
+    /// The LLM ranker call errored while at least one candidate cleared
+    /// `MIN_PLAUSIBLE`: no opinion was ever formed. Logged with
+    /// `rank_path: "fallback_no_opinion"` — the rename of `fallback_deterministic`,
+    /// same condition, same membership of the alert's failure set.
+    NoOpinion,
+    /// The candidate that would be played carries `phonetic: true` — it was matched
+    /// by sound, not by tokens (design D6). Fires on whichever path selected it,
+    /// leaving `rank_path` at whatever that path produced.
+    Phonetic,
+}
+
+impl ConfirmTrigger {
+    /// The `confirm_trigger` log value. These strings are disjoint from every
+    /// `rank_path` value by construction, and a test asserts it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConfirmTrigger::NoOpinion => "no_opinion",
+            ConfirmTrigger::Phonetic => "phonetic",
+        }
+    }
+}
+
+/// The `confirm_trigger` value logged when no confirmation trigger applies.
+///
+/// The attribute is emitted on every "candidate selected" line rather than only on
+/// confirmed ones, so the event keeps a fixed field shape (which is what the
+/// contiguous-substring log contract pins) and so the Loki value set stays closed:
+/// `no_opinion | phonetic | none`.
+pub const CONFIRM_TRIGGER_NONE: &str = "none";
 
 impl ResolutionVerdict {
     /// The candidate this verdict plays, or `None` to refuse.

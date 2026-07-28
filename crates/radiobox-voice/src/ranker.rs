@@ -21,7 +21,7 @@ const RANK_TIMEOUT_SECS: u64 = 8;
 
 // A single transient blip against the remote Ollama host (observed live:
 // connection reset/timeout on an otherwise-healthy host, see incident
-// 2026-07-11) used to fall straight through to fallback_deterministic, which
+// 2026-07-11) used to fall straight through to fallback_no_opinion, which
 // blindly plays candidates[0] — often the wrong programme. One retry absorbs
 // that class of blip without adding meaningful latency to the rarer case of a
 // genuinely down host (which still fails after the retry).

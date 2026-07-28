@@ -373,7 +373,7 @@ async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
  * it verbatim — the orchestrator never recomputes.
  *
  * This ordering matters beyond display: when the LLM ranker is unavailable,
- * the orchestrator's fallback_deterministic path plays the top-scoring
+ * the orchestrator's fallback_no_opinion path plays the top-scoring
  * candidate with ties broken by this merge order — so a spurious Tier 1
  * substring match (e.g. "today" ⊂ "Farming Today") must not sit ahead of the
  * genuine Tier 3 match just because Tier 1 candidates were always spliced in

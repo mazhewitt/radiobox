@@ -24,8 +24,12 @@ label changed because the old name described the remedy rather than the fault,
 and the remedy no longer exists. The set's cardinality, the 3-outcome floor and
 the ratio are all unchanged.
 
-The membership of both sides of this ratio SHALL remain exactly the six
-`rank_path` values named above. In particular, the reason a turn sought spoken
+The membership of both sides of this ratio SHALL remain exactly the five
+`rank_path` values named above — `fallback_no_opinion`,
+`fallback_low_confidence` and `llm_invalid` on the failure side,
+`llm_ranked` and `llm_none` on the success side. (`deterministic_clear` and
+`low_confidence` are named above only to be *excluded*, and are not members of
+either side.) In particular, the reason a turn sought spoken
 confirmation SHALL NOT be expressed as a `rank_path` value: `rank_path` is the
 ranker-health dimension, and a turn can seek confirmation *because the ranker
 picked a sound-alike* — a turn in which the ranker was demonstrably alive and

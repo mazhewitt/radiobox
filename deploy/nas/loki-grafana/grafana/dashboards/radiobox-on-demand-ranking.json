@@ -5,7 +5,7 @@
         "type": "loki",
         "uid": "radiobox-loki"
       },
-      "description": "LLM-branch failures (fallback_deterministic / fallback_low_confidence / llm_invalid) over the dashboard range. Red when any are present.",
+      "description": "LLM-branch failures (fallback_no_opinion / fallback_low_confidence / llm_invalid) over the dashboard range. Red when any are present.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -53,7 +53,7 @@
             "type": "loki",
             "uid": "radiobox-loki"
           },
-          "expr": "sum(count_over_time({unit=\"radiobox-orchestrator.service\"} |= `on-demand ranked` |~ `\"(fallback_deterministic|fallback_low_confidence|llm_invalid)\"` [$__range]))",
+          "expr": "sum(count_over_time({unit=\"radiobox-orchestrator.service\"} |= `on-demand ranked` |~ `\"(fallback_no_opinion|fallback_low_confidence|llm_invalid)\"` [$__range]))",
           "queryType": "instant",
           "refId": "A"
         }
@@ -174,7 +174,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "fallback_deterministic|fallback_low_confidence|llm_invalid"
+              "options": "fallback_no_opinion|fallback_low_confidence|llm_invalid"
             },
             "properties": [
               {
