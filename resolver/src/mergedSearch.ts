@@ -1,6 +1,6 @@
 import type { Page } from 'playwright'
 import { Candidate, searchCandidates } from './resolver/vpidExtraction.js'
-import { scoreTitle } from './resolver/candidatePick.js'
+import { scoreTitle, PHONETIC_SCORE_CAP } from './resolver/candidatePick.js'
 import { phoneticEncode, type CatalogEntry } from './catalog/directory.js'
 import { preferredOf, type ProgrammesIndexEntry } from './catalog/programmesIndex.js'
 import { BRAND_HREF_RE } from './soundsHref.js'
@@ -404,9 +404,32 @@ function mergeAndDedupe(
     seen.add(c.programme_id)
   }
   return merged
-    .map((c, i) => ({ c, i, score: scoreTitle(query, c.title) }))
+    .map((c, i) => ({ c, i, score: emittedScore(query, c) }))
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map(({ c, score }) => ({ ...c, score }))
+}
+
+/**
+ * The score a candidate goes out on the wire with: the canonical token score,
+ * capped at `PHONETIC_SCORE_CAP` when the candidate was contributed by a
+ * phonetic pass.
+ *
+ * A sound-alike's token score describes a match the user's words never made, so
+ * emitting it unmodified lets a downstream threshold read confidence into it.
+ * Capping here — where the emitted score is computed, before the sort — means
+ * the cap governs merged ORDER as well as the number, so a sound-alike cannot
+ * sit ahead of a genuine token match scoring between the cap and its raw score.
+ *
+ * Only ever lowers: a phonetic hit already below the cap keeps its weaker score.
+ *
+ * See `candidatePick.ts`'s note on the two caps for what this does and does not
+ * guarantee on its own (short version: it states the invariant at the producer,
+ * but the configuration-independent half of D6 is the orchestrator's refusal to
+ * deterministic-clear a `phonetic: true` candidate at all).
+ */
+function emittedScore(query: string, c: Candidate): number {
+  const raw = scoreTitle(query, c.title)
+  return c.phonetic ? Math.min(raw, PHONETIC_SCORE_CAP) : raw
 }
 
 /**
@@ -482,7 +505,14 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
     // "short-circuit" only means "skip the wider Tier 3 search, we already
     // know the exact target"; which cascade tier resolves it from there is
     // decided later, downstream, by `candidate.source` alone.
-    const score = PID_RE.test(name) ? 1 : scoreTitle(name, tier1[0].title)
+    // `emittedScore`, not raw `scoreTitle`: the phonetic cap applies on every
+    // route out of the merged path, including this one. Today `tier1[]` can only
+    // hold a phonetic candidate when every catalog title scored 0 by tokens (so
+    // the gate below cannot fire anyway), but making the gate read the same
+    // capped number the wire carries means a future change to `tier1Search`'s
+    // contribution rule cannot quietly re-open the short-circuit to a
+    // sound-alike.
+    const score = PID_RE.test(name) ? 1 : emittedScore(name, tier1[0])
     if (score >= HIGH_CONFIDENCE) {
       // Fire-and-forget: don't await Tier 3. Already attached a .catch above.
       //

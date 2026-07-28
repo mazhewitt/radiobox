@@ -72,24 +72,24 @@ pub(crate) fn classify_llm_outcome(
 /// When both apply the trigger is `NoOpinion`: it is the stronger statement,
 /// describing a turn in which nothing formed a judgement at all.
 ///
-/// Through group 3 this changes no behaviour — `ResolutionVerdict::into_pick` still
-/// yields an `Ambiguous` verdict's `pick`. All it buys is the `confirm_trigger`
-/// attribute in the logs, and so the trigger rates in Loki, before group 4 makes
-/// either one user-visible.
+/// As of group 4 an `Ambiguous` verdict no longer plays: `execute` turns it into a
+/// [`PlayOutcome::Ask`] over [`offered_shortlist`], and the skill layer opens a
+/// `PickFrom` window. The `confirm_trigger` attribute this function also returns
+/// keeps measuring both trigger rates in Loki, unchanged.
 ///
 /// Note what is NOT here: `RankDecision::DeterministicClear` never consults this
 /// function and so never confirms. That is intentional and matches
-/// `content-resolution`'s "The fast path never opens a window" scenario. It is also
-/// not a hole in D6's promise: the resolver keeps a phonetic-only match below
-/// `HIGH_CONFIDENCE`, and a deterministic clear requires a score at or above it, so
-/// a phonetic candidate cannot reach that arm.
-///
-/// That invariant is currently held by configuration, not by construction:
-/// `RADIOBOX_RESOLVER_HIGH_CONFIDENCE` and `RADIOBOX_RANK_HIGH_CONFIDENCE` are two
-/// independent env reads on two different hosts with no cross-check. It is inert
-/// while the fast path never confirms, and becomes a silent D6 bypass the moment it
-/// does — tracked as `resolution-verdict-and-confirm` task 4.6, which must land with
-/// group 4, not after it.
+/// `content-resolution`'s "The fast path never opens a window" scenario, and it is
+/// not a hole in D6's promise — but the reason it is not a hole moved in group 4.
+/// It used to be "the resolver keeps a phonetic-only match below
+/// `HIGH_CONFIDENCE`", which rested on `RADIOBOX_RESOLVER_HIGH_CONFIDENCE` and
+/// `RADIOBOX_RANK_HIGH_CONFIDENCE` — two independent env reads on two different
+/// hosts, with no cross-check — agreeing. That was inert while the fast path could
+/// not confirm and would have become a silent D6 bypass the moment it could, so
+/// task 4.6 replaced it: `select` now refuses to deterministic-clear a
+/// `phonetic: true` candidate outright, whatever its score and whatever either
+/// threshold is set to, and the resolver additionally caps such a candidate's
+/// emitted score (`PHONETIC_SCORE_CAP`).
 pub(crate) fn verdict_for_outcome(
     outcome: &LlmOutcome,
     subset: &[&Candidate],
@@ -112,9 +112,11 @@ pub(crate) fn verdict_for_outcome(
         None => (ResolutionVerdict::Confident(pick), None),
         Some(trigger) => {
             // The rest of the shortlist, in the resolver's score-descending order,
-            // with the pick removed. Group 4 (task 4.2) is where the offered set's
-            // shape — and the pick-exclusion question — is decided and pinned
-            // against a real construction; nothing observes it before then.
+            // with the pick removed. Pick-free is the right shape for the TYPE
+            // ("the rest"); the question actually put to the user re-inserts the
+            // pick at the head — see [`offered_shortlist`], which is where the
+            // order, dedupe, pick-inclusion and bound decisions live and are
+            // pinned against a real construction (task 4.2).
             let alternatives: Vec<Candidate> = subset
                 .iter()
                 .enumerate()
@@ -125,6 +127,109 @@ pub(crate) fn verdict_for_outcome(
                 ResolutionVerdict::Ambiguous { pick, alternatives },
                 Some(trigger),
             )
+        }
+    }
+}
+
+/// The most options a spoken `PickFrom` may offer.
+///
+/// This is a bound on a QUESTION ASKED ALOUD, not a display limit. The prompt is
+/// read out in one breath and answered from memory, one round only (D3 — one
+/// confirm per turn, so a long list cannot be paged), and every extra option adds
+/// ~1.5 s of TTS to a window that closes on a deadline. Three options is about
+/// where a spoken list stops being answerable: by the fourth, the first is gone.
+pub(crate) const MAX_OFFERED: usize = 3;
+
+/// The candidate set a clarification actually offers, built from the shortlist
+/// already in hand — nothing new is fetched.
+///
+/// Three decisions are made here, and each is pinned by a test built from a real
+/// `Ambiguous` construction rather than from a hand-written vector:
+///
+/// - **Order** is the resolver's score-descending order, inherited from `select`
+///   (which sorts) via the subset the ranker was shown. Not re-sorted here.
+/// - **The pick is offered, and offered first.** `ResolutionVerdict::Ambiguous`
+///   keeps `alternatives` pick-free, which is the right shape for the type, but
+///   the question put to the user must include the candidate the box was about to
+///   play — omitting it would make the user's most likely intent the one answer
+///   they cannot give. `content-resolution` says the same ("offering the
+///   highest-scoring one first").
+/// - **Deduped by id and by spoken label.** The resolver dedupes by
+///   `programme_id`, which is not the same as being unambiguous aloud: the
+///   directory carries two entries titled "More or Less" under different PIDs,
+///   and "did you mean More or Less, or More or Less?" has no answerable form.
+///   The id dedupe matters separately because the id is what the follow-up
+///   decider validates an `answer:<id>` against. Known and accepted: the label
+///   comparison is `trim().to_lowercase()` with no Unicode normalisation, so two
+///   titles differing only in diacritics or quote style would both be offered.
+///   Real BBC catalogue titles make that vanishingly unlikely, and normalising
+///   here would fork a second title-normalisation rule away from the resolver's
+///   canonical scorer, which is the thing `unify-candidate-scoring` exists to
+///   prevent.
+pub(crate) fn offered_shortlist(pick: &Candidate, alternatives: &[Candidate]) -> Vec<Candidate> {
+    let mut offered: Vec<Candidate> = Vec::with_capacity(MAX_OFFERED);
+    let mut seen_ids: Vec<String> = Vec::new();
+    let mut seen_labels: Vec<String> = Vec::new();
+
+    for c in std::iter::once(pick).chain(alternatives.iter()) {
+        if offered.len() == MAX_OFFERED {
+            break;
+        }
+        let label = c.title.trim().to_lowercase();
+        if seen_ids.iter().any(|id| id == &c.programme_id) || seen_labels.contains(&label) {
+            continue;
+        }
+        seen_ids.push(c.programme_id.clone());
+        seen_labels.push(label);
+        offered.push(c.clone());
+    }
+    offered
+}
+
+/// The question a turn asks instead of playing, carried from the resolution
+/// decision up to the skill layer that owns the dialogue.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AskUser {
+    /// The heard query, for `Clarification::original_query`.
+    pub(crate) query: String,
+    /// The options to offer, already ordered, deduped and bounded — see
+    /// [`offered_shortlist`]. Never empty: an `Ambiguous` verdict always has a
+    /// pick, and a closed `PickFrom` with no candidates is unanswerable.
+    pub(crate) offered: Vec<Candidate>,
+}
+
+/// What a resolve-and-play attempt concluded. **Three outcomes, not two.**
+///
+/// The `Err` channel deliberately does NOT carry the question. `AppError` means
+/// "this turn failed"; an ambiguous resolution is not a failure, it is a
+/// question, and smuggling a success-shaped result through the error path would
+/// make every call site's `?` silently wrong. So the third outcome is explicit
+/// and every caller has to say what it does about it — which is the point, since
+/// the answer differs by call site: `dispatch_audio` opens a follow-up window,
+/// and a call site with no dialogue surface (the legacy `/mcp/tools/*` endpoints,
+/// live radio) refuses via [`PlayOutcome::played_or_refuse`] rather than
+/// blind-playing.
+#[derive(Debug)]
+pub(crate) enum PlayOutcome {
+    /// Playback started; the value is the HTTP envelope payload.
+    Played(Value),
+    /// Nothing played. Ask the user first.
+    Ask(AskUser),
+}
+
+impl PlayOutcome {
+    /// The played envelope, or a refusal, for call sites that cannot ask.
+    ///
+    /// An unanswerable question is a refusal, never a blind play: that is the
+    /// whole point of this change, and it must not be quietly undone by a call
+    /// site that has no window to open.
+    pub(crate) fn played_or_refuse(self, tool: &str, name: &str) -> Result<Value, AppError> {
+        match self {
+            PlayOutcome::Played(value) => Ok(value),
+            PlayOutcome::Ask(_) => Err(AppError::UnknownEntity {
+                tool: tool.to_string(),
+                message: format!("No confident match for on-demand query: {name}"),
+            }),
         }
     }
 }
@@ -145,7 +250,7 @@ pub(crate) async fn execute(
     tool: &str,
     name: &str,
     heard_text: Option<String>,
-) -> Result<Value, AppError> {
+) -> Result<PlayOutcome, AppError> {
     let cfg = state.config.as_ref();
 
     // Race the resolver fetch against a short timer. Catalog short-circuit lands in
@@ -281,13 +386,39 @@ pub(crate) async fn execute(
         }
     };
 
-    // The single refusal site: both arms that used to `return Err` here produced the
-    // identical `UnknownEntity` message, so collapsing them changes no response body.
-    let Some(chosen) = verdict.into_pick() else {
-        return Err(AppError::UnknownEntity {
-            tool: tool.to_string(),
-            message: format!("No confident match for on-demand query: {name}"),
-        });
+    // Where the three verdicts become three outcomes. Group 4 is the first commit
+    // in which they are not all the same thing: `Ambiguous` used to yield its
+    // `pick` here (via `into_pick`) and play it.
+    //
+    // Note what does NOT happen on the `Ambiguous` arm: no `play_chosen`, no
+    // `record_playback_envelope`, no `record_last_bbc`, no EQ change. Nothing is
+    // played and no playback state moves, because the box has not been told yet
+    // which programme it is being asked for.
+    //
+    // The `tracing::info!` above is unchanged and still reads "candidate
+    // selected" on this path. That is deliberate: it records the SELECTION, which
+    // did happen, and the NAS alerting rule and dashboards pin its exact shape
+    // (task 3.4). Whether the selection was played unconfirmed is carried by
+    // `confirm_trigger`, which is why that attribute is emitted on every one of
+    // these lines.
+    let chosen = match verdict {
+        ResolutionVerdict::Confident(pick) => pick,
+        ResolutionVerdict::Ambiguous { pick, alternatives } => {
+            let offered = offered_shortlist(&pick, &alternatives);
+            return Ok(PlayOutcome::Ask(AskUser {
+                query: name.to_string(),
+                offered,
+            }));
+        }
+        // The single refusal site: both arms that used to `return Err` here
+        // produced the identical `UnknownEntity` message, so collapsing them
+        // changed no response body.
+        ResolutionVerdict::Nothing => {
+            return Err(AppError::UnknownEntity {
+                tool: tool.to_string(),
+                message: format!("No confident match for on-demand query: {name}"),
+            })
+        }
     };
 
     let envelope = resolve::play_chosen(cfg, &chosen)
@@ -312,7 +443,7 @@ pub(crate) async fn execute(
         ))
         .await;
 
-    Ok(json!({
+    Ok(PlayOutcome::Played(json!({
         "heard_text": heard_text,
         "title": envelope.title,
         "tier": envelope.tier,
@@ -320,7 +451,7 @@ pub(crate) async fn execute(
         "state": envelope.state,
         "programme": name,
         "chosen_programme_id": chosen.programme_id,
-    }))
+    })))
 }
 
 #[cfg(test)]
@@ -682,6 +813,142 @@ mod tests {
         let (_, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
         assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
         assert_eq!(rank_path, "llm_ranked");
+    }
+
+    // ── the offered shortlist (group 4, task 4.2) ────────────────────────────
+    //
+    // Group 2's `alternatives` tests only proved order-in equals order-out,
+    // because nothing constructed an `Ambiguous` on the live path yet. These
+    // build the verdict the way `execute` does — `select` → `classify_llm_outcome`
+    // → `verdict_for_outcome` — so what is pinned is the shape of the REAL
+    // shortlist, not of a hand-written vector.
+
+    fn thresholds() -> Thresholds {
+        // Explicit, never `Thresholds::default()`: that reads env vars, and this
+        // is asserting the shape of the shortlist, not the deployment's tuning.
+        Thresholds {
+            high_confidence: 0.9,
+            min_plausible: 0.4,
+            margin: 0.3,
+        }
+    }
+
+    /// Run the live pipeline over `candidates` with the ranker unreachable (the
+    /// no-opinion trigger) and return the offered shortlist.
+    fn real_offered_shortlist(candidates: &[Candidate]) -> Vec<Candidate> {
+        let RankDecision::LlmNeeded {
+            indices,
+            below_min_plausible,
+        } = select(candidates, &thresholds())
+        else {
+            panic!("fixture must reach the LLM arm");
+        };
+        let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
+        let (outcome, _, no_opinion) =
+            classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), below_min_plausible);
+        let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+        assert_eq!(trigger, Some(ConfirmTrigger::NoOpinion));
+        let ResolutionVerdict::Ambiguous { pick, alternatives } = verdict else {
+            panic!("the no-opinion path must be Ambiguous");
+        };
+        offered_shortlist(&pick, &alternatives)
+    }
+
+    #[test]
+    fn the_offered_shortlist_is_score_descending_and_leads_with_the_pick() {
+        // The resolver's list is deliberately NOT in score order here, so a test
+        // that passed on insertion order alone would fail: `select` sorts, the
+        // subset carries that order, and the offered list keeps it.
+        let candidates = vec![
+            candidate("b000gamma", "Gamma", 0.45),
+            candidate("b000alpha", "Alpha", 0.8),
+            candidate("b000beta", "Beta", 0.6),
+        ];
+        let offered = real_offered_shortlist(&candidates);
+        let ids: Vec<&str> = offered.iter().map(|c| c.programme_id.as_str()).collect();
+        assert_eq!(ids, vec!["b000alpha", "b000beta", "b000gamma"]);
+        // Task 4.2's explicit decision, pinned: the pick IS offered, and it is
+        // offered FIRST. `alternatives` is "the rest of the shortlist" and stays
+        // pick-free — that is the right shape for the type — but the QUESTION put
+        // to the user must include the thing the box was about to play, or the
+        // user's most likely intent is the one answer they cannot give.
+        // `content-resolution`'s scenario says the same: "offering the
+        // highest-scoring one first".
+        assert_eq!(offered[0].programme_id, "b000alpha");
+    }
+
+    #[test]
+    fn the_offered_shortlist_is_bounded_so_the_question_can_be_asked_aloud() {
+        // This is a SPOKEN closed question, read out in one breath and answered
+        // from memory. Eight options is not a question, it is a recitation: by the
+        // time the last is read the first is gone, and the round cannot be paged
+        // (D3 — one confirm per turn). Three is the bound, and the bound is
+        // load-bearing rather than tidy, so it is pinned.
+        let candidates: Vec<Candidate> = (0..8)
+            .map(|i| candidate(&format!("b00000{i}"), &format!("Show {i}"), 0.9 - 0.01 * i as f32))
+            .collect();
+        let offered = real_offered_shortlist(&candidates);
+        assert_eq!(offered.len(), MAX_OFFERED);
+        assert_eq!(MAX_OFFERED, 3);
+        // The bound keeps the TOP of the list, never a tail slice.
+        let ids: Vec<&str> = offered.iter().map(|c| c.programme_id.as_str()).collect();
+        assert_eq!(ids, vec!["b000000", "b000001", "b000002"]);
+    }
+
+    #[test]
+    fn the_offered_shortlist_never_offers_the_same_thing_twice_by_ear() {
+        // The resolver dedupes by `programme_id`, which is NOT the same as being
+        // unambiguous aloud: the podcast directory really does carry two entries
+        // titled "More or Less" (the Radio 4 and World Service editions) under
+        // different PIDs, and "did you mean More or Less, or More or Less?" is a
+        // question with no answerable form. Dedupe on the spoken label, keeping
+        // the higher-scoring one.
+        let candidates = vec![
+            candidate("p02nrss1", "More or Less", 0.6),
+            candidate("w13xtvg9", "more or less", 0.55),
+            candidate("b006qk11", "Less Ordinary", 0.5),
+        ];
+        let offered = real_offered_shortlist(&candidates);
+        let ids: Vec<&str> = offered.iter().map(|c| c.programme_id.as_str()).collect();
+        assert_eq!(ids, vec!["p02nrss1", "b006qk11"]);
+    }
+
+    #[test]
+    fn the_offered_shortlist_dedupes_by_id_as_well_as_by_label() {
+        // Belt to the label dedupe's braces: the id is what the decider validates
+        // an `answer:<id>` against, so a repeated id is an ambiguous key even when
+        // the labels differ.
+        let pick = candidate("p02nrss1", "More or Less", 0.6);
+        let alternatives = vec![
+            candidate("p02nrss1", "More or Less (World Service)", 0.55),
+            candidate("b006qk11", "Less Ordinary", 0.5),
+        ];
+        let offered = offered_shortlist(&pick, &alternatives);
+        let ids: Vec<&str> = offered.iter().map(|c| c.programme_id.as_str()).collect();
+        assert_eq!(ids, vec!["p02nrss1", "b006qk11"]);
+    }
+
+    #[test]
+    fn a_lone_candidate_still_produces_an_answerable_question() {
+        // The commonest confirm shape in practice: one plausible sound-alike and
+        // nothing else. It must still be offered — an empty candidate list would
+        // make the clarification unanswerable, and `PickFrom` is documented as
+        // closed and candidate-BACKED.
+        let candidates = vec![phonetic_candidate("p02nrss1", "More or Less", 0.5)];
+        let RankDecision::LlmNeeded { indices, .. } = select(&candidates, &thresholds()) else {
+            panic!("expected the LLM arm");
+        };
+        let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
+        let (outcome, _, no_opinion) = classify_llm_outcome(picked(0), false);
+        let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+        assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
+        let ResolutionVerdict::Ambiguous { pick, alternatives } = verdict else {
+            panic!("a phonetic pick must be Ambiguous");
+        };
+        assert!(alternatives.is_empty());
+        let offered = offered_shortlist(&pick, &alternatives);
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].programme_id, "p02nrss1");
     }
 
     #[test]

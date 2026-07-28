@@ -82,6 +82,7 @@ An unanswered clarification SHALL play nothing. Treating silence as tacit assent
 - **WHEN** the resolution is a deterministic clear match or a resolver catalog short-circuit
 - **THEN** no clarification is opened and playback starts on the existing fast path
 - **AND** the added latency of this requirement on such a turn is zero
+- **AND** a candidate carrying `phonetic: true` SHALL NOT be eligible for deterministic-clear selection at all, whatever its score and however the `HIGH_CONFIDENCE` threshold is configured — the fast path is the one arm that plays without evaluating a confirmation trigger, so the D6 guarantee that a sound-alike never auto-plays SHALL be enforced by the selection itself and not by two independently configured thresholds happening to agree
 
 ## MODIFIED Requirements
 

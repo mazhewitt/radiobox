@@ -182,28 +182,180 @@ done in the sense that matters until that happens.
 
 ## 4. The first production `PickFrom` — this is where behaviour changes
 
-- [ ] 4.1 Failing tests first: an `Ambiguous` verdict produces a `SkillOutcome` whose
+**Status: code-complete.** The two no-opinion paths stop playing and start asking.
+Deploy note: this is the first group whose landing changes what a user hears, and it
+touches BOTH services — the resolver (the phonetic score cap) and the orchestrator
+(the verdict routing, the fast-path guard, the window). Neither half is required by
+the other, so the deploy order is free: the cap is inert without the orchestrator's
+routing, and the orchestrator's guard reads the flag rather than the capped score.
+
+- [x] 4.1 Failing tests first: an `Ambiguous` verdict produces a `SkillOutcome` whose
       `follow_up` is `Some`, whose clarification kind is `PickFrom`, whose `candidates` is
       non-empty, and whose `confirmation` is `None` (the documented mutual exclusion that
-      `/listen` `debug_assert!`s)
-- [ ] 4.2 Build the `Clarification` from the shortlist already in hand — `on_demand.rs`'s
+      `/listen` `debug_assert!`s).
+      Landed as `skills::bbc::tests::pick_from_outcome_opens_a_closed_candidate_backed_window`
+      plus `every_bbc_follow_up_outcome_honours_the_confirmation_mutual_exclusion`, which
+      asserts the exclusion over **both** BBC constructors — a rule with one checked
+      instance is a coincidence
+- [x] 4.2 Build the `Clarification` from the shortlist already in hand — `on_demand.rs`'s
       `subset` maps directly (`programme_id` → `id`, `title` → `label`). No new fetching.
       **Test the shortlist's shape against a REAL construction, not a hand-built vector.**
-      Group 2's `alternatives` tests only prove order in = order out, because nothing
-      constructed an `Ambiguous` on the live path yet; that the real shortlist is
-      score-descending, deduped, and excludes (or includes) the pick itself is asserted
-      NOWHERE today. Decide the pick-exclusion question explicitly here and pin it — a
-      clarification that offers the user the thing it already picked is a distinct bug
-      from one that omits it
-- [ ] 4.3 Plumb `follow_up` up through `dispatch_audio` (`skills/bbc.rs`), which returns
-      `follow_up: None` on both arms today. This is the main missing wire
-- [ ] 4.4 Word the prompt. One confirm max per turn (already enforced by `rounds_used`); a
-      "no" offers the next candidate **or** refuses gracefully, never loops
-- [ ] 4.5 Regression, load-bearing: a `DeterministicClear` or catalog-short-circuit turn
-      must **not** open a window — the ~1 s fast path stays silent and fast
-- [ ] 4.6 **Close the cross-service threshold hazard — inert today, live the moment 4.5
+
+      **Decisions taken, each pinned by a test that drives the real pipeline
+      (`select` → `classify_llm_outcome` → `verdict_for_outcome` → `offered_shortlist`):**
+      - **Order: score-descending, inherited, not re-sorted.** Verified rather than
+        assumed: `select` sorts by score and builds `indices` from that sorted vector, on
+        both the plausible-subset and the below-floor branch, so `subset` — and therefore
+        `alternatives` — is already score-descending. The test feeds a resolver list in
+        deliberately non-score order, so an implementation that preserved insertion order
+        would fail it.
+      - **The pick is OFFERED, and offered FIRST.** `Ambiguous.alternatives` stays
+        pick-free (right shape for the type — it is "the rest"), and `offered_shortlist`
+        re-inserts the pick at the head. Omitting it would make the user's most likely
+        intent the one answer they cannot give; `content-resolution`'s own scenario says
+        "offering the highest-scoring one first".
+      - **Deduped by id AND by spoken label.** The resolver dedupes by `programme_id`,
+        which is not the same as being unambiguous aloud: the directory really carries two
+        entries titled "More or Less" (Radio 4 and World Service) under different PIDs, and
+        "did you mean More or Less, or More or Less?" has no answerable form. The id
+        dedupe matters separately because the id is the key the follow-up decider
+        validates `answer:<id>` against.
+      - **Bounded at `MAX_OFFERED` = 3.** This is a bound on a question ASKED ALOUD and
+        answered from memory, in one round (D3 — a long list cannot be paged), where each
+        option costs ~1.5 s of TTS inside a window that closes on a deadline. Eight options
+        read aloud is a recitation, not a question. The bound keeps the top of the list,
+        never a tail slice
+- [x] 4.3 Plumb `follow_up` up through `dispatch_audio` (`skills/bbc.rs`), which returns
+      `follow_up: None` on both arms today. This is the main missing wire.
+      **Design as built:** `on_demand::execute` and `execute_resolve_and_play` return
+      `Result<PlayOutcome, AppError>` with `PlayOutcome::{Played(Value), Ask(AskUser)}`.
+      The question deliberately does NOT travel in the `Err` channel: `AppError` means
+      "this turn failed", an ambiguous resolution is a question rather than a failure, and
+      a success-shaped value smuggled through `Err` would make every call site's `?`
+      silently wrong. `dispatch_audio` now matches three arms and all three are visible in
+      one screen. Call sites with no dialogue surface — the legacy `/mcp/tools/*`
+      endpoints and `dispatch_live_station` — use `PlayOutcome::played_or_refuse`, which
+      turns an unanswerable question into an `unknown_entity` refusal rather than the
+      blind play this change removes
+- [x] 4.4 Word the prompt. One confirm max per turn; a "no" offers the next candidate
+      **or** refuses gracefully, never loops.
+      Prompt: `"I'm not sure. Did you mean A, B, or C?"` — names not numbers (the decider
+      matches the reply against the labels, and "option two" is a worse spoken handle than
+      the title), a natural list, no ids read aloud, and options deduped on their spoken
+      form by 4.2.
+      **Correction to this task's own text:** "one confirm max per turn (already enforced
+      by `rounds_used`)" is **wrong**. Nothing reads `rounds_used` as a cap — a
+      repo-wide grep finds it set to 0 by every constructor and read only as a span
+      attribute. The one-hop bound is enforced by `ctx.is_follow_up`, which
+      `http/listen/follow_up.rs:112` sets on the re-entry context precisely "so a skill
+      won't offer a SECOND window". `dispatch_audio` now honours it: an ambiguous
+      resolution on a turn that ARRIVED through a window refuses instead of asking again.
+      Without that check the loop is real and reachable — an answered programmes-index
+      title never short-circuits, so the re-entry can return a phonetic candidate and ask
+      a second time.
+      A "no" needs no new handling: `follow_up::precheck` classifies bare dismissals
+      ("no", "nope", "not that", "never mind") ahead of the decider, and they map to
+      `Dismiss` → `CloseNoTurn` — window closed, nothing played, no re-ask. Pinned by
+      `a_no_closes_the_pick_from_window_and_plays_nothing`
+- [x] 4.5 Regression, load-bearing: a `DeterministicClear` or catalog-short-circuit turn
+      must **not** open a window — the ~1 s fast path stays silent and fast.
+      `ranking_deterministic_clear_still_plays_immediately_and_asks_nothing` asserts a
+      positive (`/play/chosen` called exactly once) against an Ollama stub that would fail
+      if consulted. Mutation-checked: routing `DeterministicClear` to `Ambiguous` fails it
+      plus three neighbours
+- [x] 4.5b **Channels that cannot ask must refuse, not report success.** Found by review
+      after 4.1–4.5 landed, and it was a real regression rather than a gap: `/say` and the
+      WhatsApp inbound fan-out both build a `SkillOutcome` and **drop `follow_up`** —
+      neither file mentions the field. On `/say` an ambiguous turn returned
+      `{"ok":true,"result":{"clarify":true,…}}` with a 200. On WhatsApp it was worse:
+      `dispatch_and_fanout` treats any `Ok(outcome)` as success and reacts ▶️, so the user
+      got a **"played" checkmark and silence** — an affirmative success signal for a turn
+      that played nothing and asked nothing. That is strictly worse than the blind play
+      this group removes, because a blind play at least told the user something happened.
+      Live everywhere: `RADIOBOX_ON_DEMAND_RANKING=on` in both `pi.yml` and
+      `laptop_vms.yml`. It also contradicted this change's own spec text, which is
+      channel-agnostic ("SHALL open a … `PickFrom` … and SHALL NOT play anything").
+
+      Fixed by degrading to a refusal on channels with no dialogue surface — the same
+      instinct as `PlayOutcome::played_or_refuse` on the MCP surface, and unlike the
+      interim refusal issue 03 proposed it is confined to turns that CANNOT ask rather
+      than applied to the ones that can. `Channel::can_open_follow_up_window()` is the
+      predicate (`Voice` only); `skills::bbc::may_open_window` ANDs it with
+      `!ctx.is_follow_up`. A refused turn is `unknown_entity`, so WhatsApp reacts ❌ and
+      speaks the error in the kitchen, and `/say` returns an error envelope.
+
+      Deliberately NOT done: wiring a real window into `/say`/WhatsApp. Those channels
+      have no window primitive at all and that is group-5+ design work.
+      Tested at the boundary, both mutation-verified against the pre-fix predicate:
+      `say_refuses_an_ambiguous_on_demand_turn_rather_than_returning_a_dropped_window`
+      (reproduces the exact 200 + `clarify:true` body) and
+      `whatsapp_reacts_with_a_cross_not_a_play_when_the_turn_can_only_ask` (reproduces the
+      ▶️). Both drive "play the news", which `BbcSkill` claims by regex, so the turn
+      reaches `dispatch_audio` with no LLM extraction call. Plus the pure matrix
+      `only_a_first_hop_voice_turn_may_ask_and_every_other_turn_refuses`, which also pins
+      the converse: the refusal is **not** reachable on a first-hop `/listen` turn — the
+      one channel that has a window must ask, never refuse.
+
+      **Left as a known, pre-existing gap:** the WhatsApp error path emits ❌ but no prose
+      reply, for every error kind (`dispatch_and_fanout`'s `Err` arm only speaks in the
+      kitchen). Widening it would change behaviour for every failing WhatsApp turn, which
+      is not this group's slice
+- [x] 4.5c **D2 for a `PickFrom` specifically.** Window expiry predates this change and is
+      shared with the open `RepeatThat` prompts, so it had never been exercised with a
+      closed, candidate-backed clarification — and `PickFrom` is the only clarification
+      whose expiry backs a safety guarantee (a sound-alike never plays without a spoken
+      yes). `a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing` opens a
+      real `PickFrom`, asserts a live one IS offered to the executor (so the `None` below
+      is expiry, not a rejected kind), then expires it and asserts `live_follow_up()` is
+      `None` and that a post-deadline `source=follow_up` request resolves nothing and
+      echoes no offered id or label. Mutation-checked: dropping the `dl > Instant::now()`
+      guard in `Conversation::live_follow_up` fails it
+- [x] 4.6 **Close the cross-service threshold hazard — inert today, live the moment 4.5
       lands.** Found by review during group 3; recorded here rather than fixed there
       because both remedies are behaviour changes and group 3 is observability-only.
+
+      **Implemented: (b), plus the consumer-side guard that makes (b)'s claim true.**
+      The task text asks for a cap "chosen to be robust on its own terms rather than
+      inheriting `SINGLE_TOKEN_CAP`'s caveat", and that is **not achievable, in either
+      direction** — which is worth recording rather than papering over. The caveat is not
+      a property of the value 0.5; it is a property of *capping* as a technique. Whatever
+      number the resolver emits, a consumer whose `HIGH_CONFIDENCE` is configured below it
+      reads that number as confident. Raising the cap makes it worse; lowering it below
+      `MIN_PLAUSIBLE` (0.4) trims the sound-alike out of the ranker subset entirely, so it
+      could never be *offered*, turning "ask before playing" into "never play at all".
+      There is no value that both stays offerable and survives an arbitrary threshold.
+
+      So the cap is 0.5 — the same as `SINGLE_TOKEN_CAP`, deliberately, and now documented
+      beside it as one family ("this score describes a WEAKNESS of the match") — and the
+      guarantee is not left resting on it. `ranking.rs`'s `select` additionally refuses to
+      return `DeterministicClear` for a `phonetic: true` candidate at all. That guard is
+      configuration-independent by construction: it lives in the same process as the
+      threshold it protects against, reads the flag rather than the score, and is
+      unaffected by either env var. It is the honest form of "prevented, not detected".
+
+      Landed:
+      - `resolver/src/resolver/candidatePick.ts` — `PHONETIC_SCORE_CAP` beside
+        `SINGLE_TOKEN_CAP`, with the shared note on what a cap can and cannot guarantee
+      - `resolver/src/mergedSearch.ts` — `emittedScore()`, applied at the merge (so the
+        cap governs merged ORDER as well as the number, and a sound-alike cannot outrank a
+        token match scoring between the cap and its raw score) and at the short-circuit
+        gate
+      - `crates/radiobox-orchestrator/src/ranking.rs` — the `!candidates[top_idx].phonetic`
+        conjunct on the deterministic-clear arm
+      - Tests: resolver — capped on **both** legs, still ≥ `MIN_PLAUSIBLE`, only ever
+        lowers, and governs merge order; orchestrator —
+        `a_phonetic_candidate_is_never_a_deterministic_clear`,
+        `the_phonetic_fast_path_guard_survives_a_misconfigured_threshold` (drives the
+        exact drift the hazard describes: orchestrator `HIGH_CONFIDENCE` 0.3 against a
+        capped 0.5), and `a_capped_phonetic_candidate_is_still_plausible_rankable_and_offerable`
+      - Group 1's `phonetic_flag_changes_no_ranking_decision` legitimately stops holding
+        here and was **narrowed rather than weakened**, to
+        `the_flag_moves_exactly_one_ranking_decision_the_fast_path`: it now asserts the
+        divergence precisely (flag off → `DeterministicClear`, flag on → `LlmNeeded`), so a
+        *second* decision quietly starting to read the flag still fails it
+      - Specs: the `podcasts` delta gains the cap requirement and a scenario; the
+        `content-resolution` delta's "The fast path never opens a window" gains the
+        threshold-independence clause
 
       The hazard. `DeterministicClear` deliberately never evaluates a confirm trigger
       (that is what 4.5 pins), and the reason that is *safe* is an invariant that lives
@@ -247,7 +399,10 @@ done in the sense that matters until that happens.
       the HIGH_CONFIDENCE thresholds … stay above 0.5"), so a phonetic cap should be
       chosen to be robust on its own terms rather than inheriting the same caveat, and
       the two caps should be documented together
-- [ ] 4.7 Gate: `cargo test -p radiobox-orchestrator`, `make test-local`
+- [x] 4.7 Gate: `cargo test -p radiobox-orchestrator` (1,366 passed, = 1,351 baseline
+      + 15 new), `npx vitest run tests/unit/mergedSearch.test.ts` (60 passed),
+      `npm run typecheck` clean, `make test-local` green (resolver offline 575, = 569
+      + 6 new), `npx openspec validate --strict resolution-verdict-and-confirm` valid
 
 ## 5. Answer re-entry and the end-to-end gates
 

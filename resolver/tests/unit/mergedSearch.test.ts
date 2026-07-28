@@ -24,7 +24,7 @@ import {
   setProgrammesIndex,
   catalogMatch,
 } from '../../src/mergedSearch.js'
-import { scoreTitle } from '../../src/resolver/candidatePick.js'
+import { scoreTitle, PHONETIC_SCORE_CAP, SINGLE_TOKEN_CAP } from '../../src/resolver/candidatePick.js'
 import { searchCandidates } from '../../src/resolver/vpidExtraction.js'
 import { phoneticEncode, type CatalogEntry } from '../../src/catalog/directory.js'
 import type { ProgrammesIndexEntry } from '../../src/catalog/programmesIndex.js'
@@ -1058,5 +1058,132 @@ describe('mergedAudioSearch — the `phonetic` flag', () => {
     const result = await mergedAudioSearch(mockPage, 'today')
 
     expect(byId(result.candidates, 'b006qj9z').phonetic).toBe(false)
+  })
+})
+
+// ── Group 4 (resolution-verdict-and-confirm, task 4.6b) — the phonetic score cap ─
+//
+// The hazard this closes is a CONFIGURATION one, not a scoring one. The
+// orchestrator's `DeterministicClear` arm deliberately never evaluates a confirm
+// trigger, and the reason that is safe is "a phonetic-only match is kept below
+// HIGH_CONFIDENCE". But there are two independently configured HIGH_CONFIDENCE
+// values on two different hosts (`RADIOBOX_RESOLVER_HIGH_CONFIDENCE` and
+// `RADIOBOX_RANK_HIGH_CONFIDENCE`) with no cross-check, so "below HIGH_CONFIDENCE"
+// was a promise held by deploy discipline.
+//
+// Structural half of the remedy: a phonetic candidate's EMITTED score is capped at
+// `PHONETIC_SCORE_CAP`, stated once, rather than being whatever the token scorer
+// happens to produce for a title the query never actually matched. The cap is
+// deliberately above the orchestrator's `MIN_PLAUSIBLE` default (0.4) — a
+// sound-alike must stay rankable, offerable and playable-on-confirmation; it must
+// only stop being auto-playable.
+
+describe('mergedAudioSearch — a phonetic candidate\'s emitted score is capped', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    setCatalogCache(new Map())
+    setProgrammesIndex(new Map())
+  })
+
+  const byId = (cands: readonly { programme_id: string }[], pid: string) =>
+    cands.find(c => c.programme_id === pid)!
+
+  // The cap must sit strictly between the orchestrator's MIN_PLAUSIBLE default
+  // (0.4 — below it a candidate is trimmed out of the ranker prompt entirely and
+  // can never be offered) and its HIGH_CONFIDENCE default (0.9). Pinned as a
+  // value, because both neighbours live in another service and another language.
+  it('the cap sits above MIN_PLAUSIBLE and below HIGH_CONFIDENCE', () => {
+    expect(PHONETIC_SCORE_CAP).toBeGreaterThan(0.4)
+    expect(PHONETIC_SCORE_CAP).toBeLessThan(0.9)
+    expect(PHONETIC_SCORE_CAP).toBe(SINGLE_TOKEN_CAP)
+  })
+
+  it('directory leg: a phonetic hit that would score above the cap is capped', async () => {
+    setCatalogCache(new Map([
+      // Token-best (0.667) and fresher, so it wins `bestTokenMatch` and the
+      // phonetic pass looks elsewhere.
+      ['b000aaaa', makeEntry('b000aaaa', 'Sunday Worship Extra', '2026-07-02T09:00:00+0100')],
+      // Double Metaphone distance 0 from the query, and its RAW token score is
+      // also 0.667 — comfortably above the cap, so the cap is observable.
+      ['b000bbbb', makeEntry('b000bbbb', 'Sunday Worship Servis', '2026-07-01T09:00:00+0100')],
+    ]))
+
+    const result = await mergedAudioSearch(mockPage, 'sunday worship service')
+
+    const phon = byId(result.candidates, 'b000bbbb')
+    expect(phon.phonetic).toBe(true)
+    // Raw token score, for contrast: the cap is doing real work here.
+    expect(scoreTitle('sunday worship service', 'Sunday Worship Servis')).toBeCloseTo(2 / 3, 5)
+    expect(phon.score).toBe(PHONETIC_SCORE_CAP)
+    // …and the token match beside it is untouched.
+    expect(byId(result.candidates, 'b000aaaa').score).toBeCloseTo(2 / 3, 5)
+    expect(byId(result.candidates, 'b000aaaa').phonetic).toBe(false)
+  })
+
+  it('index leg: a phonetic hit that would score above the cap is capped', async () => {
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('b000aaaa', 'Sunday Worship Extra'),
+      makeIndexEntry('b000bbbb', 'Sunday Worship Servis'),
+    ))
+
+    const result = await mergedAudioSearch(mockPage, 'sunday worship service')
+
+    const phon = byId(result.candidates, 'b000bbbb')
+    expect(phon.phonetic).toBe(true)
+    expect(phon.score).toBe(PHONETIC_SCORE_CAP)
+    expect(byId(result.candidates, 'b000aaaa').score).toBeCloseTo(2 / 3, 5)
+  })
+
+  // The cap must not silently refuse a sound-alike: below the orchestrator's
+  // MIN_PLAUSIBLE a candidate is trimmed out of the ranker prompt whenever a
+  // plausible sibling exists, so it could never be OFFERED for confirmation —
+  // which would turn "ask before playing" into "never play at all".
+  it('a capped phonetic candidate stays above the orchestrator\'s MIN_PLAUSIBLE floor', async () => {
+    setCatalogCache(new Map([
+      ['b000aaaa', makeEntry('b000aaaa', 'Sunday Worship Extra', '2026-07-02T09:00:00+0100')],
+      ['b000bbbb', makeEntry('b000bbbb', 'Sunday Worship Servis', '2026-07-01T09:00:00+0100')],
+    ]))
+
+    const result = await mergedAudioSearch(mockPage, 'sunday worship service')
+
+    expect(byId(result.candidates, 'b000bbbb').score).toBeGreaterThanOrEqual(0.4)
+  })
+
+  // A cap that only lowers is not the same as a cap that rewrites: a phonetic hit
+  // whose token score is already weak keeps that weaker score, so ordering below
+  // the cap is unchanged.
+  it('a phonetic hit already below the cap keeps its own (lower) score', async () => {
+    setCatalogCache(new Map([
+      ['p02nrss1', makeEntry('p02nrss1', 'More or Less')],
+      ['b006qk11', makeEntry('b006qk11', 'Less Ordinary')],
+    ]))
+
+    const result = await mergedAudioSearch(mockPage, 'moral less')
+
+    const phon = byId(result.candidates, 'p02nrss1')
+    expect(phon.phonetic).toBe(true)
+    expect(phon.score).toBeCloseTo(1 / 3, 5)
+    expect(phon.score).toBeLessThan(PHONETIC_SCORE_CAP)
+  })
+
+  // The cap is applied where the emitted score is COMPUTED (the merge), so it also
+  // governs the merged ordering: a capped sound-alike cannot outrank a genuine
+  // token match that scores between the cap and the sound-alike's raw score.
+  it('the cap governs merge order, not just the emitted number', async () => {
+    setCatalogCache(new Map([
+      // Token-best, so the phonetic pass looks past it to b000bbbb.
+      ['b000aaaa', makeEntry('b000aaaa', 'Sunday Worship Extra', '2026-07-02T09:00:00+0100')],
+      ['b000bbbb', makeEntry('b000bbbb', 'Sunday Worship Servis', '2026-07-01T09:00:00+0100')],
+    ]))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      // Raw 0.6 — below the sound-alike's raw 0.667, above the 0.5 cap.
+      { programme_id: 'b000cccc', title: 'Sunday Worship Service Live Home', href: '/sounds/brand/b000cccc' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'sunday worship service')
+
+    const ids = result.candidates.map(c => c.programme_id)
+    expect(ids.indexOf('b000cccc')).toBeLessThan(ids.indexOf('b000bbbb'))
   })
 })

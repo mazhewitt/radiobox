@@ -457,6 +457,115 @@ fn extraction_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
     }
 }
 
+/// How long the on-demand "did you mean" window stays open.
+///
+/// Longer than the clarify-on-failure window because the prompt itself is
+/// longer: this one reads up to `MAX_OFFERED` (3) programme titles aloud before
+/// the user may answer, and the deadline covers the speaking as well as the
+/// thinking.
+const BBC_PICK_FROM_WINDOW_MS: u64 = 15_000;
+
+/// Build the "did you mean" outcome: the first production **closed**,
+/// candidate-backed clarification in the system.
+///
+/// Wording, per task 4.4 — this is a question ASKED ALOUD and answered by voice,
+/// so it is short, it names the options rather than numbering them (a spoken
+/// "option two" is a worse handle than the title itself, and the follow-up
+/// decider matches replies against the labels), and the options are
+/// distinguishable by ear because [`crate::on_demand::offered_shortlist`]
+/// deduped them on their spoken form.
+///
+/// `confirmation: None` — the documented mutual exclusion. The `/listen`
+/// executor speaks `prompt_spoken` as the turn's utterance and IGNORES
+/// `confirmation`; it also `debug_assert!`s that the two are not both set.
+///
+/// Interaction budget: one confirm per turn. The bound is enforced by
+/// `ctx.is_follow_up` at the call site (a turn that ARRIVED through a window
+/// never opens another), not by `rounds_used` — nothing reads `rounds_used` as a
+/// cap today; it is a span attribute. A "no" needs no handling here: the
+/// follow-up pre-check classifies bare dismissals ("no", "nope", "not that",
+/// "never mind") before the decider is consulted, closing the window with
+/// nothing played. Silence does the same on the deadline (D2).
+fn bbc_pick_from_outcome(via: IntentVia, ask: &crate::on_demand::AskUser) -> SkillOutcome {
+    let labels: Vec<&str> = ask.offered.iter().map(|c| c.title.as_str()).collect();
+    let clarification = Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::PickFrom,
+        candidates: ask
+            .offered
+            .iter()
+            .map(|c| radiobox_voice::skill::Candidate {
+                id: c.programme_id.clone(),
+                label: c.title.clone(),
+            })
+            .collect(),
+        original_query: ask.query.clone(),
+        prompt_spoken: pick_from_prompt(&labels),
+        rounds_used: 0,
+    };
+    SkillOutcome {
+        via,
+        tool: None,
+        result: json!({
+            "clarify": true,
+            "kind": "pick_from",
+            "programme": ask.query,
+            "candidates": ask
+                .offered
+                .iter()
+                .map(|c| json!({ "id": c.programme_id, "label": c.title }))
+                .collect::<Vec<_>>(),
+        }),
+        confirmation: None,
+        activation_args: json!({ "name": ask.query }),
+        attributed_skill: Some("bbc"),
+        follow_up: Some(FollowUp {
+            window_ms: BBC_PICK_FROM_WINDOW_MS,
+            clarification,
+        }),
+    }
+}
+
+/// Whether this turn may answer an ambiguous resolution with a QUESTION, rather
+/// than having to degrade to a refusal. Two independent reasons it may not:
+///
+/// 1. **The channel has no window.** `/say` and WhatsApp both discard
+///    `SkillOutcome::follow_up` — see [`Channel::can_open_follow_up_window`].
+///    Returning a window there would be silently unhonoured, and on WhatsApp it
+///    would additionally be reported to the user as a ▶️ success.
+/// 2. **This turn ARRIVED through a window.** One confirm per turn: a second
+///    question is a loop. The bound is `ctx.is_follow_up` — NOT `rounds_used`,
+///    which is set to 0 by every constructor and only ever read as a span
+///    attribute. The loop is reachable without this check: an answered
+///    programmes-index title never short-circuits, so the re-entry can return a
+///    phonetic candidate and ask again.
+///
+/// Both degrade to `unknown_entity`, never to a play. That is the same instinct
+/// as [`crate::on_demand::PlayOutcome::played_or_refuse`] on the MCP surface,
+/// and unlike the interim refusal issue 03 originally proposed it is confined to
+/// turns that cannot ask, rather than applied to the ones that can.
+fn may_open_window(ctx: &OrchestratorContext) -> bool {
+    ctx.channel.can_open_follow_up_window() && !ctx.is_follow_up
+}
+
+/// The spoken "did you mean" question. Read aloud, so: no ids, no numbering, no
+/// punctuation that does not survive TTS, and a natural "A, B, or C" list.
+///
+/// Known and accepted: a title that itself contains a comma or the word "or"
+/// makes the spoken list ambiguous by ear ("Did you mean More or Less or Less
+/// Ordinary?" already reads a little oddly). Real BBC titles rarely do, the
+/// decider matches the reply against the labels rather than parsing the prompt,
+/// and any fix is a TTS-phrasing question rather than a correctness one.
+fn pick_from_prompt(labels: &[&str]) -> String {
+    let list = match labels {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [a, b] => format!("{a} or {b}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+    };
+    format!("I'm not sure. Did you mean {list}?")
+}
+
 /// Build the clarify-on-failure outcome: a successful turn that OPENS a
 /// no-wake follow-up window. `confirmation: None` — the `/listen` executor
 /// speaks `prompt_spoken`. Open prompt (`RepeatThat`, no candidates).
@@ -508,7 +617,12 @@ pub(super) async fn dispatch_live_station(
         dispatch_confirmation(&ctx.state, &confirmation_text),
     );
 
-    let mut result = match play_result {
+    // Live radio never reaches the ranked on-demand path (that arm is gated on
+    // `ContentType::Audio`), so this is always `Played`. `played_or_refuse`
+    // states that as a refusal rather than a `panic!` or an `unwrap`: if the
+    // gating ever changes, a station turn degrades to "not found" instead of
+    // blind-playing whatever the shortlist's first entry happened to be.
+    let mut result = match play_result.and_then(|p| p.played_or_refuse("play_live_radio", &id)) {
         Ok(r) => r,
         Err(err) => {
             let mut failure = app_error_to_skill_failure(err);
@@ -567,8 +681,13 @@ pub(super) async fn dispatch_audio(
     )
     .await;
 
+    // Three outcomes, all visible here — this is the wire group 4 exists to add.
     match play_result {
-        Ok(mut result) => {
+        // 1. It played. Today's path, byte-identical, and the ONLY arm that can
+        //    reach a `deterministic_clear` or catalog-short-circuit turn: those
+        //    never produce an `Ask`, so the ~1 s fast path opens no window and
+        //    pays nothing for this change (task 4.5).
+        Ok(crate::on_demand::PlayOutcome::Played(mut result)) => {
             let confirmation_text = play_confirmation_text(&resolved.playable);
             let tts = dispatch_confirmation(&ctx.state, &confirmation_text).await;
             if let Some(tts) = tts {
@@ -590,6 +709,30 @@ pub(super) async fn dispatch_audio(
                 follow_up: None,
             })
         }
+        // 2. It asked. Nothing played, nothing was recorded as playing, and the
+        //    turn returns a no-wake window over the shortlist instead — when
+        //    this turn is in a position to ask at all. See [`may_open_window`]
+        //    for the two cases that are not, both of which degrade to a refusal
+        //    rather than to the blind play this change removes.
+        Ok(crate::on_demand::PlayOutcome::Ask(ask)) => {
+            if !may_open_window(ctx) {
+                tracing::info!(
+                    channel = ?ctx.channel,
+                    is_follow_up = ctx.is_follow_up,
+                    query = %name,
+                    offered = ask.offered.len(),
+                    "on-demand ambiguous: refused rather than asked (this turn cannot ask)"
+                );
+                return Err(app_error_to_skill_failure(AppError::UnknownEntity {
+                    tool: "play_audio".to_string(),
+                    message: format!(
+                        "Ambiguous on-demand query and this turn cannot ask: {name}"
+                    ),
+                }));
+            }
+            Ok(bbc_pick_from_outcome(via, &ask))
+        }
+        // 3. It failed.
         Err(source) => {
             // Speak the kind-specific error TTS now; failure carries the
             // already-spoken flag so post_listen doesn't double-speak.
@@ -660,7 +803,7 @@ pub(crate) async fn execute_resolve_and_play(
     content_type: ContentType,
     name: &str,
     heard_text: Option<String>,
-) -> Result<Value, AppError> {
+) -> Result<crate::on_demand::PlayOutcome, AppError> {
     if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
         return crate::on_demand::execute(state, tool, name, heard_text).await;
     }
@@ -682,7 +825,9 @@ pub(crate) async fn execute_resolve_and_play(
         .apply_content_eq(crate::eq::classify_bbc(station_id, kind))
         .await;
 
-    Ok(json!({
+    // The unranked path has no notion of ambiguity: it asks the resolver to play
+    // a named thing and it either plays or errors. `Played` by construction.
+    Ok(crate::on_demand::PlayOutcome::Played(json!({
         "heard_text": heard_text,
         "title": envelope.title,
         "tier": envelope.tier,
@@ -690,7 +835,7 @@ pub(crate) async fn execute_resolve_and_play(
         "state": envelope.state,
         "station_id": (content_type == ContentType::LiveRadio).then_some(name),
         "programme": (content_type == ContentType::Audio).then_some(name),
-    }))
+    })))
 }
 
 /// Hit the resolver's BBC Sounds search and shape its line-oriented
@@ -1121,6 +1266,269 @@ mod tests {
         // The executor speaks `prompt_spoken`; the skill stays silent.
         assert!(outcome.confirmation.is_none());
         assert_eq!(outcome.attributed_skill, Some("bbc"));
+    }
+
+    // ── the first production PickFrom (resolution-verdict-and-confirm, group 4) ─
+
+    /// Minimal config for building a `ServerState` in a pure context test — no
+    /// network, no files touched. Mirrors `playback_control::tests_common`.
+    fn pick_from_test_config() -> crate::config::Config {
+        crate::config::Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: true,
+            tts_url: "http://127.0.0.1:9".to_string(),
+            tts_enabled: false,
+            tts_timeout_secs: 1,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 16,
+            timer_state_path: std::env::temp_dir()
+                .join(format!("radiobox-pickfrom-{}.json", Uuid::new_v4())),
+            satellite_url: "http://127.0.0.1:9".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: false,
+            asr_url: "http://127.0.0.1:9".to_string(),
+            asr_timeout_ms: 100,
+            asr_fallback: crate::config::AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir()
+                .join(format!("radiobox-pickfrom-act-{}", Uuid::new_v4())),
+            activations_cap: 10,
+            activations_max_wav_bytes: 1024,
+            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
+            preferences_path: std::env::temp_dir()
+                .join(format!("radiobox-pickfrom-prefs-{}.json", Uuid::new_v4())),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-w.json"),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-no-token.json"),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-reclaim"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-forcestop"),
+            forcestop_cooldown_ms: 30_000,
+        }
+    }
+
+    fn ask(query: &str, options: &[(&str, &str)]) -> crate::on_demand::AskUser {
+        crate::on_demand::AskUser {
+            query: query.to_string(),
+            offered: options
+                .iter()
+                .map(|(id, title)| crate::ranking::Candidate {
+                    programme_id: (*id).to_string(),
+                    title: (*title).to_string(),
+                    href: format!("/sounds/brand/{id}"),
+                    source: None,
+                    score: Some(0.5),
+                    phonetic: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn pick_from_outcome_opens_a_closed_candidate_backed_window() {
+        // Task 4.1. The first CLOSED clarification anyone has ever constructed in
+        // production: every closed-kind constructor before this one lived only in
+        // tests, and the shipped ones (`bbc_clarify_outcome`, Spotify's resume
+        // prompt) are all the OPEN `RepeatThat`.
+        let outcome = bbc_pick_from_outcome(
+            IntentVia::Llm,
+            &ask(
+                "moral less",
+                &[("p02nrss1", "More or Less"), ("b006qk11", "Less Ordinary")],
+            ),
+        );
+        let fu = outcome.follow_up.expect("an ambiguous turn opens a window");
+        assert_eq!(fu.window_ms, BBC_PICK_FROM_WINDOW_MS);
+        assert_eq!(fu.clarification.skill, "bbc");
+        assert_eq!(fu.clarification.kind, ClarificationKind::PickFrom);
+        assert!(!fu.clarification.kind.is_open());
+        assert!(!fu.clarification.candidates.is_empty());
+        // `programme_id` → `id`, `title` → `label`, in the offered order. The id
+        // side is load-bearing: the follow-up decider validates `answer:<id>`
+        // against exactly these, so anything other than the resolver's
+        // `programme_id` makes every answer un-runnable.
+        let ids: Vec<&str> = fu
+            .clarification
+            .candidates
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["p02nrss1", "b006qk11"]);
+        let labels: Vec<&str> = fu
+            .clarification
+            .candidates
+            .iter()
+            .map(|c| c.label.as_str())
+            .collect();
+        assert_eq!(labels, vec!["More or Less", "Less Ordinary"]);
+        assert_eq!(fu.clarification.original_query, "moral less");
+        assert_eq!(fu.clarification.rounds_used, 0);
+        assert_eq!(outcome.attributed_skill, Some("bbc"));
+        // Nothing played, so no tool was invoked.
+        assert_eq!(outcome.tool, None);
+    }
+
+    #[test]
+    fn every_bbc_follow_up_outcome_honours_the_confirmation_mutual_exclusion() {
+        // The documented invariant `/listen` `debug_assert!`s: when `follow_up` is
+        // `Some`, `confirmation` MUST be `None`, because the router speaks
+        // `prompt_spoken` as the turn's utterance and silently DROPS
+        // `confirmation`. Asserted over both BBC constructors rather than only the
+        // new one — a rule with one checked instance is a coincidence.
+        let outcomes = [
+            bbc_pick_from_outcome(IntentVia::Llm, &ask("moral less", &[("p02nrss1", "More or Less")])),
+            bbc_clarify_outcome("the archers omnibus"),
+        ];
+        for outcome in outcomes {
+            assert!(outcome.follow_up.is_some());
+            assert!(
+                outcome.confirmation.is_none(),
+                "a follow-up outcome carried a confirmation the router would drop"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_first_hop_voice_turn_may_ask_and_every_other_turn_refuses() {
+        // The full matrix behind the degradation, as a pure predicate so it
+        // cannot be read wrong. Two things it pins:
+        //
+        // 1. `/say` and WhatsApp DROP `follow_up` — neither file mentions the
+        //    field — so a window returned there is silently unhonoured, and on
+        //    WhatsApp `dispatch_and_fanout` would additionally react ▶️ over it,
+        //    reporting a played turn that played nothing and asked nothing.
+        // 2. The refusal must NOT be reachable on a first-hop `/listen` turn.
+        //    `/listen` is the channel that HAS the window; it must ask, never
+        //    refuse, or this change would have removed the blind play and put
+        //    silence in its place on the one surface that can hold a dialogue.
+        use crate::skills::Channel;
+        let state = || {
+            crate::server::ServerState::new(pick_from_test_config()).expect("server state")
+        };
+        let cases = [
+            (Channel::Voice, false, true),
+            (Channel::Voice, true, false),
+            (Channel::Say, false, false),
+            (Channel::Say, true, false),
+            (Channel::Whatsapp, false, false),
+            (Channel::Whatsapp, true, false),
+        ];
+        for (channel, is_follow_up, expected) in cases {
+            let mut ctx = OrchestratorContext::with_channel(state(), channel);
+            ctx.is_follow_up = is_follow_up;
+            assert_eq!(
+                may_open_window(&ctx),
+                expected,
+                "channel={channel:?} is_follow_up={is_follow_up}"
+            );
+        }
+        // Stated separately because it is the one that must never regress: the
+        // channel predicate alone lets exactly `/listen` ask.
+        assert!(Channel::Voice.can_open_follow_up_window());
+        assert!(!Channel::Say.can_open_follow_up_window());
+        assert!(!Channel::Whatsapp.can_open_follow_up_window());
+    }
+
+    #[test]
+    fn the_pick_from_prompt_is_answerable_by_voice() {
+        // Task 4.4. Spoken aloud, so: names not numbers (the decider matches the
+        // reply against the labels, and "option two" is a worse handle than the
+        // title), a natural list, and short enough to be held in memory.
+        assert_eq!(
+            pick_from_prompt(&["More or Less"]),
+            "I'm not sure. Did you mean More or Less?"
+        );
+        assert_eq!(
+            pick_from_prompt(&["More or Less", "Less Ordinary"]),
+            "I'm not sure. Did you mean More or Less or Less Ordinary?"
+        );
+        assert_eq!(
+            pick_from_prompt(&["More or Less", "Less Ordinary", "Moral Maze"]),
+            "I'm not sure. Did you mean More or Less, Less Ordinary, or Moral Maze?"
+        );
+        // No ids leak into speech — `p02nrss1` read aloud is not a question.
+        let outcome =
+            bbc_pick_from_outcome(IntentVia::Llm, &ask("moral less", &[("p02nrss1", "More or Less")]));
+        let spoken = outcome.follow_up.unwrap().clarification.prompt_spoken;
+        assert!(!spoken.contains("p02nrss1"));
+    }
+
+    #[test]
+    fn a_no_closes_the_pick_from_window_and_plays_nothing() {
+        // Task 4.4's "a 'no' … refuses gracefully, never loops". It is handled
+        // before the decider is ever consulted: the ASR-first pre-check treats
+        // bare dismissals as `Dismiss`, which closes the window WITHOUT starting a
+        // turn — so nothing plays and nothing re-asks.
+        use crate::follow_up::{classify, precheck, window_effect, FollowUpAction, PreCheck};
+        let pending = bbc_pick_from_outcome(
+            IntentVia::Llm,
+            &ask("moral less", &[("p02nrss1", "More or Less")]),
+        )
+        .follow_up
+        .unwrap()
+        .clarification;
+
+        for reply in ["no", "nope", "not that", "never mind"] {
+            let pre = precheck(reply);
+            assert_eq!(pre, PreCheck::Dismissal, "reply {reply:?}");
+            let action = classify(&pending, reply, pre, Err(crate::follow_up::DeciderError("unused: the pre-check short-circuits".to_string())));
+            assert_eq!(action, FollowUpAction::Dismiss);
+            assert_eq!(
+                window_effect(&action),
+                crate::follow_up::WindowEffect::CloseNoTurn
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_outside_the_offered_set_is_discarded_and_plays_nothing() {
+        // The anti-hallucination guard, exercised against a real production
+        // `PickFrom` for the first time: the ids the decider is allowed to return
+        // are exactly the `programme_id`s this outcome offered.
+        use crate::follow_up::{classify, FollowUpAction, FollowUpDecision, PreCheck};
+        let pending = bbc_pick_from_outcome(
+            IntentVia::Llm,
+            &ask("moral less", &[("p02nrss1", "More or Less")]),
+        )
+        .follow_up
+        .unwrap()
+        .clarification;
+
+        let offered = classify(
+            &pending,
+            "more or less",
+            PreCheck::Continue,
+            Ok(FollowUpDecision::Answer {
+                candidate_id: "p02nrss1".to_string(),
+            }),
+        );
+        assert!(matches!(offered, FollowUpAction::RunAnswer { .. }));
+
+        let invented = classify(
+            &pending,
+            "the today programme",
+            PreCheck::Continue,
+            Ok(FollowUpDecision::Answer {
+                candidate_id: "b006qptc".to_string(),
+            }),
+        );
+        assert_eq!(invented, FollowUpAction::Discard);
     }
 
     #[test]

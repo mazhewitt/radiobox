@@ -36,7 +36,8 @@ pub(super) async fn post_tool(
                 &args.station,
                 Some(args.heard_text),
             )
-            .await?;
+            .await?
+            .played_or_refuse("play_live_radio", &args.station)?;
             Ok(ok(Some("play_live_radio"), result))
         }
         "play_audio" => {
@@ -49,7 +50,15 @@ pub(super) async fn post_tool(
                 &args.name,
                 Some(args.heard_text),
             )
-            .await?;
+            .await?
+            // The MCP tool surface is a request to PLAY something; it has no
+            // spoken window and no way to carry a question back to a user. An
+            // ambiguous resolution therefore refuses here rather than
+            // blind-playing the shortlist's first entry — the behaviour this
+            // change exists to remove does not get to survive in the one caller
+            // that cannot ask. The voice path (`/listen` → `dispatch_audio`) is
+            // where the confirmation actually happens.
+            .played_or_refuse("play_audio", &args.name)?;
             Ok(ok(Some("play_audio"), result))
         }
         "search_bbc_sounds" => {

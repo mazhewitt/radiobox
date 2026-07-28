@@ -8,6 +8,34 @@ import type { Candidate } from './vpidExtraction.js'
  */
 export const STOP_WORDS = new Set(['the', 'a', 'an', 'programme', 'show', 'podcast', 'radio', 'bbc', 'series'])
 
+// ── The two emitted-score caps, documented together ──────────────────────────
+//
+// Both say the same kind of thing: "this score describes a WEAKNESS of the
+// match, and must not be read as strength". They are stated here, once, as
+// constants rather than left implicit in the scorer's arithmetic, so a future
+// scoring tweak cannot silently reopen the loophole each one closes.
+//
+// Both are also 0.5, and that is not a coincidence: 0.5 is the largest value
+// that is comfortably below every shipped HIGH_CONFIDENCE default (0.9) while
+// staying comfortably above every shipped MIN_PLAUSIBLE default (0.4). A capped
+// candidate must stay rankable — below MIN_PLAUSIBLE the orchestrator trims it
+// out of the ranker prompt whenever a plausible sibling exists, so it could
+// never be offered for confirmation, and "ask before playing" would quietly
+// become "never play at all".
+//
+// **Neither cap can, on its own, survive an arbitrarily-low consumer
+// threshold**, and it is worth saying that plainly rather than implying
+// otherwise. No emitted number can: whatever value is chosen, a consumer whose
+// HIGH_CONFIDENCE is configured below it reads the capped score as confident.
+// SINGLE_TOKEN_CAP's own note records this honestly. The phonetic guarantee is
+// therefore NOT left resting on this cap: the orchestrator additionally refuses
+// to select a `phonetic: true` candidate on its deterministic-clear fast path at
+// all, regardless of score or threshold (`ranking.rs`, `select`). That guard is
+// what makes the invariant configuration-independent; the cap below is what
+// states the invariant at the producer, keeps it true for every OTHER consumer
+// of the score, and keeps a sound-alike from outranking a genuine token match in
+// the merged ordering.
+
 // A single surviving query token is weak evidence: cap it below the
 // HIGH_CONFIDENCE auto-play/short-circuit band (default 0.9) against any
 // multi-token title. The symmetric min-coverage already guarantees ≤ 0.5 for
@@ -17,7 +45,24 @@ export const STOP_WORDS = new Set(['the', 'a', 'an', 'programme', 'show', 'podca
 // RADIOBOX_RESOLVER_HIGH_CONFIDENCE / orchestrator
 // RADIOBOX_RANK_HIGH_CONFIDENCE) stay above 0.5 — overriding either below
 // that puts single-shared-token matches back in the auto-play band.
-const SINGLE_TOKEN_CAP = 0.5
+export const SINGLE_TOKEN_CAP = 0.5
+
+/**
+ * A phonetic (Double Metaphone) hit is a match the user's words never actually
+ * made: the title scored where it did by sounding similar, not by overlapping.
+ * Its emitted `score` is therefore capped, so that the number on the wire cannot
+ * assert more confidence than the match earned — design D6 of
+ * `2026-07-07-catalog-from-podcast-directory` ("a sound-alike never auto-plays"),
+ * stated by construction at the producer instead of by threshold agreement
+ * between two independently configured services.
+ *
+ * Applied at the merge, where the emitted score is computed, so it also governs
+ * merged ordering: a sound-alike cannot outrank a genuine token match whose
+ * score sits between the cap and the sound-alike's raw score.
+ *
+ * See the note above for what this cap does and does NOT guarantee on its own.
+ */
+export const PHONETIC_SCORE_CAP = 0.5
 
 /**
  * Normalised token list for scoring: tokens are maximal runs of Unicode

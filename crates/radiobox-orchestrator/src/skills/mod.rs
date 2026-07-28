@@ -154,6 +154,37 @@ pub enum Channel {
     Whatsapp,
 }
 
+impl Channel {
+    /// Whether a turn on this channel can actually ASK the user something and
+    /// receive an answer — i.e. whether `SkillOutcome::follow_up` is honoured.
+    ///
+    /// Only `/listen` arms a window: it holds the microphone, speaks
+    /// `prompt_spoken`, sets a deadline, and routes the reply back through
+    /// `http/listen/follow_up.rs`. `/say` and the WhatsApp inbound fan-out both
+    /// build a `SkillOutcome` and **drop `follow_up` on the floor** — neither
+    /// file so much as mentions the field.
+    ///
+    /// That silent drop is why this predicate exists rather than skills simply
+    /// returning a window and hoping. On WhatsApp it was worse than a no-op:
+    /// `dispatch_and_fanout` treats any `Ok(outcome)` as success and reacts ▶️,
+    /// so an unhonoured question became a "played" checkmark followed by
+    /// silence — an affirmative success signal for a turn where nothing played
+    /// and nothing was asked. Strictly worse than the blind play this change
+    /// removes, because at least a blind play told the user something happened.
+    ///
+    /// A skill that would ask on a channel returning `false` here MUST degrade
+    /// to a refusal, so the user gets an observable not-success (❌ + spoken
+    /// error on WhatsApp, an error envelope on `/say`) instead. Wiring a real
+    /// window into those channels is a design job — they have no window
+    /// primitive at all — and is deliberately not attempted here.
+    pub fn can_open_follow_up_window(self) -> bool {
+        match self {
+            Channel::Voice => true,
+            Channel::Say | Channel::Whatsapp => false,
+        }
+    }
+}
+
 /// Handles a skill needs at dispatch time. Carries the orchestrator's
 /// `Arc<ServerState>` so skills can reach resolver, timer state,
 /// now-playing state, and the activations hook through one parameter.

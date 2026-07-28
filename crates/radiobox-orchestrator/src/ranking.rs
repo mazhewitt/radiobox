@@ -20,9 +20,12 @@ use serde::{Deserialize, Serialize};
 /// `phonetic` is the resolver's record of *how* the match was made: true when the
 /// candidate was contributed by a Double Metaphone pass rather than by token
 /// overlap, on either lookup leg. It carries design D6's promise that a
-/// sound-alike never auto-plays across the service boundary — the resolver already
-/// keeps such a candidate below `HIGH_CONFIDENCE`, which stops it short-circuiting
-/// but does not stop it being *played*. It has the same deploy-ordering property
+/// sound-alike never auto-plays across the service boundary. Scoring such a
+/// candidate below `HIGH_CONFIDENCE` (and, from group 4, capping its emitted score
+/// at the resolver's `PHONETIC_SCORE_CAP`) stops it short-circuiting but does not
+/// stop it being *played* — this flag is what reaches the play decision, and what
+/// [`select`] reads to keep a sound-alike off the deterministic-clear fast path
+/// however the thresholds are configured. It has the same deploy-ordering property
 /// `score` has, achieved more directly: `#[serde(default)]` on a `bool` reads a
 /// missing field as `false`, so an older resolver's candidates keep today's
 /// behaviour rather than confirming on every turn.
@@ -123,24 +126,23 @@ pub enum RankDecision {
 /// was made, and this says *what the box now believes*. Ranking and confirmation are
 /// different questions and the `rank_path` log label stays the answer to the first.
 ///
-/// `Ambiguous` is the branch that does not exist yet. As of group 3 it IS
-/// constructed on the live path — the two no-opinion paths (Ollama unreachable with
-/// a plausible candidate; a chosen candidate carrying `phonetic: true`) route onto
-/// it — but it still **plays its `pick`**, so the routing lands without moving a
-/// single outcome. What it buys is the [`ConfirmTrigger`] attribute in the logs, and
-/// therefore the trigger-rate measurement in Loki. Group 4 is where it stops playing
-/// and starts asking.
+/// `Ambiguous` is the branch that did not exist. The two no-opinion paths route onto
+/// it — Ollama unreachable with a plausible candidate, and a chosen candidate
+/// carrying `phonetic: true` — and as of group 4 it **plays nothing**: the on-demand
+/// path turns it into a `PlayOutcome::Ask`, and the BBC skill opens a `PickFrom`
+/// window over the shortlist. The [`ConfirmTrigger`] attribute logged beside it
+/// keeps both trigger rates measurable in Loki.
 ///
 /// `alternatives` is the rest of the shortlist the ranker saw — already ordered
-/// score-descending and deduped by the resolver — kept in that order because group 4
-/// maps it straight onto `Clarification.candidates` (`programme_id` → `id`, `title` →
-/// `label`). Nothing new is fetched to build it.
+/// score-descending and deduped by the resolver — kept in that order because
+/// `on_demand::offered_shortlist` maps it straight onto `Clarification.candidates`
+/// (`programme_id` → `id`, `title` → `label`). Nothing new is fetched to build it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolutionVerdict {
     /// One candidate, and the box has a positive opinion about it. Plays.
     Confident(Candidate),
     /// A best guess the box has no positive opinion about, plus the rest of the
-    /// shortlist to offer. Plays its `pick` until group 4; asks after it.
+    /// shortlist to offer. Asks; plays nothing until the user answers.
     Ambiguous {
         pick: Candidate,
         alternatives: Vec<Candidate>,
@@ -150,7 +152,7 @@ pub enum ResolutionVerdict {
 }
 
 /// Why a turn concluded it has no positive opinion about the candidate it would
-/// otherwise play — i.e. why it will (from group 4) ask before playing.
+/// otherwise play — i.e. why it asks before playing.
 ///
 /// This is deliberately **not** a `rank_path` value, and that is load-bearing rather
 /// than tidy-minded. `rank_path` answers "how did ranking go?" and the
@@ -197,10 +199,12 @@ pub const CONFIRM_TRIGGER_NONE: &str = "none";
 impl ResolutionVerdict {
     /// The candidate this verdict plays, or `None` to refuse.
     ///
-    /// `Ambiguous` yields its `pick`: through group 3 the verdict layer is
-    /// observability only, so an ambiguous turn must remain byte-identical at the
-    /// play site to the blind play it replaces. Group 4 changes this call site, not
-    /// this method.
+    /// `Ambiguous` yields its `pick`. **No longer used on the live path**: `execute`
+    /// matches the three variants explicitly so the ambiguous arm can return a
+    /// question instead of a candidate. Kept because it is exactly the
+    /// pre-group-4 play decision, which is what the behaviour-preservation tests
+    /// for groups 2 and 3 assert against — deleting it would delete the record of
+    /// what this change moved.
     pub fn into_pick(self) -> Option<Candidate> {
         match self {
             ResolutionVerdict::Confident(pick) => Some(pick),
@@ -230,7 +234,21 @@ pub fn select(candidates: &[Candidate], thresholds: &Thresholds) -> RankDecision
     let second_score = scored.get(1).map(|&(_, s)| s).unwrap_or(0.0);
 
     // A single runaway winner is taken without consulting the LLM (fast path).
-    if top_score >= thresholds.high_confidence && (top_score - second_score) >= thresholds.margin {
+    //
+    // …unless it was matched by sound. `DeterministicClear` is the one arm that
+    // plays without ever evaluating a confirmation trigger, so design D6 ("a
+    // sound-alike never auto-plays") is only true if a `phonetic` candidate
+    // cannot reach it. Until group 4 that held because the resolver keeps such a
+    // candidate below `HIGH_CONFIDENCE` — but `RADIOBOX_RESOLVER_HIGH_CONFIDENCE`
+    // and `RADIOBOX_RANK_HIGH_CONFIDENCE` are two independent env reads on two
+    // different hosts with no cross-check, so that was a guarantee held by deploy
+    // discipline. The resolver's `PHONETIC_SCORE_CAP` states the invariant at the
+    // producer; this line is what makes it hold regardless of how either
+    // threshold is configured, in the process that owns the decision.
+    if top_score >= thresholds.high_confidence
+        && (top_score - second_score) >= thresholds.margin
+        && !candidates[top_idx].phonetic
+    {
         return RankDecision::DeterministicClear(top_idx);
     }
 
@@ -367,13 +385,17 @@ mod tests {
     }
 
     #[test]
-    fn phonetic_flag_changes_no_ranking_decision() {
-        // Group 1 is INERT by design, and this is the test that makes it safe to
-        // land ahead of the rest: flipping the flag must not move a single play
-        // decision. `select` is the whole of the deterministic decision, and
-        // `classify_llm_outcome` (the LLM/fallback half) does not take candidates
-        // at all — it cannot read the flag even in principle. Both halves are
-        // therefore provably untouched until group 3 wires the flag in.
+    fn the_flag_moves_exactly_one_ranking_decision_the_fast_path() {
+        // **Renamed and narrowed at group 4, deliberately.** Through groups 1–3
+        // this test asserted that flipping the flag moved NO ranking decision at
+        // all, which was the whole safety argument for landing an inert DTO field
+        // ahead of the rest. Group 4 is where that claim stops being true, and it
+        // stops being true in exactly one place: the deterministic-clear fast
+        // path, which is the one arm that plays without ever evaluating a confirm
+        // trigger (task 4.6). Weakening the test to "some decisions still match"
+        // would hide which one moved; this asserts the divergence precisely
+        // instead, so a SECOND decision quietly starting to read the flag still
+        // fails here.
         let plain = vec![
             candidate("b006qnmr", "Desert Island Discs", 1.0),
             candidate("b006qptc", "Today", 0.0),
@@ -384,9 +406,18 @@ mod tests {
             .map(|c| Candidate { phonetic: true, ..c })
             .collect();
 
+        // The one moved decision: a runaway winner matched by sound goes to the
+        // ranker (and from there to a confirmation) instead of auto-playing.
         assert_eq!(
             select(&plain, &thresholds()),
+            RankDecision::DeterministicClear(0)
+        );
+        assert_eq!(
             select(&flagged, &thresholds()),
+            RankDecision::LlmNeeded {
+                indices: vec![0],
+                below_min_plausible: false,
+            }
         );
 
         // And the mid-band case, where a phonetic hit actually lives.
@@ -463,6 +494,99 @@ mod tests {
             }
             other => panic!("expected Ambiguous, got {other:?}"),
         }
+    }
+
+    // ── the fast path never selects a sound-alike (group 4, task 4.6) ─────────
+
+    fn phonetic_candidate(id: &str, title: &str, score: f32) -> Candidate {
+        Candidate {
+            phonetic: true,
+            ..candidate(id, title, score)
+        }
+    }
+
+    #[test]
+    fn a_phonetic_candidate_is_never_a_deterministic_clear() {
+        // The fast path deliberately never evaluates a confirmation trigger, and
+        // the reason that is safe used to be "the resolver keeps a phonetic-only
+        // match below HIGH_CONFIDENCE" — a promise held by two independently
+        // configured env vars on two different hosts agreeing (task 4.6). Here it
+        // is held by construction instead: whatever the score, whatever the
+        // threshold, a sound-alike does not take the arm that plays without
+        // asking.
+        let candidates = vec![
+            phonetic_candidate("p02nrss1", "More or Less", 1.0),
+            candidate("b006qk11", "Less Ordinary", 0.0),
+        ];
+        assert_ne!(
+            select(&candidates, &thresholds()),
+            RankDecision::DeterministicClear(0),
+        );
+        // …and the same set with the flag off IS a deterministic clear, so the
+        // flag is the whole of the difference.
+        let token = vec![
+            candidate("p02nrss1", "More or Less", 1.0),
+            candidate("b006qk11", "Less Ordinary", 0.0),
+        ];
+        assert_eq!(
+            select(&token, &thresholds()),
+            RankDecision::DeterministicClear(0),
+        );
+    }
+
+    #[test]
+    fn the_phonetic_fast_path_guard_survives_a_misconfigured_threshold() {
+        // The exact hazard task 4.6 describes: the orchestrator's
+        // RADIOBOX_RANK_HIGH_CONFIDENCE drifts BELOW the resolver's, so the
+        // resolver's "kept below HIGH_CONFIDENCE" no longer means anything here.
+        // The resolver's structural cap (PHONETIC_SCORE_CAP = 0.5) puts the
+        // sound-alike at 0.5; a threshold of 0.3 would read that as confident.
+        let drifted = Thresholds {
+            high_confidence: 0.3,
+            min_plausible: 0.2,
+            margin: 0.1,
+        };
+        let candidates = vec![
+            phonetic_candidate("p02nrss1", "More or Less", 0.5),
+            candidate("b006qk11", "Less Ordinary", 0.0),
+        ];
+        assert!(
+            matches!(
+                select(&candidates, &drifted),
+                RankDecision::LlmNeeded { .. }
+            ),
+            "a sound-alike reached the auto-play fast path under a drifted \
+             threshold — the D6 guarantee is back to resting on configuration"
+        );
+    }
+
+    #[test]
+    fn a_capped_phonetic_candidate_is_still_plausible_rankable_and_offerable() {
+        // The other half of the cap's contract. Capping the emitted score must
+        // not push a sound-alike below MIN_PLAUSIBLE: below the floor it is
+        // trimmed out of the subset sent to the ranker whenever a plausible
+        // sibling exists, so it could never be picked and never be OFFERED for
+        // confirmation — turning "ask before playing" into "never play at all".
+        let candidates = vec![
+            candidate("b006qk11", "Less Ordinary", 0.6),
+            // Exactly the resolver's PHONETIC_SCORE_CAP.
+            phonetic_candidate("p02nrss1", "More or Less", 0.5),
+        ];
+        match select(&candidates, &thresholds()) {
+            RankDecision::LlmNeeded {
+                indices,
+                below_min_plausible,
+            } => {
+                assert!(!below_min_plausible);
+                assert!(
+                    indices.contains(&1),
+                    "the capped sound-alike was trimmed out of the ranker subset \
+                     and can never be offered: {indices:?}"
+                );
+            }
+            other => panic!("expected LlmNeeded, got {other:?}"),
+        }
+        assert!(0.5 >= thresholds().min_plausible);
     }
 
     // ── select ────────────────────────────────────────────────────────────────

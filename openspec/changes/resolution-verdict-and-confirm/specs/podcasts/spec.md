@@ -6,6 +6,19 @@ The merged on-demand path's Tier 1 leg SHALL match the heard name against the ca
 
 Every candidate this leg contributes SHALL carry the `phonetic` flag explicitly — `true` for the phonetic pass's contribution, `false` for a token match and for a raw-PID passthrough — never absent. Absent and `false` are different things over the wire, and a consumer that has to guess which one it is received cannot enforce anything. Marking the candidate is a required behaviour of this leg and not merely a convenience for the orchestrator: design D6 of `2026-07-07-catalog-from-podcast-directory` promised that a sound-alike would never auto-play, that promise was enforceable only downstream, and for a month nothing enforced it because the produced candidate was indistinguishable from a token match. Scoring the candidate below `HIGH_CONFIDENCE` stops it short-circuiting the resolver; it does not stop it being played. The flag is what makes the guarantee reach the play decision.
 
+A phonetic candidate's **emitted** score SHALL be capped at a stated constant that sits above every shipped `MIN_PLAUSIBLE` default and below every shipped `HIGH_CONFIDENCE` default, rather than being whatever the token scorer happens to produce for a title the heard words never matched. This states the "scores below `HIGH_CONFIDENCE`" requirement above by construction at the producer instead of as a consequence of the scorer's arithmetic, alongside the existing single-token cap that closes the same shape of loophole. The cap SHALL only ever lower a score, and SHALL NOT put the candidate below `MIN_PLAUSIBLE`: a sound-alike must remain rankable, offerable in a clarification and playable once confirmed — it must only stop being auto-playable.
+
+The cap alone SHALL NOT be relied on as the whole of that guarantee, and the reason is worth stating rather than leaving implicit: no emitted number is robust against a consumer whose threshold is configured below it, and `RADIOBOX_RESOLVER_HIGH_CONFIDENCE` and `RADIOBOX_RANK_HIGH_CONFIDENCE` are independently configured on different hosts. The configuration-independent half of the guarantee lives with the consumer — see `content-resolution`'s "The fast path never opens a window".
+
+#### Scenario: A phonetic candidate's emitted score is capped
+
+- **WHEN** a phonetic pass contributes a candidate whose raw token score against the heard query is above the cap
+- **THEN** the emitted `score` is the cap, not the raw score
+- **AND** the cap governs the merged ordering too, so the sound-alike cannot outrank a token match scoring between the cap and its raw score
+- **AND** the emitted score is still at or above `MIN_PLAUSIBLE`, so the candidate can still be offered for confirmation
+- **WHEN** the phonetic candidate's raw token score is already below the cap
+- **THEN** its own lower score is emitted unchanged
+
 A PID that is present in the directory catalog SHALL resolve to that catalog entry as a Tier 1 candidate. A PID that is NOT in the catalog SHALL be contributed as a Tier 3 brand candidate (`/sounds/brand/<pid>`), NOT as Tier 1: `source: 'tier1'` asserts that a public RSS feed exists, the Tier 1 cascade has no tier fallback by design, and Sounds-only brands (BBC News, PM, Today) have no feed — claiming Tier 1 for them turns a playable programme into a failed turn.
 
 #### Scenario: Heard name matches a directory title strongly enough to short-circuit

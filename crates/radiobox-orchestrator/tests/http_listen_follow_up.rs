@@ -286,3 +286,107 @@ async fn wakeword_non_speech_only_transcript_short_circuits_to_stripped_empty() 
          must short-circuit to the stripped_empty shape, not be routed to a skill"
     );
 }
+
+/// The BBC on-demand "did you mean" clarification, as `skills::bbc` builds it:
+/// closed, `PickFrom`, candidate-backed, ids = resolver `programme_id`s.
+fn pick_from_clarification() -> Clarification {
+    Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::PickFrom,
+        candidates: vec![
+            Candidate {
+                id: "p02nrss1".to_string(),
+                label: "More or Less".to_string(),
+            },
+            Candidate {
+                id: "b006qk11".to_string(),
+                label: "Less Ordinary".to_string(),
+            },
+        ],
+        original_query: "moral less".to_string(),
+        prompt_spoken: "I'm not sure. Did you mean More or Less or Less Ordinary?".to_string(),
+        rounds_used: 0,
+    }
+}
+
+/// **D2 — silence refuses**, asserted for a `PickFrom` specifically.
+///
+/// The window-expiry machinery predates this change and is shared with the open
+/// `RepeatThat` prompts, so it was never re-exercised with a closed,
+/// candidate-backed clarification. That matters more here than anywhere else it
+/// is used: `PickFrom` is the only clarification whose expiry backs a safety
+/// guarantee — that a sound-alike never plays without a human saying yes. If a
+/// closed window ever fell through to "resolve the best candidate anyway" on
+/// deadline, the change would have reintroduced the blind play it removed, and
+/// nothing would have failed.
+///
+/// The gate is `live_follow_up()`, which requires `AwaitingFollowUp` AND a
+/// deadline in the future. Past the deadline it returns `None`, so no
+/// `answer:<id>` can be resolved against the offered set and nothing from that
+/// set can be played — the reply is handled as an ordinary utterance instead.
+#[tokio::test]
+async fn a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing() {
+    let _guard = env_guard();
+    let state = ServerState::new(test_config()).expect("server state");
+
+    // Sanity: a LIVE PickFrom window is offered to the executor, candidates and
+    // all — so the `None` below is expiry, not a closed kind being rejected.
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+    let live = state
+        .conversation
+        .live_follow_up()
+        .await
+        .expect("a live PickFrom window must be visible to the executor");
+    assert_eq!(live.0.kind, ClarificationKind::PickFrom);
+    assert_eq!(live.0.candidates.len(), 2);
+    state.conversation.close_follow_up().await;
+
+    // Now the same window, expired: the user said nothing before the deadline.
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() - Duration::from_millis(1),
+            0,
+        )
+        .await;
+    assert!(
+        state.conversation.live_follow_up().await.is_none(),
+        "an expired PickFrom window is still LIVE — silence could resolve an answer"
+    );
+
+    // …and a `source=follow_up` request arriving after the deadline is NOT
+    // treated as an answer: no follow-up resolution marker, and nothing from the
+    // offered set is played.
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-pickfrom-expired",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+    assert!(
+        body["result"]["follow_up"].is_null(),
+        "an expired window produced a follow-up resolution: {body}"
+    );
+    let rendered = body.to_string();
+    for offered in ["p02nrss1", "b006qk11", "More or Less", "Less Ordinary"] {
+        assert!(
+            !rendered.contains(offered),
+            "an unanswered PickFrom played or echoed an offered candidate ({offered}): {body}"
+        );
+    }
+}

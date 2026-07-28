@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use axum::http::StatusCode;
@@ -550,6 +551,31 @@ async fn assert_one_fixture(
 /// `candidates_response` is what `/resolve/candidates` returns.
 /// `play_chosen_status` controls whether `/play/chosen` succeeds.
 async fn spawn_ranking_resolver_stub(candidates: Vec<Value>, play_chosen_ok: bool) -> TestServer {
+    spawn_ranking_resolver_stub_counting(candidates, play_chosen_ok)
+        .await
+        .0
+}
+
+/// The same stub, plus a counter of `/play/chosen` calls.
+///
+/// Group 4's central claim is a NEGATIVE one — an ambiguous turn plays nothing —
+/// and a status-code assertion cannot make it: a 404 would also be returned by a
+/// turn that started playback and then failed to build its response body. The
+/// counter is the observable that separates "did not play" from "did not
+/// respond", and it is also what makes the fast-path regression (task 4.5)
+/// assert a positive: `deterministic_clear` still calls it exactly once.
+async fn spawn_counting_ranking_resolver_stub(
+    candidates: Vec<Value>,
+) -> (TestServer, std::sync::Arc<AtomicUsize>) {
+    spawn_ranking_resolver_stub_counting(candidates, true).await
+}
+
+async fn spawn_ranking_resolver_stub_counting(
+    candidates: Vec<Value>,
+    play_chosen_ok: bool,
+) -> (TestServer, std::sync::Arc<AtomicUsize>) {
+    let plays = std::sync::Arc::new(AtomicUsize::new(0));
+    let plays_for_route = plays.clone();
     let candidates = std::sync::Arc::new(candidates);
     let router = Router::new()
         .route(
@@ -573,6 +599,7 @@ async fn spawn_ranking_resolver_stub(candidates: Vec<Value>, play_chosen_ok: boo
         .route(
             "/play/chosen",
             post(move || async move {
+                plays_for_route.fetch_add(1, Ordering::SeqCst);
                 if play_chosen_ok {
                     (
                         StatusCode::OK,
@@ -601,7 +628,7 @@ async fn spawn_ranking_resolver_stub(candidates: Vec<Value>, play_chosen_ok: boo
         .route("/play", post(|| async { Json(json!({ "state": "playing", "title": "Fallback", "source": "tier3" })) }))
         .route("/state", get(|| async { Json(json!({ "state": "playing" })) }));
 
-    spawn_server(router).await
+    (spawn_server(router).await, plays)
 }
 
 /// Spawn an Ollama stub for ranking (returns a JSON index response).
@@ -624,7 +651,14 @@ async fn spawn_ranking_ollama_stub(ranking_response: Value) -> TestServer {
 }
 
 async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
-    let cfg = Config {
+    let state = ServerState::new(ranking_config(resolver_url)).expect("server state");
+    spawn_server(http::router(state)).await
+}
+
+/// The ranked-on-demand orchestrator config, factored out so the WhatsApp
+/// variant can override two fields rather than duplicate seventy.
+fn ranking_config(resolver_url: String) -> Config {
+    Config {
         http_listen: "127.0.0.1:0".to_string(),
         resolver_url,
         socks_proxy: None,
@@ -676,10 +710,60 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
         forcestop_enabled: false,
         forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-forcestop.request"),
         forcestop_cooldown_ms: 30_000,
-    };
+    }
+}
+
+
+
+
+/// `spawn_ranking_orchestrator`, plus the WhatsApp wiring the inbound route
+/// needs (an allow-listed control group and a bridge to react/reply to).
+async fn spawn_ranking_orchestrator_with_whatsapp(
+    resolver_url: String,
+    bridge_url: String,
+    control_group_jid: &str,
+) -> TestServer {
+    let mut cfg = ranking_config(resolver_url);
+    cfg.whatsapp_bridge_url = bridge_url;
+    cfg.control_group_jid = control_group_jid.to_string();
     let state = ServerState::new(cfg).expect("server state");
-    let router = http::router(state);
-    spawn_server(router).await
+    spawn_server(http::router(state)).await
+}
+
+/// A stub WhatsApp bridge that records `/api/react` and `/api/send` bodies.
+async fn spawn_bridge_stub() -> (TestServer, std::sync::Arc<Mutex<Vec<Value>>>) {
+    let reacts = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let for_route = reacts.clone();
+    let router = Router::new()
+        .route(
+            "/api/react",
+            post(move |Json(body): Json<Value>| {
+                let calls = for_route.clone();
+                async move {
+                    calls.lock().unwrap_or_else(|e| e.into_inner()).push(body);
+                    Json(json!({ "success": true, "message": "ok" }))
+                }
+            }),
+        )
+        .route(
+            "/api/send",
+            post(|Json(_b): Json<Value>| async {
+                Json(json!({ "success": true, "message": "ok" }))
+            }),
+        );
+    (spawn_server(router).await, reacts)
+}
+
+async fn post_say(base_url: &str, text: &str) -> (StatusCode, Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{base_url}/say"))
+        .json(&json!({ "text": text }))
+        .send()
+        .await
+        .expect("say request");
+    let status = resp.status();
+    let body = resp.json::<Value>().await.expect("say json body");
+    (status, body)
 }
 
 async fn post_mcp_play_audio(base_url: &str, programme: &str) -> (StatusCode, Value) {
@@ -786,33 +870,233 @@ async fn ranking_llm_returns_none_gives_404() {
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
 }
 
+/// **Renamed and inverted at group 4** (was
+/// `ranking_ollama_unreachable_falls_back_to_deterministic`). It asserted the
+/// blind play this change removes: a 0.41 candidate played exactly like a 1.0
+/// one because *something* cleared `MIN_PLAUSIBLE`, and that is the path that
+/// served *Farming Today* for "the today programme" for a month.
+///
+/// The assertion that matters is not the status code — it is that **nothing was
+/// played**. A test that only checked for a 404 would still pass if the
+/// orchestrator started playback and then failed to build a response, so this
+/// counts calls to the resolver's `/play/chosen`.
 #[tokio::test]
-async fn ranking_ollama_unreachable_falls_back_to_deterministic() {
+async fn ranking_ollama_unreachable_plays_nothing_and_asks_instead() {
     let _guard = lock_env();
 
-    // Two candidates both carrying plausible resolver scores
+    // Two candidates both carrying plausible resolver scores.
     let candidates = vec![
         json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
         json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
     ];
-    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+    let (resolver, plays) = spawn_counting_ranking_resolver_stub(candidates).await;
 
     let mut env = EnvGuard::default();
     env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
     env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99");
-    // Point at an unreachable Ollama
+    // Point at an unreachable Ollama.
     env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "pm").await;
 
-    // Should succeed via deterministic fallback
+    assert_eq!(
+        plays.load(Ordering::SeqCst),
+        0,
+        "the no-opinion path played a candidate the box had no opinion about"
+    );
+    // …and on a surface that cannot ask, that means a refusal.
     assert_eq!(
         status,
-        StatusCode::OK,
-        "expected 200 (fallback), got {status}: {body}"
+        StatusCode::NOT_FOUND,
+        "expected 404 (nothing played, nowhere to ask), got {status}: {body}"
     );
-    assert_eq!(body.get("ok"), Some(&Value::Bool(true)));
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
+}
+
+/// The same "nothing played" assertion for the *other* trigger: a sound-alike
+/// the LLM ranker picked — an `llm_ranked` turn, the ranker demonstrably alive.
+#[tokio::test]
+async fn ranking_phonetic_pick_plays_nothing_even_when_the_llm_chose_it() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "p02nrss1", "title": "More or Less", "href": "/sounds/brand/p02nrss1", "score": 0.5, "phonetic": true }),
+        json!({ "programme_id": "b006qk11", "title": "Less Ordinary", "href": "/sounds/series/b006qk11", "score": 0.45 }),
+    ];
+    let (resolver, plays) = spawn_counting_ranking_resolver_stub(candidates).await;
+    let ollama = spawn_ranking_ollama_stub(json!({
+        "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"closest match\"}"},
+        "done": true
+    }))
+    .await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, _body) = post_mcp_play_audio(&orchestrator.base_url, "moral less").await;
+
+    assert_eq!(
+        plays.load(Ordering::SeqCst),
+        0,
+        "a sound-alike played without anyone saying yes (design D6)"
+    );
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// ── Channels that cannot ask must refuse, not report success ─────────────────
+//
+// `/say` and the WhatsApp inbound fan-out both build a `SkillOutcome` and DROP
+// `follow_up` — neither file mentions the field. On WhatsApp that was worse than
+// a no-op: `dispatch_and_fanout` treats any `Ok(outcome)` as success and reacts
+// ▶️, so an unhonoured question would have become a "played" checkmark followed
+// by silence — an affirmative success signal for a turn that played nothing and
+// asked nothing. Strictly worse than the blind play this change removes.
+//
+// Both drive "play the news", which `BbcSkill`'s closed generic-BBC vocabulary
+// claims by REGEX — so the turn reaches `dispatch_audio` with no LLM extraction
+// call, and the only Ollama call in the turn is the ranker's, which is
+// deliberately left unreachable to trigger the no-opinion path.
+
+/// Candidates that force the no-opinion path: both plausible, neither a clear
+/// winner, so the ranker is consulted and its absence produces `Ambiguous`.
+fn ambiguous_news_candidates() -> Vec<Value> {
+    vec![
+        json!({ "programme_id": "p02nq0gn", "title": "Global News Podcast", "href": "/sounds/brand/p02nq0gn", "score": 0.6 }),
+        json!({ "programme_id": "b006qptc", "title": "Newshour", "href": "/sounds/brand/b006qptc", "score": 0.5 }),
+    ]
+}
+
+#[tokio::test]
+async fn say_refuses_an_ambiguous_on_demand_turn_rather_than_returning_a_dropped_window() {
+    let _guard = lock_env();
+
+    let (resolver, plays) = spawn_counting_ranking_resolver_stub(ambiguous_news_candidates()).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99");
+    env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) = post_say(&orchestrator.base_url, "play the news").await;
+
+    assert_eq!(
+        plays.load(Ordering::SeqCst),
+        0,
+        "the no-opinion path played on /say"
+    );
+    // The user-observable part: NOT a success. Before this fix `/say` returned
+    // `{"ok":true,"result":{"clarify":true,…}}` — a 200 for a turn in which
+    // nothing played and no question was ever asked.
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "/say reported success for a question it silently dropped: {body}"
+    );
+    assert_eq!(body.get("ok"), Some(&Value::Bool(false)), "body: {body}");
+    assert!(
+        body.pointer("/result/clarify").is_none(),
+        "an unhonoured clarify payload leaked to the caller as a result: {body}"
+    );
+}
+
+#[tokio::test]
+async fn whatsapp_reacts_with_a_cross_not_a_play_when_the_turn_can_only_ask() {
+    let _guard = lock_env();
+
+    let (resolver, plays) = spawn_counting_ranking_resolver_stub(ambiguous_news_candidates()).await;
+    let (bridge, reacts) = spawn_bridge_stub().await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99");
+    env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let orchestrator = spawn_ranking_orchestrator_with_whatsapp(
+        resolver.base_url.clone(),
+        bridge.base_url.clone(),
+        "allowed@g.us",
+    )
+    .await;
+
+    let resp = reqwest::Client::new()
+        .post(format!("{}/whatsapp/inbound", orchestrator.base_url))
+        .json(&json!({
+            "chat_jid": "allowed@g.us",
+            "sender_jid": "alice@s.whatsapp.net",
+            "message_id": "AMBIG1",
+            "text": "play the news",
+            "timestamp": "2026-07-28T14:23:11Z",
+        }))
+        .send()
+        .await
+        .expect("inbound request");
+    // The bridge is acked immediately; the fan-out is detached, so poll for it.
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let seen = reacts.lock().unwrap_or_else(|e| e.into_inner()).len();
+        if seen >= 1 || std::time::Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    let seen = reacts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(seen.len(), 1, "expected exactly one reaction: {seen:?}");
+    assert_eq!(seen[0]["message_id"].as_str(), Some("AMBIG1"));
+    // ❌, not ▶️. This is the whole blocking bug: a question the channel cannot
+    // ask was being reported to the user as a played programme.
+    assert_eq!(
+        seen[0]["emoji"].as_str(),
+        Some("\u{274c}"),
+        "WhatsApp reported success for a turn that played nothing and asked nothing"
+    );
+    assert_eq!(
+        plays.load(Ordering::SeqCst),
+        0,
+        "the no-opinion path played on the WhatsApp channel"
+    );
+}
+
+/// Task 4.5, the load-bearing regression: the fast path stays fast and silent.
+/// A deterministic-clear turn must play immediately, with no ranker call and no
+/// window — it is the overwhelming majority of correct turns, and the README's
+/// "fast paths are preserved" promise is about exactly this.
+#[tokio::test]
+async fn ranking_deterministic_clear_still_plays_immediately_and_asks_nothing() {
+    let _guard = lock_env();
+
+    let candidates = vec![
+        json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr", "score": 1.0 }),
+        json!({ "programme_id": "b006qptc", "title": "Today", "href": "/sounds/series/b006qptc", "score": 0.0 }),
+    ];
+    let (resolver, plays) = spawn_counting_ranking_resolver_stub(candidates).await;
+    // An Ollama that would 500 if consulted: the fast path must not consult it.
+    let ollama = spawn_ranking_ollama_stub(json!({ "error": "should not be called" })).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    let (status, body) =
+        post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
+
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(
+        plays.load(Ordering::SeqCst),
+        1,
+        "the fast path stopped playing — it must never route through a confirmation"
+    );
+    assert_eq!(
+        body["result"]["chosen_programme_id"].as_str(),
+        Some("b006qnmr")
+    );
 }
 
 #[tokio::test]
@@ -1312,11 +1596,20 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
         "logcontract phonetic confirm",
     )
     .await;
-    // Group 3 is observability only: an `Ambiguous` verdict still plays its pick.
+    // **Changed at group 4, and this is the change.** Through group 3 an
+    // `Ambiguous` verdict still played its pick and this read 200. It no longer
+    // plays: on the voice path the turn opens a `PickFrom` window, and on THIS
+    // path — the MCP tool surface, which has no window and no user to ask — an
+    // unanswerable question is a refusal, never a blind play.
+    //
+    // The pinned log substrings below are deliberately untouched. The event still
+    // records the SELECTION, which still happened, and its `confirm_trigger`
+    // still says why the selection was not played unconfirmed — which is exactly
+    // the distinction the attribute was added to carry.
     assert_eq!(
         status,
-        StatusCode::OK,
-        "group 3 must not open a confirmation window — the pick still plays"
+        StatusCode::NOT_FOUND,
+        "a sound-alike must not play unconfirmed, and the MCP surface cannot ask"
     );
 
     // ── fallback_no_opinion (the rename of fallback_deterministic) ────────────
@@ -1330,7 +1623,10 @@ async fn on_demand_rank_path_log_contract_is_unchanged() {
         "logcontract fallback no opinion",
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    // Changed at group 4 for the same reason as the phonetic scenario above: the
+    // Ollama-unreachable path stopped blind-playing `subset[0]`. The log line is
+    // unchanged.
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
     // ── fallback_low_confidence ───────────────────────────────────────────────
     let (status, _) = run_ranked_turn(
@@ -1465,7 +1761,11 @@ async fn ranker_prompt_never_mentions_the_phonetic_flag() {
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
     let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "moral less").await;
-    assert_eq!(status, StatusCode::OK, "body: {body}");
+    // 404 from group 4 onward: the ranker picked a `phonetic: true` candidate, so
+    // the turn asks rather than plays, and the MCP surface has no way to ask. The
+    // status is incidental to this test — what matters is that the ranker WAS
+    // called (asserted below) and what it was shown.
+    assert_eq!(status, StatusCode::NOT_FOUND, "body: {body}");
 
     let request = captured
         .lock()
