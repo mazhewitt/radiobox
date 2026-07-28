@@ -498,6 +498,20 @@ routing, and the orchestrator's guard reads the flag rather than the capped scor
       Filed as [[12-tier1-rss-play-miss]] — the leading hypothesis is that a 6.6 MB feed
       fetched through gluetun intermittently exceeds a fetch timeout and surfaces as
       `outcome: miss`, which is a real fragility on the play path, not test noise
-- [ ] 5.4 Human check on the VM: force an Ollama outage, speak a query that reaches the
-      merged path, confirm the box asks rather than plays, and that answering plays the
-      named programme
+- [~] 5.4 Human check on the VM — **attempted 2026-07-28, and the task as written is not
+      achievable.** It asks for a forced Ollama outage plus a spoken query reaching the
+      merged path. With Ollama down the *scoped intent extraction* fails first (it is
+      itself an Ollama call), so the turn hits the pre-existing extraction-failure clarify
+      and never reaches the ranker; the one route that skips extraction — the catalog
+      probe — ends in a deterministic clear, which plays by design. So `no_opinion` has no
+      voice-reachable path with Ollama stopped, and is covered by automated tests instead.
+
+      The **phonetic** trigger was tested by voice instead, with Ollama up. It behaved
+      correctly and produced a more valuable result than a pass would have: replaying the
+      README's real prod evidence table through the shipped scorer, **zero of the observed
+      ASR mishearings fire the phonetic trigger** — ASR normalises toward real titles, and
+      the flag only sets when the token and phonetic passes pick *different* entries.
+      Written up in `.scratch/search-improvements/05-resolution-verdict-and-confirm.md`.
+      **Do not tick this until group 3's Loki measurement has run in prod and shown what
+      the two trigger rates actually are** — that is the evidence this check was standing
+      in for.

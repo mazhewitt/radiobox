@@ -169,3 +169,72 @@ and eroded trust.
 - [[04-spotify-match-confidence]] — hard prerequisite for covering music
 - [[02-provider-routing-index-probe]] — its 0.7–0.9 band routes here
 - [[01-verify-ranker-live-in-prod]] — a working ranker shrinks how often this fires
+
+## Comments
+
+### 2026-07-28 — the confirm layer is built; the phonetic trigger looks rare in practice
+
+Groups 1–5 landed (`ba6b8ca0`, `5f8d96e8`, `658614f4`, `948773e6`, `888cfb3e`).
+D6 is now enforced: a sound-alike cannot auto-play. But the **first voice test on
+the VM produced a finding worth more than the test itself**.
+
+**What happened.** Spoken "play moral less" three times against a VM running the
+new code. Two attempts were normalised by ASR to `more or less` — a real phrase —
+which token-matches at 1.0 and correctly takes the deterministic-clear fast path.
+The one attempt ASR heard as `moral less` produced:
+
+```
+rank_path="llm_ranked" chosen_title=Moral Maze confirm_trigger="none"
+llm_reason="The title 'Moral Maze' directly relates to the query 'moral less'"
+```
+
+Correct by design. `More or Less` was in the candidate set as the phonetic match,
+but the ranker chose `Moral Maze` — the *token* match, which genuinely contains
+"moral" — and confirmation fires only when the **chosen** candidate is the
+sound-alike (D1: the ranker's pick is trusted). Nothing is broken.
+
+**The finding.** Replaying the README's prod evidence table — real ASR output
+observed on the Pi over a month — through the shipped scorer and the real
+1,004-entry directory:
+
+```
+for my own correspondent  token 0.50 → From Our Own Correspondent
+                          phonetic d1 → From Our Own Correspondent   (SAME entry → no flag)
+miles david               no phonetic match
+the charge of his death   no phonetic match
+the today programme       no phonetic match
+the fit programme         no phonetic match
+nioni                     no phonetic match
+```
+
+**Zero of the observed prod mishearings would fire the phonetic trigger.** Two
+independent reasons, and the second was not anticipated anywhere in this issue:
+
+1. ASR normalises toward real titles, so it emits few sound-alikes to begin with.
+   D6's 14.3% audit measured collisions *within the directory*; that is a
+   different quantity from what the ASR actually produces at the microphone.
+2. **The flag only sets when the token pass and the phonetic pass pick DIFFERENT
+   entries.** When both land on the same programme — the common near-miss case,
+   e.g. "for my own correspondent" — the candidate dedupes and carries
+   `phonetic: false`. Arguably right (it is the right programme, found twice) but
+   it means the trigger needs genuine *divergence*, not merely a mishearing.
+
+**What this implies, stated but not decided.** The dominant real failure mode in
+the evidence table is a *token* mis-match — 0.5-scoring candidates landing on the
+wrong show (Farming Today for "the today programme") — which D1 deliberately
+routes to the ranker and trusts. So of the two confirm triggers, the one that
+covers the observed failures is `no_opinion` (Ollama down), not `phonetic`. That
+makes group 3's Loki measurement the thing to look at before extending the
+dialogue: **measure both trigger rates in prod before deciding whether the
+phonetic half earns its keep, or whether the band that actually needs confirming
+is the mid-scoring token match D1 currently trusts.** Do not re-open D1 on this
+evidence alone — it is one household, eleven utterances, and the ranker got
+several of them right.
+
+**Task 5.4 is not achievable as written.** It asks for a forced Ollama outage
+plus a spoken query reaching the merged path. With Ollama down the *scoped intent
+extraction* fails first (it is itself an Ollama call), so the turn hits the
+pre-existing extraction-failure clarify and never reaches the ranker. The one
+route that skips extraction — the catalog probe — ends in a deterministic clear,
+which plays by design. The `no_opinion` trigger therefore has no voice-reachable
+path with Ollama fully stopped; it is covered by automated tests instead.
