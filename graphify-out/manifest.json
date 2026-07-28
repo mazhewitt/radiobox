@@ -3840,9 +3840,9 @@
     "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/README.md": {
-    "mtime": 1785089411.949282,
-    "ast_hash": "861c44a994571c596e9ee262556e9dd7",
-    "semantic_hash": "861c44a994571c596e9ee262556e9dd7"
+    "mtime": 1785228661.120697,
+    "ast_hash": "50e414d5f5026552fd9e07a982ec1eff",
+    "semantic_hash": ""
   },
   "resolver/tests/unit/fixtures/search-PM.yaml": {
     "mtime": 1785089411.949759,
@@ -6590,8 +6590,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/brand-episode-play-resolution/tasks.md": {
-    "mtime": 1785226628.078991,
-    "ast_hash": "1130e4fc90dbd2401692456ca3c293f4",
+    "mtime": 1785226869.0280726,
+    "ast_hash": "5f1c359f77340085585805b6af7d19da",
     "semantic_hash": ""
   },
   "resolver/src/soundsHref.ts": {
@@ -6602,6 +6602,46 @@
   "docs/agents/qwen-implementer.md": {
     "mtime": 1785226518.4414556,
     "ast_hash": "7fd59f1cf9a019b739e00df0efc833ad",
+    "semantic_hash": ""
+  },
+  "resolver/src/catalog/programmesIndex.ts": {
+    "mtime": 1785229327.1833916,
+    "ast_hash": "66d0b3d41e38d93e912189b7cba48663",
+    "semantic_hash": ""
+  },
+  "resolver/tests/unit/fixtures/azPlayerLetterP.json": {
+    "mtime": 1785227772.7097027,
+    "ast_hash": "07955f5a05c2d91471867077eebd62d1",
+    "semantic_hash": ""
+  },
+  "resolver/tests/unit/programmesIndex.test.ts": {
+    "mtime": 1785229297.3326418,
+    "ast_hash": "3754271dc1a9c0232b59c3cb7006f984",
+    "semantic_hash": ""
+  },
+  "openspec/changes/sounds-programmes-index/proposal.md": {
+    "mtime": 1785229252.4207025,
+    "ast_hash": "2803f867c7c91dda1221954d14d0cc1d",
+    "semantic_hash": ""
+  },
+  "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md": {
+    "mtime": 1785229229.6209753,
+    "ast_hash": "a949b73af006744b48b6cb5678e6bcd5",
+    "semantic_hash": ""
+  },
+  "openspec/changes/sounds-programmes-index/specs/podcasts/spec.md": {
+    "mtime": 1785229232.3566961,
+    "ast_hash": "8550c692c1fd0b7ba03e177b025080be",
+    "semantic_hash": ""
+  },
+  "openspec/changes/sounds-programmes-index/tasks.md": {
+    "mtime": 1785229435.0699337,
+    "ast_hash": "cdb8699d963ff675b3e210ec8bdedb28",
+    "semantic_hash": ""
+  },
+  "resolver/tests/unit/fixtures/azPlayerLetterC.json": {
+    "mtime": 1785228460.5415742,
+    "ast_hash": "9585efeacd7ad3fc043bd2b68e4428a5",
     "semantic_hash": ""
   }
 }

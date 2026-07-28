@@ -12,7 +12,10 @@ as `openspec/changes/brand-episode-play-resolution/`, verified on the dev VM:
 the five brands that previously failed (PM, Today, TWTW, Take It From Here, Waco)
 now resolve 5/5, against 1/10 before. **Step 2 (sizing) is DONE (2026-07-28)** —
 the index adds **4,349 net-new entries**, 5.3× the catalog, and changed four of
-the planned build rules. Next is step 3, the index build itself.
+the planned build rules. **Step 3 is IN PROGRESS** as
+`openspec/changes/sounds-programmes-index/` — the builder (task groups 1–2)
+landed 2026-07-28; the crawler/refresher (group 3) and the merged-path wiring
+(group 4) are the next two iterations.
 Reported: 2026-07-03
 Reporter: mazda (originally slice 3 of `on-demand-catalog-index`)
 
@@ -63,7 +66,9 @@ enumerable, so there is no tail to measure first.
    result; see the sizing comment at the end of this file before writing any code.
 3. **Then build**, per the slice decided at triage (radio brands + series, bare
    episodes dropped, titles un-inverted) — and keep it OUT of `catalogCache`,
-   whose membership is itself the claim that an RSS feed exists.
+   whose membership is itself the claim that an RSS feed exists. **Started
+   2026-07-28**: the builder is in; crawler and wiring follow. See the last
+   comment in this file.
 
 Superseded hypotheses, recorded so nobody re-tests them: a geofence, and a
 live/rolling-vs-discrete split. Both were measured and killed — documentaries and
@@ -527,3 +532,85 @@ container on the dev VM, through gluetun (`netns country: GB`): **30/30
 agreement**. `/programmes` availability metadata describes UK availability
 rather than varying by requester, so the sampling can be done from anywhere —
 worth knowing, since it means the step-3 build can be prototyped off-VPN.
+
+---
+
+**2026-07-28 — the `children.json` fallback shipped** (commit `b2da8284`), as
+task group 5 of `openspec/changes/brand-episode-play-resolution/`. This is the
+"cheap fix worth 30 points" measured above, landed in the play path rather than
+left as a note for the index build: `resolveBrandEpisodeVpid` now falls back to
+`GET /programmes/<brand>/children.json` whenever `last.json` fails to name a
+usable playable child, for every failure mode including a transport failure or
+timeout.
+
+Test evidence: 34 unit tests in `brandEpisode.test.ts` (each verified red first),
+resolver suite 489 passed / 21 skipped, `make test-local` exit 0, typecheck
+clean, `openspec validate --strict` passes. Verified against the LIVE API through
+the real module, not a stub: `p0g9wbvb` The Allusionist → `p0jyg89z` "Singlish"
+(129 ms), `p03bh1pc` A Bach Pilgrimage → `p03bh1rh` (65 ms), `b006qmtp` The
+Archive Hour → `b00x2xd3` (59 ms) — all three previously missed — while `b006qskw`
+PM and `b006qj9z` Today still win via `last.json` on today's episode.
+
+A critic pass caught one real defect, worth recording because the shape is
+subtle: `fetchProgrammesJson` *throws* on a transport failure or abort, and a
+throw in the left operand of `??` skips the right operand entirely — so a hung
+`last.json` made zero `children.json` attempts, contradicting the module's own
+comment about falling back "for every way step 1 can fail". Fixed by catching
+inside `resolveChildFromLastBroadcast`, with three tests pinning it (network
+error, AbortError, and the deliberate asymmetry that a `playlist.json` throw
+still collapses to `null`).
+
+**Deferred, needs a human:** play one recovered brand end to end on the dev VM
+("play the allusionist"). The module-level check above stops at the vpid; it does
+not prove MediaSelector accepts it and audio comes out. Tracked as task 5.11 of
+that change.
+
+---
+
+**2026-07-28 — step 3 started: the builder is in, as
+`openspec/changes/sounds-programmes-index/`.** Task groups 1 and 2 of that change
+landed; groups 3 (crawler + refresher) and 4 (merged-path wiring) are the next
+two iterations.
+
+What shipped: `resolver/src/catalog/programmesIndex.ts` — pure, no network —
+turning A–Z `player.json` pages into a PID-keyed index of radio brands and
+series. All four build rules from the sizing measurement are implemented and each
+is pinned by a test that dies when the rule is deleted. 32 tests, resolver suite
+521 passed / 21 skipped, `make test-local` exit 0.
+
+**The tests run against two REAL captured pages**, not hand-written JSON:
+`azPlayerLetterP.json` and `azPlayerLetterC.json`. The second one exists because
+of a genuine hole the first-round implementer found and reported rather than
+papering over: **letter `p` page 1 cannot pin the un-inversion rule at all.** Its
+five inverted rows (`Pact, The`, `P Word, The`, …) are three radio *episodes* and
+two *TV* brands, so every one is filtered out before a title is ever read — a
+mutation reading the inverted outer title passed every real-data assertion.
+Letter `c` page 1 carries five inverted rows that *are* radio brands/series, and
+the mutation now fails on real data. The synthetic test is kept alongside, since
+both captures are live endpoints that will drift.
+
+The critic pass turned up one blocking finding, and it was a naming error of
+mine: I had specified this as "a second Tier 1 index". In this system **Tier 1
+names a playback path, not a lookup** — `source: "tier1"` means "played by
+parsing its RSS feed" — and these entries have no feed. Anyone implementing
+group 4 from that phrasing would naturally fold them into `tier1_count` and the
+deterministic-clear short-circuit, whose contract is that the winner plays via
+RSS, and the turn would fail on a feedless entry. Renamed throughout, and both
+spec deltas now state the exclusion explicitly.
+
+Three smaller findings also addressed:
+
+- **The churn caveat is now in the spec, not just here.** The requirement says
+  outright that the index reflects current availability and is not a membership
+  oracle — a miss is evidence a title is not *currently available*, never proof
+  it does not exist. That matters because [[02-provider-routing-index-probe]]'s
+  elimination default is what will consult it.
+- **Same-PID dedup is last-write-wins**, and is now pinned by a test with
+  deliberately divergent payloads (the old test collapsed two byte-identical
+  rows and so proved nothing about which won). `preferredOf` is deliberately not
+  consulted there: one PID is one programme, so there is nothing to choose.
+- **`series` entries get `/sounds/brand/<pid>` too.** Checked live rather than
+  assumed: `m000j2tz`, `m000fp5h` and `p07snlvs` (all series) resolve through
+  `resolveBrandEpisodeVpid` in 245–398 ms, because it works from the PID and
+  never inspects the href. Emitting `/sounds/series/<pid>` would miss
+  `BRAND_HREF_RE` and send the candidate to the browser instead.
