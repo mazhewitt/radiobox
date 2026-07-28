@@ -10,8 +10,9 @@ measure first.
 **Task zero is DONE (2026-07-28)** — play-time brand→episode resolution shipped
 as `openspec/changes/brand-episode-play-resolution/`, verified on the dev VM:
 the five brands that previously failed (PM, Today, TWTW, Take It From Here, Waco)
-now resolve 5/5, against 1/10 before. The next step is step 2 below — sizing the
-A–Z difference against `podcasts.json` — and then the index build itself.
+now resolve 5/5, against 1/10 before. **Step 2 (sizing) is DONE (2026-07-28)** —
+the index adds **4,349 net-new entries**, 5.3× the catalog, and changed four of
+the planned build rules. Next is step 3, the index build itself.
 Reported: 2026-07-03
 Reporter: mazda (originally slice 3 of `on-demand-catalog-index`)
 
@@ -57,9 +58,9 @@ enumerable, so there is no tail to measure first.
    `episodes/last.json` gives the child episode, and `playlist.json` gives the
    VPID that MediaSelector wants, which removes the browser from the brand path
    entirely rather than merely redirecting it.
-2. **Size the win.** Of the ~11k radio-owned A–Z entries, how many are NOT already
-   in `podcasts.json`? That difference, not the raw 15,257, is what this index
-   adds.
+2. ~~**Size the win.**~~ **Done 2026-07-28 — the answer is 4,349 net-new entries**,
+   a 5.3× expansion of the 1,004-entry catalog. Four build rules changed as a
+   result; see the sizing comment at the end of this file before writing any code.
 3. **Then build**, per the slice decided at triage (radio brands + series, bare
    episodes dropped, titles un-inverted) — and keep it OUT of `catalogCache`,
    whose membership is itself the claim that an RSS feed exists.
@@ -355,3 +356,146 @@ just outside it, so `dur_ms` read ~0 and the whole point of the span (making thi
 path's cost visible) was silently defeated. Span-shape assertions cannot catch
 that; only a timing assertion can. There is now one, verified red against the old
 placement.
+
+---
+
+**2026-07-28 — step 2 "size the win" measured. The answer is 4,349 net-new
+entries, and four of the planned build rules change.**
+
+Method: crawled all 27 letters of `/programmes/a-z/by/<letter>/player.json`
+(523 requests, ~2 min, 120 ms spacing) and diffed against a live
+`https://www.bbc.co.uk/podcasts.json` (1,004 entries). Both raw dumps kept so
+the analysis is re-runnable without re-crawling.
+
+```
+A-Z player slice, all letters              15,251   (was 15,257 on 07-27 — churn)
+
+  by ownership.service.type / programme.type
+    radio/brand      4,619      tv/brand    1,850      null/episode  1,036
+    radio/episode    3,834      tv/episode  1,770      null/brand      258
+    radio/series     1,524      tv/series     298      null/series      61
+
+  radio brand+series rows                   6,143
+    − duplicate PIDs across letters           878   ← NEW, see rule 1
+  unique radio brand+series                 5,265   (4,032 brand / 1,233 series)
+    − already in podcasts.json by PID         860
+  new by PID                                4,405
+    − title already in podcasts.json           56   ← different PID, same show
+  NET NEW                                   4,349   (4,294 distinct titles)
+```
+
+**So the index is a 5.3× expansion of the catalog, not the ~6× the raw 6,143
+suggested.** D11's "~6–7k entries" estimate was 40% high — it counted rows, and
+14% of the rows are duplicates.
+
+The premise holds. All five titles this slice exists to supply are present as
+brands and absent from `podcasts.json`:
+
+```
+Today                   brand b006qj9z  bbc_radio_four
+PM                      brand b006qskw  bbc_radio_four
+The World at One        brand b006qptc  bbc_radio_four
+The World This Weekend  brand b006qnz4  bbc_radio_four
+BBC News                brand p002vsmz  bbc_world_service
+The News Quiz           ABSENT — still not in the player slice (D13 confirmed)
+```
+
+### Four rules for the build step
+
+1. **Dedup by PID.** 878 of 6,143 radio brand/series rows are the *same PID*
+   listed under more than one letter (`w13xttph`/`w13xttpk`/`w13xttpm` are three
+   separate "Africa Eye" PIDs; other shows repeat one PID across letters).
+   Un-deduped, the index is 14% redundant and the scorer sees exact-title ties
+   that carry no information. Not previously noticed.
+
+2. **Un-inversion is free — don't write the un-inverter.** Caveat 3 above says
+   titles arrive inverted (`"Pact, The"`) and must be un-inverted before scoring.
+   True of the *outer* `tleo_titles[].title`, which is the A–Z display string.
+   The **nested `programme.title` is already correct** (`"The Pact"`). 1,713 radio
+   rows differ between the two. Read the nested field and the whole problem
+   disappears. This deletes a planned build step and its edge cases.
+
+3. **Keep the `type === 'radio'` filter; the 285 unique null-ownership
+   brands/series are not wanted.** Sampled: `BBC News at One`/`at Six`/`at Ten`,
+   `BBC Scotland News`, `BBC Sport Africa`, `BBC Trailers`, `BBC英语教学`,
+   `Belfast City Marathon` — TV bulletins, sport, trailers and foreign-language
+   World Service output. Confirmed against `/programmes/<pid>.json` that the null
+   is real in the source (`ownership.service.type: null`), not a crawl artefact.
+   Recorded so nobody re-investigates whether the filter is dropping wanted rows.
+
+4. **52 titles map to more than one PID inside the net-new set**, so the scorer
+   will hit exact-title ties that PID-dedup does not resolve. Needs a documented
+   tie-break — prefer `brand` over `series` (already decided at triage: "store the
+   entry kind, so the scorer can prefer a brand over a series") and, below that,
+   most recent `first_broadcast_date`. Cheap to add at build time; expensive to
+   discover at play time, since a confident wrong match *plays*.
+
+### One more reason the index must not join `catalogCache`
+
+Already decided (membership *is* the claim that an RSS feed exists), but the
+measurement adds an independent reason: **100 of the 1,004 `podcasts.json`
+entries are absent from the player slice entirely.** The two sets are
+complementary, not nested — the A–Z index cannot replace the directory even in
+principle, and any design that merges them loses those 100.
+
+### Playability, measured — and a cheap fix worth 30 points
+
+The 4,349 figure counts entries the BBC's *player* slice says are available.
+Whether they resolve through the shipped `episodes/last.json` → `playlist.json`
+path is a different question, and it is the one that decides whether this index
+helps or fills the catalog with confident-but-unplayable matches. Sampled 300 of
+the 4,405 net-new-by-PID entries, spread deterministically across the whole
+alphabetised set (a contiguous slice would be one letter and one commissioning
+era), running the exact gates in `brandEpisode.ts`:
+
+```
+WIN                     196   65.3%      brand 122/215 (57%)
+no_broadcasts            82              series  74/85  (87%)
+not_available_pc_sd      21
+expired                   1
+```
+
+**The dominant failure is not unavailability — it is that `episodes/last.json`
+asks the wrong question.** It returns the last *broadcast*, and 82 of these
+brands were never broadcast: podcast-native and online-only commissions
+(`The Allusionist`, `A Bach Pilgrimage`) return `{"broadcasts":[]}` while having
+perfectly playable episodes. `episodes/player.json` 404s for them.
+**`GET /programmes/<pid>/children.json` does not** — it lists the children with
+`is_available_mediaset_pc_sd` and `available_until` on each, the same two fields
+the existing gate already uses, so it slots in without new logic.
+
+Re-ran all 104 non-WIN entries through a `children.json` fallback:
+
+```
+attempted   104
+RECOVERED    91          →  combined rate 287/300 = 95.7%
+no_playable_child 13     ← genuinely nothing playable; correct to drop
+```
+
+**65.3% → 95.7% for one extra request on the miss path only.** Two consequences:
+
+- **Step 3 is worth building.** At 65% the index would have been a third dead
+  weight; at 96% it is close to what the player slice claims.
+- **This is also a fix to the shipped play path**, not just to the index —
+  `brandEpisode.ts` returns `null` for those 82-in-300 brands today and falls
+  through to a 2.2 s browser search that may or may not work. Worth filing as a
+  follow-on to `brand-episode-play-resolution` regardless of whether step 3 ever
+  lands. Note it fails safe either way, so this is speed and hit-rate, not
+  correctness.
+
+Ordering caveat for whoever implements it: `children.json` is paginated
+(`limit` 50, `total` on the envelope) and the sample above took the **last
+playable child on page 1**, which is only the latest episode for brands under 50
+children. A brand with more needs the last page. Both `first_broadcast_date` and
+`actual_start` are `null` on these online-only children, so document order is the
+only available recency signal — verify that assumption before relying on it for
+a daily strand.
+
+**Geo cross-check — done, the numbers are not an artefact of where they were
+measured.** The crawl and the 300-sample ran from the laptop, which resolves as
+**CH**, not GB. So 30 PIDs stratified across all three outcome classes (12 WIN,
+10 no_broadcasts, 8 not_available_pc_sd) were re-run inside the resolver
+container on the dev VM, through gluetun (`netns country: GB`): **30/30
+agreement**. `/programmes` availability metadata describes UK availability
+rather than varying by requester, so the sampling can be done from anywhere —
+worth knowing, since it means the step-3 build can be prototyped off-VPN.
