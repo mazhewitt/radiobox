@@ -238,3 +238,56 @@ pre-existing extraction-failure clarify and never reaches the ranker. The one
 route that skips extraction — the catalog probe — ends in a deterministic clear,
 which plays by design. The `no_opinion` trigger therefore has no voice-reachable
 path with Ollama fully stopped; it is covered by automated tests instead.
+
+### 2026-07-28 — the human check PASSED: D6 enforced live, heard aloud
+
+After three attempts that ASR normalised (see above), `"play the arch-ers"`
+survived transcription and produced the first live confirmation this system has
+ever asked:
+
+```
+21:48:25  raw_transcript=hey jarvis, play the arch-ers.
+21:48:28  rank_path="llm_ranked" chosen_title=The Archers
+          below_min_plausible=true  confirm_trigger="phonetic"
+21:48:28  orch.tts.confirm dur_ms=4787            ← the question, spoken
+21:48:34  source=follow_up  pending_kind="pick_from"
+          transcript="thanks for watching."  → follow_up_action="discard"
+                                               follow_up="kept_listening"
+21:48:42  listen_watchdog_fired — window abandoned
+          /play/chosen count over the whole turn: 0
+```
+
+**Heard by the user: "did you mean The Archers, or The Archers Omnibus?"** —
+which is the shortlist logic doing real work rather than reciting noise. The
+daily programme and the Sunday omnibus are genuinely different things to want,
+and before today one of them was picked silently.
+
+What this single turn demonstrated end to end:
+
+- **D6 is enforced.** A sound-alike reached the ranker, the ranker chose it, and
+  the box asked instead of playing. Nothing played at any point.
+- **The offered shortlist** put the pick first with a deduped alternative behind
+  it, bounded so it stays answerable by ear (group 4's `MAX_OFFERED`).
+- **The unrelated-reply path**, live: whisper hallucinated `"thanks for
+  watching."` on near-silence — a well-known artefact on quiet audio — and it was
+  correctly discarded while the window stayed open *without consuming the round*.
+- **D2**, live: no answer came, the watchdog closed the window, nothing played.
+- `below_min_plausible=true`, so this also exercised the documented path where a
+  populated-but-implausible candidate set goes to the ranker rather than being
+  refused outright.
+
+**Gap this exposed — the offered set is not observable.** The logs carry
+`pending_kind="pick_from"` but never the candidates that were offered. So from
+Loki you can count confirmations but cannot ask the question that matters:
+*were the options any good?* Given group 3 exists precisely to make this
+measurable, that is a real omission — a confirmation offering two useful options
+and one offering three near-identical ones are indistinguishable in the data.
+Worth adding the offered ids/labels to the clarification log line before the
+Loki measurement is used to judge whether the confirm layer earns its keep.
+
+Still not demonstrated by voice: answering the question and having it play the
+named programme. The follow-up capture picked up a whisper hallucination rather
+than an answer, so the loop closed by timeout instead. It has automated coverage
+(`answering_a_pick_from_plays_the_named_candidate_not_the_one_the_box_favoured`,
+which deliberately answers with the *second* option so it cannot pass by playing
+the pick).

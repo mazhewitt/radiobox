@@ -498,8 +498,18 @@ routing, and the orchestrator's guard reads the flag rather than the capped scor
       Filed as [[12-tier1-rss-play-miss]] — the leading hypothesis is that a 6.6 MB feed
       fetched through gluetun intermittently exceeds a fetch timeout and surfaces as
       `outcome: miss`, which is a real fragility on the play path, not test noise
-- [~] 5.4 Human check on the VM — **attempted 2026-07-28, and the task as written is not
-      achievable.** It asks for a forced Ollama outage plus a spoken query reaching the
+- [x] 5.4 Human check on the VM — **PASSED 2026-07-28 via the phonetic trigger**, heard
+      aloud: "did you mean The Archers, or The Archers Omnibus?", nothing played, the
+      window opened, an unrelated reply was discarded while it kept listening, and silence
+      closed it with nothing played (D2). Full trace in
+      `.scratch/search-improvements/05-resolution-verdict-and-confirm.md`. Two caveats
+      recorded there rather than hidden: answering-plays-the-named-programme was NOT
+      demonstrated by voice (the follow-up capture caught a whisper hallucination, so the
+      window timed out; it has automated coverage), and the offered candidate set is not
+      logged, so Loki can count confirmations but cannot tell whether the options were any
+      good — worth fixing before that measurement is used to judge this layer.
+
+      **The Ollama-outage half of this task as written is not achievable.** It asks for a forced Ollama outage plus a spoken query reaching the
       merged path. With Ollama down the *scoped intent extraction* fails first (it is
       itself an Ollama call), so the turn hits the pre-existing extraction-failure clarify
       and never reaches the ranker; the one route that skips extraction — the catalog
