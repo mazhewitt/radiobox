@@ -8,7 +8,15 @@ The resolution SHALL be performed at play time, not at catalog-build time: episo
 
 The steps are: `GET /programmes/<brand-pid>/episodes/last.json` for the most recent broadcast's child programme, then `GET /programmes/<child-pid>/playlist.json` for its default available version, whose pid is the VPID. A child SHALL be treated as unplayable when the brand response carries `is_available_mediaset_pc_sd: false`, when `available_until` is present and in the past, or when the playlist response carries a null `defaultAvailableVersion`. An absent or null `available_until` SHALL NOT by itself mark a child unplayable — BBC omits it for entries with no expiry.
 
-Every failure of this path — a non-200 response, a timeout, an unparseable body, an unplayable child — SHALL fall through to the existing browser VPID extraction rather than failing the turn. The path SHALL NOT be attempted for candidates carrying `source: "tier1"` or for non-brand hrefs, whose behaviour is unchanged.
+`episodes/last.json` returns the most recent *broadcast*, so it cannot answer for podcast-native and online-only brands, which were never broadcast and return an empty `broadcasts` list while holding perfectly playable children (measured over a 300-brand sample, 2026-07-28: this accounts for 82 of 104 failures, and the whole path succeeds only 65.3% of the time without a fallback). When and only when the `last.json` step fails to name a usable playable child — for any reason, including a non-200 response, a timeout, a transport failure, an unparseable body, an empty `broadcasts` list, or a child failing the playability gate — the resolver SHALL fall back to `GET /programmes/<brand-pid>/children.json` and select from that list. A failure *after* a usable child has been named, i.e. of the `playlist.json` step, SHALL NOT trigger the fallback: that child is already the right answer, and a downstream failure is not a reason to choose a different one. Adding the fallback raises the measured success rate to 95.7%.
+
+Among the children, the resolver SHALL apply the same playability gate and then select the one with the greatest recency signal, where a child's signal is the first parseable value of `available_until`, then `actual_start`, then `first_broadcast_date`. When no playable child yields any parseable signal, the resolver SHALL select the first in document order — an arbitrary choice, not a newest-episode guarantee, because `children.json` is ordered reverse-alphabetically by title rather than by recency.
+
+The resolver SHALL request only the first page of `children.json`. The endpoint honours no sort parameter, and brands exist with thousands of children across dozens of pages; walking them on a play turn is not acceptable latency. The accepted consequence is that for a brand whose children exceed one page (measured: roughly 20 of 91 recoverable brands) the selection is the best of an arbitrary alphabetical slice — a playable episode, but not necessarily the newest.
+
+Every failure of this path — a non-200 response, a timeout, an unparseable body, an unplayable child, no playable children — SHALL fall through to the existing browser VPID extraction rather than failing the turn. The path SHALL NOT be attempted for candidates carrying `source: "tier1"` or for non-brand hrefs, whose behaviour is unchanged.
+
+Because the miss path is now up to three requests in series before the browser fallback begins, the per-request timeout SHALL be chosen so that the total wasted time on a reachable-but-hung Programmes API stays bounded and stated explicitly wherever it is configured.
 
 Because this path needs no browser, the resolver SHALL NOT require browser readiness before attempting it; browser readiness is checked only where the browser is actually used, i.e. on fall-through to VPID extraction. UK-egress (VPN) readiness is still required, as Tier 2 MediaSelector needs it either way.
 
@@ -21,10 +29,24 @@ Because this path needs no browser, the resolver SHALL NOT require browser readi
 - **AND** no browser page is requested and no VPID extraction is performed
 - **AND** the resolved content keeps the brand's `programme_id`
 
-#### Scenario: An unplayable or missing child falls through to the browser
+#### Scenario: A brand with no broadcasts resolves via the children list
 
-- **WHEN** `/programmes/<brand>/episodes/last.json` returns a non-200 response, an empty `broadcasts` list, a child with `is_available_mediaset_pc_sd: false`, or an `available_until` in the past
-- **OR** the child's `playlist.json` returns a non-200 response or a null `defaultAvailableVersion`
+- **WHEN** `/programmes/<brand>/episodes/last.json` returns a non-200 response, a transport failure or timeout, an empty `broadcasts` list, or a child failing the playability gate
+- **THEN** the resolver requests `/programmes/<brand>/children.json`
+- **AND** selects the playable child with the greatest recency signal, preferring `available_until`, then `actual_start`, then `first_broadcast_date`
+- **AND** proceeds to that child's `playlist.json` exactly as it would for a `last.json` child
+- **AND** requests only the first page of children
+
+#### Scenario: A downstream playlist failure does not re-select a different child
+
+- **WHEN** `episodes/last.json` names a playable child
+- **AND** that child's `playlist.json` returns a non-200 response or a null `defaultAvailableVersion`
+- **THEN** the resolver does NOT request `children.json`
+- **AND** falls through to browser VPID extraction
+
+#### Scenario: No playable child anywhere falls through to the browser
+
+- **WHEN** neither `episodes/last.json` nor `children.json` yields a playable child, or either request fails
 - **THEN** the resolver falls through to browser VPID extraction for the brand href exactly as before
 - **AND** the turn is not failed on account of the JSON attempt
 

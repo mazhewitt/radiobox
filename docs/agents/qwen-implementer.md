@@ -126,11 +126,14 @@ diff-size gate in the agent definition (which catches formatting churn) a
 - Narrowest workdir that contains the change (`<repo>/resolver`, not the repo
   root) — measured 2026-07-27, dispatching at the root made it follow
   `CLAUDE.md`'s graphify convention and dirty four generated files.
-- **Give the `Bash` call that runs `qwen-implement.sh` a `timeout` at least as
-  long as `QWEN_IMPLEMENT_TIMEOUT_SECS`** (so ≥ 900000 ms at the default). Both
-  2026-07-28 failures were the caller's Bash clock firing first — see the
-  retraction above. A short caller timeout does not save time; it discards a
-  round mid-edit and loses the wrapper's timeout reporting.
+- **Dispatch foreground with `timeout: 600000`** (the Bash tool's maximum). The
+  wrapper's per-round cap was lowered to 540s on 2026-07-28 so its clock always
+  fires first — you get exit 124 and an "exceeded Ns" message instead of an
+  unattributed SIGTERM. Both 2026-07-28 failures were the caller's Bash clock
+  firing first (at 120s, then 600s) while the wrapper's then-900s cap was never
+  reached. Do not raise `QWEN_IMPLEMENT_TIMEOUT_SECS` for a foreground call — it
+  cannot help, because 600000 ms is a hard harness ceiling on the Bash tool. If
+  a round needs longer, background it and poll the output file in-turn.
 - ~~Every file in the dispatch under ~400 lines~~ — retracted, see above. Size
   is not the variable. What matters: keep the *turn count* low (paste the
   interfaces, name the commands) and prefer dispatch shapes where a mid-round
@@ -191,13 +194,27 @@ over 60s (where the wall clock actually went).
    human/graphify navigability, but it should be re-justified on those grounds,
    and `.claude/skills/scratch-loop/SKILL.md:44` still states the retired bound
    verbatim and needs correcting.
-2. **Widen the allowlist to cover edit recovery.** 12 of dispatch 2's 22 tool
-   errors, and 527 of 532 in the 2026-07-27 runaway, were permission denials on
-   read-only inspection commands the model reached for after a failed `Edit`
-   (`sed -n`, `head`, `tail`, `cat -A`, `hexdump`, `grep`). These are harmless
-   and their absence is the single largest source of wasted turns. Candidate
-   additions: `Bash(sed -n *)`, `Bash(head *)`, `Bash(tail *)`, `Bash(cat *)`,
-   `Bash(grep *)`, `Bash(wc *)`. Deliberately *not* `sed -i`.
+2. ~~Widen the allowlist to cover edit recovery.~~ **Applied 2026-07-28.**
+   `sed -n`, `head`, `tail`, `cat`, `grep`, `rg`, `wc`, `diff`, `xxd`, `od`,
+   `hexdump`, `ls`, `file` are now allowlisted in `qwen-implement.sh`;
+   `sed -i`/`perl -i` explicitly denied. Also set `--tools` to
+   Read/Glob/Grep/Edit/Write/Bash (the round only ever used four of those, so
+   this is a per-turn token saving, not a behaviour change — there is no prompt
+   caching on the local endpoint). Note the side effect: with these allowed,
+   in-workdir shell redirection becomes a working write path, so a file can
+   change without an `Edit` call — the `jj diff --stat` gate still catches it.
+
+   A **better denial message** was built and measured first, and rejected:
+   a `PreToolUse` hook returning `permissionDecision: deny` with recovery
+   instructions, 3 trials each against the stock message. Verbose guidance that
+   enumerated the allowed commands was **2.4× slower** (40.3s vs 16.7s mean,
+   7.3 vs 4.7 turns) and invited route-arounds — the model tried
+   `npx -y ts-node --eval "<script>"` to smuggle a script through the permitted
+   `npx` prefix, which it never attempted without the hint. A terse "shell
+   unavailable, use Read, don't retry" message was within noise. Don't rebuild
+   it. Caveat: the trial task always had a working `Read` fallback, which the
+   real failing round did not — the denials there were downstream of `Edit`
+   itself failing.
 3. **Cap or detect runaway thinking.** One turn in dispatch 2 ran 7m26s and hit
    the 32k output cap with no tool call. There is no per-turn bound, only the
    wall-clock one; a mid-round detector ("no tool call in N minutes") would

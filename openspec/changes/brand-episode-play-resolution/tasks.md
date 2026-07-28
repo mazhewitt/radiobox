@@ -95,3 +95,49 @@
 - [ ] 4.3 Verify end to end on the dev VM: a brand-href candidate ("play PM") plays.
 - [ ] 4.4 Update `.scratch/search-improvements/07-sounds-exclusives-catalog.md` — task zero
   done, next step is sizing the A–Z difference against `podcasts.json`.
+
+## 5. children.json fallback (2026-07-28, from the step-2 playability measurement)
+
+Measured over a 300-brand sample: the shipped `last.json` path succeeds only
+**65.3%** of the time. `episodes/last.json` returns the last *broadcast*, and
+podcast-native brands were never broadcast — 82 of the 104 failures. Adding a
+`children.json` fallback takes it to **95.7%**.
+
+- [x] 5.1 `resolveBrandEpisodeVpid` falls back to
+  `GET /programmes/<brand>/children.json` whenever the `last.json` step fails to
+  name a usable playable child — non-200, transport failure/timeout, unparseable
+  body, empty `broadcasts`, or a child failing the playability gate.
+- [x] 5.2 A failure of the *playlist* step does NOT trigger the fallback; that
+  child is already the right answer.
+- [x] 5.3 Same playability gate on children (`is_available_mediaset_pc_sd === true`
+  plus the existing `available_until` rule) — reuse `isPlayable`, don't restate it.
+- [x] 5.4 Pick rule: greatest recency signal, each child resolving to ONE signal by
+  the priority `available_until` → `actual_start` → `first_broadcast_date`. No
+  parseable signal anywhere → first in document order, documented as **arbitrary**.
+  `children.json` is ordered reverse-alphabetically by title, not by recency —
+  `Today` only looked date-ordered because its episode titles are dates.
+- [x] 5.5 Page 1 only. No sort parameter is honoured (`order=` / `sort=` /
+  `sortdirection=` all ignored; `episodes/player.json` and `episodes/next.json`
+  404). Accepted limitation: ~20 of 91 recoverable brands exceed one page and get
+  the best of an arbitrary 50-title slice.
+- [x] 5.6 Never rejects — unchanged outer contract.
+- [x] 5.7 Timeout comment updated: the miss path is now three serial requests, so
+  the bound before the browser fallback is 4.5 s, not 3 s.
+- [x] 5.8 Tests, each red first: no-broadcasts → fallback → playlist on the chosen
+  child (URLs asserted in order); unplayable last.json child → fallback; transport
+  failure/timeout of last.json → fallback still attempted; each of the three
+  recency signals deciding; priority between them; arbitrary-fallback case; no
+  playable children → null and no playlist fetch; children.json non-200 → null;
+  `total` > page size → exactly one children request; playlist-failed → children
+  never fetched; existing happy path unchanged. No absolute date literals.
+- [x] 5.9 `make test-local` green; `npm run typecheck` clean; `openspec validate
+  --strict` passes; critic pass addressed.
+- [x] 5.10 Verified against the LIVE BBC API by importing the real module (not a
+  stub): `p0g9wbvb` The Allusionist → vpid `p0jyg89z` "Singlish" (129 ms),
+  `p03bh1pc` A Bach Pilgrimage → `p03bh1rh` (65 ms), `b006qmtp` The Archive Hour
+  → `b00x2xd3` (59 ms) — all three previously missed. `b006qskw` PM (194 ms) and
+  `b006qj9z` Today (146 ms) still win via `last.json`, today's episode, so the
+  fallback does not disturb the broadcast path.
+- [ ] 5.11 Outstanding, needs a human: play one recovered brand end to end on the
+  dev VM ("play the allusionist") to confirm the vpid drives MediaSelector and
+  audio comes out — the module-level check above stops at the vpid.

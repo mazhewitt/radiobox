@@ -6570,13 +6570,13 @@
     "semantic_hash": ""
   },
   "resolver/src/resolver/brandEpisode.ts": {
-    "mtime": 1785220876.7961476,
-    "ast_hash": "83cdb6212d2ec4067b038d48148b69fb",
+    "mtime": 1785226755.5890126,
+    "ast_hash": "f503d6f90c6e59657a7aae99ff1832ed",
     "semantic_hash": ""
   },
   "resolver/tests/unit/brandEpisode.test.ts": {
-    "mtime": 1785220890.4761055,
-    "ast_hash": "c9dd091c03658dbb5016a1ee46ab3878",
+    "mtime": 1785226666.632125,
+    "ast_hash": "60caa4118f52cf7b6700d61c2c7247f3",
     "semantic_hash": ""
   },
   "openspec/changes/brand-episode-play-resolution/proposal.md": {
@@ -6585,18 +6585,23 @@
     "semantic_hash": ""
   },
   "openspec/changes/brand-episode-play-resolution/specs/content-resolution/spec.md": {
-    "mtime": 1785218381.6522505,
-    "ast_hash": "31aa53439e1f17d28b9ec82774ec9fd3",
+    "mtime": 1785226603.648497,
+    "ast_hash": "c3938fb6715923f50b7f97b744bf284c",
     "semantic_hash": ""
   },
   "openspec/changes/brand-episode-play-resolution/tasks.md": {
-    "mtime": 1785221140.052984,
-    "ast_hash": "a7bdd5eec91eb6bee186ad53b258b36d",
+    "mtime": 1785226628.078991,
+    "ast_hash": "1130e4fc90dbd2401692456ca3c293f4",
     "semantic_hash": ""
   },
   "resolver/src/soundsHref.ts": {
     "mtime": 1785220923.5638733,
     "ast_hash": "8963ca72490c48a49078e3904fa415f9",
+    "semantic_hash": ""
+  },
+  "docs/agents/qwen-implementer.md": {
+    "mtime": 1785226518.4414556,
+    "ast_hash": "7fd59f1cf9a019b739e00df0efc833ad",
     "semantic_hash": ""
   }
 }

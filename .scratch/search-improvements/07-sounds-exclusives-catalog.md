@@ -483,13 +483,41 @@ no_playable_child 13     ← genuinely nothing playable; correct to drop
   lands. Note it fails safe either way, so this is speed and hit-rate, not
   correctness.
 
-Ordering caveat for whoever implements it: `children.json` is paginated
-(`limit` 50, `total` on the envelope) and the sample above took the **last
-playable child on page 1**, which is only the latest episode for brands under 50
-children. A brand with more needs the last page. Both `first_broadcast_date` and
-`actual_start` are `null` on these online-only children, so document order is the
-only available recency signal — verify that assumption before relying on it for
-a daily strand.
+**Ordering — the first pass got this wrong; corrected the same day after a
+critic pass pushed back.** The claims originally written here (that document
+order is the recency signal, and that `first_broadcast_date` / `actual_start` are
+null on these children) were both extrapolated from a single brand and are false.
+What is actually true, measured across the recovered set:
+
+- **`children.json` is ordered reverse-alphabetically by title, not by recency.**
+  `Pause For Thought` (3,516 children) runs "Zena Kazeme…" → "Virginia Luckett…";
+  `Meridian` (2,416) runs "Zimbabwean music…" → "Women's literature";
+  `The Archive Hour` (95) runs "I'm in Charge" → "Close to Home…". `Today`
+  (`b006qj9z`) *looked* date-ordered only because its episode titles **are** dates
+  ("14/08/2026", "19/06/2026") and sort reverse-alphabetically. The whole
+  ordering story was an artifact of one brand's naming convention.
+- **`actual_start` and `first_broadcast_date` are frequently populated** —
+  `actual_start` on Pause For Thought / Meridian / AFC Bournemouth,
+  `first_broadcast_date` on The Archive Hour.
+- **`available_until` is nearly useless as the sort key here**: of the 91
+  recovered brands, only **4** have a playable child carrying a parseable one.
+  87 are dateless by that field, so the arbitrary document-order fallback — not
+  the date sort — is what actually produced the measured 91/104.
+
+So the shipped pick rule is: greatest of **`available_until` → `actual_start` →
+`first_broadcast_date`** (each child resolves to one signal by that priority),
+falling back to document order only when no playable child yields any parseable
+signal — documented as arbitrary rather than as "newest".
+
+**Pagination is a real, accepted limitation.** 20 of the 91 recovered brands have
+more than one page, so the earlier justification ("brands with that many children
+are broadcast brands that never reach here") is also false. `children.json`
+supports no sort parameter — `order=` / `sort=` / `sortdirection=` are all
+ignored, and `episodes/player.json` / `episodes/next.json` 404 — so there is no
+cheap way to reach the newest child of a 71-page brand. Page 1 only stands
+(71 requests on a play turn is not an option), which means for those ~20 brands
+we return the best of an arbitrary alphabetical slice of 50: *a* playable
+episode, not necessarily the newest one.
 
 **Geo cross-check — done, the numbers are not an artefact of where they were
 measured.** The crawl and the 300-sample ran from the laptop, which resolves as
