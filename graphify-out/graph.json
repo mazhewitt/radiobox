@@ -16566,7 +16566,7 @@
       "source_location": "L44",
       "_origin": "ast",
       "id": "resolve_mod_with_turn_id_header",
-      "community": 841,
+      "community": 843,
       "norm_label": "with_turn_id_header()"
     },
     {
@@ -16576,7 +16576,7 @@
       "source_location": "L44",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_resolve_mod_rs_requestbuilder",
-      "community": 841,
+      "community": 843,
       "norm_label": "requestbuilder"
     },
     {
@@ -18986,7 +18986,7 @@
       "source_location": "L244",
       "_origin": "ast",
       "id": "skills_bbc_extract_play_subject",
-      "community": 747,
+      "community": 495,
       "norm_label": "extract_play_subject()"
     },
     {
@@ -29766,7 +29766,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "playback_control_tests_common",
-      "community": 651,
+      "community": 581,
       "norm_label": "tests_common.rs"
     },
     {
@@ -29776,7 +29776,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "playback_control_tests_common_test_config",
-      "community": 651,
+      "community": 581,
       "norm_label": "test_config()"
     },
     {
@@ -29786,7 +29786,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_config",
-      "community": 651,
+      "community": 581,
       "norm_label": "config"
     },
     {
@@ -29796,7 +29796,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "playback_control_tests_common_resolved",
-      "community": 651,
+      "community": 581,
       "norm_label": "resolved()"
     },
     {
@@ -29806,7 +29806,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_playbackaction",
-      "community": 651,
+      "community": 581,
       "norm_label": "playbackaction"
     },
     {
@@ -29816,7 +29816,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_resolvedcommand",
-      "community": 651,
+      "community": 581,
       "norm_label": "resolvedcommand"
     },
     {
@@ -29826,7 +29826,7 @@
       "source_location": "L90",
       "_origin": "ast",
       "id": "playback_control_tests_common_action_str",
-      "community": 651,
+      "community": 581,
       "norm_label": "action_str()"
     },
     {
@@ -29836,7 +29836,7 @@
       "source_location": "L100",
       "_origin": "ast",
       "id": "playback_control_tests_common_bbc_ctx",
-      "community": 651,
+      "community": 581,
       "norm_label": "bbc_ctx()"
     },
     {
@@ -29846,7 +29846,7 @@
       "source_location": "L100",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_orchestratorcontext",
-      "community": 651,
+      "community": 581,
       "norm_label": "orchestratorcontext"
     },
     {
@@ -29856,7 +29856,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "playback_control_tests_common_spotify_ctx",
-      "community": 651,
+      "community": 581,
       "norm_label": "spotify_ctx()"
     },
     {
@@ -29866,7 +29866,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_tempdir",
-      "community": 651,
+      "community": 581,
       "norm_label": "tempdir"
     },
     {
@@ -29876,7 +29876,7 @@
       "source_location": "L108",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_mockserver",
-      "community": 651,
+      "community": 581,
       "norm_label": "mockserver"
     },
     {
@@ -29886,7 +29886,7 @@
       "source_location": "L180",
       "_origin": "ast",
       "id": "playback_control_tests_common_config_with_resolver",
-      "community": 651,
+      "community": 581,
       "norm_label": "config_with_resolver()"
     },
     {
@@ -29896,7 +29896,7 @@
       "source_location": "L180",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_playback_control_tests_common_rs_string",
-      "community": 651,
+      "community": 581,
       "norm_label": "string"
     },
     {
@@ -29926,7 +29926,7 @@
       "source_location": "L201",
       "_origin": "ast",
       "id": "playback_control_tests_common_volume_up_resolved",
-      "community": 651,
+      "community": 767,
       "norm_label": "volume_up_resolved()"
     },
     {
@@ -30046,7 +30046,7 @@
       "source_location": "L205",
       "_origin": "ast",
       "id": "playback_control_volume_spotify_volume_up_posts_to_volume_host_not_spotify_api",
-      "community": 651,
+      "community": 767,
       "norm_label": "spotify_volume_up_posts_to_volume_host_not_spotify_api()"
     },
     {
@@ -30056,7 +30056,7 @@
       "source_location": "L310",
       "_origin": "ast",
       "id": "playback_control_volume_bbc_volume_up_posts_to_volume_host",
-      "community": 651,
+      "community": 767,
       "norm_label": "bbc_volume_up_posts_to_volume_host()"
     },
     {
@@ -30066,7 +30066,7 @@
       "source_location": "L339",
       "_origin": "ast",
       "id": "playback_control_volume_bbc_volume_up_clamped_surfaces_clamped_true",
-      "community": 651,
+      "community": 767,
       "norm_label": "bbc_volume_up_clamped_surfaces_clamped_true()"
     },
     {
@@ -31526,7 +31526,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "skills_shared_normalise_utterance",
-      "community": 747,
+      "community": 495,
       "norm_label": "normalise_utterance()"
     },
     {
@@ -31536,7 +31536,7 @@
       "source_location": "L31",
       "_origin": "ast",
       "id": "crates_radiobox_orchestrator_src_skills_shared_rs_string",
-      "community": 747,
+      "community": 495,
       "norm_label": "string"
     },
     {
@@ -65952,7 +65952,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_browser",
-      "community": 14,
+      "community": 651,
       "norm_label": "browser.ts"
     },
     {
@@ -65962,7 +65962,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "src_browser_configured_cdp_port",
-      "community": 14,
+      "community": 651,
       "norm_label": "configured_cdp_port"
     },
     {
@@ -65972,7 +65972,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "src_browser_cdp_retry_delays_ms",
-      "community": 14,
+      "community": 651,
       "norm_label": "cdp_retry_delays_ms"
     },
     {
@@ -65982,7 +65982,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "src_browser_browser_recovery_retry_delay_ms",
-      "community": 14,
+      "community": 651,
       "norm_label": "browser_recovery_retry_delay_ms"
     },
     {
@@ -65992,7 +65992,7 @@
       "source_location": "L15",
       "_origin": "ast",
       "id": "src_browser_fatal_browser_error_patterns",
-      "community": 14,
+      "community": 651,
       "norm_label": "fatal_browser_error_patterns"
     },
     {
@@ -66002,7 +66002,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "src_browser_cdp_port",
-      "community": 14,
+      "community": 651,
       "norm_label": "cdp_port"
     },
     {
@@ -66012,7 +66012,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "src_browser_browserstate",
-      "community": 14,
+      "community": 651,
       "norm_label": "browserstate"
     },
     {
@@ -66022,7 +66022,7 @@
       "source_location": "L36",
       "_origin": "ast",
       "id": "src_browser_browserhandle",
-      "community": 14,
+      "community": 651,
       "norm_label": "browserhandle"
     },
     {
@@ -66032,7 +66032,7 @@
       "source_location": "L48",
       "_origin": "ast",
       "id": "src_browser_formaterror",
-      "community": 14,
+      "community": 651,
       "norm_label": "formaterror()"
     },
     {
@@ -66042,7 +66042,7 @@
       "source_location": "L55",
       "_origin": "ast",
       "id": "src_browser_sleep",
-      "community": 14,
+      "community": 651,
       "norm_label": "sleep()"
     },
     {
@@ -66052,7 +66052,7 @@
       "source_location": "L59",
       "_origin": "ast",
       "id": "src_browser_connectbrowserwithretry",
-      "community": 14,
+      "community": 651,
       "norm_label": "connectbrowserwithretry()"
     },
     {
@@ -66062,7 +66062,7 @@
       "source_location": "L83",
       "_origin": "ast",
       "id": "src_browser_warnifcodecsupportregressed",
-      "community": 14,
+      "community": 651,
       "norm_label": "warnifcodecsupportregressed()"
     },
     {
@@ -66072,7 +66072,7 @@
       "source_location": "L105",
       "_origin": "ast",
       "id": "src_browser_markbrowsercrashed",
-      "community": 14,
+      "community": 651,
       "norm_label": "markbrowsercrashed()"
     },
     {
@@ -66082,7 +66082,7 @@
       "source_location": "L115",
       "_origin": "ast",
       "id": "src_browser_markbrowserrelaunching",
-      "community": 14,
+      "community": 651,
       "norm_label": "markbrowserrelaunching()"
     },
     {
@@ -66092,7 +66092,7 @@
       "source_location": "L124",
       "_origin": "ast",
       "id": "src_browser_closeexistinghandle",
-      "community": 14,
+      "community": 651,
       "norm_label": "closeexistinghandle()"
     },
     {
@@ -66102,7 +66102,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "src_browser_createbrowserhandle",
-      "community": 14,
+      "community": 651,
       "norm_label": "createbrowserhandle()"
     },
     {
@@ -66112,7 +66112,7 @@
       "source_location": "L165",
       "_origin": "ast",
       "id": "src_browser_schedulebrowserrecovery",
-      "community": 14,
+      "community": 651,
       "norm_label": "schedulebrowserrecovery()"
     },
     {
@@ -66122,7 +66122,7 @@
       "source_location": "L193",
       "_origin": "ast",
       "id": "src_browser_maybeschedulebrowserrecovery",
-      "community": 14,
+      "community": 651,
       "norm_label": "maybeschedulebrowserrecovery()"
     },
     {
@@ -66132,7 +66132,7 @@
       "source_location": "L204",
       "_origin": "ast",
       "id": "src_browser_schedulebrowserrecoveryexit",
-      "community": 14,
+      "community": 651,
       "norm_label": "schedulebrowserrecoveryexit()"
     },
     {
@@ -66162,7 +66162,7 @@
       "source_location": "L225",
       "_origin": "ast",
       "id": "src_browser_getcontext",
-      "community": 14,
+      "community": 651,
       "norm_label": "getcontext()"
     },
     {
@@ -66832,7 +66832,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_configuretempdir",
-      "community": 14,
+      "community": 651,
       "norm_label": "configuretempdir.ts"
     },
     {
@@ -66842,7 +66842,7 @@
       "source_location": "L5",
       "_origin": "ast",
       "id": "src_configuretempdir_default_tmpdir",
-      "community": 14,
+      "community": 651,
       "norm_label": "default_tmpdir"
     },
     {
@@ -66852,7 +66852,7 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "src_configuretempdir_canusetempdir",
-      "community": 14,
+      "community": 651,
       "norm_label": "canusetempdir()"
     },
     {
@@ -66862,7 +66862,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "src_configuretempdir_candidatetmpdir",
-      "community": 14,
+      "community": 651,
       "norm_label": "candidatetmpdir"
     },
     {
@@ -66872,7 +66872,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_cookiejar",
-      "community": 14,
+      "community": 651,
       "norm_label": "cookiejar.ts"
     },
     {
@@ -66882,7 +66882,7 @@
       "source_location": "L13",
       "_origin": "ast",
       "id": "src_cookiejar_bbc_auth_cookie_urls",
-      "community": 14,
+      "community": 651,
       "norm_label": "bbc_auth_cookie_urls"
     },
     {
@@ -66892,7 +66892,7 @@
       "source_location": "L20",
       "_origin": "ast",
       "id": "src_cookiejar_isbbcrelatedurl",
-      "community": 14,
+      "community": 651,
       "norm_label": "isbbcrelatedurl()"
     },
     {
@@ -66902,7 +66902,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "src_cookiejar_getcookieheader",
-      "community": 14,
+      "community": 651,
       "norm_label": "getcookieheader()"
     },
     {
@@ -66912,7 +66912,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_firstplaying",
-      "community": 84,
+      "community": 0,
       "norm_label": "firstplaying.ts"
     },
     {
@@ -66922,7 +66922,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "src_firstplaying_firstplayingsnapshotinput",
-      "community": 84,
+      "community": 0,
       "norm_label": "firstplayingsnapshotinput"
     },
     {
@@ -66932,7 +66932,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "src_firstplaying_firstplayingdecision",
-      "community": 84,
+      "community": 0,
       "norm_label": "firstplayingdecision"
     },
     {
@@ -66942,7 +66942,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "src_firstplaying_evaluatefirstplayingsnapshot",
-      "community": 84,
+      "community": 0,
       "norm_label": "evaluatefirstplayingsnapshot()"
     },
     {
@@ -66952,7 +66952,7 @@
       "source_location": "L52",
       "_origin": "ast",
       "id": "src_firstplaying_waitforplayingorerror",
-      "community": 84,
+      "community": 0,
       "norm_label": "waitforplayingorerror()"
     },
     {
@@ -67132,7 +67132,7 @@
       "source_location": "L39",
       "_origin": "ast",
       "id": "src_index_browsererrorresponse",
-      "community": 14,
+      "community": 651,
       "norm_label": "browsererrorresponse()"
     },
     {
@@ -67162,7 +67162,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_liveshim",
-      "community": 4,
+      "community": 691,
       "norm_label": "liveshim.ts"
     },
     {
@@ -67172,7 +67172,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "src_liveshim_cacheentry",
-      "community": 4,
+      "community": 691,
       "norm_label": "cacheentry"
     },
     {
@@ -67182,7 +67182,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "src_liveshim_liveshimcache",
-      "community": 4,
+      "community": 691,
       "norm_label": "liveshimcache"
     },
     {
@@ -67192,7 +67192,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "src_liveshim_transformrewindmanifest",
-      "community": 4,
+      "community": 691,
       "norm_label": "transformrewindmanifest()"
     },
     {
@@ -67202,7 +67202,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "src_liveshim_lookslikevalidrewindbody",
-      "community": 4,
+      "community": 691,
       "norm_label": "lookslikevalidrewindbody()"
     },
     {
@@ -67212,7 +67212,7 @@
       "source_location": "L92",
       "_origin": "ast",
       "id": "src_liveshim_buildshimmanifest",
-      "community": 4,
+      "community": 691,
       "norm_label": "buildshimmanifest()"
     },
     {
@@ -67222,7 +67222,7 @@
       "source_location": "L168",
       "_origin": "ast",
       "id": "src_liveshim_reopen_threshold_s",
-      "community": 4,
+      "community": 691,
       "norm_label": "reopen_threshold_s"
     },
     {
@@ -67232,7 +67232,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "src_liveshim_liveshimreopenreason",
-      "community": 4,
+      "community": 691,
       "norm_label": "liveshimreopenreason"
     },
     {
@@ -67682,7 +67682,7 @@
       "source_location": "L23",
       "_origin": "ast",
       "id": "src_mpvevents_resetmpvmessagebuffer",
-      "community": 4,
+      "community": 70,
       "norm_label": "resetmpvmessagebuffer()"
     },
     {
@@ -67822,7 +67822,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_mpvipc",
-      "community": 4,
+      "community": 70,
       "norm_label": "mpvipc.ts"
     },
     {
@@ -67832,7 +67832,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "src_mpvipc_pendingipcresponses",
-      "community": 4,
+      "community": 70,
       "norm_label": "pendingipcresponses"
     },
     {
@@ -67852,7 +67852,7 @@
       "source_location": "L37",
       "_origin": "ast",
       "id": "src_mpvipc_rejectpendingipcresponses",
-      "community": 4,
+      "community": 70,
       "norm_label": "rejectpendingipcresponses()"
     },
     {
@@ -67862,7 +67862,7 @@
       "source_location": "L47",
       "_origin": "ast",
       "id": "src_mpvipc_cleanupipc",
-      "community": 4,
+      "community": 70,
       "norm_label": "cleanupipc()"
     },
     {
@@ -67882,7 +67882,7 @@
       "source_location": "L94",
       "_origin": "ast",
       "id": "src_mpvipc_sendipccommandreal",
-      "community": 4,
+      "community": 70,
       "norm_label": "sendipccommandreal()"
     },
     {
@@ -67892,7 +67892,7 @@
       "source_location": "L126",
       "_origin": "ast",
       "id": "src_mpvipc_getmpvpropertyreal",
-      "community": 4,
+      "community": 70,
       "norm_label": "getmpvpropertyreal()"
     },
     {
@@ -67902,7 +67902,7 @@
       "source_location": "L168",
       "_origin": "ast",
       "id": "src_mpvipc_sendipccommandfn",
-      "community": 4,
+      "community": 70,
       "norm_label": "sendipccommandfn"
     },
     {
@@ -67912,7 +67912,7 @@
       "source_location": "L169",
       "_origin": "ast",
       "id": "src_mpvipc_getmpvpropertyfn",
-      "community": 4,
+      "community": 70,
       "norm_label": "getmpvpropertyfn"
     },
     {
@@ -67932,7 +67932,7 @@
       "source_location": "L179",
       "_origin": "ast",
       "id": "src_mpvipc_getmpvproperty",
-      "community": 4,
+      "community": 70,
       "norm_label": "getmpvproperty()"
     },
     {
@@ -68142,7 +68142,7 @@
       "source_location": "L22",
       "_origin": "ast",
       "id": "src_playroute_playbody",
-      "community": 14,
+      "community": 651,
       "norm_label": "playbody"
     },
     {
@@ -68472,7 +68472,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_resolveroute",
-      "community": 14,
+      "community": 651,
       "norm_label": "resolveroute.ts"
     },
     {
@@ -68482,7 +68482,7 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "src_resolveroute_resolvebody",
-      "community": 14,
+      "community": 651,
       "norm_label": "resolvebody"
     },
     {
@@ -68492,7 +68492,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "src_resolveroute_candidatesbody",
-      "community": 14,
+      "community": 651,
       "norm_label": "candidatesbody"
     },
     {
@@ -68502,7 +68502,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "src_resolveroute_withrecovery",
-      "community": 14,
+      "community": 651,
       "norm_label": "withrecovery()"
     },
     {
@@ -68512,7 +68512,7 @@
       "source_location": "L29",
       "_origin": "ast",
       "id": "src_resolveroute_errorpayload",
-      "community": 14,
+      "community": 651,
       "norm_label": "errorpayload()"
     },
     {
@@ -69242,7 +69242,7 @@
       "source_location": "L16",
       "_origin": "ast",
       "id": "src_span_currentturnid",
-      "community": 84,
+      "community": 691,
       "norm_label": "currentturnid()"
     },
     {
@@ -69342,7 +69342,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier1rss",
-      "community": 84,
+      "community": 691,
       "norm_label": "tier1rss.ts"
     },
     {
@@ -69352,7 +69352,7 @@
       "source_location": "L7",
       "_origin": "ast",
       "id": "tiers_tier1rss_parser",
-      "community": 84,
+      "community": 691,
       "norm_label": "parser"
     },
     {
@@ -69362,7 +69362,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "tiers_tier1rss_toarray",
-      "community": 84,
+      "community": 691,
       "norm_label": "toarray()"
     },
     {
@@ -69372,7 +69372,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "tiers_tier1rss_rssurl",
-      "community": 84,
+      "community": 691,
       "norm_label": "rssurl()"
     },
     {
@@ -69382,7 +69382,7 @@
       "source_location": "L28",
       "_origin": "ast",
       "id": "tiers_tier1rss_fetchfeed",
-      "community": 84,
+      "community": 691,
       "norm_label": "fetchfeed()"
     },
     {
@@ -69392,7 +69392,7 @@
       "source_location": "L52",
       "_origin": "ast",
       "id": "tiers_tier1rss_resolvepodcast",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolvepodcast()"
     },
     {
@@ -69402,7 +69402,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector",
-      "community": 84,
+      "community": 691,
       "norm_label": "tier2mediaselector.ts"
     },
     {
@@ -69412,7 +69412,7 @@
       "source_location": "L42",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_mediaselectorconnection",
-      "community": 84,
+      "community": 691,
       "norm_label": "mediaselectorconnection"
     },
     {
@@ -69422,7 +69422,7 @@
       "source_location": "L50",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_mediaselectormedia",
-      "community": 84,
+      "community": 691,
       "norm_label": "mediaselectormedia"
     },
     {
@@ -69432,7 +69432,7 @@
       "source_location": "L54",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_mediaselectorresponse",
-      "community": 84,
+      "community": 691,
       "norm_label": "mediaselectorresponse"
     },
     {
@@ -69442,7 +69442,7 @@
       "source_location": "L60",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_firstplayablehlsurl",
-      "community": 84,
+      "community": 691,
       "norm_label": "firstplayablehlsurl()"
     },
     {
@@ -69452,7 +69452,7 @@
       "source_location": "L79",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_picklivestreamurl",
-      "community": 84,
+      "community": 691,
       "norm_label": "picklivestreamurl()"
     },
     {
@@ -69462,7 +69462,7 @@
       "source_location": "L107",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_deterministiclivedashurl",
-      "community": 84,
+      "community": 691,
       "norm_label": "deterministiclivedashurl()"
     },
     {
@@ -69472,7 +69472,7 @@
       "source_location": "L121",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_liveshimurl",
-      "community": 84,
+      "community": 691,
       "norm_label": "liveshimurl()"
     },
     {
@@ -69482,7 +69482,7 @@
       "source_location": "L139",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_resolveliveradio",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolveliveradio()"
     },
     {
@@ -69492,7 +69492,7 @@
       "source_location": "L161",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_resolveliveviamediaselector",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolveliveviamediaselector()"
     },
     {
@@ -69502,7 +69502,7 @@
       "source_location": "L174",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_resolveondemand",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolveondemand()"
     },
     {
@@ -69512,7 +69512,7 @@
       "source_location": "L182",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_resolvefrommediaselector",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolvefrommediaselector()"
     },
     {
@@ -69522,7 +69522,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "resolver_src_types_ts_src_types",
-      "community": 84,
+      "community": 651,
       "norm_label": "types.ts"
     },
     {
@@ -69532,7 +69532,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "src_types_resolvekind",
-      "community": 14,
+      "community": 651,
       "norm_label": "resolvekind"
     },
     {
@@ -69552,7 +69552,7 @@
       "source_location": "L12",
       "_origin": "ast",
       "id": "src_types_resolveerrorkind",
-      "community": 84,
+      "community": 651,
       "norm_label": "resolveerrorkind"
     },
     {
@@ -69572,7 +69572,7 @@
       "source_location": "L25",
       "_origin": "ast",
       "id": "src_types_resolvererror",
-      "community": 84,
+      "community": 691,
       "norm_label": "resolvererror"
     },
     {
@@ -69582,7 +69582,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "src_types_resolvererror_constructor",
-      "community": 84,
+      "community": 691,
       "norm_label": ".constructor()"
     },
     {
@@ -70712,7 +70712,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier1rss_test",
-      "community": 84,
+      "community": 691,
       "norm_label": "tier1rss.test.ts"
     },
     {
@@ -70722,7 +70722,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_test",
-      "community": 84,
+      "community": 691,
       "norm_label": "tier2mediaselector.test.ts"
     },
     {
@@ -70732,7 +70732,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_test_media_selector_fixture",
-      "community": 84,
+      "community": 691,
       "norm_label": "media_selector_fixture"
     },
     {
@@ -70742,7 +70742,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "tiers_tier2mediaselector_test_live_media_selector_fixture",
-      "community": 84,
+      "community": 691,
       "norm_label": "live_media_selector_fixture"
     },
     {
@@ -71042,7 +71042,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_cookiejar_test",
-      "community": 14,
+      "community": 651,
       "norm_label": "cookiejar.test.ts"
     },
     {
@@ -71072,7 +71072,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_firstplayinggate_test",
-      "community": 84,
+      "community": 0,
       "norm_label": "firstplayinggate.test.ts"
     },
     {
@@ -71082,7 +71082,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_liveshim_test",
-      "community": 4,
+      "community": 691,
       "norm_label": "liveshim.test.ts"
     },
     {
@@ -71092,7 +71092,7 @@
       "source_location": "L126",
       "_origin": "ast",
       "id": "unit_liveshim_test_makefetchstub",
-      "community": 4,
+      "community": 691,
       "norm_label": "makefetchstub()"
     },
     {
@@ -71132,7 +71132,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_liveshimroute_test",
-      "community": 4,
+      "community": 691,
       "norm_label": "liveshimroute.test.ts"
     },
     {
@@ -71142,7 +71142,7 @@
       "source_location": "L14",
       "_origin": "ast",
       "id": "unit_liveshimroute_test_buildshimmanifest",
-      "community": 4,
+      "community": 691,
       "norm_label": "buildshimmanifest"
     },
     {
@@ -71152,7 +71152,7 @@
       "source_location": "L26",
       "_origin": "ast",
       "id": "unit_liveshimroute_test_buildapp",
-      "community": 4,
+      "community": 691,
       "norm_label": "buildapp()"
     },
     {
@@ -71632,7 +71632,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "unit_routes_test",
-      "community": 14,
+      "community": 651,
       "norm_label": "routes.test.ts"
     },
     {
@@ -71642,7 +71642,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "unit_routes_test_mockpage",
-      "community": 14,
+      "community": 651,
       "norm_label": "mockpage"
     },
     {
@@ -71652,7 +71652,7 @@
       "source_location": "L61",
       "_origin": "ast",
       "id": "unit_routes_test_mockresolvenotfounderror",
-      "community": 14,
+      "community": 651,
       "norm_label": "mockresolvenotfounderror"
     },
     {
@@ -71662,7 +71662,7 @@
       "source_location": "L62",
       "_origin": "ast",
       "id": "unit_routes_test_mockresolvenotfounderror_constructor",
-      "community": 14,
+      "community": 651,
       "norm_label": ".constructor()"
     },
     {
@@ -71672,7 +71672,7 @@
       "source_location": "L86",
       "_origin": "ast",
       "id": "unit_routes_test_buildapp",
-      "community": 14,
+      "community": 651,
       "norm_label": "buildapp()"
     },
     {
@@ -92657,7 +92657,7 @@
       "label": "Scenario: An index match is a Tier 3 candidate, not a Tier 1 one",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L82",
+      "source_location": "L88",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_an_index_match_is_a_tier_3_candidate_not_a_tier_1_one",
       "community": 780,
@@ -92667,7 +92667,7 @@
       "label": "Scenario: Radio brands and series are indexed, everything else is dropped",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L89",
+      "source_location": "L95",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_radio_brands_and_series_are_indexed_everything_else_is_dropped",
       "community": 780,
@@ -92677,7 +92677,7 @@
       "label": "Scenario: Titles come from the nested programme, already un-inverted",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L95",
+      "source_location": "L101",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_titles_come_from_the_nested_programme_already_un_inverted",
       "community": 780,
@@ -92687,7 +92687,7 @@
       "label": "Scenario: A PID listed under several letters yields one entry",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L101",
+      "source_location": "L107",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_a_pid_listed_under_several_letters_yields_one_entry",
       "community": 780,
@@ -92697,7 +92697,7 @@
       "label": "Scenario: A title matching several PIDs resolves by kind then recency",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L106",
+      "source_location": "L112",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_a_title_matching_several_pids_resolves_by_kind_then_recency",
       "community": 780,
@@ -92707,7 +92707,7 @@
       "label": "Scenario: Malformed entries are skipped, not fatal",
       "file_type": "document",
       "source_file": "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md",
-      "source_location": "L114",
+      "source_location": "L120",
       "_origin": "ast",
       "id": "content_resolution_spec_scenario_malformed_entries_are_skipped_not_fatal",
       "community": 780,
@@ -94020,7 +94020,7 @@
       "source_location": "L61",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_report_service_infrastructure_health",
-      "community": 691,
+      "community": 55,
       "norm_label": "requirement: report service infrastructure health"
     },
     {
@@ -94030,7 +94030,7 @@
       "source_location": "L64",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_healthy_with_vpn_connected",
-      "community": 691,
+      "community": 55,
       "norm_label": "scenario: service is healthy with vpn connected"
     },
     {
@@ -94040,7 +94040,7 @@
       "source_location": "L71",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_healthy_but_vpn_is_disconnected",
-      "community": 691,
+      "community": 55,
       "norm_label": "scenario: service is healthy but vpn is disconnected"
     },
     {
@@ -94050,7 +94050,7 @@
       "source_location": "L78",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_service_is_unhealthy_with_browser_crashed",
-      "community": 691,
+      "community": 55,
       "norm_label": "scenario: service is unhealthy with browser crashed"
     },
     {
@@ -94060,7 +94060,7 @@
       "source_location": "L84",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_vpn_status_check_is_cached_with_timestamp",
-      "community": 691,
+      "community": 55,
       "norm_label": "scenario: vpn status check is cached with timestamp"
     },
     {
@@ -94480,7 +94480,7 @@
       "source_location": "L307",
       "_origin": "ast",
       "id": "browser_control_spec_requirement_browser_runtime_is_a_pinned_container_image_not_a_host_binary",
-      "community": 55,
+      "community": 707,
       "norm_label": "requirement: browser runtime is a pinned container image, not a host binary"
     },
     {
@@ -94490,7 +94490,7 @@
       "source_location": "L310",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_image_is_built_and_loaded_on_the_guest",
-      "community": 55,
+      "community": 707,
       "norm_label": "scenario: image is built and loaded on the guest"
     },
     {
@@ -94500,7 +94500,7 @@
       "source_location": "L316",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_image_binary_is_a_real_usr_bin_chromium",
-      "community": 55,
+      "community": 707,
       "norm_label": "scenario: image binary is a real `/usr/bin/chromium`"
     },
     {
@@ -94510,7 +94510,7 @@
       "source_location": "L321",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_image_build_does_not_invoke_playwright_install_chromium",
-      "community": 55,
+      "community": 707,
       "norm_label": "scenario: image build does not invoke `playwright install chromium`"
     },
     {
@@ -94520,7 +94520,7 @@
       "source_location": "L326",
       "_origin": "ast",
       "id": "browser_control_spec_scenario_container_fails_to_start_on_missing_image",
-      "community": 55,
+      "community": 707,
       "norm_label": "scenario: container fails to start on missing image"
     },
     {
@@ -101130,7 +101130,7 @@
       "source_location": "L5",
       "_origin": "ast",
       "id": "playback_spec_requirement_orchestrator_delegates_all_playback_to_the_resolver",
-      "community": 708,
+      "community": 413,
       "norm_label": "requirement: orchestrator delegates all playback to the resolver"
     },
     {
@@ -101140,7 +101140,7 @@
       "source_location": "L11",
       "_origin": "ast",
       "id": "playback_spec_scenario_orchestrator_has_no_bbc_playback_target_enum_or_mpv_invocation",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: orchestrator has no bbc playback target enum or mpv invocation"
     },
     {
@@ -101150,7 +101150,7 @@
       "source_location": "L17",
       "_origin": "ast",
       "id": "playback_spec_scenario_play_live_radio_forwards_to_resolver_play",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: play_live_radio forwards to resolver /play"
     },
     {
@@ -101160,7 +101160,7 @@
       "source_location": "L24",
       "_origin": "ast",
       "id": "playback_spec_scenario_playback_control_forwards_pause_stop_to_resolver_when_current_provider_is_bbc",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: playback_control forwards pause/stop to resolver when current provider is bbc"
     },
     {
@@ -101170,7 +101170,7 @@
       "source_location": "L34",
       "_origin": "ast",
       "id": "playback_spec_scenario_now_playing_reads_resolver_state_when_current_provider_is_bbc",
-      "community": 708,
+      "community": 413,
       "norm_label": "scenario: now_playing reads resolver /state when current provider is bbc"
     },
     {
@@ -102080,7 +102080,7 @@
       "source_location": "L785",
       "_origin": "ast",
       "id": "playback_spec_requirement_voice_and_mcp_playback_control_share_a_single_provider_routing_implementation",
-      "community": 413,
+      "community": 708,
       "norm_label": "requirement: voice and mcp playback control share a single provider-routing implementation"
     },
     {
@@ -102090,7 +102090,7 @@
       "source_location": "L793",
       "_origin": "ast",
       "id": "playback_spec_scenario_provider_aware_verbs_route_through_playback_ops_not_direct_provider_calls",
-      "community": 413,
+      "community": 708,
       "norm_label": "scenario: provider-aware verbs route through playback_ops, not direct provider calls"
     },
     {
@@ -102100,7 +102100,7 @@
       "source_location": "L799",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_skip_on_spotify_and_mcp_skip_on_spotify_produce_the_same_provider_call",
-      "community": 413,
+      "community": 708,
       "norm_label": "scenario: voice skip on spotify and mcp skip on spotify produce the same provider call"
     },
     {
@@ -102110,7 +102110,7 @@
       "source_location": "L807",
       "_origin": "ast",
       "id": "playback_spec_scenario_voice_restart_on_bbc_live_and_mcp_restart_on_bbc_live_share_the_schedule_cache_lookup",
-      "community": 413,
+      "community": 708,
       "norm_label": "scenario: voice restart on bbc live and mcp restart on bbc live share the schedule-cache lookup"
     },
     {
@@ -102120,7 +102120,7 @@
       "source_location": "L815",
       "_origin": "ast",
       "id": "playback_spec_scenario_adding_a_new_provider_aware_verb_only_requires_editing_playback_ops",
-      "community": 413,
+      "community": 708,
       "norm_label": "scenario: adding a new provider-aware verb only requires editing playback_ops"
     },
     {
@@ -105140,7 +105140,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "speech_understanding_spec",
-      "community": 415,
+      "community": 785,
       "norm_label": "spec.md"
     },
     {
@@ -105150,7 +105150,7 @@
       "source_location": "L1",
       "_origin": "ast",
       "id": "speech_understanding_spec_speech_understanding_specification",
-      "community": 415,
+      "community": 785,
       "norm_label": "speech-understanding specification"
     },
     {
@@ -105160,7 +105160,7 @@
       "source_location": "L3",
       "_origin": "ast",
       "id": "speech_understanding_spec_purpose",
-      "community": 415,
+      "community": 785,
       "norm_label": "purpose"
     },
     {
@@ -105290,7 +105290,7 @@
       "source_location": "L68",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_transcription_traceability",
-      "community": 415,
+      "community": 851,
       "norm_label": "requirement: transcription traceability"
     },
     {
@@ -105300,7 +105300,7 @@
       "source_location": "L72",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_heard_text_accompanies_a_live_radio_command",
-      "community": 415,
+      "community": 851,
       "norm_label": "scenario: heard_text accompanies a live-radio command"
     },
     {
@@ -105310,7 +105310,7 @@
       "source_location": "L77",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_heard_text_accompanies_a_text_mode_command",
-      "community": 415,
+      "community": 851,
       "norm_label": "scenario: heard_text accompanies a text-mode command"
     },
     {
@@ -105520,7 +105520,7 @@
       "source_location": "L198",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_stop_utterances_resolve_source_independently_while_playback_is_active",
-      "community": 415,
+      "community": 810,
       "norm_label": "requirement: stop utterances resolve source-independently while playback is active"
     },
     {
@@ -105530,7 +105530,7 @@
       "source_location": "L202",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_cli_stop_audio_resolves_to_playback_control",
-      "community": 415,
+      "community": 810,
       "norm_label": "scenario: cli stop audio resolves to playback control"
     },
     {
@@ -105540,7 +105540,7 @@
       "source_location": "L210",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_wakeword_captured_stop_audio_resolves_to_the_same_command",
-      "community": 415,
+      "community": 810,
       "norm_label": "scenario: wakeword-captured stop audio resolves to the same command"
     },
     {
@@ -105740,7 +105740,7 @@
       "source_location": "L366",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_voice_intent_llm_input_is_text_only",
-      "community": 810,
+      "community": 415,
       "norm_label": "requirement: voice intent llm input is text-only"
     },
     {
@@ -105750,7 +105750,7 @@
       "source_location": "L372",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_scoped_skill_dispatch_sends_a_text_only_chat_message",
-      "community": 810,
+      "community": 415,
       "norm_label": "scenario: scoped-skill dispatch sends a text-only chat message"
     },
     {
@@ -105760,7 +105760,7 @@
       "source_location": "L378",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_aggregator_llm_fallthrough_sends_a_text_only_chat_message",
-      "community": 810,
+      "community": 415,
       "norm_label": "scenario: aggregator llm fallthrough sends a text-only chat message"
     },
     {
@@ -105820,7 +105820,7 @@
       "source_location": "L428",
       "_origin": "ast",
       "id": "speech_understanding_spec_requirement_regex_pre_parser_does_not_misroute_timer_shaped_utterances_to_playback_control",
-      "community": 707,
+      "community": 415,
       "norm_label": "requirement: regex pre-parser does not misroute timer-shaped utterances to playback control"
     },
     {
@@ -105830,7 +105830,7 @@
       "source_location": "L440",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_stop_the_timer_matches_cancel_timer_not_playback_control",
-      "community": 707,
+      "community": 415,
       "norm_label": "scenario: stop-the-timer matches cancel_timer, not playback_control"
     },
     {
@@ -105840,7 +105840,7 @@
       "source_location": "L446",
       "_origin": "ast",
       "id": "speech_understanding_spec_scenario_bare_stop_matches_playback_control",
-      "community": 707,
+      "community": 415,
       "norm_label": "scenario: bare stop matches playback_control"
     },
     {
@@ -109750,7 +109750,7 @@
       "source_location": "L97",
       "_origin": "ast",
       "id": "voice_timers_spec_requirement_voice_commands_pause_and_resume_the_running_timer",
-      "community": 778,
+      "community": 346,
       "norm_label": "requirement: voice commands pause and resume the running timer"
     },
     {
@@ -109760,7 +109760,7 @@
       "source_location": "L101",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_pause_an_active_timer",
-      "community": 778,
+      "community": 346,
       "norm_label": "scenario: pause an active timer"
     },
     {
@@ -109770,7 +109770,7 @@
       "source_location": "L110",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_resume_a_paused_timer",
-      "community": 778,
+      "community": 346,
       "norm_label": "scenario: resume a paused timer"
     },
     {
@@ -109780,7 +109780,7 @@
       "source_location": "L118",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_bare_pause_routes_to_radio_not_timer_prompt_enforced",
-      "community": 778,
+      "community": 346,
       "norm_label": "scenario: bare \"pause\" routes to radio, not timer (prompt-enforced)"
     },
     {
@@ -109930,7 +109930,7 @@
       "source_location": "L218",
       "_origin": "ast",
       "id": "voice_timers_spec_requirement_timer_state_persists_across_orchestrator_restarts",
-      "community": 346,
+      "community": 778,
       "norm_label": "requirement: timer state persists across orchestrator restarts"
     },
     {
@@ -109940,7 +109940,7 @@
       "source_location": "L224",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_legacy_state_file_survives_the_upgrade",
-      "community": 346,
+      "community": 778,
       "norm_label": "scenario: legacy state file survives the upgrade"
     },
     {
@@ -109950,7 +109950,7 @@
       "source_location": "L229",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_timer_survives_a_quadlet_redeploy",
-      "community": 346,
+      "community": 778,
       "norm_label": "scenario: timer survives a quadlet redeploy"
     },
     {
@@ -109960,7 +109960,7 @@
       "source_location": "L238",
       "_origin": "ast",
       "id": "voice_timers_spec_scenario_timer_fires_on_reload_if_target_time_passed_during_restart",
-      "community": 346,
+      "community": 778,
       "norm_label": "scenario: timer fires on reload if target time passed during restart"
     },
     {
@@ -112470,7 +112470,7 @@
       "source_location": "L6",
       "_origin": "ast",
       "id": "whatsapp_control_spec_requirement_the_system_accepts_text_commands_from_a_dedicated_whatsapp_group",
-      "community": 785,
+      "community": 350,
       "norm_label": "requirement: the system accepts text commands from a dedicated whatsapp group"
     },
     {
@@ -112480,7 +112480,7 @@
       "source_location": "L10",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_allowlisted_group_message_dispatches_via_the_existing_skill_router",
-      "community": 785,
+      "community": 350,
       "norm_label": "scenario: allowlisted group message dispatches via the existing skill router"
     },
     {
@@ -112490,7 +112490,7 @@
       "source_location": "L19",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_non_allowlisted_chat_is_dropped",
-      "community": 785,
+      "community": 350,
       "norm_label": "scenario: non-allowlisted chat is dropped"
     },
     {
@@ -112500,7 +112500,7 @@
       "source_location": "L27",
       "_origin": "ast",
       "id": "whatsapp_control_spec_scenario_empty_radiobox_control_group_jid_disables_inbound_dispatch",
-      "community": 785,
+      "community": 350,
       "norm_label": "scenario: empty `radiobox_control_group_jid` disables inbound dispatch"
     },
     {
@@ -280197,9 +280197,9 @@
       "source_file": "resolver/tests/unit/mergedSearch.test.ts",
       "source_location": "L698",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "unit_mergedsearch_test",
-      "target": "unit_mergedsearch_test_countingindexmap",
-      "confidence_score": 1.0
+      "target": "unit_mergedsearch_test_countingindexmap"
     },
     {
       "relation": "contains",
@@ -280257,9 +280257,9 @@
       "source_file": "resolver/tests/unit/mergedSearch.test.ts",
       "source_location": "L700",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "unit_mergedsearch_test_countingindexmap",
-      "target": "unit_mergedsearch_test_countingindexmap_values",
-      "confidence_score": 1.0
+      "target": "unit_mergedsearch_test_countingindexmap_values"
     },
     {
       "relation": "contains",

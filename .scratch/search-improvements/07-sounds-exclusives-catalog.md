@@ -1,6 +1,8 @@
 # Adjacent: catalog the most popular Sounds-only exclusives
 
-Status: ready-for-agent (triaged 2026-07-27) — **the gate on stage 1's Spotify
+Status: ready-for-human (code landed 2026-07-28, one human check outstanding —
+see the close-out comment: play an index-only title end to end and confirm audio)
+— **the gate on stage 1's Spotify
 default**. All three original open questions are now closed: the data source is
 the BBC `/programmes` A–Z JSON index (D8), the slice and the refresh cadence were
 decided at triage (see the "triaged" comment below). The "wait two weeks for T3
@@ -12,10 +14,10 @@ as `openspec/changes/brand-episode-play-resolution/`, verified on the dev VM:
 the five brands that previously failed (PM, Today, TWTW, Take It From Here, Waco)
 now resolve 5/5, against 1/10 before. **Step 2 (sizing) is DONE (2026-07-28)** —
 the index adds **4,349 net-new entries**, 5.3× the catalog, and changed four of
-the planned build rules. **Step 3 is IN PROGRESS** as
-`openspec/changes/sounds-programmes-index/` — the builder (task groups 1–2)
-landed 2026-07-28; the crawler/refresher (group 3) and the merged-path wiring
-(group 4) are the next two iterations.
+the planned build rules. **Step 3 is DONE (2026-07-28)** as
+`openspec/changes/sounds-programmes-index/` — builder, crawler/refresher, deploy
+plumbing and merged-path wiring all landed across four iterations and verified
+running on the dev VM. One human check remains before the change is archived.
 Reported: 2026-07-03
 Reporter: mazda (originally slice 3 of `on-demand-catalog-index`)
 
@@ -750,3 +752,38 @@ not RSS-probed; **4.7 `catalogMatch()` still reads `catalogCache` only** — the
 probe [[02-provider-routing-index-probe]] calls — because widening it changes
 what a hit MEANS (from "RSS-playable" to "the BBC currently lists this"), and
 that is 02's decision to make.
+
+### 2026-07-28 — step 3 close-out: verified running on the dev VM
+
+The four commits (`b843a98f` builder, `1a39159d` crawler/refresher, `41160bf0`
+deploy plumbing, `bf33f453` merged-path leg) had each been verified in isolation.
+This deployed them together and watched the whole lifecycle on a real service:
+
+- **Virgin start is honest and non-blocking.** The seeded-empty snapshot fails to
+  parse, so `warm()` reports `programmes index loaded: 0 entries (source: empty)`
+  — not a fake 0-entry snapshot — and the podcast catalog loaded in the *same
+  millisecond*, confirming the 523-request crawl is genuinely off the startup
+  path.
+- **The background crawl completes:** `programmes index background crawl
+  complete: 5265 entries`, 200 s after start, with **zero truncation warnings**.
+  5,265 is the same figure the step-2 sizing measured independently and the same
+  the laptop crawl produced after the page-cap fix — three separate measurements
+  now agree.
+- **The snapshot persists through the single-FILE bind mount**: 1,008,602 bytes
+  written to `/var/lib/radiobox/programmes-index-snapshot.json`.
+- **A restart warms from it instantly**: `programmes index loaded: 5265 entries
+  (source: snapshot)`. That is the `resolver-packaging` delta's first scenario
+  demonstrated on a real deployment rather than argued from the code, and it is
+  the whole point of task 4.4 — without the mount this line would have read
+  `0 entries (source: empty)` and triggered a cold re-crawl on every restart.
+
+**Outstanding human check (why this is `ready-for-human`, not `done`):** play an
+index-only title end to end and confirm audio — "play the world at one" is the
+natural one, since it is present in the index (`World at One`, `b006qptc`) and
+absent from `podcasts.json`, so it exercises the new leg specifically. I did not
+do this myself: the merged path is only reachable through `/play`, which emits
+audio, and that is not something to trigger unprompted. This mirrors the
+outstanding check on `brand-episode-play-resolution` task 5.11 and is the same
+shape of gap: every layer below playback is verified, the last inch needs ears.
+
+The change should not be archived until that check passes.
