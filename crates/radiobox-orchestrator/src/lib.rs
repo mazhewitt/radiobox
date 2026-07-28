@@ -14,6 +14,7 @@ pub mod on_demand;
 pub mod playback_intent;
 pub mod playback_ops;
 pub mod preferences;
+pub mod ranker_probe;
 pub mod ranking;
 pub mod reclaim;
 pub mod resolve;

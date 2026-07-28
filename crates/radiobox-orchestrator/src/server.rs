@@ -150,6 +150,11 @@ pub struct ServerState {
     /// wake-speaker-warmup: monotonic time the kitchen last produced spoken
     /// signal (feeds the skip window). `None` until the first spoken output.
     pub warmup_last_signal: std::sync::Mutex<Option<Instant>>,
+    /// Cached outcome of the background synthetic ranker-liveness probe.
+    /// Written only by the probe task spawned in [`run_server`]; read by
+    /// `/health`. `None` until the first probe completes — a never-run
+    /// probe must never read as healthy. See [`crate::ranker_probe`].
+    pub ranker_probe: Arc<crate::ranker_probe::RankerProbeState>,
 }
 
 /// Pure warm-up-lead-in decision (wake-speaker-warmup), factored out for unit
@@ -197,6 +202,63 @@ pub struct HealthResponse {
     pub tts: DependencyHealth,
     pub whatsapp: WhatsAppHealth,
     pub spotify: SpotifyHealth,
+    pub ranker: RankerHealth,
+}
+
+/// On-demand LLM ranker liveness on /health, from the last background
+/// synthetic probe ([`crate::ranker_probe`]).
+///
+/// Informational ONLY, for exactly the reason the `SpotifyHealth` block
+/// below is: /health drives Quadlet `HealthOnFailure=kill`, and a dead
+/// Ollama is not an orchestrator liveness failure — the resolution path
+/// degrades to deterministic scoring and the box keeps answering. If a
+/// degraded ranker flipped the overall response, an Ollama outage would
+/// become an orchestrator restart storm, which is strictly worse than the
+/// silent-wrong-programme bug this probe exists to catch. This block must
+/// therefore never fail the response.
+///
+/// Read from in-memory state (no network I/O, no awaiting a probe): the
+/// probe runs on its own background schedule and only its cached outcome
+/// is surfaced here, so /health stays inside its liveness-critical latency
+/// budget.
+#[derive(Debug, Clone, Serialize)]
+pub struct RankerHealth {
+    /// `"unknown"` until the first probe completes, then `"ok"` or
+    /// `"degraded"`. A never-run probe is deliberately distinct from a
+    /// passing one — "unknown" is not "healthy".
+    pub status: &'static str,
+    /// RFC3339 timestamp of the last *attempted* probe — a degraded probe
+    /// stamps this exactly as a passing one does, so the field always answers
+    /// "when did we last look?". JSON `null` when
+    /// none has run since boot. Serialised as null (not omitted): "the
+    /// probe says ok" is meaningless without knowing when it last ran.
+    pub last_probe_at: Option<String>,
+    /// Why the last probe was degraded (transport failure, malformed
+    /// reply, out-of-range/absent index). Absent when the probe passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl From<Option<crate::ranker_probe::RankerProbeResult>> for RankerHealth {
+    fn from(last: Option<crate::ranker_probe::RankerProbeResult>) -> Self {
+        match last {
+            None => Self {
+                status: "unknown",
+                last_probe_at: None,
+                reason: None,
+            },
+            Some(result) if result.ok => Self {
+                status: "ok",
+                last_probe_at: Some(result.checked_at),
+                reason: None,
+            },
+            Some(result) => Self {
+                status: "degraded",
+                last_probe_at: Some(result.checked_at),
+                reason: result.reason,
+            },
+        }
+    }
 }
 
 /// Spotify token/client state on /health. Informational ONLY: /health drives
@@ -638,6 +700,7 @@ impl ServerState {
                     .unwrap_or(0),
             ),
             warmup_last_signal: std::sync::Mutex::new(None),
+            ranker_probe: Arc::new(crate::ranker_probe::RankerProbeState::default()),
         }))
     }
 
@@ -729,6 +792,20 @@ pub async fn run_server(config: Config) -> Result<()> {
         state.voice_config.as_ref().clone(),
         state.asr.clone(),
         WARM_INTERVAL,
+    ));
+
+    // Synthetic ranker-liveness probe. Slow, background, and cached: it runs
+    // the REAL `rank_candidates` call on its own schedule so `/health` can
+    // report whether the LLM ranker is actually alive without ever putting a
+    // multi-second LLM call on the liveness-critical `/health` path. The
+    // first probe is deliberately delayed so a cold start isn't competing
+    // with the warm-up above and the resolver's browser launch.
+    // See `crate::ranker_probe`.
+    tokio::spawn(crate::ranker_probe::run_ranker_probe(
+        state.voice_config.as_ref().clone(),
+        state.ranker_probe.clone(),
+        crate::ranker_probe::probe_initial_delay(),
+        crate::ranker_probe::probe_interval(),
     ));
 
     // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator

@@ -10,7 +10,9 @@ use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
 use crate::resolve;
-use crate::server::{HealthResponse, OrchestratorHealth, ServerState, SpotifyHealth};
+use crate::server::{
+    HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth,
+};
 
 use super::errors::{map_resolver_error, AppError};
 use super::ok;
@@ -43,6 +45,15 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
     // no meaningful latency to the liveness-critical path.
     let (spotify_configured, spotify_reason) = state.spotify_client.health_snapshot().await;
 
+    // Cached-only read, exactly like the Spotify snapshot above. The ranker
+    // probe is a multi-second LLM call, so it runs on its own background
+    // schedule (`ranker_probe::run_ranker_probe`) and /health reports only
+    // its last outcome — never awaiting a probe here, and never issuing
+    // network I/O of its own. Inlining the call (even behind a query param)
+    // would put an unbounded-in-practice operation on the path that drives
+    // Quadlet `HealthOnFailure=kill` with a 10s budget.
+    let ranker: RankerHealth = state.ranker_probe.snapshot().await.into();
+
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
             running: true,
@@ -58,6 +69,7 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
             degraded: spotify_reason.is_some(),
             reason: spotify_reason,
         },
+        ranker,
     })
 }
 

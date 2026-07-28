@@ -510,8 +510,8 @@
     "semantic_hash": "0465ab76b255977e1b8f86cb606fd083"
   },
   "crates/radiobox-orchestrator/src/http/status.rs": {
-    "mtime": 1785089411.5739677,
-    "ast_hash": "2f4568f390e50518486533288886412a",
+    "mtime": 1785250628.8755505,
+    "ast_hash": "003992ccb885a94e4954db3136cad170",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/tools.rs": {
@@ -525,8 +525,8 @@
     "semantic_hash": "de569cf1f936b8d5f24a1b0c80962313"
   },
   "crates/radiobox-orchestrator/src/lib.rs": {
-    "mtime": 1785089411.5742705,
-    "ast_hash": "94319f9a5c853205a706618a05520bcb",
+    "mtime": 1785250342.6569946,
+    "ast_hash": "c68f3e93c3711b9c5277c3719de55678",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/main.rs": {
@@ -660,8 +660,8 @@
     "semantic_hash": "218768f4885d3a4aaa0c99efd9639a95"
   },
   "crates/radiobox-orchestrator/src/server.rs": {
-    "mtime": 1785152617.0031626,
-    "ast_hash": "50c9e992777527ed995591dee1c71ad1",
+    "mtime": 1785251817.1881835,
+    "ast_hash": "c539a9e28cca09c65c7034e43a307815",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs": {
@@ -3670,8 +3670,8 @@
     "semantic_hash": "3ccadc196e479d84d6f1dd989f62ec73"
   },
   "openspec/specs/content-resolution/spec.md": {
-    "mtime": 1785089411.7779424,
-    "ast_hash": "6077a6971f81b0cb47280bd63e107d9d",
+    "mtime": 1785248317.7330642,
+    "ast_hash": "84b9bffa5c126fa18baf01198ef35b72",
     "semantic_hash": ""
   },
   "openspec/specs/device-health/spec.md": {
@@ -3730,8 +3730,8 @@
     "semantic_hash": "88a9dd703264bd6c334dd364be83d667"
   },
   "openspec/specs/podcasts/spec.md": {
-    "mtime": 1785089411.7804735,
-    "ast_hash": "e47dff09b0b2d94cb50cf0feeb3d5d01",
+    "mtime": 1785248317.733517,
+    "ast_hash": "22ea214e0e521df694e45217d7275c94",
     "semantic_hash": ""
   },
   "openspec/specs/provider-named-resume/spec.md": {
@@ -3740,8 +3740,8 @@
     "semantic_hash": "4fde5dac5c0dc9d15219eeb24f8ec8ef"
   },
   "openspec/specs/resolver-packaging/spec.md": {
-    "mtime": 1785089411.7807531,
-    "ast_hash": "9da9424ade33a64c43f2b957b95a2e2b",
+    "mtime": 1785248317.7339287,
+    "ast_hash": "d607d217df3ae24cb588b2f867bf67a6",
     "semantic_hash": ""
   },
   "openspec/specs/shopping-list-write/spec.md": {
@@ -6619,26 +6619,6 @@
     "ast_hash": "3754271dc1a9c0232b59c3cb7006f984",
     "semantic_hash": ""
   },
-  "openspec/changes/sounds-programmes-index/proposal.md": {
-    "mtime": 1785237902.180647,
-    "ast_hash": "a0f3140433d309cebdcf3c87c5a9f843",
-    "semantic_hash": ""
-  },
-  "openspec/changes/sounds-programmes-index/specs/content-resolution/spec.md": {
-    "mtime": 1785238098.0182657,
-    "ast_hash": "03232bf59646aecd43384f294474e4c8",
-    "semantic_hash": ""
-  },
-  "openspec/changes/sounds-programmes-index/specs/podcasts/spec.md": {
-    "mtime": 1785229232.3566961,
-    "ast_hash": "8550c692c1fd0b7ba03e177b025080be",
-    "semantic_hash": ""
-  },
-  "openspec/changes/sounds-programmes-index/tasks.md": {
-    "mtime": 1785238025.9584734,
-    "ast_hash": "d24d77687a0167ae7edddd18a54a0a27",
-    "semantic_hash": ""
-  },
   "resolver/tests/unit/fixtures/azPlayerLetterC.json": {
     "mtime": 1785228460.5415742,
     "ast_hash": "9585efeacd7ad3fc043bd2b68e4428a5",
@@ -6654,9 +6634,39 @@
     "ast_hash": "a611eec3940815ca9febfb3150f45934",
     "semantic_hash": ""
   },
-  "openspec/changes/sounds-programmes-index/specs/resolver-packaging/spec.md": {
-    "mtime": 1785234325.7418473,
-    "ast_hash": "4ac609caacf503bf51c5262da9d018e8",
+  "crates/radiobox-orchestrator/src/ranker_probe.rs": {
+    "mtime": 1785251682.3305087,
+    "ast_hash": "c42fddd65269d66bc5e92fa833426298",
+    "semantic_hash": ""
+  },
+  "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs": {
+    "mtime": 1785250994.3321295,
+    "ast_hash": "35845bad3988890346f1375a30d71ea2",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ranker-liveness-probe/proposal.md": {
+    "mtime": 1785251846.5983815,
+    "ast_hash": "81db32896a23663b0b2fd034bb06aa0c",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ranker-liveness-probe/specs/content-resolution/spec.md": {
+    "mtime": 1785250706.1246772,
+    "ast_hash": "fbb296012787839b049d0906233d57dc",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ranker-liveness-probe/tasks.md": {
+    "mtime": 1785251870.1665733,
+    "ast_hash": "074808e60c68ea107e03d12e1bc1b9ea",
+    "semantic_hash": ""
+  },
+  "crates/radiobox-orchestrator/tests/ranker_probe_boot_wiring.rs": {
+    "mtime": 1785251821.841055,
+    "ast_hash": "f81bc6ea585bd1037c170ebef30384d2",
+    "semantic_hash": ""
+  },
+  "openspec/changes/ranker-liveness-probe/specs/log-aggregation/spec.md": {
+    "mtime": 1785251585.7354677,
+    "ast_hash": "af37746e2502e2cd8b0d8c3ace2f64c1",
     "semantic_hash": ""
   }
 }

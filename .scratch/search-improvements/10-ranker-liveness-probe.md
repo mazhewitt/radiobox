@@ -1,9 +1,11 @@
 # Housekeeping: a synthetic ranker liveness probe, so a dead ranker can't hide again
 
-Status: ready-for-agent — well-scoped build task with an obvious test surface and
-no open design decisions beyond one cadence choice (below). Split out of
-[[01-verify-ranker-live-in-prod]] on 2026-07-27 when that gate passed: the
-*instance* is closed, the *class* isn't.
+Status: promoted — implemented as `openspec/changes/ranker-liveness-probe/`
+(2026-07-28). Cadence decision resolved as shape (2), the slow background probe;
+see that change's D1 for the reason (`/health` drives Quadlet
+`HealthOnFailure=kill` on a 10s budget, so an LLM call cannot sit on it even
+behind `?deep=1`). Split out of [[01-verify-ranker-live-in-prod]] on 2026-07-27
+when that gate passed: the *instance* is closed, the *class* isn't.
 Reported: 2026-07-27
 Reporter: claude (from the search-improvements architecture review)
 
@@ -105,3 +107,75 @@ their process-liveness says nothing about.
   short-circuit trap documented
 - [[05-resolution-verdict-and-confirm]] — decision D1 ("trust the ranker") is
   contingent on the ranker being alive; this is what keeps that true over time
+
+## Comments
+
+### 2026-07-28 — implemented as `ranker-liveness-probe`, group 1 landed
+
+A background probe runs a fixed two-candidate list through the real
+`rank_candidates` every 15 min (first run delayed 60 s to stay out of the
+startup stampede), and `/health` reports a cached three-state block. 14 tests,
+none needing a live Ollama. Offline suite green; `cargo test -p
+radiobox-orchestrator` 1,328 passed.
+
+**The cadence question answered itself once the deploy config was read.**
+`/health` drives Quadlet `HealthOnFailure=kill` on a `--max-time 10` budget, and
+`status.rs` already documents that the four dependency probes are `tokio::join!`ed
+precisely so their timeouts cannot sum past it and false-kill a live
+orchestrator. So an LLM call cannot sit on that path even behind `?deep=1`, and
+shape (2) — background probe, cached read — was the only safe option rather than
+merely the preferred one.
+
+**The rule the issue file did not state, and the more important one:** a degraded
+ranker MUST NOT flip `/health`'s status. `SpotifyHealth` already carries the
+precedent — "a revoked token is not a liveness failure … or a dead token becomes
+a restart storm". Identical logic here: a dead Ollama is not an orchestrator
+liveness failure (it degrades to the deterministic path and keeps working), so
+letting it fail the healthcheck would convert an Ollama outage into an
+orchestrator restart storm — strictly worse than the bug being fixed. Pinned by
+a test and mutation-verified: making the block return 503 fails exactly that
+test and no other.
+
+**Three-state, not a boolean.** The brief specified `passed: bool` +
+`last_probe_at`; the implementer pushed back that "never run" would then read as
+`passed: false` and be misread as degraded by an operator or a future alert
+rule. `unknown | ok | degraded` instead, so unknown is neither healthy nor a
+failure. The timestamp is the last *attempt*, not the last success.
+
+**What the probe asserts is deliberately narrow:** a valid in-range index, not
+the *correct* index — otherwise ordinary model non-determinism becomes a
+liveness alarm. `null` (`NoMatch`) counts as degraded, which is only defensible
+because the probe query is unambiguous; the two decisions are coupled and are
+recorded together as D3.
+
+**The critic caught the crux being documented in the wrong place.** The change
+was promoted precisely because `log-aggregation`'s shipped alert requirement
+overclaims — its ≥3-outcome floor cannot fire in a quiet window, which is the
+exact state prod was in — but that reasoning lived only in the proposal, and
+proposals get archived. Now a MODIFIED delta on that requirement says the floor
+is traffic-dependent by design, that silence from it is not evidence the ranker
+is alive, and that neither detector replaces the other: the alert catches
+failures on *real* queries a fixed synthetic one wouldn't reproduce, the probe
+catches death during silence.
+
+**The probe's own wiring is now pinned too.** The critic noticed the
+`tokio::spawn(run_ranker_probe(..))` line could be deleted with the whole suite
+staying green — the alive-but-dead class applied recursively to the thing built
+to catch it. Rather than record the gap, `run_server` turned out to be testable
+in-process (the only real obstacle was that it binds internally and never
+reports its address). Deleting the spawn now fails a boot-wiring test by name.
+`warm_inference_services` has the identical blind spot and the pattern is now
+available to close it — recorded as task 2.4.
+
+Also fixed: the two cadence env vars were dead knobs — absent from
+`orchestrator.env.j2`, which Ansible re-renders every deploy, so a hand-edit
+would be silently clobbered. Now rendered with defaults matching the code.
+
+Deferred (group 2): alerting on a degraded probe from the Grafana stack, reading
+the block in `health-check.sh` and `verify.yml`, and the same treatment for the
+scoped intent-extraction call and the picker.
+
+**Pre-existing, unrelated:** `cargo clippy --all-targets -- -D warnings` fails on
+three lints in crates untouched here (`skill_prompts.rs`, the `router_race`
+spike, `asr-client/build.rs`) — toolchain drift. Deliberately not fixed, to keep
+unrelated edits out of a tree prod deploys ship from.
