@@ -114,6 +114,57 @@ pub enum RankDecision {
     LowConfidence,
 }
 
+/// What resolution concluded about a query, once every arm of the decision has
+/// settled — including the LLM ranker's answer, or its absence.
+///
+/// This is deliberately one type rather than three private play-or-fail collapses,
+/// because "ask when unsure" is one behaviour: `RankDecision` says *how* the choice
+/// was made, and this says *what the box now believes*. Ranking and confirmation are
+/// different questions and the `rank_path` log label stays the answer to the first.
+///
+/// `Ambiguous` is the branch that does not exist yet. As of group 2 it is
+/// constructed nowhere on the live path — every arm maps to `Confident` or
+/// `Nothing`, exactly as before — and it still **plays its `pick`** wherever it is
+/// constructed, so the type can land without moving a single outcome. Group 3 routes
+/// the two no-opinion paths (Ollama unreachable with a plausible candidate; a chosen
+/// candidate carrying `phonetic: true`) onto it while it still plays, which buys the
+/// trigger-rate measurement in Loki. Group 4 is where it stops playing and starts
+/// asking.
+///
+/// `alternatives` is the rest of the shortlist the ranker saw — already ordered
+/// score-descending and deduped by the resolver — kept in that order because group 4
+/// maps it straight onto `Clarification.candidates` (`programme_id` → `id`, `title` →
+/// `label`). Nothing new is fetched to build it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ResolutionVerdict {
+    /// One candidate, and the box has a positive opinion about it. Plays.
+    Confident(Candidate),
+    /// A best guess the box has no positive opinion about, plus the rest of the
+    /// shortlist to offer. Plays its `pick` until group 4; asks after it.
+    Ambiguous {
+        pick: Candidate,
+        alternatives: Vec<Candidate>,
+    },
+    /// Nothing to play — the caller refuses as `unknown_entity`.
+    Nothing,
+}
+
+impl ResolutionVerdict {
+    /// The candidate this verdict plays, or `None` to refuse.
+    ///
+    /// `Ambiguous` yields its `pick`: through group 3 the verdict layer is
+    /// observability only, so an ambiguous turn must remain byte-identical at the
+    /// play site to the blind play it replaces. Group 4 changes this call site, not
+    /// this method.
+    pub fn into_pick(self) -> Option<Candidate> {
+        match self {
+            ResolutionVerdict::Confident(pick) => Some(pick),
+            ResolutionVerdict::Ambiguous { pick, .. } => Some(pick),
+            ResolutionVerdict::Nothing => None,
+        }
+    }
+}
+
 /// Choose a candidate from the list given the resolver-provided scores,
 /// returning a ranking decision. The orchestrator never recomputes scores;
 /// `query` is not consulted here — thresholds apply to the payload scores.
@@ -304,6 +355,69 @@ mod tests {
             .map(|c| Candidate { phonetic: true, ..c })
             .collect();
         assert_eq!(select(&mid, &thresholds()), select(&mid_flagged, &thresholds()));
+    }
+
+    // ── the resolution verdict (resolution-verdict-and-confirm, group 2) ──────
+
+    #[test]
+    fn confident_verdict_plays_its_pick() {
+        let pick = candidate("b006qnmr", "Desert Island Discs", 1.0);
+        let verdict = ResolutionVerdict::Confident(pick.clone());
+        assert_eq!(verdict.into_pick(), Some(pick));
+    }
+
+    #[test]
+    fn nothing_verdict_plays_nothing() {
+        assert_eq!(ResolutionVerdict::Nothing.into_pick(), None);
+    }
+
+    #[test]
+    fn ambiguous_verdict_still_plays_its_pick_at_group_2() {
+        // This is the whole behavioural claim of group 2's `Ambiguous`: the type
+        // exists and carries the shortlist, but the branch does not. Until group 4
+        // builds the `PickFrom`, an `Ambiguous` verdict must be indistinguishable
+        // from a `Confident` one at the play site — otherwise introducing the type
+        // would itself change behaviour. The live path does not construct
+        // `Ambiguous` yet (group 3 routes the two no-opinion paths to it), so this
+        // test is the only thing pinning that promise.
+        let pick = candidate("p02nrss1", "More or Less", 0.5);
+        let alternatives = vec![
+            candidate("b006qk11", "Less Ordinary", 0.5),
+            candidate("b006qptc", "Moral Maze", 0.4),
+        ];
+        let verdict = ResolutionVerdict::Ambiguous {
+            pick: pick.clone(),
+            alternatives: alternatives.clone(),
+        };
+        assert_eq!(verdict.into_pick(), Some(pick));
+    }
+
+    #[test]
+    fn ambiguous_alternatives_keep_the_shortlist_order_group_4_needs() {
+        // `alternatives` is the rest of the subset the ranker saw — already ordered
+        // score-descending, deduped — because group 4 maps it straight onto
+        // `Clarification.candidates` (`programme_id` → `id`, `title` → `label`).
+        // Pinning the order here means group 4 can rely on it without re-sorting.
+        let alternatives = vec![
+            candidate("b006qk11", "Less Ordinary", 0.5),
+            candidate("b006qptc", "Moral Maze", 0.4),
+        ];
+        let verdict = ResolutionVerdict::Ambiguous {
+            pick: candidate("p02nrss1", "More or Less", 0.5),
+            alternatives: alternatives.clone(),
+        };
+        match verdict {
+            ResolutionVerdict::Ambiguous {
+                alternatives: got, ..
+            } => {
+                let labels: Vec<&str> = got.iter().map(|c| c.title.as_str()).collect();
+                assert_eq!(labels, vec!["Less Ordinary", "Moral Maze"]);
+                let ids: Vec<&str> = got.iter().map(|c| c.programme_id.as_str()).collect();
+                assert_eq!(ids, vec!["b006qk11", "b006qptc"]);
+                assert_eq!(got, alternatives);
+            }
+            other => panic!("expected Ambiguous, got {other:?}"),
+        }
     }
 
     // ── select ────────────────────────────────────────────────────────────────

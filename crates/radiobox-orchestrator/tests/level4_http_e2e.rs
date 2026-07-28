@@ -84,6 +84,14 @@ fn load_wav(wav: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()))
 }
 
+/// Serialises tests that mutate process-wide env vars.
+///
+/// It is ALSO load-bearing for `on_demand_rank_path_log_contract_is_unchanged`,
+/// which asserts against a process-global tracing buffer that is never cleared:
+/// holding this lock for a test's full duration is what stops two
+/// ranking-touching tests interleaving their `rank_path=` lines into each
+/// other's assertions. A future test that emits an `"on-demand ranked:"` event
+/// without taking this lock would make that test flaky — take the lock.
 fn env_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -1058,4 +1066,303 @@ async fn ranking_ollama_unreachable_below_floor_returns_404() {
         "must refuse, never blind-play, got {status}: {body}"
     );
     assert_eq!(body.get("ok"), Some(&Value::Bool(false)));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The `rank_path` log contract (resolution-verdict-and-confirm, group 2)
+//
+// These `tracing::info!` events are not just for humans: the NAS Loki/Grafana
+// stack queries them by value. `deploy/nas/loki-grafana/grafana/provisioning/
+// alerting/rank-fallback.yml` computes a ratio over the `rank_path` failure set,
+// the on-demand ranking dashboard panels and value-mappings key on the same
+// strings, and both `content-resolution` and `log-aggregation` enumerate them in
+// SHALL text. A reworded message or a dropped field stays green in every other
+// test and goes dark in Grafana, so the emitted events are pinned here by
+// assertion rather than by care.
+//
+// Group 2 is a pure refactor, so this test asserts today's output verbatim.
+// Group 3 deliberately renames `fallback_deterministic` → `fallback_no_opinion`
+// and adds an orthogonal `confirm_trigger` attribute; that group updates these
+// expectations *and* the NAS stack together.
+// ─────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+struct CaptureWriter(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for CaptureWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureWriter {
+    type Writer = CaptureWriter;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// Install (once per test binary) a global subscriber that captures every INFO
+/// event into a shared buffer.
+fn log_capture() -> std::sync::Arc<Mutex<Vec<u8>>> {
+    static CAPTURE: OnceLock<std::sync::Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+    CAPTURE
+        .get_or_init(|| {
+            let buf = std::sync::Arc::new(Mutex::new(Vec::new()));
+            let subscriber = tracing_subscriber::fmt()
+                .with_writer(CaptureWriter(buf.clone()))
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .finish();
+            // Another test may have installed one first; capture is best-effort
+            // only in that (currently impossible) case, and the assertions below
+            // would fail loudly rather than silently pass.
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            buf
+        })
+        .clone()
+}
+
+fn captured_logs() -> String {
+    let buf = log_capture();
+    let guard = buf.lock().unwrap_or_else(|e| e.into_inner());
+    String::from_utf8_lossy(&guard).into_owned()
+}
+
+/// Every `rank_path` value the on-demand path is allowed to emit, derived from
+/// `on_demand.rs` (`deterministic_clear`, `low_confidence`) and
+/// `classify_llm_outcome` (the other five). The NAS alert's failure set and the
+/// dashboard's value-mapping are written against exactly this list.
+const SHIPPED_RANK_PATHS: [&str; 7] = [
+    "deterministic_clear",
+    "low_confidence",
+    "llm_ranked",
+    "llm_none",
+    "llm_invalid",
+    "fallback_deterministic",
+    "fallback_low_confidence",
+];
+
+fn on_demand_log_lines(haystack: &str) -> String {
+    haystack
+        .lines()
+        .filter(|l| l.contains("on-demand ranked:"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[track_caller]
+fn assert_logged_once(haystack: &str, expected: &str) {
+    let hits = haystack.lines().filter(|l| l.contains(expected)).count();
+    assert_eq!(
+        hits,
+        1,
+        "expected exactly one captured log line containing:\n  {expected}\n\
+         got {hits}. Captured on-demand lines were:\n{}",
+        on_demand_log_lines(haystack)
+    );
+}
+
+enum RankOllama {
+    Responds(Value),
+    Unreachable,
+}
+
+/// Run one ranked on-demand turn end to end against stubs, with the log capture
+/// installed. Caller holds the env lock.
+async fn run_ranked_turn(
+    candidates: Vec<Value>,
+    ollama: RankOllama,
+    high_confidence: Option<&str>,
+    query: &str,
+) -> (StatusCode, Value) {
+    let _ = log_capture();
+    let resolver = spawn_ranking_resolver_stub(candidates, true).await;
+
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+    if let Some(hc) = high_confidence {
+        env.set("RADIOBOX_RANK_HIGH_CONFIDENCE", hc);
+    }
+    let _ollama_server = match ollama {
+        RankOllama::Responds(response) => {
+            let stub = spawn_ranking_ollama_stub(response).await;
+            env.set("OLLAMA_BASE_URL", &stub.base_url);
+            Some(stub)
+        }
+        RankOllama::Unreachable => {
+            env.set("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+            None
+        }
+    };
+
+    let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
+    post_mcp_play_audio(&orchestrator.base_url, query).await
+}
+
+#[tokio::test]
+async fn on_demand_rank_path_log_contract_is_unchanged() {
+    let _guard = lock_env();
+
+    // Each scenario uses a unique query so its line is attributable in a buffer
+    // shared with every other test in this binary.
+
+    // ── deterministic_clear ───────────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/series/b006qnmr", "score": 1.0 }),
+            json!({ "programme_id": "b006qptc", "title": "Today", "href": "/sounds/series/b006qptc", "score": 0.0 }),
+        ],
+        RankOllama::Responds(json!({"message": {"role": "assistant", "content": "{\"index\": null}"}, "done": true})),
+        None,
+        "logcontract deterministic",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // ── low_confidence ────────────────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![],
+        RankOllama::Responds(
+            json!({"message": {"role": "assistant", "content": "{\"index\": 0}"}, "done": true}),
+        ),
+        None,
+        "logcontract empty",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // ── llm_ranked ────────────────────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+            json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
+        ],
+        RankOllama::Responds(json!({
+            "message": {"role": "assistant", "content": "{\"index\": 0, \"reason\": \"PM is the main programme\"}"},
+            "done": true
+        })),
+        Some("0.99"),
+        "logcontract llm ranked",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // ── llm_none ──────────────────────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+            json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
+        ],
+        RankOllama::Responds(json!({
+            "message": {"role": "assistant", "content": "{\"index\": null, \"reason\": \"none match\"}"},
+            "done": true
+        })),
+        Some("0.99"),
+        "logcontract llm none",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // ── llm_invalid (an out-of-range index) ───────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+            json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
+        ],
+        RankOllama::Responds(json!({
+            "message": {"role": "assistant", "content": "{\"index\": 99, \"reason\": \"out of range\"}"},
+            "done": true
+        })),
+        Some("0.99"),
+        "logcontract llm invalid",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // ── fallback_deterministic ────────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "m001n1q3", "title": "PM", "href": "/sounds/play/m001n1q3", "score": 0.8 }),
+            json!({ "programme_id": "b000yyyy", "title": "PM News", "href": "/sounds/series/b000yyyy", "score": 0.7 }),
+        ],
+        RankOllama::Unreachable,
+        Some("0.99"),
+        "logcontract fallback deterministic",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // ── fallback_low_confidence ───────────────────────────────────────────────
+    let (status, _) = run_ranked_turn(
+        vec![
+            json!({ "programme_id": "m002y10k", "title": "Politically", "href": "/sounds/brand/m002y10k", "score": 0.0 }),
+            json!({ "programme_id": "m002xjkx", "title": "Politically", "href": "/sounds/play/m002xjkx", "score": 0.0 }),
+        ],
+        RankOllama::Unreachable,
+        None,
+        "logcontract fallback low confidence",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let logs = captured_logs();
+
+    // Message text, field names, field ORDER and field values, all in one
+    // contiguous substring per event — a reworded message, a renamed or dropped
+    // field, or a changed label breaks the match.
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: deterministic clear rank_path="deterministic_clear" chosen_programme_id=b006qnmr chosen_title=Desert Island Discs score=1.0 query=logcontract deterministic"#,
+    );
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: low confidence — empty candidate list rank_path="low_confidence" query=logcontract empty candidate_count=0"#,
+    );
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: candidate selected rank_path="llm_ranked" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false llm_reason=Some("PM is the main programme") ollama_err=None query=logcontract llm ranked"#,
+    );
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: refused as unknown_entity rank_path="llm_none" below_min_plausible=false ollama_err=None query=logcontract llm none"#,
+    );
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: refused as unknown_entity rank_path="llm_invalid" below_min_plausible=false ollama_err=None query=logcontract llm invalid"#,
+    );
+    // The two Ollama-unreachable paths carry a transport error string that is not
+    // reproducible verbatim, so they are pinned up to it, plus the trailing query.
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: candidate selected rank_path="fallback_deterministic" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false llm_reason=None ollama_err=Some("#,
+    );
+    assert_logged_once(&logs, r#"query=logcontract fallback deterministic"#);
+    assert_logged_once(
+        &logs,
+        r#"on-demand ranked: refused as unknown_entity rank_path="fallback_low_confidence" below_min_plausible=true ollama_err=Some("#,
+    );
+    assert_logged_once(&logs, r#"query=logcontract fallback low confidence"#);
+
+    // …and no *other* `rank_path` value is emitted anywhere in this binary's run.
+    // A new label added without updating the NAS alert and dashboard fails here.
+    for line in logs.lines() {
+        let mut rest = line;
+        while let Some(at) = rest.find("rank_path=\"") {
+            rest = &rest[at + "rank_path=\"".len()..];
+            let value = rest.split('"').next().unwrap_or_default();
+            assert!(
+                SHIPPED_RANK_PATHS.contains(&value),
+                "unexpected rank_path {value:?} — the NAS alerting rule and the \
+                 on-demand ranking dashboard only know {SHIPPED_RANK_PATHS:?}"
+            );
+        }
+    }
 }

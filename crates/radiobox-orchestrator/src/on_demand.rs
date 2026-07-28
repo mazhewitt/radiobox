@@ -6,7 +6,7 @@ use radiobox_voice::VoiceConfig;
 use serde_json::{json, Value};
 
 use crate::http::{map_resolve_error, record_playback_envelope, AppError};
-use crate::ranking::{select, Candidate, RankDecision, Thresholds};
+use crate::ranking::{select, Candidate, RankDecision, ResolutionVerdict, Thresholds};
 use crate::resolve;
 use crate::server::ServerState;
 
@@ -42,6 +42,25 @@ pub(crate) fn classify_llm_outcome(
         Ok(RankResult::Invalid) => (LlmOutcome::Refuse, "llm_invalid"),
         Err(_) if below_min_plausible => (LlmOutcome::Refuse, "fallback_low_confidence"),
         Err(_) => (LlmOutcome::Play(0), "fallback_deterministic"),
+    }
+}
+
+/// Pure mapping from a settled ranker outcome to a [`ResolutionVerdict`], over the
+/// subset the ranker was actually shown (so `Play(idx)` indexes `subset`, never the
+/// full candidate list).
+///
+/// It constructs no `Ambiguous` verdict. That is group 2's whole safety property:
+/// the two no-opinion paths are still labelled only by `classify_llm_outcome`'s
+/// `rank_path`, and group 3 is the single place where routing changes. Adding the
+/// routing here would mean choosing the trigger predicate twice, in two commits, with
+/// only the second one's tests to catch a difference.
+pub(crate) fn verdict_for_outcome(
+    outcome: &LlmOutcome,
+    subset: &[&Candidate],
+) -> ResolutionVerdict {
+    match outcome {
+        LlmOutcome::Play(idx) => ResolutionVerdict::Confident(subset[*idx].clone()),
+        LlmOutcome::Refuse => ResolutionVerdict::Nothing,
     }
 }
 
@@ -109,7 +128,11 @@ pub(crate) async fn execute(
     let thresholds = Thresholds::default();
     let decision = select(&candidates, &thresholds);
 
-    let chosen: Candidate = match decision {
+    // Every arm settles into one verdict. The `tracing::info!` calls below are a
+    // queried contract — the NAS Loki/Grafana stack alerts and dashboards on these
+    // exact `rank_path` values, field names and messages — so they are left exactly
+    // where and as they were; only what the arms *return* changed.
+    let verdict: ResolutionVerdict = match decision {
         RankDecision::DeterministicClear(i) => {
             let c = &candidates[i];
             tracing::info!(
@@ -120,7 +143,7 @@ pub(crate) async fn execute(
                 query = %name,
                 "on-demand ranked: deterministic clear"
             );
-            c.clone()
+            ResolutionVerdict::Confident(c.clone())
         }
 
         RankDecision::LowConfidence => {
@@ -133,10 +156,7 @@ pub(crate) async fn execute(
                 candidate_count = candidates.len(),
                 "on-demand ranked: low confidence — empty candidate list"
             );
-            return Err(AppError::UnknownEntity {
-                tool: tool.to_string(),
-                message: format!("No confident match for on-demand query: {name}"),
-            });
+            ResolutionVerdict::Nothing
         }
 
         RankDecision::LlmNeeded {
@@ -155,21 +175,20 @@ pub(crate) async fn execute(
             };
             let (outcome, rank_path) = classify_llm_outcome(ranked, below_min_plausible);
 
-            match outcome {
+            match &outcome {
                 LlmOutcome::Play(idx) => {
-                    let c = subset[idx];
+                    let c = subset[*idx];
                     tracing::info!(
                         rank_path,
                         chosen_programme_id = %c.programme_id,
                         chosen_title = %c.title,
-                        chosen_index = idx,
+                        chosen_index = *idx,
                         below_min_plausible,
                         llm_reason = ?llm_reason,
                         ollama_err = ?ollama_err,
                         query = %name,
                         "on-demand ranked: candidate selected"
                     );
-                    c.clone()
                 }
                 LlmOutcome::Refuse => {
                     tracing::info!(
@@ -179,13 +198,20 @@ pub(crate) async fn execute(
                         query = %name,
                         "on-demand ranked: refused as unknown_entity"
                     );
-                    return Err(AppError::UnknownEntity {
-                        tool: tool.to_string(),
-                        message: format!("No confident match for on-demand query: {name}"),
-                    });
                 }
             }
+
+            verdict_for_outcome(&outcome, &subset)
         }
+    };
+
+    // The single refusal site: both arms that used to `return Err` here produced the
+    // identical `UnknownEntity` message, so collapsing them changes no response body.
+    let Some(chosen) = verdict.into_pick() else {
+        return Err(AppError::UnknownEntity {
+            tool: tool.to_string(),
+            message: format!("No confident match for on-demand query: {name}"),
+        });
     };
 
     let envelope = resolve::play_chosen(cfg, &chosen)
@@ -224,6 +250,17 @@ pub(crate) async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(id: &str, title: &str, score: f32) -> Candidate {
+        Candidate {
+            programme_id: id.to_string(),
+            title: title.to_string(),
+            href: format!("/sounds/play/{id}"),
+            source: None,
+            score: Some(score),
+            phonetic: false,
+        }
+    }
 
     fn picked(index: usize) -> anyhow::Result<RankResult> {
         Ok(RankResult::Picked {
@@ -270,5 +307,97 @@ mod tests {
         let (outcome, path) = classify_llm_outcome(Err(anyhow::anyhow!("timeout")), true);
         assert_eq!(outcome, LlmOutcome::Refuse);
         assert_eq!(path, "fallback_low_confidence");
+    }
+
+    // ── verdict mapping (resolution-verdict-and-confirm, group 2) ─────────────
+    //
+    // Group 2 is a pure refactor: `ResolutionVerdict` replaces the private
+    // play-or-fail collapse without moving a single outcome. These tests assert
+    // the mapping reproduces exactly what the old code did — every `LlmOutcome`
+    // and (via `into_pick`) every `RankDecision` arm's play/refuse behaviour.
+
+    #[test]
+    fn llm_play_maps_to_a_confident_verdict_for_that_subset_index() {
+        let a = candidate("m001n1q3", "PM", 0.8);
+        let b = candidate("b000yyyy", "PM News", 0.7);
+        let subset = vec![&a, &b];
+
+        // Index 0 and index 1 both resolve against the SUBSET the ranker saw, not
+        // the full candidate list — the off-by-one this refactor must not introduce.
+        assert_eq!(
+            verdict_for_outcome(&LlmOutcome::Play(0), &subset),
+            ResolutionVerdict::Confident(a.clone())
+        );
+        assert_eq!(
+            verdict_for_outcome(&LlmOutcome::Play(1), &subset),
+            ResolutionVerdict::Confident(b.clone())
+        );
+    }
+
+    #[test]
+    fn llm_refuse_maps_to_nothing() {
+        let a = candidate("m001n1q3", "PM", 0.8);
+        let subset = vec![&a];
+        assert_eq!(
+            verdict_for_outcome(&LlmOutcome::Refuse, &subset),
+            ResolutionVerdict::Nothing
+        );
+    }
+
+    #[test]
+    fn every_classified_llm_outcome_maps_to_todays_play_or_refuse() {
+        // The full `classify_llm_outcome` matrix, carried through the verdict, must
+        // reproduce today's behaviour candidate-for-candidate: the four playing
+        // paths play the same candidate they played before, and the two refusing
+        // paths still play nothing.
+        let a = candidate("m001n1q3", "PM", 0.8);
+        let b = candidate("b000yyyy", "PM News", 0.7);
+        let subset = vec![&a, &b];
+
+        let cases: Vec<(anyhow::Result<RankResult>, bool, &str, Option<&Candidate>)> = vec![
+            (picked(1), false, "llm_ranked", Some(&b)),
+            (Ok(RankResult::NoMatch), false, "llm_none", None),
+            (Ok(RankResult::Invalid), false, "llm_invalid", None),
+            (
+                Err(anyhow::anyhow!("connection refused")),
+                false,
+                "fallback_deterministic",
+                Some(&a),
+            ),
+            (
+                Err(anyhow::anyhow!("timeout")),
+                true,
+                "fallback_low_confidence",
+                None,
+            ),
+        ];
+
+        for (ranked, below_min_plausible, expected_path, expected_play) in cases {
+            let (outcome, path) = classify_llm_outcome(ranked, below_min_plausible);
+            assert_eq!(path, expected_path);
+            let played = verdict_for_outcome(&outcome, &subset).into_pick();
+            assert_eq!(
+                played.as_ref(),
+                expected_play,
+                "verdict changed the outcome on rank_path={expected_path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_verdict_that_plays_nothing_is_the_only_refusal() {
+        // `execute` refuses exactly when `into_pick()` is `None` — this is the
+        // invariant that lets the two `return Err(UnknownEntity)` sites collapse
+        // into one without changing which turns 404.
+        assert!(ResolutionVerdict::Nothing.into_pick().is_none());
+        assert!(ResolutionVerdict::Confident(candidate("b1", "One", 1.0))
+            .into_pick()
+            .is_some());
+        assert!(ResolutionVerdict::Ambiguous {
+            pick: candidate("b1", "One", 0.5),
+            alternatives: vec![candidate("b2", "Two", 0.5)],
+        }
+        .into_pick()
+        .is_some());
     }
 }

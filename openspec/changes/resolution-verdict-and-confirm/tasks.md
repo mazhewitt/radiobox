@@ -42,15 +42,22 @@ leg is the one that bites).
 
 ## 2. The verdict type — pure refactor, no behaviour change
 
-- [ ] 2.1 Failing tests first: verdict mapping per `RankDecision` arm and per
+- [x] 2.1 Failing tests first: verdict mapping per `RankDecision` arm and per
       `LlmOutcome`, asserting the mapping reproduces today's outcome exactly
-- [ ] 2.2 Introduce `ResolutionVerdict { Confident(pick), Ambiguous { pick, alternatives },
+- [x] 2.2 Introduce `ResolutionVerdict { Confident(pick), Ambiguous { pick, alternatives },
       Nothing }` in the orchestrator and map the existing decision arms onto it.
+      **Amended during implementation:** `Ambiguous` is constructed in TESTS only, never
+      on the live path — every live arm maps to `Confident` or `Nothing`. Constructing it
+      here would mean writing group 3's trigger predicate a commit early, in a commit
+      whose tests cannot tell a wrong predicate from a right one; leaving it unconstructed
+      makes "group 2 cannot change behaviour" checkable by inspection rather than by
+      argument. `into_pick()` returning the pick for `Ambiguous` is what keeps it inert,
+      and is tested.
       `Ambiguous` is constructed but still **plays its `pick`** at this stage — the type
       exists, the branch does not yet
-- [ ] 2.3 Regression: the whole existing `on_demand` matrix passes unchanged. A refactor
+- [x] 2.3 Regression: the whole existing `on_demand` matrix passes unchanged. A refactor
       that changes a single outcome has failed
-- [ ] 2.4 Gate: `cargo test -p radiobox-orchestrator`, `make test-local`
+- [x] 2.4 Gate: `cargo test -p radiobox-orchestrator`, `make test-local`
 
 ## 3. Route the two no-opinion paths to `Ambiguous`, and relabel — observability only
 
@@ -116,7 +123,14 @@ is the measurement the programme has never had — both trigger rates become vis
       non-empty, and whose `confirmation` is `None` (the documented mutual exclusion that
       `/listen` `debug_assert!`s)
 - [ ] 4.2 Build the `Clarification` from the shortlist already in hand — `on_demand.rs`'s
-      `subset` maps directly (`programme_id` → `id`, `title` → `label`). No new fetching
+      `subset` maps directly (`programme_id` → `id`, `title` → `label`). No new fetching.
+      **Test the shortlist's shape against a REAL construction, not a hand-built vector.**
+      Group 2's `alternatives` tests only prove order in = order out, because nothing
+      constructed an `Ambiguous` on the live path yet; that the real shortlist is
+      score-descending, deduped, and excludes (or includes) the pick itself is asserted
+      NOWHERE today. Decide the pick-exclusion question explicitly here and pin it — a
+      clarification that offers the user the thing it already picked is a distinct bug
+      from one that omits it
 - [ ] 4.3 Plumb `follow_up` up through `dispatch_audio` (`skills/bbc.rs`), which returns
       `follow_up: None` on both arms today. This is the main missing wire
 - [ ] 4.4 Word the prompt. One confirm max per turn (already enforced by `rounds_used`); a
