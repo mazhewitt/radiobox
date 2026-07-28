@@ -6685,13 +6685,18 @@
     "semantic_hash": ""
   },
   "openspec/changes/resolution-verdict-and-confirm/tasks.md": {
-    "mtime": 1785271579.7606158,
-    "ast_hash": "1d427a90d3f8733efdc17feca364e349",
+    "mtime": 1785271920.15545,
+    "ast_hash": "eaaf9eb42907c435afde0fcceae76907",
     "semantic_hash": ""
   },
   "openspec/changes/resolution-verdict-and-confirm/specs/log-aggregation/spec.md": {
     "mtime": 1785262418.9468098,
     "ast_hash": "14982320d3196c1f383f65af835aba55",
+    "semantic_hash": ""
+  },
+  "deploy/nas/deploy-loki-grafana.sh": {
+    "mtime": 1785272859.0821655,
+    "ast_hash": "9b3fad0e376b9ea17cb11a4ac33b7147",
     "semantic_hash": ""
   }
 }

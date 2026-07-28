@@ -33,14 +33,20 @@
 #   GRAFANA_URL(default http://192.168.1.9:3000)
 set -euo pipefail
 
-NAS_HOST="${NAS_HOST:-aduki-nas}"
-NAS_USER="${NAS_USER:-$USER}"
+# Defaults match the deployed NAS: SSH as adukiman@192.168.1.9, the same host the
+# Loki/Grafana ports below live on. `aduki-nas` resolves for some hosts but not
+# all, so the IP is the reliable default.
+NAS_HOST="${NAS_HOST:-192.168.1.9}"
+NAS_USER="${NAS_USER:-adukiman}"
 NAS_PATH="${NAS_PATH:-/volume1/docker/radiobox-loki-grafana}"
 LOKI_URL="${LOKI_URL:-http://192.168.1.9:3100}"
 GRAFANA_URL="${GRAFANA_URL:-http://192.168.1.9:3000}"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/loki-grafana" && pwd)"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SSH="ssh -o ConnectTimeout=8 ${NAS_USER}@${NAS_HOST}"
+# Synology keeps docker out of a login shell's PATH; verified 2026-07-28 that
+# `docker` is not found but /usr/local/bin/docker exists.
+DOCKER="${NAS_DOCKER:-/usr/local/bin/docker}"
 
 MODE=deploy
 case "${1:-}" in
@@ -141,20 +147,28 @@ fi
 # on its own changes nothing that is running — this is the step people skip, and
 # skipping it leaves an alert that looks deployed and matches nothing.
 if [[ "$MODE" != check ]]; then
-  container="$($SSH "sudo docker ps --format '{{.Names}}' 2>/dev/null | grep -i grafana | head -1" 2>/dev/null || true)"
-  if [[ -z "$container" ]]; then
-    need_you "Restart Grafana yourself" \
-      "Could not list containers over SSH (Synology usually needs sudo for docker," \
-      "and sudo here may want a password on a TTY)." \
-      "DSM → Container Manager → Project → radiobox-loki-grafana → Restart." \
-      "Provisioned alert rules load at startup, so the restart is the point."
+  # Synology does not put docker on a login shell's PATH, and sudo wants a
+  # password on a TTY — so discovery and restart happen inside ONE `ssh -t sudo`
+  # rather than a non-TTY `sudo docker ps` that would silently return nothing and
+  # look like "no grafana container here".
+  need_you "sudo on the NAS, to restart Grafana" \
+    "About to run, as root on ${NAS_HOST}:" \
+    "    $DOCKER restart \$($DOCKER ps --format '{{.Names}}' | grep -i grafana)" \
+    "You will be prompted for the NAS sudo password."
+  if $SSH -t "sudo sh -c '
+        N=\$($DOCKER ps --format \"{{.Names}}\" | grep -i grafana | head -1)
+        if [ -z \"\$N\" ]; then echo \"NO_GRAFANA_CONTAINER\"; exit 1; fi
+        echo \"restarting \$N\"
+        $DOCKER restart \"\$N\"
+     '"; then
+    ok "Grafana restarted"
   else
-    info "grafana container: $container"
-    need_you "sudo on the NAS, to restart $container" \
-      "You may be prompted for the NAS sudo password in a moment."
-    $SSH -t "sudo docker restart '$container'" >/dev/null \
-      || fail "restart failed — do it from DSM → Container Manager instead"
-    ok "restarted $container"
+    need_you "Restart Grafana from DSM instead" \
+      "The SSH restart did not succeed (wrong password, no sudo rights, or the" \
+      "container is managed differently on this NAS)." \
+      "DSM → Container Manager → Project → radiobox-loki-grafana → Restart." \
+      "Provisioned alert rules load at startup, so the restart IS the deploy —" \
+      "the file copy above changed nothing that is currently running."
   fi
 fi
 

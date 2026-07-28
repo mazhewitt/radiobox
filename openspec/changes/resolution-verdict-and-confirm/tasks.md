@@ -166,7 +166,15 @@ done in the sense that matters until that happens.
       hand-built prompt: the joined `messages[].content` must contain neither
       "phonetic" nor a `true`/`false` token. Mutation-checked by appending
       `(phonetic=…)` to the candidate titles
-- [ ] 3.7 **OUTSTANDING HUMAN ACTION — deliberately left unchecked.** The alerting YAML
+- [x] 3.7 **DONE 2026-07-28.** `deploy/nas/deploy-loki-grafana.sh` copied the provisioning
+      files and restarted `radiobox-grafana`; verified afterwards that the rule on the NAS
+      carries `|~ \`"(fallback_no_opinion|fallback_low_confidence|llm_invalid)"\`` and that
+      the retired label survives only in the line-22 comment explaining the rename. Grafana
+      answering, Loki ready. **The measurement group 3 exists for is now live** — until
+      this ran, the alert matched a label nothing emits, which reads exactly like health.
+      Original note kept below for the record.
+
+      ~~OUTSTANDING HUMAN ACTION — deliberately left unchecked.~~ The alerting YAML
       and dashboard JSON live on the NAS stack, not on the Pi or Mac Studio, and they
       redeploy on their own path. The in-tree edits are done; **the stack has not been
       redeployed.** Someone must redeploy `deploy/nas/loki-grafana/` and restart the
