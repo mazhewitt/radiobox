@@ -122,7 +122,15 @@ closing it: The News Quiz and The World at One are seasonally absent from the
 player slice too, so flipping on the Spotify elimination default stays a separate
 decision that likely wants a second guard (D13).
 
-**Stage 2 — the conversation.** [[03-never-blind-play]] +
+**Stage 2 — the conversation. PROMOTED 2026-07-28** to
+`openspec/changes/resolution-verdict-and-confirm/`, one change as required, with **group 1
+(the `phonetic` flag plumbing) implemented and green** — inert by design, so it is safe
+ahead of the rest. Groups 2–5 remain. The task slicing keeps groups 1–3 behaviour-
+preserving, so 03's interim refusal never ships and the Ollama-outage-reads-as-silence
+window never opens; group 3 buys the trigger-rate measurement before anything user-facing
+depends on it. Original framing below.
+
+[[03-never-blind-play]] +
 [[05-resolution-verdict-and-confirm]] *(ready-for-agent, ship as ONE change)* —
 the shared verdict type plus the first production `PickFrom` callers. All three
 design decisions are now settled, so this is specified. Merged because 03's two

@@ -130,3 +130,16 @@ template and the code cannot drift apart unnoticed.
   follow-up to `log-aggregation`, and a much faster signal than 24 h of fallback counting);
   wiring the block into `deploy/satellite/health-check.sh` and `deploy/ansible/verify.yml`;
   and the same treatment for the scoped intent-extraction call and the picker.
+
+## Archive ordering (recorded 2026-07-28)
+
+This change shares a MODIFIED requirement with `resolution-verdict-and-confirm`, which is
+written **on top of** this change's version of it. **Archive this change BEFORE
+`resolution-verdict-and-confirm`.**
+
+The overlap is asymmetric, which is why a fixed order works rather than a re-check: that
+change's delta already contains this one's text, so archiving it last is correct with no
+manual merge. Archiving it *earlier* would let this change silently re-assert the older,
+weaker requirement text — and it would pass `openspec validate --strict` while doing so,
+because the validator checks structure, not intent. The full table of the three currently
+overlapping changes is in `openspec/changes/resolution-verdict-and-confirm/proposal.md`.

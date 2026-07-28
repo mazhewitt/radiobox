@@ -16,6 +16,28 @@ use serde::{Deserialize, Serialize};
 /// resolver deployed without scores degrades safely: a missing score reads as
 /// 0.0, which lands below `MIN_PLAUSIBLE` and routes the set to the LLM ranker
 /// instead of auto-playing.
+///
+/// `phonetic` is the resolver's record of *how* the match was made: true when the
+/// candidate was contributed by a Double Metaphone pass rather than by token
+/// overlap, on either lookup leg. It carries design D6's promise that a
+/// sound-alike never auto-plays across the service boundary — the resolver already
+/// keeps such a candidate below `HIGH_CONFIDENCE`, which stops it short-circuiting
+/// but does not stop it being *played*. It has the same deploy-ordering property
+/// `score` has, achieved more directly: `#[serde(default)]` on a `bool` reads a
+/// missing field as `false`, so an older resolver's candidates keep today's
+/// behaviour rather than confirming on every turn.
+///
+/// It MUST NOT be surfaced to the ranker prompt — the ranker judges titles, and
+/// telling it "this one was a mishearing" would leak the confirmation policy into
+/// the ranking decision. That is a constraint on the code that first *reads* the
+/// flag, not a property this module currently enforces: today nothing reads it at
+/// all, so the guarantee holds only vacuously and no test pins it. The test lands
+/// with the first reader (`resolution-verdict-and-confirm` task 3.6), modelled on
+/// the shipped sibling clause for the `source` tier annotation.
+///
+/// It is skipped on serialisation when false, which matters because the
+/// orchestrator posts the whole candidate back to `/resolve/chosen` and
+/// `/play/chosen`, whose Fastify body schemas are `additionalProperties: false`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Candidate {
     pub programme_id: String,
@@ -25,6 +47,12 @@ pub struct Candidate {
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<f32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub phonetic: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Candidate {
@@ -153,6 +181,7 @@ mod tests {
             href: format!("/sounds/play/{id}"),
             source: None,
             score: Some(score),
+            phonetic: false,
         }
     }
 
@@ -179,6 +208,102 @@ mod tests {
         assert_eq!(c.score, Some(0.5));
         let json = serde_json::to_value(&c).expect("serialize");
         assert_eq!(json.get("score").and_then(|v| v.as_f64()), Some(0.5));
+    }
+
+    // ── the `phonetic` flag (resolution-verdict-and-confirm, group 1) ─────────
+
+    #[test]
+    fn candidate_without_phonetic_deserialises_as_false() {
+        // Deploy-ordering tolerance, same property `score_or_zero` has: an older
+        // resolver sends no `phonetic`, and its candidates must read as "matched
+        // by tokens" — the safe, unchanged behaviour — not as sound-alikes that
+        // would (once group 3+ lands) confirm on every single turn.
+        let c: Candidate = serde_json::from_str(
+            r#"{ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/play/b006qnmr" }"#,
+        )
+        .expect("parse without phonetic");
+        assert!(!c.phonetic);
+    }
+
+    #[test]
+    fn candidate_phonetic_round_trips() {
+        let c: Candidate = serde_json::from_str(
+            r#"{ "programme_id": "p02nrss1", "title": "More or Less", "href": "/sounds/brand/p02nrss1", "phonetic": true }"#,
+        )
+        .expect("parse with phonetic");
+        assert!(c.phonetic);
+        let json = serde_json::to_value(&c).expect("serialize");
+        assert_eq!(json.get("phonetic").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    #[test]
+    fn candidate_phonetic_false_is_not_serialised() {
+        // The orchestrator posts the WHOLE candidate back to the resolver's
+        // /resolve/chosen and /play/chosen, and both bodies are
+        // `additionalProperties: false`. Omitting the field when it is false —
+        // which is the overwhelming majority of candidates, and every candidate
+        // from an older resolver — means a new orchestrator talking to an old
+        // resolver is byte-identical on the wire for all of them, so the deploy
+        // order is not load-bearing for the common case.
+        let c: Candidate = serde_json::from_str(
+            r#"{ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/play/b006qnmr", "phonetic": false }"#,
+        )
+        .expect("parse with phonetic false");
+        assert!(!c.phonetic);
+        let json = serde_json::to_value(&c).expect("serialize");
+        assert!(json.get("phonetic").is_none());
+        // …and it survives the omission: absent reads back as false.
+        let round_tripped: Candidate = serde_json::from_value(json).expect("reparse");
+        assert!(!round_tripped.phonetic);
+    }
+
+    #[test]
+    fn candidate_with_unknown_fields_still_deserialises() {
+        // The other direction of the same rollout window: an OLD orchestrator
+        // meeting a NEW resolver's payload must ignore the extra field rather
+        // than fail to parse. `deny_unknown_fields` appears nowhere in `crates/`,
+        // and this test is what keeps it that way on this struct.
+        let c: Candidate = serde_json::from_str(
+            r#"{ "programme_id": "b006qnmr", "title": "Desert Island Discs", "href": "/sounds/play/b006qnmr", "phonetic": true, "a_field_from_the_future": 42 }"#,
+        )
+        .expect("parse with unknown field");
+        assert_eq!(c.programme_id, "b006qnmr");
+    }
+
+    #[test]
+    fn phonetic_flag_changes_no_ranking_decision() {
+        // Group 1 is INERT by design, and this is the test that makes it safe to
+        // land ahead of the rest: flipping the flag must not move a single play
+        // decision. `select` is the whole of the deterministic decision, and
+        // `classify_llm_outcome` (the LLM/fallback half) does not take candidates
+        // at all — it cannot read the flag even in principle. Both halves are
+        // therefore provably untouched until group 3 wires the flag in.
+        let plain = vec![
+            candidate("b006qnmr", "Desert Island Discs", 1.0),
+            candidate("b006qptc", "Today", 0.0),
+        ];
+        let flagged: Vec<Candidate> = plain
+            .iter()
+            .cloned()
+            .map(|c| Candidate { phonetic: true, ..c })
+            .collect();
+
+        assert_eq!(
+            select(&plain, &thresholds()),
+            select(&flagged, &thresholds()),
+        );
+
+        // And the mid-band case, where a phonetic hit actually lives.
+        let mid = vec![
+            candidate("p02nrss1", "More or Less", 0.5),
+            candidate("b006qk11", "Less Ordinary", 0.5),
+        ];
+        let mid_flagged: Vec<Candidate> = mid
+            .iter()
+            .cloned()
+            .map(|c| Candidate { phonetic: true, ..c })
+            .collect();
+        assert_eq!(select(&mid, &thresholds()), select(&mid_flagged, &thresholds()));
     }
 
     // ── select ────────────────────────────────────────────────────────────────
@@ -224,6 +349,7 @@ mod tests {
                 href: "/sounds/play/b006qnmr".to_string(),
                 source: None,
                 score: None,
+                phonetic: false,
             },
         ];
         let decision = select(&candidates, &thresholds());

@@ -585,13 +585,13 @@
     "semantic_hash": "753abfb98f0ce97a459c31259aeadf03"
   },
   "crates/radiobox-orchestrator/src/ranking.rs": {
-    "mtime": 1785089411.5764024,
-    "ast_hash": "db4619c777da4785f4dd7c3ebcda8bff",
+    "mtime": 1785254562.632221,
+    "ast_hash": "a5911ce69fd7c784a2bf501124b673fe",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/resolve/candidates.rs": {
-    "mtime": 1785089411.5779,
-    "ast_hash": "fbc0a8280f47f209ee5d1572dc1c568a",
+    "mtime": 1785254562.6319456,
+    "ast_hash": "d525751ab2468d4d200d510edad3de0d",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/resolve/envelopes.rs": {
@@ -1620,8 +1620,8 @@
     "semantic_hash": ""
   },
   "resolver/src/mergedSearch.ts": {
-    "mtime": 1785237651.955352,
-    "ast_hash": "073710f079ce8eed56bcfc212b2a2a75",
+    "mtime": 1785254470.7950876,
+    "ast_hash": "9618a3ac91216e254541aa6acad335b7",
     "semantic_hash": ""
   },
   "resolver/src/navigation.ts": {
@@ -1630,8 +1630,8 @@
     "semantic_hash": "cb12432c73c1a0ae2c8093ecbaf09644"
   },
   "resolver/src/playRoute.ts": {
-    "mtime": 1785089411.9425673,
-    "ast_hash": "ba28ff1b424d083e209d0bf70750163f",
+    "mtime": 1785254481.098121,
+    "ast_hash": "1cfe58832ede7e5efd973a0e6a775d93",
     "semantic_hash": ""
   },
   "resolver/src/playback.ts": {
@@ -1640,8 +1640,8 @@
     "semantic_hash": ""
   },
   "resolver/src/resolveRoute.ts": {
-    "mtime": 1785089411.9429336,
-    "ast_hash": "f19c9cf2cb8d43927119cc8e6eb3c950",
+    "mtime": 1785254481.097804,
+    "ast_hash": "b2152a3a49d607d462ce26aba2ee5ca3",
     "semantic_hash": ""
   },
   "resolver/src/resolver/candidatePick.ts": {
@@ -1665,8 +1665,8 @@
     "semantic_hash": ""
   },
   "resolver/src/resolver/vpidExtraction.ts": {
-    "mtime": 1785089411.9435942,
-    "ast_hash": "9fb950f0a843ca381513398c43f4b0ef",
+    "mtime": 1785254436.2377439,
+    "ast_hash": "026a2cf8c6d48265799f5b0d44a2e368",
     "semantic_hash": ""
   },
   "resolver/src/schedules.ts": {
@@ -1835,8 +1835,8 @@
     "semantic_hash": "956f4c1fce602cb29069e4f8a4ffa92f"
   },
   "resolver/tests/unit/mergedSearch.test.ts": {
-    "mtime": 1785237639.1818738,
-    "ast_hash": "6e6cc0c859a6988feb03502799b1fca7",
+    "mtime": 1785254422.8962326,
+    "ast_hash": "66ce53c0209057d031d5658b0fe557c1",
     "semantic_hash": ""
   },
   "resolver/tests/unit/playRoute.test.ts": {
@@ -6667,6 +6667,26 @@
   "openspec/changes/ranker-liveness-probe/specs/log-aggregation/spec.md": {
     "mtime": 1785251585.7354677,
     "ast_hash": "af37746e2502e2cd8b0d8c3ace2f64c1",
+    "semantic_hash": ""
+  },
+  "openspec/changes/resolution-verdict-and-confirm/proposal.md": {
+    "mtime": 1785254213.0311477,
+    "ast_hash": "3c0bc3694515dde9ed6f5aefab49a502",
+    "semantic_hash": ""
+  },
+  "openspec/changes/resolution-verdict-and-confirm/specs/content-resolution/spec.md": {
+    "mtime": 1785254306.9298444,
+    "ast_hash": "2b4ee0c524de6c95100fb524918fd589",
+    "semantic_hash": ""
+  },
+  "openspec/changes/resolution-verdict-and-confirm/specs/podcasts/spec.md": {
+    "mtime": 1785254335.1758616,
+    "ast_hash": "e96e33737b57af9b6e724be88f31af1c",
+    "semantic_hash": ""
+  },
+  "openspec/changes/resolution-verdict-and-confirm/tasks.md": {
+    "mtime": 1785254370.2032247,
+    "ast_hash": "92c7275d87d90895c7fde0a1bd0ba485",
     "semantic_hash": ""
   }
 }

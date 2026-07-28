@@ -23,6 +23,7 @@ pub async fn fetch_candidates(
             href: format!("/sounds/play/dry-run-id"),
             source: None,
             score: Some(1.0),
+            phonetic: false,
         }]);
     }
 

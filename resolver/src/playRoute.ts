@@ -132,6 +132,12 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
           // Canonical score carried on the candidate payload; the orchestrator
           // echoes the whole candidate back, so accept (and ignore) it here.
           score: { type: 'number' },
+          // Same reason as `score`, and load-bearing for deploy ordering: both
+          // these bodies are `additionalProperties: false`, and the orchestrator
+          // posts the WHOLE candidate. An unlisted new field is a 400 on every
+          // ranked on-demand turn during a mixed deploy. Accepted and ignored —
+          // `phonetic` is an orchestrator-side decision input only.
+          phonetic: { type: 'boolean' },
         },
       },
     },

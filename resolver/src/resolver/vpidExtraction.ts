@@ -18,6 +18,20 @@ export interface Candidate {
    *  the merged path returns. The orchestrator's threshold decisions consume
    *  this verbatim — no other component recomputes it. */
   score?: number
+  /** True when this candidate was contributed by a phonetic (Double Metaphone)
+   *  pass rather than by token overlap — i.e. the match was made by SOUND, not by
+   *  words. Set on EVERY candidate the merged path returns, on both lookup legs;
+   *  absent and `false` are different things over the wire, and a consumer that
+   *  has to guess which one it received cannot enforce anything.
+   *
+   *  Optional on the interface only because this same interface types the INBOUND
+   *  `/resolve/chosen` and `/play/chosen` bodies, where an older orchestrator
+   *  legitimately omits it. Outbound, it is always set.
+   *
+   *  It exists so a sound-alike is distinguishable downstream. Scoring it below
+   *  HIGH_CONFIDENCE already stops it short-circuiting the resolver; it does not
+   *  stop it being played, which is the half of design D6 that went unenforced. */
+  phonetic?: boolean
 }
 
 export interface OnDemandMetadata {

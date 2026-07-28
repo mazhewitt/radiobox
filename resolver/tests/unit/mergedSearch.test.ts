@@ -958,3 +958,105 @@ describe('mergedAudioSearch — programmes index leg (tasks 4.1-4.3)', () => {
     expect(result.candidates[0].source).toBe('tier3')
   })
 })
+
+// ── Group 1 (resolution-verdict-and-confirm) — the `phonetic` flag ─────────────
+//
+// The flag records HOW a match was made — by sound, or by tokens — and it is the
+// only thing that lets a downstream consumer tell a sound-alike apart from a real
+// title match. Design D6 of `2026-07-07-catalog-from-podcast-directory` promised a
+// sound-alike would never auto-play; the resolver already stops it short-circuiting
+// (it scores below HIGH_CONFIDENCE) but nothing stopped it being PLAYED, because
+// `toCandidate(phon.entry)` produced a candidate indistinguishable from a token
+// match. This flag is that missing distinction. It is inert here by design: the
+// resolver only marks; the orchestrator's play decision is unchanged in this group.
+//
+// The flag is set on BOTH lookup legs. It means "matched by sound", not "matched by
+// sound in the directory" — and the programmes index is ~5x the directory's size, so
+// a directory-only flag would leave the LARGER collision surface unprotected.
+
+describe('mergedAudioSearch — the `phonetic` flag', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(searchCandidates).mockResolvedValue([])
+    setCatalogCache(new Map())
+    setProgrammesIndex(new Map())
+  })
+
+  const byId = (cands: readonly { programme_id: string }[], pid: string) =>
+    cands.find(c => c.programme_id === pid)!
+
+  it('directory leg: the phonetic assist is flagged and the token match is not', async () => {
+    setCatalogCache(new Map([
+      // "moralless" → MRLS; "moreorless" → MRRLS, distance 1 → phonetic assist.
+      ['p02nrss1', makeEntry('p02nrss1', 'More or Less')],
+      // Token match on "less" at 0.5, phonetically nowhere near MRLS.
+      ['b006qk11', makeEntry('b006qk11', 'Less Ordinary')],
+    ]))
+
+    const result = await mergedAudioSearch(mockPage, 'moral less')
+
+    expect(byId(result.candidates, 'p02nrss1').phonetic).toBe(true)
+    expect(byId(result.candidates, 'b006qk11').phonetic).toBe(false)
+  })
+
+  it('index leg: the phonetic assist is flagged and the token match is not', async () => {
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('p02nrss1', 'More or Less'),
+      makeIndexEntry('b006qk11', 'Less Ordinary'),
+    ))
+
+    const result = await mergedAudioSearch(mockPage, 'moral less')
+
+    expect(byId(result.candidates, 'p02nrss1').phonetic).toBe(true)
+    expect(byId(result.candidates, 'b006qk11').phonetic).toBe(false)
+  })
+
+  // Absent and `false` are different things over the wire: a consumer that has to
+  // guess which one it received cannot enforce anything. So the field is PRESENT on
+  // every candidate the merged path emits, on every route out of it.
+  it('every merged-path candidate carries a boolean `phonetic`, never undefined', async () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'the today programme')
+
+    expect(result.candidates.length).toBeGreaterThan(1)
+    for (const c of result.candidates) {
+      expect(typeof c.phonetic).toBe('boolean')
+    }
+  })
+
+  it('a short-circuited catalog hit carries `phonetic: false`', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+
+    const result = await mergedAudioSearch(mockPage, 'in our time')
+
+    expect(result.rankPathPre).toBe('catalog_short_circuit')
+    expect(result.candidates[0].phonetic).toBe(false)
+  })
+
+  it('a raw-PID passthrough carries `phonetic: false`, in and out of the catalog', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+
+    const inCatalog = await mergedAudioSearch(mockPage, 'b006qykl')
+    expect(inCatalog.candidates[0].phonetic).toBe(false)
+
+    const notInCatalog = await mergedAudioSearch(mockPage, 'p002vsmz')
+    expect(notInCatalog.candidates[0].phonetic).toBe(false)
+  })
+
+  // A browser-search result is a title match by construction — there is no phonetic
+  // pass on the Tier 3 leg at all — so it must read `false`, not absent.
+  it('a Tier 3 browser candidate carries `phonetic: false`', async () => {
+    vi.mocked(searchCandidates).mockResolvedValue([
+      { programme_id: 'b006qj9z', title: 'Today', href: '/sounds/brand/b006qj9z' },
+    ])
+
+    const result = await mergedAudioSearch(mockPage, 'today')
+
+    expect(byId(result.candidates, 'b006qj9z').phonetic).toBe(false)
+  })
+})

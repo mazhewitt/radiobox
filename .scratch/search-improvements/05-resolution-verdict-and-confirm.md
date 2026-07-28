@@ -1,5 +1,12 @@
 # Stage 2: one resolution verdict, and turn on the dialogue that already exists
 
+Status: **promoted 2026-07-28** to `openspec/changes/resolution-verdict-and-confirm/`
+(jointly with [[03-never-blind-play]], as one change). Group 1 (the `phonetic` flag) is
+implemented; groups 2–5 are in that change's `tasks.md`. Promotion was forced by a spec
+conflict rather than chosen: `content-resolution`'s shipped scenario *"Ollama unreachable
+falls back to deterministic first-pick"* mandates the exact blind-play this slice removes,
+so it needed a MODIFIED delta, not a code edit. Original status line follows.
+
 Status: ready-for-agent — **all three decisions settled 2026-07-26** (see
 Decisions below); this had blocked the slice four times. The old blocker ("does
 the clarification window exist?") is answered too: yes, and it's unused.

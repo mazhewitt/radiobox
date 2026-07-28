@@ -1,6 +1,23 @@
 # Stage 2: never blind-play — the two paths that guess with no opinion
 
-Status: ready-for-agent — **merged into [[05-resolution-verdict-and-confirm]];
+Status: **promoted 2026-07-28** to `openspec/changes/resolution-verdict-and-confirm/`
+(jointly with [[05-resolution-verdict-and-confirm]], as one change). **Group 1 — the
+`phonetic` flag plumbing — is implemented and green**; groups 2–5 (the verdict type, the
+`Ambiguous` routing and relabel, the first production `PickFrom`, answer re-entry) are
+tracked in that change's `tasks.md`. Two things changed on promotion:
+
+- The **interim refusal is not shipping at all.** The task groups are sliced so 1–3 are
+  behaviour-preserving (group 3 routes both paths to `Ambiguous` and relabels the logs
+  while `Ambiguous` still plays its pick, which buys the trigger-rate measurement) and
+  behaviour changes only in group 4, where the dialogue arrives in the same step that
+  stops the blind play. So the window this file's "sequencing caution" warns about never
+  opens.
+- The **index leg is flagged too.** This file predates the programmes-index leg;
+  `programmesIndexSearch` has a second phonetic pass over a corpus ~5x the directory's.
+  Flagging only `tier1Search` would leave the larger collision surface unprotected, so
+  both legs set the flag.
+
+Original status line, kept for the reasoning: ready-for-agent — **merged into [[05-resolution-verdict-and-confirm]];
 ship them as one change** (decided 2026-07-26). These two paths are that slice's
 only confirm triggers, so splitting them would open a window where an Ollama
 outage takes on-demand search dark for no benefit. The interim "refuse instead of

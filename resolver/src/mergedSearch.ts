@@ -64,12 +64,19 @@ export function setProgrammesIndex(index: ReadonlyMap<string, ProgrammesIndexEnt
   programmesIndex = index
 }
 
-function toCandidate(entry: CatalogEntry): Candidate {
+/**
+ * `phonetic` is an explicit parameter with a `false` default rather than
+ * something the phonetic branch patches on afterwards: that makes "was this
+ * matched by sound?" a property of the call site that produced the candidate,
+ * which is the only place that knows the answer.
+ */
+function toCandidate(entry: CatalogEntry, phonetic = false): Candidate {
   return {
     programme_id: entry.programme_id,
     title: entry.title,
     href: `/sounds/brand/${entry.programme_id}`,
     source: 'tier1',
+    phonetic,
   }
 }
 
@@ -174,6 +181,8 @@ function tier1Search(name: string): Candidate[] {
       title: name,
       href: `/sounds/brand/${name}`,
       source: 'tier3',
+      // A raw PID is exact by construction — nothing about it was heard.
+      phonetic: false,
     }]
   }
 
@@ -208,7 +217,7 @@ function tier1Search(name: string): Candidate[] {
   }
 
   if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
-    contributed.push(toCandidate(phon.entry))
+    contributed.push(toCandidate(phon.entry, true))
   }
   return contributed
 }
@@ -257,7 +266,7 @@ function compareIndexEntries(a: ProgrammesIndexEntry, b: ProgrammesIndexEntry): 
   return preferredOf(a, b) === a ? -1 : 1
 }
 
-function toIndexCandidate(entry: ProgrammesIndexEntry): Candidate {
+function toIndexCandidate(entry: ProgrammesIndexEntry, phonetic = false): Candidate {
   return {
     programme_id: entry.programme_id,
     title: entry.title,
@@ -270,6 +279,12 @@ function toIndexCandidate(entry: ProgrammesIndexEntry): Candidate {
     // Never 'tier1': these entries have no RSS feed, and `source: 'tier1'` is
     // precisely the claim that one exists (see `tier1Search`'s doc-comment).
     source: 'tier3',
+    // Flagged on this leg too. The flag means "matched by sound", not "matched by
+    // sound in the directory": D6's harm — a sound-alike playing the wrong show —
+    // is about how the match was made, not which index it came from. This corpus
+    // is ~5x the directory's, so a directory-only flag would leave the LARGER
+    // collision surface unprotected.
+    phonetic,
   }
 }
 
@@ -337,14 +352,17 @@ function programmesIndexSearch(name: string): Candidate[] {
   }
 
   if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
-    contributed.push(toIndexCandidate(phon.entry))
+    contributed.push(toIndexCandidate(phon.entry, true))
   }
   return contributed
 }
 
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
   const cands = await searchCandidates(page, name)
-  return cands.map(c => ({ ...c, source: 'tier3' as const }))
+  // `phonetic: false` explicitly, not by omission: there is no phonetic pass on
+  // the browser leg at all, so a Tier 3 candidate is a title match by
+  // construction — and the flag must be present on every candidate, not absent.
+  return cands.map(c => ({ ...c, source: 'tier3' as const, phonetic: false }))
 }
 
 /**
