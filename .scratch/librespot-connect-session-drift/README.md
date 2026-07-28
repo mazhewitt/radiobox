@@ -141,3 +141,47 @@ investigation task off the front.
   historical inter-drift gaps were hours-to-days, so a quiet week is plausible
   but getting long; if nothing by ~2026-07-26 consider closing on the strength
   of the manual force-stop validation alone.
+
+- 2026-07-28: **Natural drift finally observed — and driftwatch did NOT fire.**
+  User report: "spotify is broken on the pi". Diagnosed live on the Pi.
+
+  This is drift, NOT the revoked-token bug: Web-API searches succeeded
+  throughout (`spotify search attempt ... hit=true` at 21:21), `/health`
+  reported `spotify: {configured: true, degraded: false}`, and the last
+  `token-events.jsonl` entry is a clean `rotated` on 07-12.
+
+  **New presentation — key starvation.** The container had been up 28h
+  (since 07-27 17:14). librespot accepted the transfer and *loaded* the
+  track, so neither DeviceNotFound-reclaim nor the transfer-500 path was
+  reached — the failure is one step further in:
+  - 21:21:04 `Loading <party 4 u>`
+  - 21:21:05 `unexpected shutdown` / `Broken pipe (os error 32)` /
+    `Spirc shut down unexpectedly` → reconnect, ONE `Authenticated as`
+  - 21:21:06 `Audio key response timeout` → `Unable to load key, continuing
+    without decryption`
+  - 21:21:25 `Unable to read audio file: Symphonia Decoder Error: end of
+    stream` → `Skipping to next track`
+
+  The audio-key request is issued on the channel that just died, so the
+  track decodes to nothing. User-facing symptom is silence, and the
+  orchestrator reports success (`state: playing`) — worse than an error,
+  because nothing surfaces. Two turns failed this way (19:38, 21:21).
+
+  **Why the watcher missed it:** signature A needs >=3 re-auths in 90s plus
+  a dealer channel-closed. This presentation re-auths exactly ONCE per play
+  attempt, so the threshold was never approached; driftwatch logged nothing
+  in 2 days. The wedge persisted until a manual
+  `systemctl restart radiobox-librespot` (21:37), after which the SAME track
+  loaded cleanly (`<party 4 u> (296653 ms) loaded`).
+
+  **Fixed:** driftwatch signature B — an `Audio key response timeout` within
+  the window of a session drop (`Spirc shut down unexpectedly` /
+  `Broken pipe`). Fixture is the live capture above; a negative fixture
+  guards the lone-unplayable-track case (region lock also ends in
+  "end of stream" but has neither half). `make test-all` green.
+
+  Residual: signature B is still *reactive* — it fires on the failed turn
+  and restarts, so the NEXT turn works but the triggering one is still lost
+  (silently). Proactive detection (the original ask) remains open; a probe
+  that notices the receiver has been up N hours with a dropped spirc, before
+  a user asks, is the shape worth exploring.

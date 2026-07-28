@@ -1,0 +1,6 @@
+1785266464.836932 [2026-07-28T19:21:04Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1785266464.996044 [2026-07-28T19:21:04Z INFO  librespot_playback::player] Loading <a regional-locked track> with Spotify URI <spotify:track:2RdEC8Ff83WkX7kDVCHseE>
+1785266485.277832 [2026-07-28T19:21:25Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1785266485.279698 [2026-07-28T19:21:25Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:2RdEC8Ff83WkX7kDVCHseE")>: ()
+1785266486.100000 [2026-07-28T19:21:26Z INFO  librespot_playback::player] Loading <the next track> with Spotify URI <spotify:track:0N7tCm0qrH7JFmDfwkRfRI>
+1785266487.200000 [2026-07-28T19:21:27Z INFO  librespot_playback::player] <the next track> (211000 ms) loaded

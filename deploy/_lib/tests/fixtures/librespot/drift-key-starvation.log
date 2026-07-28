@@ -1,0 +1,15 @@
+1785266464.836932 [2026-07-28T19:21:04Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1785266464.996044 [2026-07-28T19:21:04Z INFO  librespot_playback::player] Loading <party 4 u> with Spotify URI <spotify:track:2RdEC8Ff83WkX7kDVCHseE>
+1785266465.002704 [2026-07-28T19:21:05Z WARN  librespot_connect::spirc] unexpected shutdown
+1785266465.039899 [2026-07-28T19:21:05Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1785266465.117366 [2026-07-28T19:21:05Z ERROR librespot_core::session] Broken pipe (os error 32)
+1785266465.218005 [2026-07-28T19:21:05Z WARN  librespot] Spirc shut down unexpectedly
+1785266465.424763 [2026-07-28T19:21:05Z INFO  librespot_core::session] Connecting to AP "ap-gew4.spotify.com:4070"
+1785266465.539715 [2026-07-28T19:21:05Z INFO  librespot_core::session] Authenticated as '1x4hfm5knxrmd2mgd9u3ibtlk' !
+1785266465.540046 [2026-07-28T19:21:05Z INFO  librespot_core::session] Country: "CH"
+1785266465.759949 [2026-07-28T19:21:05Z INFO  librespot_core::spclient] Resolved "gew4-spclient.spotify.com:443" as spclient access point
+1785266465.826604 [2026-07-28T19:21:05Z INFO  librespot_connect::spirc] active device is <> with session <b98db847035c404b964f453e889e06e8>
+1785266466.618656 [2026-07-28T19:21:06Z ERROR librespot_core::audio_key] Audio key response timeout
+1785266466.618662 [2026-07-28T19:21:06Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1785266485.277832 [2026-07-28T19:21:25Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1785266485.279698 [2026-07-28T19:21:25Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:2RdEC8Ff83WkX7kDVCHseE")>: ()

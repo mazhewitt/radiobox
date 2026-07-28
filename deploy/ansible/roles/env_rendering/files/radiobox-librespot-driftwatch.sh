@@ -47,6 +47,26 @@ matcher() {
         dealer = ts
         next
       }
+      # Signature B (key starvation, captured live 2026-07-28): the session
+      # drops mid-load and the audio-key request issued on the dead channel
+      # times out, so the track decodes to nothing and playback is silently
+      # broken. Only ONE re-auth per play attempt, so signature A never
+      # reaches its threshold — this presentation went undetected through two
+      # failed user turns. A lone unplayable track (region lock) also ends in
+      # "end of stream" but has neither half, so it does not fire here.
+      if (index($0, "Spirc shut down unexpectedly") > 0 ||
+          index($0, "Broken pipe") > 0) {
+        drop = ts
+        next
+      }
+      if (index($0, "Audio key response timeout") > 0) {
+        if (drop != "" && drop >= ts - w) {
+          print "FIRE", ts
+          fflush()
+          drop = ""
+        }
+        next
+      }
       if (index($0, "Authenticated as") > 0) {
         auths[++count] = ts
         while (head < count && auths[head + 1] < ts - w) head++

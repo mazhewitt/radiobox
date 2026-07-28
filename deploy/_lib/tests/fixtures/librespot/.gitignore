@@ -1,0 +1,4 @@
+# These journal captures ARE the test fixtures — re-include them against a
+# global/user `*.log` ignore, which would otherwise silently drop new fixtures
+# from commits (the tests then fail only on a fresh clone).
+!*.log

@@ -106,6 +106,37 @@ class DriftwatchMatcherTests(unittest.TestCase):
             f"stdout={result.stdout!r}",
         )
 
+    def test_fires_on_the_2026_07_28_key_starvation_capture(self):
+        # Second field presentation of the same wedge (captured live on the Pi
+        # 2026-07-28): the session drops mid-load ("Spirc shut down
+        # unexpectedly" / "Broken pipe") and the audio-key request issued on the
+        # dead channel times out, so the track decodes to nothing
+        # ("end of stream") and playback is silently broken. Only ONE re-auth
+        # per play attempt, so the re-auth-loop half of the signature never
+        # reaches its threshold and the watcher stayed silent through two
+        # failed user turns.
+        result = run_check(FIXTURES / "drift-key-starvation.log")
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"matcher must fire on the key-starvation wedge; "
+            f"stdout={result.stdout!r} stderr={result.stderr!r}",
+        )
+        self.assertIn("drift signature", result.stdout)
+
+    def test_does_not_fire_on_an_unplayable_track_skip(self):
+        # A single track that cannot be loaded (region lock, bad master) also
+        # ends in "end of stream" + "Skipping to next track", but WITHOUT a
+        # session drop or a key timeout — the receiver is healthy and moves on
+        # to the next track. Restarting here would interrupt working playback.
+        result = run_check(FIXTURES / "unavailable-track-skip.log")
+        self.assertNotEqual(
+            result.returncode,
+            0,
+            f"matcher must NOT fire on a lone unplayable track; "
+            f"stdout={result.stdout!r}",
+        )
+
 
 class DriftwatchStructureTests(unittest.TestCase):
     def test_artifacts_exist(self):
