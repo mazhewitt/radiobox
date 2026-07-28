@@ -1,7 +1,7 @@
 # Adjacent: catalog the most popular Sounds-only exclusives
 
-Status: ready-for-human (code landed 2026-07-28, one human check outstanding —
-see the close-out comment: play an index-only title end to end and confirm audio)
+Status: done (implemented 2026-07-28, human check passed the same day — an
+index-only title played end to end on the dev VM; see the final comment)
 — **the gate on stage 1's Spotify
 default**. All three original open questions are now closed: the data source is
 the BBC `/programmes` A–Z JSON index (D8), the slice and the refresh cadence were
@@ -16,8 +16,9 @@ now resolve 5/5, against 1/10 before. **Step 2 (sizing) is DONE (2026-07-28)** �
 the index adds **4,349 net-new entries**, 5.3× the catalog, and changed four of
 the planned build rules. **Step 3 is DONE (2026-07-28)** as
 `openspec/changes/sounds-programmes-index/` — builder, crawler/refresher, deploy
-plumbing and merged-path wiring all landed across four iterations and verified
-running on the dev VM. One human check remains before the change is archived.
+plumbing and merged-path wiring all landed across four iterations, verified
+running on the dev VM, and the human check passed the same day — an index-only
+title played end to end. The change is ready to archive.
 Reported: 2026-07-03
 Reporter: mazda (originally slice 3 of `on-demand-catalog-index`)
 
@@ -787,3 +788,52 @@ outstanding check on `brand-episode-play-resolution` task 5.11 and is the same
 shape of gap: every layer below playback is verified, the last inch needs ears.
 
 The change should not be archived until that check passes.
+
+### 2026-07-28 — human check PASSED, and a new bug found doing it
+
+Spoken to the dev VM by the user, with me watching the traces.
+
+**The check that passed: "play the autism curve."** `The Autism Curve`
+(`m002bswl`) is a Radio 4 brand present in the programmes index and absent from
+`podcasts.json`, chosen after pre-verifying it resolves to a playable episode
+(296 ms) so a voice attempt wouldn't be wasted:
+
+```
+merged audio search   rank_path_pre=merged  tier1_count=1  tier3_count=23
+                      programmes_index_count=1  merged_count=23
+on-demand ranked      deterministic_clear  chosen=m002bswl score=1.0
+resolver.tier3        outcome=win  vpid_source="programmes_json"
+resolver.mpv.first_playing  ok  dur_ms=4120
+```
+
+The leg contributed a candidate, the winner resolved through the `/programmes`
+brand→episode JSON path rather than browser VPID extraction, and audio started
+in 4.1 s. "Stop playing" was handled cleanly after.
+
+**Attribution caveat, stated rather than glossed:** the browser search also
+returned 23 candidates and `merged_count` shows two were deduped, so this title
+was almost certainly found by both legs. Index candidates are inserted ahead of
+browser ones, so the surviving candidate is the index's — but this proves the
+leg *works* end to end, not that it *rescued* a turn the browser would have
+lost. Demonstrating rescue needs a title the browser search cannot find, which
+is a harder test to construct and is not what this check was for.
+
+**The bug found on the way: the first attempt never reached the resolver.**
+"play the world at one" was answered with "playing BBC World Service" — the
+scoped intent extraction chose `kind: live_radio`, and the resolver logged
+`skip_reason: "live_radio"` on both tier1 and tier3, exactly as it should for
+that input. Filed as [[11-bbc-intent-live-radio-misfire]]. It is a *kind* error
+upstream of everything this issue built, it is a general case rather than a
+one-off (`The World at One`, `The World This Weekend`, `The News Quiz`,
+`Radio 4 Appeal` all contain station words), and the verdict/confirm work in
+[[03-never-blind-play]] cannot catch it, because a live-radio turn never
+produces on-demand candidates to be uncertain about.
+
+Also worth recording from that trace: `orch.catalog_probe` scored **0.667,
+below_threshold**, because it reads `catalogCache` only. Against the programmes
+index the same query hits `World at One` (`b006qptc`) strongly. That is task
+4.7's deferral showing up in the wild on the very first real query — evidence
+for [[02-provider-routing-index-probe]] when it decides what a probe hit means.
+
+This closes issue 07. `openspec/changes/sounds-programmes-index/` is ready to
+archive.
