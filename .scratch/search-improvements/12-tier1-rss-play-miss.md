@@ -3,7 +3,7 @@
 Status: needs-triage
 Reported: 2026-07-28
 Reporter: claude (surfaced by a `make test-all` failure during
-[[05-resolution-verdict-and-confirm]] group 5's gate)
+[[archive/05-resolution-verdict-and-confirm]] group 5's gate)
 
 ## What
 
@@ -32,7 +32,7 @@ cascade commits to the RSS path — tier 2 and tier 3 are skipped with
 programme and got nothing", intermittently, for content that is definitely
 available.
 
-That is the same shape as the flake in [[09-mergedsearch-test-flake]], which
+That is the same shape as the flake in [[archive/09-mergedsearch-test-flake]], which
 looked like test noise and turned out to be a real defect (live network I/O in a
 unit test). Worth triaging on that precedent rather than assuming flakiness.
 
@@ -59,7 +59,7 @@ Two things to check before designing anything:
 
 - Retry once on a transient RSS failure before failing the turn.
 - Fall through to the brand→episode `/programmes` path (which now exists — see
-  [[07-sounds-exclusives-catalog]]) instead of dying, since `b006qnmr` is a brand
+  [[archive/07-sounds-exclusives-catalog]]) instead of dying, since `b006qnmr` is a brand
   PID and that path does not need the feed at all.
 - Stream/limit the RSS parse so feed size stops mattering.
 
@@ -77,9 +77,9 @@ parsing RSS". Decide that deliberately, not incidentally.
 
 ## Related
 
-- [[09-mergedsearch-test-flake]] — the precedent: an apparent flake that was a
+- [[archive/09-mergedsearch-test-flake]] — the precedent: an apparent flake that was a
   real defect
-- [[07-sounds-exclusives-catalog]] — shipped the brand→episode path that could
+- [[archive/07-sounds-exclusives-catalog]] — shipped the brand→episode path that could
   serve as a fallback
-- [[05-resolution-verdict-and-confirm]] — surfaced this; its group-5 gate is
+- [[archive/05-resolution-verdict-and-confirm]] — surfaced this; its group-5 gate is
   where the failure appeared

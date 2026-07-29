@@ -2,7 +2,7 @@
 
 Status: needs-triage
 Reported: 2026-07-28
-Reporter: mazda (observed live on the dev VM during the [[07-sounds-exclusives-catalog]] human check)
+Reporter: mazda (observed live on the dev VM during the [[archive/07-sounds-exclusives-catalog]] human check)
 
 ## What
 
@@ -42,7 +42,7 @@ and therefore the whole programmes index — is never consulted on this turn.
 This is a **kind** error, not a ranking error, and the existing safety net does
 not cover it:
 
-- The verdict/confirm work ([[03-never-blind-play]], [[05-resolution-verdict-and-confirm]])
+- The verdict/confirm work ([[archive/03-never-blind-play]], [[archive/05-resolution-verdict-and-confirm]])
   operates on *candidates within a kind*. A turn that resolves to live radio
   never produces on-demand candidates to be unsure about, so no amount of
   confidence plumbing on the search path will catch this.
@@ -50,7 +50,7 @@ not cover it:
   for a probe that only reads `catalogCache` — but note it would have scored
   much higher against the programmes index, where the programme is present as
   `World at One` (`b006qptc`). See task 4.7 of `sounds-programmes-index` and
-  [[02-provider-routing-index-probe]]: the probe currently answers "which
+  [[archive/02-provider-routing-index-probe]]: the probe currently answers "which
   provider", not "which kind", and widening what it reads is already an open
   decision there.
 - Station names are a small closed set. A programme whose title merely
@@ -60,7 +60,7 @@ not cover it:
 
 ## Sibling
 
-[[08-spotify-query-extraction-misfires]] is the same failure class on the
+`04-spotify-side.md` §C is the same failure class on the
 Spotify side — the query handed to the provider does not describe what the user
 asked for. This one is BBC-side and picks the wrong *tier* rather than the wrong
 *query string*.
@@ -100,9 +100,9 @@ asked for. This one is BBC-side and picks the wrong *tier* rather than the wrong
 
 ## Related
 
-- [[07-sounds-exclusives-catalog]] — found during its human check; the index it
+- [[archive/07-sounds-exclusives-catalog]] — found during its human check; the index it
   built cannot help until the kind decision is right
-- [[02-provider-routing-index-probe]] — D7's anchoring decision is the nearest
+- [[archive/02-provider-routing-index-probe]] — D7's anchoring decision is the nearest
   existing precedent, and task 4.7's "what does a probe hit mean" question is
   entangled with fix option 3
-- [[08-spotify-query-extraction-misfires]] — same class, other provider
+- `04-spotify-side.md` §C — same class, other provider
