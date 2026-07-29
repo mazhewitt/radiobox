@@ -235,6 +235,19 @@ def handle_wake_turn(
             cfg.vad_no_speech_ms,
         )
 
+    # Did the live window clear the normal speech bar on its own, or only
+    # because the preroll boundary vouched for it? The latter is the shape a
+    # bare wake word makes when its trailing decay crosses the capture
+    # boundary — and also the shape a short command makes. The policy uses it
+    # for the tick only, where guessing wrong is cheap.
+    relaxed_gate_only = preroll_boundary_speech and speech_ms < cfg.vad_min_speech_ms
+    if relaxed_gate_only:
+        LOG.info(
+            "wake.tick_held speech_ms=%d min_speech_ms=%d — capture may be "
+            "wake-phrase-only, letting the outcome speak instead",
+            speech_ms,
+            cfg.vad_min_speech_ms,
+        )
     action = decide_after_first_window(
         FirstWindowFacts(
             input_mode=cfg.input_mode,
@@ -242,6 +255,7 @@ def handle_wake_turn(
             no_speech_bailed=no_speech_bailed,
             captured=bool(captured),
             late_boop_available=canned.late_boop_available(),
+            relaxed_gate_only=relaxed_gate_only,
         )
     )
 

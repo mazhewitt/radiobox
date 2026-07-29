@@ -131,6 +131,22 @@ def post_listening_cancel(cfg: "config.Config", token: object | None) -> bool:
         return False
 
 
+def _declines_reprompt(signal, allow_reprompt: bool, *, turn_id: str) -> bool:
+    """One hop: a dispatch made FROM a re-prompt window must not earn another.
+
+    Without this, a user who says nothing but the wake phrase into the
+    re-prompt window hears boop after boop. A CLARIFICATION window from the
+    same response is still armed — a skill asking a question is a different
+    thing from the same cue repeating. Both arming sites (the alsa daemon
+    thread and the synchronous fixture path) go through here so the rule
+    cannot drift between them.
+    """
+    if allow_reprompt or signal is None or signal.kind != follow_up.KIND_REPROMPT:
+        return False
+    LOG.info("wake.reprompt_one_hop turn_id=%s — declining a second boop", turn_id)
+    return True
+
+
 def _dispatch_and_arm(
     cfg: config.Config,
     wav_bytes: bytes,
@@ -138,13 +154,20 @@ def _dispatch_and_arm(
     confidence: float,
     turn_id: str,
     epoch: int,
+    allow_reprompt: bool = True,
 ) -> None:
-    """Daemon-thread target: dispatch, then arm a follow-up window from the
-    response. The arm is read back on the loop thread next iteration."""
+    """Daemon-thread target: dispatch, then arm a no-wake window from the
+    response. The arm is read back on the loop thread next iteration.
+    ``allow_reprompt=False`` is the one-hop guard — see `_declines_reprompt`.
+    """
     signal = dispatch(
         cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
     )
-    follow_up.arm_follow_up(signal, epoch=epoch)
+    if _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
+        return
+    follow_up.arm_follow_up(
+        signal, epoch=epoch, turn_id=turn_id, confidence=confidence
+    )
 
 
 def dispatch_async(
@@ -154,6 +177,7 @@ def dispatch_async(
     confidence: float,
     turn_id: str = "",
     epoch: int = 0,
+    allow_reprompt: bool = True,
 ) -> None:
     # Run dispatch off-thread so the capture loop is never blocked while the
     # orchestrator runs the voice pipeline (which can take several seconds).
@@ -164,7 +188,12 @@ def dispatch_async(
     threading.Thread(
         target=_dispatch_and_arm,
         args=(cfg, wav_bytes),
-        kwargs={"confidence": confidence, "turn_id": turn_id, "epoch": epoch},
+        kwargs={
+            "confidence": confidence,
+            "turn_id": turn_id,
+            "epoch": epoch,
+            "allow_reprompt": allow_reprompt,
+        },
         daemon=True,
     ).start()
 
@@ -178,15 +207,17 @@ def _execute_dispatch(
     captured: list[np.ndarray],
     preroll_slice: np.ndarray | None = None,
     epoch: int = 0,
+    allow_reprompt: bool = True,
 ) -> None:
     """Execute a DISPATCH ``TurnAction``: cues, WAV assembly, POST /listen.
 
     This is the satellite's reusable capture-and-dispatch step. The wake path,
-    the after-boop second window, and (in future) an orchestrator-triggered
-    follow-up turn all route their captured audio through here so the
-    cue/dispatch contract lives in exactly one place. The decision of WHICH
-    WAV to build and WHICH cues to fire is carried by ``action`` (from the
-    turn policy); this function only enacts it.
+    the after-boop second window, and the orchestrator-triggered re-prompt
+    window all route their captured audio through here so the cue/dispatch
+    contract lives in exactly one place. The decision of WHICH WAV to build
+    and WHICH cues to fire is carried by ``action`` (from the turn policy);
+    this function only enacts it. ``allow_reprompt=False`` is the re-prompt
+    window's one-hop guard — see `_dispatch_and_arm`.
     """
     if action.play_tick:
         ack.play_tick(cfg)
@@ -203,7 +234,10 @@ def _execute_dispatch(
             signal = dispatch(
                 cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch
             )
-            follow_up.arm_follow_up(signal, epoch=epoch)
+            if not _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
+                follow_up.arm_follow_up(
+                    signal, epoch=epoch, turn_id=turn_id, confidence=best_score
+                )
             return
         # Prepend the preroll slice so the wake phrase is in the WAV.
         all_samples = (
@@ -217,4 +251,11 @@ def _execute_dispatch(
     else:
         return
 
-    dispatch_async(cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch)
+    dispatch_async(
+        cfg,
+        wav_bytes,
+        confidence=best_score,
+        turn_id=turn_id,
+        epoch=epoch,
+        allow_reprompt=allow_reprompt,
+    )

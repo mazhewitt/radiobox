@@ -17,7 +17,10 @@ use crate::server::ServerState;
 
 use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
 use super::listening::finalize_listen_error;
-use super::{attach_follow_up_signal, attach_tts_diagnostic, extract_turn_id, ok, refused};
+use super::{
+    attach_follow_up_signal, attach_reprompt_signal, attach_tts_diagnostic, extract_turn_id, ok,
+    refused,
+};
 
 mod activation;
 mod asr;
@@ -34,10 +37,30 @@ use self::asr::{try_asr_fast_path, AsrOutcome};
 use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
 
+/// Whether an empty-transcript short-circuit should RE-PROMPT — hold the
+/// listen window open and ask the satellite to run its after-boop capture
+/// window — rather than end the turn at the boop.
+///
+/// True only for a WAKE turn whose transcript was the wake phrase ALONE.
+/// There, a human demonstrably spoke to the box (window 1 dispatched on the
+/// wake word's own trailing decay, `.scratch/boop-then-nothing-listens/01`)
+/// and simply hasn't said the command yet, so the boop's "go ahead, I'm
+/// listening" promise must be honoured. The other two cases must NOT:
+///
+/// - `source=follow_up` is one hop by contract — a capture taken inside a
+///   window never chains another window.
+/// - a non-speech-only transcript ("(beep)") is usually the box hearing its
+///   OWN boop, so re-prompting would loop boop → "(beep)" → boop.
+fn should_reprompt(source: &str, marker: &str) -> bool {
+    source == "wakeword" && marker == "stripped_empty"
+}
+
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
-/// content: plays the late-boop canned ack, completes the conversation
-/// (state-aware — a prior `UserStopped` is respected), records a
-/// `Success` activation, and returns the `stripped_empty` response shape.
+/// content: plays the late-boop canned ack, then either RE-PROMPTS (holds
+/// the listen window and signals the satellite to open its after-boop
+/// capture window — see [`should_reprompt`]) or completes the conversation
+/// (state-aware — a prior `UserStopped` is respected). Records a `Success`
+/// activation and returns the `stripped_empty` response shape either way.
 /// `marker` becomes both the `recv_span` attribute name and the log-line
 /// prefix, so the two call sites (wake-phrase-only vs non-speech-only
 /// transcripts) are countable separately in Loki while sharing this body.
@@ -50,6 +73,7 @@ async fn short_circuit_empty_turn(
     mut recv_span: SpanGuard,
     started_at: Instant,
     wake_confidence_f32: Option<f32>,
+    source: &str,
     marker: &'static str,
 ) -> Response {
     match state.satellite_client.play_canned("boop").await {
@@ -68,11 +92,29 @@ async fn short_circuit_empty_turn(
             tracing::warn!(error = %err, marker = %marker, "late-boop dispatch failed");
         }
     }
-    // State-aware end-of-listen: UserStopped survives the empty-turn
-    // short-circuit, so a user who said "Jarvis, stop" earlier does not
-    // have audio resurrected by an accidental re-wake.
-    state.conversation.complete(state, None).await;
+    let reprompt = should_reprompt(source, marker);
+    if reprompt {
+        // The turn is NOT over: the boop just asked for the command. Hold
+        // the listen window — and with it the duck — open across the
+        // satellite's after-boop capture window. That window ends the turn:
+        // by dispatching what it hears, by `/listening/cancel` when it times
+        // out, or (satellite gone/too old to re-prompt) by the listen
+        // watchdog. Deferring the `complete` this way keeps it state-aware:
+        // a prior `UserStopped` is still respected when it eventually runs.
+        tracing::info!(
+            marker = %marker,
+            "wake.reprompt: holding the listen window open for the after-boop capture"
+        );
+    } else {
+        // State-aware end-of-listen: UserStopped survives the empty-turn
+        // short-circuit, so a user who said "Jarvis, stop" earlier does not
+        // have audio resurrected by an accidental re-wake.
+        state.conversation.complete(state, None).await;
+    }
     recv_span.set_attr(marker, true);
+    if reprompt {
+        recv_span.set_attr("reprompt", true);
+    }
     recv_span.end(true);
     record_listen_activation(
         state,
@@ -93,7 +135,11 @@ async fn short_circuit_empty_turn(
         wake_confidence_f32,
     )
     .await;
-    ok(None, json!({"stripped_empty": true})).into_response()
+    let mut result = json!({"stripped_empty": true});
+    if reprompt {
+        attach_reprompt_signal(&mut result);
+    }
+    ok(None, result).into_response()
 }
 
 /// Render a pre-router validation failure (bad multipart, missing WAV):
@@ -287,6 +333,7 @@ pub(super) async fn post_listen(
                                     recv_span,
                                     started_at,
                                     wake_confidence_f32,
+                                    &source,
                                     "stripped_empty",
                                 )
                                 .await;
@@ -341,6 +388,7 @@ pub(super) async fn post_listen(
                                 recv_span,
                                 started_at,
                                 wake_confidence_f32,
+                                &source,
                                 "non_speech_discarded",
                             )
                             .await;

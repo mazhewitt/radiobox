@@ -33,6 +33,7 @@ def _first(
     no_speech_bailed=False,
     captured=False,
     late_boop_available=True,
+    relaxed_gate_only=False,
 ) -> FirstWindowFacts:
     return FirstWindowFacts(
         input_mode=input_mode,
@@ -40,6 +41,7 @@ def _first(
         no_speech_bailed=no_speech_bailed,
         captured=captured,
         late_boop_available=late_boop_available,
+        relaxed_gate_only=relaxed_gate_only,
     )
 
 
@@ -63,6 +65,37 @@ def test_speech_captured_alsa_dispatches_preroll_plus_capture_with_both_cues():
     assert action.play_tick is True
     assert action.schedule_ack is True
     assert action.cancel_listen is False
+
+
+def test_dispatch_resting_only_on_the_relaxed_gate_holds_the_tick():
+    """`.scratch/boop-then-nothing-listens/01`, VM test 2026-07-30: the user
+    heard "hey jarvis" → tick → boop. The tick says "got your command" and the
+    boop, 600 ms later, says "go ahead" — two cues that contradict each other.
+
+    The tick fires at speech-end, before ASR, so the satellite cannot know the
+    capture was wake-phrase-only. What it DOES know is whether the live window
+    met the normal min-speech bar on its own or only cleared it because the
+    preroll boundary vouched for it. That signal cannot separate a bare wake
+    word from a short command — voice-reliability/02 proved as much — but here
+    it does not have to: being wrong costs a missing tick, not a lost turn,
+    and the turn still has the deferred ack behind it. So the ambiguous case
+    stays silent and lets the outcome (an answer, or the boop) speak.
+    """
+    action = decide_after_first_window(
+        _first(
+            speech_seen=True,
+            no_speech_bailed=False,
+            captured=True,
+            relaxed_gate_only=True,
+        )
+    )
+    assert action.kind == ActionKind.DISPATCH, "still dispatches — only the cue changes"
+    assert action.wav_source == WavSource.PREROLL_PLUS_CAPTURE
+    assert action.play_tick is False, "no 'got it' cue for a capture that may be wake-only"
+    assert action.schedule_ack is True, (
+        "the deferred ack stays: on a real short command it is the feedback "
+        "the tick would have given, and a re-prompt's boop cancels it anyway"
+    )
 
 
 def test_speech_captured_fixture_mode_same_dispatch_and_cues():

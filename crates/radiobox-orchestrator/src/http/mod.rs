@@ -132,6 +132,28 @@ pub(super) fn attach_follow_up_signal(result: &mut Value, window_ms: u64) {
     }
 }
 
+/// Signal the satellite to open its after-boop capture window for THIS
+/// turn: the orchestrator has played the late-boop and the turn produced
+/// nothing to act on, so the boop's "go ahead, I'm listening" promise has
+/// to be honoured by a real window (`.scratch/boop-then-nothing-listens/01`).
+///
+/// Unlike [`attach_follow_up_signal`] this carries no duration — the
+/// satellite already owns the after-boop window's patience (it runs the
+/// same window a no-speech window 1 would have run), and keeping the knob
+/// in one place means tuning it tunes both paths. An orchestrator that
+/// re-prompts holds the listen window open instead of completing it; the
+/// satellite ends it by dispatching, or by `/listening/cancel` when the
+/// window times out, with the listen-watchdog as the backstop.
+pub(super) fn attach_reprompt_signal(result: &mut Value) {
+    if !result.is_object() {
+        let value = std::mem::take(result);
+        *result = json!({ "value": value });
+    }
+    if let Value::Object(map) = result {
+        map.insert("expecting_reprompt".to_string(), json!(true));
+    }
+}
+
 pub(super) fn attach_tts_diagnostic(result: &mut Value, tts: Option<TtsDiagnostic>) {
     let Some(tts) = tts else {
         return;

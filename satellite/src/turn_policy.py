@@ -76,6 +76,11 @@ class FirstWindowFacts:
     no_speech_bailed: bool
     captured: bool
     late_boop_available: bool
+    # True when this window only registered speech because the preroll
+    # boundary vouched for it — the live audio's own speech fell short of the
+    # normal `vad_min_speech_ms` bar. Drives tick suppression only (see
+    # `decide_after_first_window`); it must never change WHETHER we dispatch.
+    relaxed_gate_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -93,10 +98,19 @@ def decide_after_first_window(f: FirstWindowFacts) -> TurnAction:
     if not f.no_speech_bailed and f.speech_seen:
         if not f.captured:
             return TurnAction(ActionKind.NOTHING)
+        # Hold the tick when the dispatch rests only on the relaxed preroll
+        # gate. The tick means "got your command", and this capture might be
+        # nothing but the wake word's own decay — in which case the turn ends
+        # at the orchestrator's boop ("go ahead"), and the user hears two
+        # cues that contradict each other 600 ms apart. The signal cannot
+        # tell a bare wake word from a short command (voice-reliability/02),
+        # but it does not need to: mis-holding the tick on a real short
+        # command costs one cue, and the deferred ack still covers a slow
+        # answer, whereas mis-playing it lies about the box's state.
         return TurnAction(
             ActionKind.DISPATCH,
             wav_source=WavSource.PREROLL_PLUS_CAPTURE,
-            play_tick=True,
+            play_tick=not f.relaxed_gate_only,
             schedule_ack=True,
         )
 

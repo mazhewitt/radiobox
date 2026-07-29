@@ -289,6 +289,58 @@ async fn wakeword_non_speech_only_transcript_short_circuits_to_stripped_empty() 
     );
 }
 
+/// `.scratch/boop-then-nothing-listens/01`, prod turn `b4e891f9`: window 1
+/// dispatched the bare wake phrase, so the transcript strips to empty and the
+/// turn short-circuits to the late-boop. That boop means "go ahead, I'm
+/// listening" everywhere else in the system — so the turn must NOT end there.
+/// The listen window (and with it the duck) stays HELD and the response tells
+/// the satellite to open its after-boop capture window.
+#[tokio::test]
+async fn wake_phrase_only_transcript_reprompts_and_holds_the_listen_window() {
+    let _guard = env_guard();
+    // One of the two raw transcripts seen on this path in prod (the other,
+    // "hey, jarvis.", needs the fuzzy table `test_config`'s simplified
+    // pattern predates — the short-circuit is the same either way).
+    let asr_url = spawn_asr_stub("hey jarvis!").await;
+
+    let mut config = test_config();
+    config.asr_url = asr_url;
+
+    let state = ServerState::new(config).expect("server state");
+    // A live wake turn: `/listening/start` has minted the window token the
+    // satellite echoes back, and the duck is held under it.
+    let token = state.conversation.start(&state).await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-reprompt-1",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true));
+    assert_eq!(body["result"]["stripped_empty"], json!(true));
+    assert_eq!(
+        body["result"]["expecting_reprompt"],
+        json!(true),
+        "the boop promises a capture window — the satellite must be told to open one"
+    );
+    assert_eq!(
+        state.conversation.current().await,
+        Some(token),
+        "the listen window must stay held across the re-prompt, not be completed \
+         out from under the boop"
+    );
+}
+
 /// The BBC on-demand "did you mean" clarification, as `skills::bbc` builds it:
 /// closed, `PickFrom`, candidate-backed, ids = resolver `programme_id`s.
 fn pick_from_clarification() -> Clarification {

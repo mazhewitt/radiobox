@@ -29,10 +29,27 @@ DEFAULT_VAD_TAIL_MS = 300
 DEFAULT_VAD_NO_SPEECH_MS = 500
 # After the late-boop fires, capture re-opens for a second window so the
 # user can speak their command in response. The user is explicitly waiting
-# for the boop cue here, so allow ~3s before giving up — vs the first
-# window's tighter 1s which is tuned to fire the boop quickly when nothing
+# for the boop cue here, so be far more patient than the first window's
+# tighter 500 ms, which is tuned to fire the boop quickly when nothing
 # follows the wake word.
-DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 3000
+#
+# Raised 3000 → 6000 (.scratch/boop-then-nothing-listens/02). At 3000 ms,
+# 20 of 46 second windows in a week of prod timed out — every one of them
+# inside a 90 ms band at the ceiling, which is the signature of a clock
+# running out rather than of users who said nothing. The window is also
+# ~200 ms shorter in practice than the number suggests (it opens 250 ms
+# into a 400 ms cue), and the successful turns' speech onsets tail out past
+# 4.6 s. Cost of the raise: a silent false wake holds the duck ~3 s longer
+# before the spoken "I didn't catch that".
+DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 6000
+# How long an orchestrator-triggered RE-PROMPT arm stays fresh
+# (`.scratch/boop-then-nothing-listens/01`). The arm is written by the
+# dispatch thread when the `/listen` response lands and read by the detect
+# loop on its next iteration — normally one frame (~80 ms) later — so this is
+# only a staleness bound for the case where the loop is busy elsewhere. It is
+# NOT the window's patience: the re-prompt window is the after-boop window
+# and uses DEFAULT_SECOND_WINDOW_NO_SPEECH_MS like any other.
+DEFAULT_REPROMPT_ARM_MS = 2000
 DEFAULT_VAD_THRESHOLD = 0.5
 # Pre-capture ring buffer depth. Sized to fit the "hey jarvis" wake phrase
 # (~600 ms typical) so the dispatched WAV begins right before the wake
@@ -89,6 +106,12 @@ class Config:
     listening_cancel_timeout_s: float = DEFAULT_LISTENING_CANCEL_TIMEOUT_S
     vad_tail_ms: int = DEFAULT_VAD_TAIL_MS
     vad_no_speech_ms: int = DEFAULT_VAD_NO_SPEECH_MS
+    # How long the after-boop window waits for the user to START speaking.
+    # Both entries into that window use it — the satellite's own no-speech
+    # bail and the orchestrator's re-prompt — so this one number sets the
+    # patience of every "Hey Jarvis" + pause. See
+    # DEFAULT_SECOND_WINDOW_NO_SPEECH_MS for why 6000.
+    second_window_no_speech_ms: int = DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
     vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
     # voice-reliability/02-vad-short-command-endpointing: see
@@ -200,6 +223,12 @@ def load_config() -> Config:
         vad_no_speech_ms=int(
             os.environ.get(
                 "RADIOBOX_WAKE_VAD_NO_SPEECH_MS", str(DEFAULT_VAD_NO_SPEECH_MS)
+            )
+        ),
+        second_window_no_speech_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS",
+                str(DEFAULT_SECOND_WINDOW_NO_SPEECH_MS),
             )
         ),
         vad_threshold=float(

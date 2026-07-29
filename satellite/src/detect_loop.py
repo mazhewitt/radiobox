@@ -132,14 +132,29 @@ def run_loop(cfg: config.Config) -> None:
                     audio_playback.get_active_epoch(),
                 )
         if arm is not None and not superseded and time.monotonic_ns() < arm.deadline_ns:
-            windows._run_follow_up_window(
-                cfg,
-                frames,
-                vad,
-                capture_frames=capture_frames,
-                arm=arm,
-                listen_token=follow_up.get_current_listen_token(),
-            )
+            # Two kinds of armed window. A REPROMPT is the after-boop window
+            # for a turn the orchestrator short-circuited (it played the boop
+            # for a wake-phrase-only transcript, `.scratch/boop-then-nothing-
+            # listens/01`); a CLARIFICATION answers a skill's outstanding
+            # question. Same arm mechanism, different window behind it.
+            if arm.kind == follow_up.KIND_REPROMPT:
+                windows._run_reprompt_window(
+                    cfg,
+                    frames,
+                    vad,
+                    capture_frames=capture_frames,
+                    arm=arm,
+                    listen_token=follow_up.get_current_listen_token(),
+                )
+            else:
+                windows._run_follow_up_window(
+                    cfg,
+                    frames,
+                    vad,
+                    capture_frames=capture_frames,
+                    arm=arm,
+                    listen_token=follow_up.get_current_listen_token(),
+                )
             # Per-turn cleanup, mirroring the wake-turn exit: reset the wake
             # model so the captured tail can't re-trigger, drop the in-capture
             # AEC residual, and flush any queued audio.

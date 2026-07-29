@@ -10,9 +10,13 @@ speech_seen=True. The new contract:
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
+import os
+import types
 import wave
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -21,9 +25,12 @@ import ack
 import audio_playback
 import canned
 import capture
+import config
 import dispatch
 import detect_loop
+import vad_capture
 import wakeword
+import windows
 from config import Config
 
 
@@ -138,7 +145,7 @@ def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -293,7 +300,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:
@@ -360,7 +367,7 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         events.append("dispatch_async")
 
     with monkeypatch.context() as m:
@@ -376,6 +383,100 @@ def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
     assert events.count("late_boop") == 0, (
         f"speech-captured path must NOT play the late-boop; events={events}"
     )
+
+
+# --- how patient the after-boop window is ---------------------------------
+
+
+def test_after_boop_window_patience_is_configurable(monkeypatch):
+    """`.scratch/boop-then-nothing-listens/02`: 20 of 46 second windows in a
+    week of prod timed out, every one of them inside a 90 ms band at the
+    ceiling — the users had not failed to speak, they had run out of clock.
+    How long the box waits after saying "go ahead" is a per-host tuning
+    decision, so it comes from config rather than a module constant."""
+    seen: list[int] = []
+
+    def _record(*a, **kwargs):
+        seen.append(kwargs["no_speech_ms"])
+        return ([np.zeros(800, dtype=np.int16)], False, 0, True, None)
+
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", _record)
+    monkeypatch.setattr(canned, "play_late_boop", lambda: None)
+    monkeypatch.setattr(canned, "play_didnt_catch_that", lambda: None)
+    monkeypatch.setattr(dispatch, "post_listening_cancel", lambda *a, **k: None)
+
+    cfg = _alsa_cfg(vad_no_speech_ms=500)
+    cfg = dataclasses.replace(cfg, second_window_no_speech_ms=5500)
+    windows._run_second_window(
+        cfg,
+        iter([]),
+        types.SimpleNamespace(reset=lambda: None),
+        capture_frames=50,
+        turn_id="t",
+        best_score=0.9,
+        wake_detect_ns=0,
+        listen_token=None,
+    )
+
+    assert seen == [5500], "the second window must wait as long as it is told to"
+
+
+def test_after_boop_window_frame_budget_covers_the_wait_and_the_command(monkeypatch):
+    """VM test 2026-07-30: with the patience raised to 6000 ms, after-boop
+    windows were still bailing at ~3.75 s. `max_frames` was `capture_ms`
+    (4000 ms) worth of frames, so the CAPTURE cap — not the patience — was
+    the real ceiling, and a user who started speaking at 3.5 s would have got
+    0.5 s of their command recorded. The window has to hold both: the whole
+    wait for speech to start, AND a full command after it."""
+    seen: dict = {}
+
+    def _record(*a, **kwargs):
+        seen.update(kwargs)
+        return ([np.zeros(800, dtype=np.int16)], False, 0, True, None)
+
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", _record)
+    monkeypatch.setattr(canned, "play_late_boop", lambda: None)
+    monkeypatch.setattr(canned, "play_didnt_catch_that", lambda: None)
+    monkeypatch.setattr(dispatch, "post_listening_cancel", lambda *a, **k: None)
+
+    cfg = _alsa_cfg(capture_ms=4000, vad_no_speech_ms=500)
+    cfg = dataclasses.replace(cfg, second_window_no_speech_ms=6000)
+    capture_frames = 50  # what the loop derives from capture_ms=4000
+    windows._run_second_window(
+        cfg,
+        iter([]),
+        types.SimpleNamespace(reset=lambda: None),
+        capture_frames=capture_frames,
+        turn_id="t",
+        best_score=0.9,
+        wake_detect_ns=0,
+        listen_token=None,
+    )
+
+    frame_ms = capture.FRAME_SAMPLES * 1000 // capture.SAMPLE_RATE
+    budget_ms = seen["max_frames"] * frame_ms
+    assert budget_ms >= 6000 + 4000, (
+        f"the after-boop window can hold only {budget_ms} ms of audio — not "
+        "enough to wait out its own 6000 ms patience AND still record a "
+        "4000 ms command after it"
+    )
+
+
+def test_after_boop_window_patience_reads_its_env_var():
+    """`RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` is named in the wake-word-loop
+    spec; before this it was a bare module constant, so tuning the one number
+    that decides whether a real command is heard meant rebuilding the image."""
+    base = {"RADIOBOX_ORCHESTRATOR_URL": "http://127.0.0.1:9999"}
+    with mock.patch.dict(
+        os.environ, {**base, "RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS": "7000"}
+    ):
+        assert config.load_config().second_window_no_speech_ms == 7000
+    with mock.patch.dict(os.environ, base):
+        os.environ.pop("RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS", None)
+        assert (
+            config.load_config().second_window_no_speech_ms
+            == config.DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
+        )
 
 
 # --- Option 2: boop-then-listen second window -----------------------------
@@ -431,7 +532,7 @@ def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         events.append(("dispatch_async", len(wav_bytes)))
 
     with monkeypatch.context() as m:

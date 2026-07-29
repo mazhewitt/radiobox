@@ -214,6 +214,61 @@ fn strip_fuzzy_wake_prefix(transcript: &str) -> Option<(StripOutcome, String)> {
     None
 }
 
+/// Most words an utterance may contain and still be read as "the wake
+/// phrase and nothing else". Three covers every rendering seen so far
+/// ("i'm dave jarvis", "thank you, jarvis") while keeping the rule well
+/// clear of anything sentence-shaped.
+const WAKE_ONLY_MAX_WORDS: usize = 3;
+
+/// Last-resort pass for `source=wakeword`: a SHORT utterance that ENDS in a
+/// j-word, with nothing after it, is the wake phrase however the ASR heard
+/// the "hey".
+///
+/// The prefix table and the regex both work forwards — they need to
+/// recognise what came BEFORE the j-word. Whisper, given ~700 ms of audio
+/// with no context, invents that word freely: "happy jarvis", "stay
+/// jarvis", "i'm dave jarvis" were all observed for a plain "hey jarvis",
+/// on the dev VM and in prod on the XVF3800 alike. Enumerating the
+/// inventions is unbounded; what is stable is the shape.
+///
+/// This runs ONLY after both other passes have missed, so it can never
+/// change an outcome they already decided, and only for `source=wakeword`,
+/// where the satellite's preroll guarantees the audio opened with the wake
+/// phrase — a trailing j-word in that window IS the wake phrase.
+///
+/// The guard is the one this file argued for when it rejected the
+/// `["play", "jarvis"]` table entry: fire only when NOTHING follows the
+/// j-word. "play jarvis cocker" keeps its content word. The residual edge
+/// is a bare two-word request that ends in the name (e.g. "play jarvis"),
+/// which becomes a boop; with the re-prompt window behind that boop
+/// (`.scratch/boop-then-nothing-listens/01`) the user is asked again rather
+/// than dropped, which is why the trade is worth taking. Seven days of prod
+/// contained no such request.
+fn strip_wake_only_utterance(transcript: &str) -> Option<(StripOutcome, String)> {
+    let tokens = tokenize(transcript);
+    if tokens.is_empty() || tokens.len() > WAKE_ONLY_MAX_WORDS {
+        return None;
+    }
+    let (last_word, last_range) = tokens.last()?;
+    if !last_word.starts_with('j') {
+        return None;
+    }
+    // Nothing but punctuation may follow the j-word — a digit or letter
+    // after it means there is content, and content means a request.
+    if transcript[last_range.end..]
+        .chars()
+        .any(|c| c.is_alphanumeric())
+    {
+        return None;
+    }
+    let removed = transcript.trim().to_string();
+    tracing::info!(
+        transcript = %removed,
+        "wake.strip_wake_only_utterance: short trailing-j-word utterance read as the wake phrase"
+    );
+    Some((StripOutcome::StrippedEmpty, removed))
+}
+
 /// Composed entry point for `source=wakeword`: try the fuzzy wake-prefix
 /// table first (issue 03), then fall back to [`strip`] with `pattern`.
 /// Returns the strip outcome plus, when the fuzzy table fired, the text it
@@ -227,7 +282,15 @@ pub fn strip_wakeword(transcript: &str, pattern: &str) -> (StripOutcome, Option<
     if let Some((outcome, removed)) = strip_fuzzy_wake_prefix(transcript) {
         return (outcome, Some(removed));
     }
-    (strip(transcript, pattern), None)
+    match strip(transcript, pattern) {
+        // Both forward-looking passes missed: the ASR invented a first word
+        // the table does not know. Fall back to the shape of the utterance.
+        StripOutcome::Missed => match strip_wake_only_utterance(transcript) {
+            Some((outcome, removed)) => (outcome, Some(removed)),
+            None => (StripOutcome::Missed, None),
+        },
+        outcome => (outcome, None),
+    }
 }
 
 #[cfg(test)]
@@ -247,6 +310,61 @@ mod tests {
     fn default_strip_removes_hey_jarvis_prefix() {
         let out = strip("hey jarvis play radio 4", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+    }
+
+    /// A short utterance ending in a j-word, with nothing after it, is the
+    /// wake phrase — whatever whisper made of the "hey". These four are the
+    /// renderings observed in the wild: the first three on the dev VM
+    /// 2026-07-30 and, crucially, in seven days of PROD logs on the
+    /// XVF3800 too (2× "happy jarvis.", 1× "stay jarvis.", 1× "thank you,
+    /// jarvis."). None matches the prefix table or the regex, so each was
+    /// routed to the LLM as if it were a command — no boop, no window, and
+    /// the user left talking to a box that had already moved on.
+    #[test]
+    fn wake_only_utterance_strips_however_whisper_heard_the_hey() {
+        for heard in [
+            "happy jarvis.",
+            "stay jarvis.",
+            "i'm dave jarvis.",
+            "thank you, jarvis.",
+        ] {
+            let (out, _) = strip_wakeword(heard, DEFAULT_PATTERN);
+            assert_eq!(
+                out,
+                StripOutcome::StrippedEmpty,
+                "{heard:?} is the wake phrase and nothing else"
+            );
+        }
+    }
+
+    /// The rule carries the end-of-utterance guard this file already argued
+    /// for when it rejected the `["play", "jarvis"]` table entry: it fires
+    /// only when NOTHING follows the j-word, so "play jarvis cocker" keeps
+    /// its content word and a real request is never shortened.
+    #[test]
+    fn wake_only_utterance_leaves_anything_after_the_j_word_alone() {
+        let (out, _) = strip_wakeword("play jarvis cocker", DEFAULT_PATTERN);
+        assert_ne!(
+            out,
+            StripOutcome::StrippedEmpty,
+            "a j-word with content after it is a request, not a wake phrase"
+        );
+        let (out, _) = strip_wakeword("hey jarvis play radio 4", DEFAULT_PATTERN);
+        assert_eq!(out, StripOutcome::Stripped("play radio 4".to_string()));
+        // Past the word budget — a sentence that happens to end in the name
+        // is left for the existing passes to judge.
+        let (out, _) = strip_wakeword("tell me all about jarvis", DEFAULT_PATTERN);
+        assert_ne!(out, StripOutcome::StrippedEmpty);
+    }
+
+    /// `source=follow_up` has no preroll guaranteeing a wake phrase, so a
+    /// short utterance ending in a j-word there is just an utterance.
+    #[test]
+    fn wake_only_utterance_rule_is_wakeword_source_only() {
+        assert_eq!(
+            maybe_strip("follow_up", "happy jarvis.", DEFAULT_PATTERN),
+            StripOutcome::Missed
+        );
     }
 
     #[test]

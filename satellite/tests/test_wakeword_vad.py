@@ -464,7 +464,7 @@ def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
 
     dispatch_calls: list = []
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         dispatch_calls.append((len(wav_bytes), confidence))
 
     def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):

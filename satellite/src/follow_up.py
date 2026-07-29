@@ -12,13 +12,27 @@ import time
 from dataclasses import dataclass
 
 import audio_playback
+import config
 
 LOG = logging.getLogger("radiobox.wakeword")
+
+# The two kinds of no-wake window a `/listen` response can ask for.
+#
+# CLARIFICATION — a skill left a question outstanding ("which station?"); the
+# window answers THAT question and its reply dispatches `source=follow_up`.
+#
+# REPROMPT — the turn produced nothing to act on and the orchestrator played
+# the late-boop, which means "go ahead, I'm listening". The window is the
+# same after-boop capture a no-speech window 1 would have opened, and what it
+# hears is an ordinary command (`source=wakeword`). See
+# `.scratch/boop-then-nothing-listens/01`.
+KIND_CLARIFICATION = "clarification"
+KIND_REPROMPT = "reprompt"
 
 
 @dataclass(frozen=True)
 class FollowUpSignal:
-    """The no-wake follow-up signal mirrored from a `/listen` response.
+    """The no-wake window signal mirrored from a `/listen` response.
 
     The orchestrator carries a *duration* (`followup_window_ms`), not an
     absolute deadline: the two boxes keep independent monotonic clocks, so
@@ -26,26 +40,40 @@ class FollowUpSignal:
     ``time.monotonic_ns() + window_ms * 1_000_000`` on receipt (see
     `attach_follow_up_signal` in the orchestrator). ``window_ms`` is only
     meaningful when ``expecting_followup`` is True.
+
+    For ``kind == KIND_REPROMPT`` the orchestrator sends no duration — the
+    satellite already owns the after-boop window's patience, so tuning it
+    tunes both paths — and ``window_ms`` is instead how long the ARM stays
+    fresh (the loop picks it up on its next iteration, in milliseconds).
     """
 
     expecting_followup: bool
     window_ms: int = 0
+    kind: str = KIND_CLARIFICATION
 
 
 def parse_follow_up_signal(payload: object) -> FollowUpSignal | None:
-    """Pull the follow-up signal out of a `/listen` response body.
+    """Pull the no-wake window signal out of a `/listen` response body.
 
     The signal is flattened into the envelope's ``result`` object
-    (`attach_follow_up_signal`): ``result.expecting_followup`` /
-    ``result.followup_window_ms``. Returns None when the response is not a
-    JSON object, carries no result, or omits the signal (an ordinary turn —
-    every existing orchestrator build, byte-compatible).
+    (`attach_follow_up_signal` / `attach_reprompt_signal`):
+    ``result.expecting_followup`` + ``result.followup_window_ms`` for a
+    clarification window, ``result.expecting_reprompt`` (no duration) for a
+    re-prompt. Returns None when the response is not a JSON object, carries
+    no result, or omits both signals (an ordinary turn — every existing
+    orchestrator build, byte-compatible).
     """
     if not isinstance(payload, dict):
         return None
     result = payload.get("result")
     if not isinstance(result, dict):
         return None
+    if result.get("expecting_reprompt"):
+        return FollowUpSignal(
+            expecting_followup=True,
+            window_ms=config.DEFAULT_REPROMPT_ARM_MS,
+            kind=KIND_REPROMPT,
+        )
     if not result.get("expecting_followup"):
         return None
     window_ms = result.get("followup_window_ms")
@@ -69,16 +97,33 @@ _current_listen_token: object | None = None
 
 @dataclass(frozen=True)
 class FollowUpArm:
-    """A pending no-wake follow-up window the loop must drive next iteration."""
+    """A pending no-wake window the loop must drive next iteration.
+
+    ``turn_id`` and ``confidence`` are carried for a ``KIND_REPROMPT`` arm
+    only: that window is a CONTINUATION of the wake turn that armed it, so
+    its dispatch reuses the originating turn's id (one trace end to end) and
+    its wake confidence (which gates the orchestrator's no-route apology).
+    A clarification window mints its own turn id per reply and dispatches at
+    confidence 0.0, so both stay at their defaults there.
+    """
 
     deadline_ns: int
     epoch: int
+    kind: str = KIND_CLARIFICATION
+    turn_id: str = ""
+    confidence: float = 0.0
 
 
-def arm_follow_up(signal: "FollowUpSignal | None", *, epoch: int) -> None:
-    """Arm a follow-up window from a dispatch's response signal.
+def arm_follow_up(
+    signal: "FollowUpSignal | None",
+    *,
+    epoch: int,
+    turn_id: str = "",
+    confidence: float = 0.0,
+) -> None:
+    """Arm a no-wake window from a dispatch's response signal.
 
-    No-op when ``signal`` is None / not expecting a follow-up. Called by the
+    No-op when ``signal`` is None / not expecting a window. Called by the
     wake dispatch (sync in fixture mode, on the daemon thread in alsa mode);
     NOT by the follow-up window itself — a `source=follow_up` reply is one
     hop and must never arm a further window even if a response were to leak
@@ -89,9 +134,18 @@ def arm_follow_up(signal: "FollowUpSignal | None", *, epoch: int) -> None:
     deadline_ns = time.monotonic_ns() + signal.window_ms * 1_000_000
     global _pending_follow_up
     with _follow_up_lock:
-        _pending_follow_up = FollowUpArm(deadline_ns=deadline_ns, epoch=epoch)
+        _pending_follow_up = FollowUpArm(
+            deadline_ns=deadline_ns,
+            epoch=epoch,
+            kind=signal.kind,
+            turn_id=turn_id,
+            confidence=confidence,
+        )
     LOG.info(
-        "follow_up.armed window_ms=%d epoch=%d", signal.window_ms, epoch
+        "follow_up.armed kind=%s window_ms=%d epoch=%d",
+        signal.kind,
+        signal.window_ms,
+        epoch,
     )
 
 

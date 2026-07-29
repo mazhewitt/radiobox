@@ -535,7 +535,7 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
     def fake_schedule(grace_ms, turn_id=""):
         events.append(("schedule", grace_ms))
 
-    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+    def fake_dispatch_async(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0, **_kw):
         events.append(("dispatch_async", len(wav_bytes), confidence))
 
     with monkeypatch.context() as m:
