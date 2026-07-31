@@ -1,8 +1,7 @@
 # Deploys never prune the loaded podman image store — the Pi filled to 94%
 
-Status: ready-for-human (fix landed and validated by dry-run against the Pi's
-real image list; verify on the next real `make update-pi` that the prune
-handler fires and reports a sane kept/removed set)
+Status: resolved (verified on a real `make update-pi`, 2026-08-01 — see
+"Verified live" below)
 Reported: 2026-07-31
 Reporter: mazda (found while diagnosing [[librespot-connect-session-drift]])
 Epic: [[self-healing-unattended-operation]]
@@ -71,6 +70,25 @@ same testable-script pattern as the driftwatch matcher:
 `podman image prune -a -f --filter until=168h` (kept the last week of builds as
 rollback targets): 332 → 33 images, disk 94% → 44%, 31 GB free, all 11
 containers healthy afterwards.
+
+## Verified live 2026-08-01
+
+The open question above — does the handler fire on a real deploy, with a sane
+kept/removed set — is answered. First real `make update-pi` after landing
+(`ok=203 changed=36 failed=0`):
+
+```
+radiobox-prune-images: removed 11 superseded image(s), 7 refused (in use), keep=2 per repository
+radiobox-prune-images: TYPE       TOTAL   ACTIVE   SIZE       RECLAIMABLE
+radiobox-prune-images: Images     28      11       7.757GB    2.794GB (36%)
+```
+
+The 7 refusals are the intended behaviour, not an error: in-use protection is
+delegated to `podman rmi`, which declines an image a container is using, so the
+never-leave-zero-usable-images invariant held without the script re-implementing
+it. Disk sat at 46% (30 GB free) afterwards and all containers stayed healthy —
+so a deploy now returns roughly what it consumes instead of adding 1.9 GB
+permanently.
 
 ## Follow-ups
 
