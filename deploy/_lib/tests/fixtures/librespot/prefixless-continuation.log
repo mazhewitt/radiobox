@@ -1,0 +1,31 @@
+# PROVENANCE
+# SYNTHETIC. journalctl -o short-unix prefixes only the FIRST line of a
+# multi-line MESSAGE, so a continuation line mentioning the close phrase
+# arrives with no epoch. int($1) would read 0, setting closed=0; the NTP
+# clamp then re-anchors closed to the current tick, and 300s of ticks later
+# signature C fires on a receiver that never closed at all. The tick series
+# below runs well past that re-anchor + threshold so the fixture fails if the
+# numeric-field guard is removed — the clamp alone does not cover this.
+1800300000.000000 [2027-01-18T19:20:00Z INFO  librespot_core::session] Authenticated as '1x4hfm5knxrmd2mgd9u3ibtlk' !
+1800300001.000000 [2027-01-18T19:20:01Z WARN  librespot_core::session] diagnostic dump follows:
+    Connection to server closed.
+1800300030.000000 DRIFTWATCH_TICK
+1800300060.000000 DRIFTWATCH_TICK
+1800300090.000000 DRIFTWATCH_TICK
+1800300120.000000 DRIFTWATCH_TICK
+1800300150.000000 DRIFTWATCH_TICK
+1800300180.000000 DRIFTWATCH_TICK
+1800300210.000000 DRIFTWATCH_TICK
+1800300240.000000 DRIFTWATCH_TICK
+1800300270.000000 DRIFTWATCH_TICK
+1800300300.000000 DRIFTWATCH_TICK
+1800300330.000000 DRIFTWATCH_TICK
+1800300360.000000 DRIFTWATCH_TICK
+1800300390.000000 DRIFTWATCH_TICK
+1800300420.000000 DRIFTWATCH_TICK
+1800300450.000000 DRIFTWATCH_TICK
+1800300480.000000 DRIFTWATCH_TICK
+1800300510.000000 DRIFTWATCH_TICK
+1800300540.000000 DRIFTWATCH_TICK
+1800300570.000000 DRIFTWATCH_TICK
+1800300600.000000 DRIFTWATCH_TICK

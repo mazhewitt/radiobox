@@ -32,3 +32,12 @@
     name: radiobox-alloy
     state: restarted
     daemon_reload: true
+
+# librespot-drift-auto-recovery: the watcher parses its matcher once at
+# startup and reads its thresholds from the env file once, so a rewritten
+# script or env only takes effect on restart. Without this handler a deploy
+# leaves the previously-running matcher in place indefinitely.
+- name: restart driftwatch
+  ansible.builtin.systemd_service:
+    name: radiobox-librespot-driftwatch
+    state: restarted

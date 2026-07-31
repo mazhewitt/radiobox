@@ -457,9 +457,18 @@
   when: librespot_enabled | default(true) | bool
 
 # librespot-drift-auto-recovery: host drift watcher script + thresholds env.
-# Follows the librespot journal for the wedged reconnect-loop signature and
-# restarts the unit proactively. Same gating as the other librespot trigger
-# artifacts (Pi only — the dev VM runs no librespot).
+# Follows the librespot journal for the drift signatures and restarts the unit
+# proactively. Same gating as the other librespot trigger artifacts (Pi only —
+# the dev VM runs no librespot).
+#
+# Both tasks notify `restart driftwatch`. The watcher is a long-running plain
+# systemd service that holds its awk matcher in memory for the life of the
+# process, so rewriting the script on disk does NOT change what is running.
+# Without the notify a deploy silently leaves the old matcher in place: that is
+# how signature B, shipped 2026-07-28, was still not live on 2026-07-31 — the
+# unit had been up since 07-27 running the pre-B code (NRestarts=0) while the
+# Pi kept failing Spotify plays. Same reasoning for the env file: the
+# thresholds are read once at startup.
 - name: librespot-drift-auto-recovery — install librespot driftwatch script
   ansible.builtin.copy:
     src: radiobox-librespot-driftwatch.sh
@@ -468,6 +477,7 @@
     group: root
     mode: "0755"
   when: librespot_enabled | default(true) | bool
+  notify: restart driftwatch
 
 - name: librespot-drift-auto-recovery — render librespot driftwatch env
   ansible.builtin.template:
@@ -477,6 +487,7 @@
     group: root
     mode: "0640"
   when: librespot_enabled | default(true) | bool
+  notify: restart driftwatch
 
 # whatsapp-bridge-stability/01: paired-state ExecCondition= gate script for
 # radiobox-whatsapp.service. Reads the whatsmeow store via a transient

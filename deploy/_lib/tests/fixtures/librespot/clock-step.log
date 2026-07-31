@@ -1,0 +1,10 @@
+# PROVENANCE
+# SYNTHETIC. Both driftwatch clocks are CLOCK_REALTIME, and the unit does
+# not order after time-sync.target. A forward NTP step between a close and
+# the next tick presents as an implausibly old close; without an upper
+# bound on the age that fires signature C on a healthy receiver.
+1800200000.000000 [2027-01-17T15:33:20Z ERROR librespot_core::session] Connection to server closed.
+1800200030.000000 DRIFTWATCH_TICK
+# ---- NTP steps the clock forward by 6 hours here ----
+1800221600.000000 DRIFTWATCH_TICK
+1800221630.000000 DRIFTWATCH_TICK

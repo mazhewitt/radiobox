@@ -1,0 +1,40 @@
+# PROVENANCE
+# FULLY SYNTHETIC. Not a capture, and deliberately not built on any real
+# event's timestamp — an earlier revision of this fixture grafted a fake 42s
+# recovery onto a real close (2026-07-10T05:09:34Z) that production shows was
+# stranded 5.4 HOURS. That is the same fabrication this change set deletes
+# sparse-reconnects.log for, so it is called out here rather than repeated.
+#
+# No fast recovery exists to capture: across 2026-07-02..07-31 the shortest
+# gap between a close and the next re-auth was 190s, and 34/34 exceeded 120s.
+# This fixture therefore guards the NEAR side of the threshold by construction
+# rather than by observation: recovery at +290s, ten seconds inside the 300s
+# default. Lower DRIFTWATCH_STRANDED_SECS below 290 and this test fails, which
+# is the point — the pair with stranded-session.log brackets the boundary.
+1800000000.000000 [2027-01-15T08:00:00Z ERROR librespot_core::session] Connection to server closed.
+1800000030.000000 DRIFTWATCH_TICK
+1800000060.000000 DRIFTWATCH_TICK
+1800000090.000000 DRIFTWATCH_TICK
+1800000120.000000 DRIFTWATCH_TICK
+1800000150.000000 DRIFTWATCH_TICK
+1800000180.000000 DRIFTWATCH_TICK
+1800000210.000000 DRIFTWATCH_TICK
+1800000240.000000 DRIFTWATCH_TICK
+1800000270.000000 DRIFTWATCH_TICK
+1800000290.000000 [2027-01-15T08:04:50Z INFO  librespot_core::session] Connecting to AP "ap-gew4.spotify.com:4070"
+1800000290.300000 [2027-01-15T08:04:50Z INFO  librespot_core::session] Authenticated as '1x4hfm5knxrmd2mgd9u3ibtlk' !
+1800000300.000000 DRIFTWATCH_TICK
+1800000330.000000 DRIFTWATCH_TICK
+1800000360.000000 DRIFTWATCH_TICK
+1800000390.000000 DRIFTWATCH_TICK
+1800000420.000000 DRIFTWATCH_TICK
+1800000450.000000 DRIFTWATCH_TICK
+1800000480.000000 DRIFTWATCH_TICK
+1800000510.000000 DRIFTWATCH_TICK
+1800000540.000000 DRIFTWATCH_TICK
+1800000570.000000 DRIFTWATCH_TICK
+1800000600.000000 DRIFTWATCH_TICK
+1800000630.000000 DRIFTWATCH_TICK
+1800000660.000000 DRIFTWATCH_TICK
+1800000690.000000 DRIFTWATCH_TICK
+1800000720.000000 DRIFTWATCH_TICK

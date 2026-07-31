@@ -1,0 +1,22 @@
+# PROVENANCE
+# Journal lines: REAL, from Loki on aduki-nas (192.168.1.9:3100).
+#   query {unit="radiobox-librespot.service"}, range 2026-07-09T12:00Z..23:00Z
+#   The 15:57:10Z close is followed in production by NOTHING until 16:59:34Z
+#   (62 min later), when a poke to the dead socket forced a reconnect.
+# DRIFTWATCH_TICK lines: SYNTHESISED. The ticker did not exist on 2026-07-09;
+#   they stand in for the clock the watcher now injects, at the 30s production
+#   cadence, and stop at exactly +300s so the fixture pins the threshold.
+1783604050.000000 [2026-07-09T13:34:10Z INFO  librespot_core::session] Authenticated as '1x4hfm5knxrmd2mgd9u3ibtlk' !
+1783604050.400000 [2026-07-09T13:34:10Z INFO  librespot_core::session] Country: "CH"
+1783604050.800000 [2026-07-09T13:34:10Z INFO  librespot_connect::spirc] active device is <> with session <ae065e08507f95033f55933371981866>
+1783612630.000000 [2026-07-09T15:57:10Z ERROR librespot_core::session] Connection to server closed.
+1783612660.000000 DRIFTWATCH_TICK
+1783612690.000000 DRIFTWATCH_TICK
+1783612720.000000 DRIFTWATCH_TICK
+1783612750.000000 DRIFTWATCH_TICK
+1783612780.000000 DRIFTWATCH_TICK
+1783612810.000000 DRIFTWATCH_TICK
+1783612840.000000 DRIFTWATCH_TICK
+1783612870.000000 DRIFTWATCH_TICK
+1783612900.000000 DRIFTWATCH_TICK
+1783612930.000000 DRIFTWATCH_TICK

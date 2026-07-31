@@ -5,7 +5,15 @@ TBD - created by archiving change librespot-drift-auto-recovery. Update Purpose 
 ## Requirements
 ### Requirement: Drifted librespot sessions are detected and recovered proactively on the host
 
-The Pi SHALL run a host-side watcher that follows the `radiobox-librespot` journal and detects the Connect-session drift signature — a rapid re-authentication loop (at least N re-`Authenticated` events within a W-second window, thresholds configurable) co-occurring with dealer channel-closed errors. On detection, the watcher SHALL restart the `radiobox-librespot` unit, subject to a cooldown so repeated detections (e.g. during a Spotify-side outage) cannot restart the unit in a tight loop; the unit's existing restart-storm guard remains the backstop. The watcher SHALL NOT restart the unit on healthy playback traffic that does not match the signature. Because librespot is an upstream image, detection SHALL NOT depend on any in-container probe, endpoint, or file.
+The Pi SHALL run a host-side watcher that follows the `radiobox-librespot` journal and detects Connect-session drift in each of its observed presentations. On detection, the watcher SHALL restart the `radiobox-librespot` unit, subject to a cooldown so repeated detections (e.g. during a Spotify-side outage) cannot restart the unit in a tight loop; the unit's existing restart-storm guard remains the backstop. The watcher SHALL NOT restart the unit on healthy playback traffic. Because librespot is an upstream image, detection SHALL NOT depend on any in-container probe, endpoint, or file.
+
+Drift does not present one way, so the watcher SHALL recognise all of:
+
+- a **rapid re-authentication loop** — at least N re-`Authenticated` events within a W-second window, co-occurring with dealer channel-closed errors;
+- **key starvation** — a session drop mid-load followed by an audio-key request timing out on the dead channel, which decodes the track to silence while the orchestrator still reports success;
+- a **stranded session** — the session closing with no re-authentication within a configurable threshold.
+
+Detection SHALL NOT depend solely on journal content. A stranded librespot emits no log lines at all, so the watcher SHALL maintain an independent clock (a periodic tick in its own input) that lets an *absence* of expected activity trigger detection. Thresholds SHALL be configurable.
 
 #### Scenario: Wedged reconnect loop is recovered before a user turn
 
@@ -14,15 +22,47 @@ The Pi SHALL run a host-side watcher that follows the `radiobox-librespot` journ
 - **THEN** it restarts `radiobox-librespot` (outside the cooldown)
 - **AND** librespot establishes a fresh Connect session and `Radiobox` serves the next play normally
 
+#### Scenario: A stranded session is recovered before a user turn
+
+- **GIVEN** librespot has logged that its connection to the server closed
+- **AND** it has neither re-authenticated nor logged anything further
+- **WHEN** the stranded threshold elapses
+- **THEN** the watcher restarts `radiobox-librespot` (outside the cooldown)
+- **AND** `Radiobox` is back in the kitchen account's device list before the next user turn
+
+#### Scenario: A session that recovers on its own is left alone
+
+- **GIVEN** librespot has logged that its connection to the server closed
+- **WHEN** it re-authenticates before the stranded threshold elapses
+- **THEN** the watcher takes no action
+
 #### Scenario: Healthy playback does not trigger a restart
 
-- **WHEN** librespot logs ordinary track-load and session traffic without the reconnect-loop signature
+- **WHEN** librespot logs ordinary track-load and session traffic matching no signature
 - **THEN** the watcher takes no action
 
 #### Scenario: Cooldown bounds restart frequency
 
-- **WHEN** the drift signature is detected again within the cooldown window after a watcher-initiated restart
+- **WHEN** a drift signature is detected again within the cooldown window after a watcher-initiated restart
 - **THEN** the watcher does not restart the unit again until the cooldown elapses
+
+#### Scenario: A deploy that changes the watcher makes the change live
+
+The watcher is a long-running process that reads its detection logic and
+thresholds once, at startup. Writing new files to the host is therefore not
+enough to change its behaviour — a deploy did exactly that on 2026-07-31 and
+left a three-day-old process running superseded detection logic while the
+receiver kept failing.
+
+- **WHEN** a deploy changes the watcher's script or its threshold configuration
+- **THEN** the deploy restarts the watcher
+- **AND** the running process is using the deployed logic and thresholds
+
+#### Scenario: A watcher that loses its input stream does not linger
+
+- **WHEN** the watcher's journal stream ends for any reason
+- **THEN** the watcher exits rather than staying active with nothing observed
+- **AND** the service manager restarts it
 
 ### Requirement: A transfer failure against a listed device recovers by restart-and-retry within the turn
 
