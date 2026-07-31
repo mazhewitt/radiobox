@@ -1,12 +1,16 @@
 ---
-# Load handlers chain to both "restart <service>" and "prune <service> tarballs".
-# Notify order matches handler-file declaration order: prune fires first, then
-# restart. This bounds /var/cache/radiobox/images/ before the new container picks
-# up the image, which is the order subsequent roles (service_lifecycle) assume.
+# Load handlers chain to "prune <service> tarballs", "restart <service>" and
+# "prune podman images". Notify order does NOT decide firing order — handler-file
+# declaration order does — so the sequence is: tarball prune, restart, image
+# prune. The tarball prune bounds /var/cache/radiobox/images/ before the new
+# container picks up the image, which is the order subsequent roles
+# (service_lifecycle) assume. The image prune runs last, after the restarts, so
+# every freshly-loaded image is already claimed by a running container and
+# cannot be reaped by its own deploy.
 #
 # A load that errors out (cmd non-zero) raises and notifies nothing, so prune
 # is skipped and the prior tarballs remain — that is the "never leave zero
-# usable images" invariant from the pi-image-cache-retention spec.
+# usable images" invariant from the pi-deployment spec.
 
 - name: load chromium image
   ansible.builtin.command:
@@ -16,6 +20,7 @@
   notify:
     - "prune chromium tarballs"
     - "restart chromium"
+    - "prune podman images"
 
 - name: load resolver image
   ansible.builtin.command:
@@ -25,6 +30,7 @@
   notify:
     - "prune resolver tarballs"
     - "restart resolver"
+    - "prune podman images"
 
 - name: load orchestrator image
   ansible.builtin.command:
@@ -34,6 +40,7 @@
   notify:
     - "prune orchestrator tarballs"
     - "restart orchestrator"
+    - "prune podman images"
 
 - name: load piper image
   ansible.builtin.command:
@@ -43,6 +50,7 @@
   notify:
     - "prune piper tarballs"
     - "restart piper"
+    - "prune podman images"
 
 - name: load wakeword image
   ansible.builtin.command:
@@ -52,6 +60,7 @@
   notify:
     - "prune wakeword tarballs"
     - "restart wakeword"
+    - "prune podman images"
 
 - name: load whatsapp image
   ansible.builtin.command:
@@ -61,6 +70,7 @@
   notify:
     - "prune whatsapp tarballs"
     - "restart whatsapp"
+    - "prune podman images"
 
 - name: load pipewire image
   ansible.builtin.command:
@@ -70,6 +80,7 @@
   notify:
     - "prune pipewire tarballs"
     - "restart pipewire"
+    - "prune podman images"
 
 - name: load airplay image
   ansible.builtin.command:
@@ -79,6 +90,7 @@
   notify:
     - "prune airplay tarballs"
     - "restart airplay"
+    - "prune podman images"
 
 # --- Prune handlers ---
 #
@@ -356,3 +368,34 @@
   ansible.builtin.systemd_service:
     name: radiobox-airplay
     state: restarted
+
+# --- Loaded-image prune ---
+#
+# Declared last => fires last. The tarball handlers above bound
+# /var/cache/radiobox/images/; nothing bounded the podman image store those
+# tarballs are loaded into, so every deploy added ~1.9GB to
+# /var/lib/containers/storage permanently. Found on the Pi 2026-07-31 at 332
+# images / 34.8GB with the root filesystem 94% full, which had also made
+# journald vacuum every archived journal (SystemKeepFree outranks
+# MaxRetentionSec) and cut on-box log retention from a month to hours.
+#
+# Keeps `radiobox_image_cache_keep` builds per radiobox repository, matching
+# the tarball retention. `podman rmi` refuses in-use images, so a running
+# service's image is safe regardless of age.
+
+- name: podman images — prune superseded radiobox builds
+  ansible.builtin.command:
+    cmd: /usr/local/bin/radiobox-prune-images.sh
+  environment:
+    RADIOBOX_IMAGE_KEEP: "{{ radiobox_image_cache_keep | int }}"
+  register: _image_prune
+  changed_when: "'removed 0 superseded' not in _image_prune.stdout"
+  # The script exits 0 even when individual `podman rmi` calls are refused
+  # (that refusal is the in-use protection). It reports refusals separately so
+  # "nothing to do" and "everything I tried failed" are not the same line.
+  listen: "prune podman images"
+
+- name: podman images — log prune result
+  ansible.builtin.debug:
+    msg: "{{ _image_prune.stdout_lines | default([]) }}"
+  listen: "prune podman images"

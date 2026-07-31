@@ -505,6 +505,20 @@
 # wrote the new one, which implies it was also built/exported locally
 # (the build/save `creates:` guard keys on the same filename).
 
+# Installed as a task, NOT a handler: a handler here would only run on a
+# deploy where some image actually loaded, so a deploy that changed only this
+# script would leave the old copy on the target. That is precisely the
+# staleness class this change set exists to fix (the driftwatch script sat
+# three days out of date on the Pi for exactly that reason), so the pruner
+# must not repeat it.
+- name: Install the loaded-image pruner
+  ansible.builtin.copy:
+    src: radiobox-prune-images.sh
+    dest: /usr/local/bin/radiobox-prune-images.sh
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Image delivery summary
   ansible.builtin.debug:
     msg: |-

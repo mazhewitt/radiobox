@@ -277,6 +277,40 @@ The image-tag scheme (`<git-short-sha>` for clean trees, `<git-short-sha>-dirty-
 - **THEN** `/var/cache/radiobox/images/` on the UTM is bounded to the same number of tarballs per service as on the Pi
 - **AND** the role contains no `when: inventory_hostname == 'radiobox-pi'` style branching for the retention step
 
+### Requirement: The loaded image store on the target is bounded after every successful deploy
+
+Bounding the tarball cache is not sufficient. The images those tarballs are *loaded into* accumulate in the container runtime's storage and are never reclaimed by tarball retention, so every deploy adds its images permanently. The system SHALL additionally bound the loaded image store to at most `radiobox_image_cache_keep` images per Radiobox image repository, matching the tarball policy.
+
+Pruning SHALL occur only after the services have restarted onto their new images, so an image delivered by the same deploy is never a removal candidate. An image backing a running container SHALL NOT be removed. Third-party images the deploy does not build (the VPN, Connect-receiver and log-shipper images) SHALL NOT be removed, since reclaiming them forces a re-pull on a target that may be offline.
+
+Left unbounded this is not only a disk-space concern: journald enforces its free-space floor ahead of its configured retention, so a target full enough silently discards its archived journals. That destroys the on-box diagnostic history the rest of this spec assumes is present — observed on the Pi at 94% full, where a configured one-month retention was delivering a few hours.
+
+#### Scenario: Superseded builds are reclaimed
+
+- **GIVEN** the target carries more than `radiobox_image_cache_keep` images for a Radiobox repository
+- **WHEN** a deploy completes successfully and the services restart onto their new images
+- **THEN** at most `radiobox_image_cache_keep` images remain for that repository
+- **AND** the deploy log reports how many images were removed
+
+#### Scenario: A running service's image is never reclaimed
+
+- **WHEN** the prune runs
+- **THEN** no image backing a running container is removed, whatever its age
+- **AND** no third-party image is removed
+
+#### Scenario: A multi-tagged image counts once against the retention budget
+
+- **GIVEN** one image carries several tags, so the container runtime lists it once per tag
+- **WHEN** the prune decides what to keep
+- **THEN** that image consumes a single retention slot
+- **AND** genuinely distinct older builds are still reclaimed rather than displaced by the repeated entries
+
+#### Scenario: The pruner itself is refreshed by a deploy that changes it
+
+- **WHEN** a deploy changes the pruning script but delivers no new image
+- **THEN** the updated script is installed on the target
+- **AND** the next prune runs the updated logic
+
 ### Requirement: Image tags are per-service and content-stable
 
 The system SHALL compute a separate revision identifier per service image, derived from the git history of that service's build inputs. A deploy whose source change touches only one service SHALL rebuild and re-transfer only that service's image; the other services' tarballs SHALL remain valid and SHALL be skipped at both the control-machine `creates:` guard and the target-side `copy:` checksum.
