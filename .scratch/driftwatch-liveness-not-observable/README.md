@@ -2,14 +2,19 @@
 
 Status: ready-for-human
 Reported: 2026-08-01
+Resolved: 2026-08-01 (shipped to prod; one soak observation outstanding)
 Reporter: mazda (promoted out of [[librespot-connect-session-drift]] deferred residuals)
 Epic: [[self-healing-unattended-operation]]
 
-> **Implemented 2026-08-01, not yet on the Pi.** Both halves plus the
-> `StartLimit*` residual have landed, verified against real systemd (257 +
-> mawk) on the Fusion VM running the real script under the real unit.
-> `ready-for-human` only because the remaining step is a prod deploy and a
-> look at the Pi — see [What landed](#what-landed) at the bottom.
+> **Implemented and deployed to the Pi 2026-08-01.** Both halves plus the
+> `StartLimit*` residual have landed. Verified on the Fusion VM (systemd 257 +
+> mawk) *and* on prod: the Pi's watcher now pings its watchdog on an exact 30s
+> cadence with `NRestarts=0`, and `verify-pi` is green including both new
+> checks. See [What landed](#what-landed) at the bottom.
+>
+> Left `ready-for-human` for one reason only: nobody has watched it for a full
+> day yet, which is the evidence that `WatchdogSec=120s` is not too tight for a
+> busy Pi. Archive once that soak is clean.
 
 ## Problem
 
@@ -175,12 +180,31 @@ Ran the real script under the real unit template, then:
 | Script rewritten without a restart (#1) | verify check 2 reports "started 100s BEFORE its script was written" |
 | Both verify-pi checks against a healthy unit | pass |
 
+### Verified on the Pi (prod, 2026-08-01)
+
+Deployed with `make update-pi` from a clean jj workspace off `main`
+(`ok=196 changed=40 failed=0`), then `make verify-pi` (`ok=51 failed=0`).
+
+- Unit came up `Type=notify` / `NotifyAccess=all` / `WatchdogUSec=2min`, and
+  `WatchdogTimestamp` was populated **in the same second** it started — so
+  `READY=1` arrived immediately on the Pi's real mawk. `Starting` → `Started`
+  with no delay, i.e. `Type=notify` costs the deploy nothing.
+- The ping then advanced on an exact 30s cadence — 13:39:27, 13:39:57,
+  13:40:27, 13:40:57 — with `NRestarts=0` and `Result=success`.
+  **This is the evidence that was missing.** A ping can only be produced by the
+  awk program executing a tick line, so a moving `WatchdogTimestamp` on the Pi
+  is direct proof the matcher is running — the precise thing that was silently
+  false from 07-28 to 08-01 while the unit read `active` throughout.
+- Both new `verify-pi` checks passed against prod (watchdog freshness, and
+  `ActiveEnterTimestamp` vs script/env mtimes).
+
 ### Still open
 
-- **Deploy to the Pi and look at it.** Nothing here has run on prod hardware.
-  Worth watching `journalctl -u radiobox-librespot-driftwatch` over a day for
-  any watchdog restart, which would mean `WatchdogSec=120s` is too tight for a
-  busy Pi rather than that the matcher is broken.
+- **Soak.** Only a few minutes of prod observation so far. Watch
+  `journalctl -u radiobox-librespot-driftwatch` over a day: any `Watchdog
+  timeout` entry while librespot is healthy would mean `WatchdogSec=120s` is
+  too tight for a busy Pi, not that the matcher is broken. Raise it (or the
+  tick headroom multiple) if so. This is the only thing keeping the issue open.
 - The heartbeat proves the matcher runs; it does not prove the matcher is
   *correct*. A signature that never matches anything still beats happily. That
   gap belongs to corpus-replay gating, not here.
