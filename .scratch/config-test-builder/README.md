@@ -1,0 +1,58 @@
+# Orchestrator tests hand-write every `Config` field — 4 duplicate literals and counting
+
+Status: needs-triage
+Reported: 2026-08-02
+Reporter: critic (surfaced reviewing the `.scratch/voice-help/05` TTS taxonomy split)
+
+## What
+
+`crates/radiobox-orchestrator::Config` has no `Default` impl and the crate has
+no shared test-config builder, so every test module that needs one writes out
+the full struct literal — currently ~50 lines enumerating every field. There
+are now four near-identical copies:
+
+- `crates/radiobox-orchestrator/src/confirmation.rs:216` (`cfg_with_satellite`)
+- `crates/radiobox-orchestrator/src/conversation.rs:746` (`test_config`)
+- `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:334` (`test_config`)
+- `crates/radiobox-orchestrator/src/tts.rs` (`cfg_for`, added 2026-08-02)
+
+Plus a longer tail of integration tests that build one inline (grep
+`tts_timeout_secs:` — it appears in ~20 files under `tests/` and `src/`).
+
+## Why it matters
+
+Every new `Config` field breaks all of them at once, and each break is a
+mechanical multi-file edit with no behavioural content. That is exactly the
+shape the scratch-loop wants to route to the free local implementer, except
+the files involved are large enough to be off-limits (see
+`.scratch/oversized-source-files-qwen-eligibility/`). It also makes each test
+module's *actual* config intent invisible — the one or two fields that matter
+are buried in 50 lines of noise.
+
+## Possible directions (not decided)
+
+- `impl Default for Config` + `..Default::default()` at every call site. Cheapest,
+  but a `Default` on a production config type invites accidental use in
+  non-test code (silent wrong URLs/paths rather than a compile error).
+- A `Config::test_default()` behind `#[cfg(test)]` or a `test-support` feature,
+  mirroring how `radiobox-common` already gates its test helpers
+  (`radiobox-common = { path = "...", features = ["test-support"] }` in
+  `[dev-dependencies]`). Keeps it out of production reach.
+- A small builder (`TestConfig::new().tts_url(x).build()`) — most readable at
+  call sites, most code to maintain.
+
+The `test-support` route looks like the best fit because the precedent already
+exists in this workspace, but it needs a decision before dispatch.
+
+## Note
+
+Not a defect — nothing is broken today. This is a maintainability papercut that
+crossed the "four copies" threshold. Deferring is a perfectly reasonable triage
+outcome; it is filed so the count doesn't keep climbing unnoticed.
+
+## Related
+
+- `.scratch/voice-help/05-tts-timeout-and-error-taxonomy.md` — where it was
+  raised, and where the decision to follow existing precedent is recorded
+- `.scratch/oversized-source-files-qwen-eligibility/` — the same files are the
+  ones too large for the free implementer to edit

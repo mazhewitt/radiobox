@@ -31,6 +31,9 @@ pub enum TtsError {
     #[error("TTS service unreachable at {base_url}")]
     Unreachable { base_url: String },
 
+    #[error("TTS request to {base_url} timed out after {timeout_secs}s")]
+    Timeout { base_url: String, timeout_secs: u64 },
+
     #[error("TTS service returned validation error: {message}")]
     Validation { message: String },
 
@@ -134,6 +137,7 @@ impl TtsError {
     pub fn kind(&self) -> &'static str {
         match self {
             TtsError::Unreachable { .. } => "tts_unreachable",
+            TtsError::Timeout { .. } => "tts_timeout",
             TtsError::Validation { .. } => "validation",
             TtsError::ModelUnavailable { .. } => "model_unavailable",
             TtsError::SynthesisFailed { .. } => "synthesis_failed",
@@ -186,6 +190,18 @@ impl TtsClient {
         self.timeout
     }
 
+    /// reqwest applies the client-level timeout "from when the request starts
+    /// connecting until the response body has finished", so BOTH `.send()` and
+    /// the subsequent `.json()` body read can fail with `is_timeout()`. Return
+    /// the distinct `Timeout` variant for those; every other transport failure
+    /// keeps whatever mapping its call site already had.
+    fn timeout_if(&self, err: &reqwest::Error) -> Option<TtsError> {
+        err.is_timeout().then(|| TtsError::Timeout {
+            base_url: self.base_url.clone(),
+            timeout_secs: self.timeout.as_secs(),
+        })
+    }
+
     /// Check health of the TTS service
     pub async fn health(&self) -> Result<HealthResponse, TtsError> {
         if !self.enabled {
@@ -195,14 +211,12 @@ impl TtsClient {
         }
 
         let url = format!("{}/health", self.base_url.trim_end_matches('/'));
-        let response =
-            self.client
-                .get(&url)
-                .send()
-                .await
-                .map_err(|_err| TtsError::Unreachable {
+        let response = self.client.get(&url).send().await.map_err(|err| {
+            self.timeout_if(&err)
+                .unwrap_or_else(|| TtsError::Unreachable {
                     base_url: self.base_url.clone(),
-                })?;
+                })
+        })?;
 
         if !response.status().is_success() {
             return Err(TtsError::Unreachable {
@@ -210,12 +224,11 @@ impl TtsClient {
             });
         }
 
-        let health = response
-            .json::<HealthResponse>()
-            .await
-            .map_err(|err| TtsError::Internal {
+        let health = response.json::<HealthResponse>().await.map_err(|err| {
+            self.timeout_if(&err).unwrap_or_else(|| TtsError::Internal {
                 message: format!("Failed to parse health response: {}", err),
-            })?;
+            })
+        })?;
 
         Ok(health)
     }
@@ -260,8 +273,11 @@ impl TtsClient {
         if epoch > 0 {
             req = req.header("X-Radiobox-Epoch", epoch.to_string());
         }
-        let response = req.send().await.map_err(|_err| TtsError::Unreachable {
-            base_url: self.base_url.clone(),
+        let response = req.send().await.map_err(|err| {
+            self.timeout_if(&err)
+                .unwrap_or_else(|| TtsError::Unreachable {
+                    base_url: self.base_url.clone(),
+                })
         })?;
 
         let status = response.status();
@@ -269,21 +285,19 @@ impl TtsClient {
             // Try to parse error response
             match response.json::<ErrorResponse>().await {
                 Ok(error) => return Err(map_error(&error)),
-                Err(_) => {
-                    return Err(TtsError::Internal {
+                Err(err) => {
+                    return Err(self.timeout_if(&err).unwrap_or_else(|| TtsError::Internal {
                         message: format!("HTTP {}", status),
-                    })
+                    }))
                 }
             }
         }
 
-        let speak_response =
-            response
-                .json::<SpeakResponse>()
-                .await
-                .map_err(|err| TtsError::Internal {
-                    message: format!("Failed to parse speak response: {}", err),
-                })?;
+        let speak_response = response.json::<SpeakResponse>().await.map_err(|err| {
+            self.timeout_if(&err).unwrap_or_else(|| TtsError::Internal {
+                message: format!("Failed to parse speak response: {}", err),
+            })
+        })?;
 
         Ok(speak_response)
     }
@@ -322,11 +336,179 @@ fn map_error(error: &ErrorResponse) -> TtsError {
 mod tests {
     use super::*;
 
+    use crate::config::Config;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn cfg_for(tts_url: String, tts_timeout_secs: u64) -> Config {
+        Config {
+            http_listen: "127.0.0.1:0".to_string(),
+            resolver_url: "http://127.0.0.1:9".to_string(),
+            socks_proxy: None,
+            vm_ssh: None,
+            dry_run: false,
+            tts_url,
+            tts_enabled: true,
+            tts_timeout_secs,
+            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
+            shopping_list_group_jid: String::new(),
+            control_group_jid: String::new(),
+            whatsapp_inbound_lru_size: 256,
+            timer_state_path: std::env::temp_dir()
+                .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
+            satellite_url: "http://127.0.0.1:8081".to_string(),
+            chime_file: "timer-fire.wav".to_string(),
+            timers_enabled: true,
+            asr_url: "http://127.0.0.1:8645".to_string(),
+            asr_timeout_ms: 500,
+            asr_fallback: crate::config::AsrFallback::GemmaText,
+            activations_enabled: false,
+            activations_dir: std::env::temp_dir().join(format!(
+                "radiobox-test-activations-{}",
+                uuid::Uuid::new_v4()
+            )),
+            activations_cap: 100,
+            activations_max_wav_bytes: 400_000,
+            wake_phrase_strip_regex: String::new(),
+            preferences_path: std::env::temp_dir().join(format!(
+                "radiobox-test-preferences-{}.json",
+                uuid::Uuid::new_v4()
+            )),
+            skill_picker_enabled: false,
+            skill_picker_kind: crate::skills::PickerKind::Llm,
+            skill_picker_weights_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-picker-weights.json",
+            ),
+            skill_picker_confidence_threshold: 0.7,
+            no_route_wake_confidence: 0.80,
+            spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
+            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
+            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
+            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            listen_watchdog_ms: 20_000,
+            reclaim_enabled: false,
+            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
+            reclaim_timeout_ms: 12_000,
+            reclaim_poll_interval_ms: 750,
+            reclaim_cooldown_ms: 30_000,
+            forcestop_enabled: false,
+            forcestop_sentinel_path: std::path::PathBuf::from(
+                "/tmp/radiobox-test-forcestop.request",
+            ),
+            forcestop_cooldown_ms: 30_000,
+        }
+    }
+
     #[test]
     fn test_tts_error_display() {
         let err = TtsError::Unreachable {
             base_url: "http://localhost:8091".to_string(),
         };
         assert!(err.to_string().contains("unreachable"));
+    }
+
+    #[tokio::test]
+    async fn speak_timeout_maps_to_tts_timeout_kind() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/speak"))
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)))
+            .mount(&server)
+            .await;
+
+        let cfg = cfg_for(server.uri(), 1);
+        let client = TtsClient::new(&cfg);
+
+        let result = client.speak("hello").await;
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), "tts_timeout");
+        assert!(!err.to_string().contains("unreachable"));
+    }
+
+    #[tokio::test]
+    async fn speak_connect_failure_maps_to_tts_unreachable_kind() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+
+        let cfg = cfg_for(format!("http://{}", addr), 5);
+        let client = TtsClient::new(&cfg);
+
+        let result = client.speak("hello").await;
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), "tts_unreachable");
+    }
+
+    /// Serve one request: flush a complete set of response headers promising a
+    /// body, then stall forever without writing it. reqwest applies its
+    /// client-level timeout from connect through *body read*, so this drives
+    /// the timeout into `.json()` rather than `.send()` — the shape wiremock's
+    /// `set_delay` cannot produce, because it delays headers and body together.
+    async fn spawn_body_stalling_server() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                use tokio::io::AsyncWriteExt;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n",
+                    )
+                    .await;
+                let _ = socket.flush().await;
+                // Never write the body; hold the socket open so the client
+                // times out mid-read rather than seeing a clean EOF.
+                std::future::pending::<()>().await;
+            }
+        });
+        format!("http://{}", addr)
+    }
+
+    #[tokio::test]
+    async fn speak_body_stall_maps_to_tts_timeout_kind() {
+        let uri = spawn_body_stalling_server().await;
+        let cfg = cfg_for(uri, 1);
+        let client = TtsClient::new(&cfg);
+
+        let result = client.speak("hello").await;
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(
+            err.kind(),
+            "tts_timeout",
+            "a stall after response headers must still read as a timeout, not `internal`"
+        );
+    }
+
+    #[tokio::test]
+    async fn health_body_stall_maps_to_tts_timeout_kind() {
+        let uri = spawn_body_stalling_server().await;
+        let cfg = cfg_for(uri, 1);
+        let client = TtsClient::new(&cfg);
+
+        let result = client.health().await;
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err().kind(), "tts_timeout");
+    }
+
+    #[tokio::test]
+    async fn health_timeout_maps_to_tts_timeout_kind() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/health"))
+            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)))
+            .mount(&server)
+            .await;
+
+        let cfg = cfg_for(server.uri(), 1);
+        let client = TtsClient::new(&cfg);
+
+        let result = client.health().await;
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), "tts_timeout");
+        assert!(!err.to_string().contains("unreachable"));
     }
 }
