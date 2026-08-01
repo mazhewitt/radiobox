@@ -188,10 +188,15 @@ Specs amended: `wake-word-loop` (the pinned trade-off scenario at ~257, the
 late-boop requirement, and the no-wake window requirement) and
 `speech-understanding` (the empty-post-strip requirement + scenario).
 
-**Deploy note:** the orchestrator and the satellite deploy to different hosts.
-An orchestrator that re-prompts against a Pi that doesn't understand the flag
-holds the duck until the 20 s listen watchdog — so ship the Pi with (or
-before) the Mac Studio, don't deploy them apart.
+**Deploy note (corrected 2026-07-31):** an orchestrator that re-prompts at a
+satellite too old to understand `expecting_reprompt` holds the duck until the
+20 s listen watchdog. In PROD this cannot happen — `radiobox-pi` runs both
+`radiobox-orchestrator` and `radiobox-wakeword`, so `make update-pi` ships
+them together and the Mac Studio hosts only ASR + Ollama. The skew is
+reachable only on the DEV split (orchestrator on the Fusion VM, satellite on
+the Pi), where the two are deployed by different targets. An earlier version
+of this note generalised the dev topology to prod and was wrong; the same
+error is in the commit message of `7d9f5cad`, which is not being rewritten.
 
 **Not addressed here:** how patient that window is. Sibling
 [02](02-after-boop-window-too-short.md) — 20 of 46 second windows time out at
