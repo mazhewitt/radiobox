@@ -331,3 +331,40 @@ investigation task off the front.
     `StartLimitBurst` on the driftwatch unit.
   - *Spec edited in place* rather than through an `openspec/changes/` proposal,
     contrary to `docs/agents/issue-tracker.md`. Process, not correctness.
+
+- 2026-08-01: **Signature C is deployed to prod, and the stale-watcher gap that
+  made the previous fixes moot is closed.** `make update-pi` (`ok=203 changed=36
+  failed=0`) shipped it; the unit came up at 00:23:42 logging `threshold=3
+  window=90s stranded=300s tick=30s cooldown=600s`, so the new thresholds are
+  live and the matcher has its clock.
+
+  The important half is the restart handler. The 2026-07-31 entry recorded that
+  *no previous fix had ever actually been running in prod* — the script is
+  long-running, so editing it changed the file on disk while the host kept
+  executing the old matcher until the next reboot. The handler now notifies a
+  restart on script change, and this deploy is the first observation of it
+  firing (`Stopped` → `Started` in the same second as the file change). That is
+  the mechanism which silently invalidated the earlier signatures; it should not
+  recur.
+
+  `librespot` sat at `NRestarts=0` afterwards, so signature C is not
+  false-firing on a healthy idle session — the shape the tick stream most
+  plausibly breaks.
+
+  **Still open, and still the reason this issue stays `ready-for-human`:** the
+  natural-drift observation. Everything so far is synthetic or reactive; nobody
+  has yet seen signature C fire on a real stranding and save a user turn.
+
+  Cross-reference for the *Restart-loop risk* residual above: the identical
+  class of bug was just found and fixed on `radiobox-gluetun` (86484c55) — a
+  `StartLimit*` guard that could never fire because the restart cadence was far
+  slower than its window, so a permanent failure retried forever while systemd
+  reported `active (running)`. Checked on the Pi, the driftwatch unit is exposed
+  the same way, and slightly worse than the residual above assumed: it sets no
+  explicit `StartLimit*`, so it inherits systemd's defaults — measured live as
+  `StartLimitIntervalUSec=10s`, `StartLimitBurst=5`. With `RestartSec=10s` the
+  restarts are at least 10s apart, so five of them can never land inside a 10s
+  window and the inherited guard can never trip either. The exposure is not a
+  missing guard but an inherited one that cannot fire, which is harder to spot.
+  `deploy/_lib/tests/test_gluetun_restart_backoff.py` is a ready-made pattern for
+  pinning a fix.
