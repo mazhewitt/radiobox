@@ -3,7 +3,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::OnceCell;
 use tonic::transport::{Channel, Endpoint};
-use tonic::{Code, Request};
+use tonic::Request;
 use tracing::debug;
 
 pub mod proto {
@@ -12,6 +12,10 @@ pub mod proto {
 
 pub use proto::TranscribeResponse;
 use proto::{asr_client::AsrClient as GrpcAsr, TranscribeRequest};
+/// Re-exported because it appears in [`AsrClientError::ServerError`]'s public
+/// signature — without it a consumer cannot match on `code` without taking its
+/// own direct dependency on `tonic`.
+pub use tonic::Code;
 
 const X_RADIOBOX_TURN: &str = "x-radiobox-turn";
 
@@ -274,10 +278,7 @@ mod tests {
         // Background warmers must get a recoverable error, never a panic,
         // when the ASR server is unreachable.
         let client = AsrClient::new("http://127.0.0.1:1").expect("URL parses");
-        let err = client
-            .warmup(250)
-            .await
-            .expect_err("no server should fail");
+        let err = client.warmup(250).await.expect_err("no server should fail");
         match err {
             AsrClientError::Unavailable { .. } | AsrClientError::Timeout { .. } => {}
             other => panic!("expected Unavailable/Timeout, got {other:?}"),
@@ -297,6 +298,9 @@ mod tests {
         };
         let client = AsrClient::new(url).expect("URL parses");
         // Generous timeout — the first call pays cold-start cost.
-        client.warmup(30_000).await.expect("warmup against live server");
+        client
+            .warmup(30_000)
+            .await
+            .expect("warmup against live server");
     }
 }

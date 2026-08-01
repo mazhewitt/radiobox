@@ -3,9 +3,10 @@
 //! `try_dispatch`. ASR's job here is just to get a transcript (or decide
 //! the fallback shape when transcription fails).
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::response::{IntoResponse, Response};
-use radiobox_asr_client::AsrClientError;
+use radiobox_asr_client::{AsrClient, AsrClientError, TranscribeResponse};
 use radiobox_common::span::SpanGuard;
 use uuid::Uuid;
 
@@ -13,6 +14,111 @@ use crate::config::AsrFallback;
 use crate::server::ServerState;
 
 use super::super::errors::AppError;
+
+/// Outcome of [`transcribe_with_retry`]: the final RPC result, plus (when a
+/// retry fired) the wall-clock duration of the failed first attempt.
+struct RetryOutcome {
+    result: Result<TranscribeResponse, AsrClientError>,
+    /// `Some(first_attempt_ms)` when a retry was issued, `None` when the
+    /// first attempt was the only attempt.
+    retried_after_ms: Option<u64>,
+}
+
+/// Did this error mean "the fast-path deadline expired", regardless of which
+/// side of the RPC noticed first?
+///
+/// One physical deadline miss can wear either of two faces.
+/// `AsrClient::transcribe` bounds the call with a local
+/// `tokio::time::timeout` AND sends a `grpc-timeout` header carrying the
+/// SAME duration, so the client's timer and the server's own enforcement
+/// race:
+///
+/// - client wins → `Timeout`, produced by `transcribe`'s own
+///   `tokio::time::timeout` arm. Note this path never receives a status at
+///   all, so it does NOT go through `map_status`.
+/// - server wins → `ServerError { code: Cancelled, message: "Timeout expired" }`.
+///   That is tonic's server-side `grpc-timeout` enforcement, which always
+///   answers `Status::cancelled("Timeout expired")` — never
+///   `DeadlineExceeded`.
+///
+/// The real 2026-07-21 incident wore the SECOND face — its recorded error was
+/// "ASR server returned Cancelled: Timeout expired". Treating only `Timeout`
+/// as a deadline miss would therefore fail to retry the exact turns this
+/// change exists to rescue.
+///
+/// Test-coverage caveat: the stub in this module's tests provokes the
+/// `Timeout` half by returning an explicit `DeadlineExceeded` status
+/// (`map_status` maps that to `Timeout`), which is a real code path but NOT
+/// the one prod takes — `radiobox-asr-server` sets no `Server::builder()
+/// .timeout(..)` and never returns that code, so in prod `Timeout` arises
+/// only from the client-local timer. Simulating that faithfully means
+/// sleeping past the deadline, which makes the client/server race genuinely
+/// non-deterministic under test load. The `Cancelled` half is exercised
+/// exactly as prod produces it.
+///
+/// `Cancelled` is safe to read as a deadline TODAY because the only
+/// cancellation source on this path is that header — verified: the ASR
+/// server sets no server-side timeout and returns no explicit `Cancelled`.
+/// That is an invariant about a different crate and nothing pins it down: if
+/// `radiobox-asr-server` ever adds `Server::builder().timeout(..)`, requests
+/// blowing THAT budget would also arrive here as `Cancelled` and be retried.
+fn is_deadline_miss(err: &AsrClientError) -> bool {
+    matches!(
+        err,
+        AsrClientError::Timeout { .. }
+            | AsrClientError::ServerError {
+                code: radiobox_asr_client::Code::Cancelled,
+                ..
+            }
+    )
+}
+
+/// Issue one `transcribe` RPC; on a deadline miss — and only on that, per
+/// [`is_deadline_miss`] — issue exactly one more RPC with the same
+/// `timeout_ms` budget. Any other error, or a success, returns immediately
+/// unretried. Never more than two attempts.
+///
+/// Rescues the shared-host GPU contention case (Mac Studio re-warming
+/// gemma stalls whisper pre-compute long enough to blow the fast-path
+/// deadline, but the transcript is ready fractionally later — see
+/// .scratch/asr-deadline-miss-during-ollama-rewarm/README.md).
+///
+/// Deliberately does NOT retry `Unavailable`, a non-`Cancelled` `ServerError`,
+/// or `InvalidResponse`. Retrying `Unavailable` is a real and adjacent
+/// question — the doc comment on `AsrClient` in radiobox-asr-client/src/lib.rs
+/// notes a post-bounce reconnect surfaces that way on one turn and succeeds on
+/// the next — but it is a separate policy decision that has not been taken.
+async fn transcribe_with_retry(
+    asr: &AsrClient,
+    wav: &[u8],
+    turn_id: &str,
+    timeout_ms: u64,
+) -> RetryOutcome {
+    let first_start = Instant::now();
+    let first = asr.transcribe(wav, turn_id, timeout_ms).await;
+
+    match first {
+        Err(ref err) if is_deadline_miss(err) => {
+            let first_attempt_ms = first_start.elapsed().as_millis() as u64;
+            tracing::warn!(
+                event = "asr.fast_path_retry",
+                turn_id,
+                first_attempt_ms,
+                timeout_ms,
+                "[listen] ASR fast-path deadline miss; retrying once"
+            );
+            let second = asr.transcribe(wav, turn_id, timeout_ms).await;
+            RetryOutcome {
+                result: second,
+                retried_after_ms: Some(first_attempt_ms),
+            }
+        }
+        other => RetryOutcome {
+            result: other,
+            retried_after_ms: None,
+        },
+    }
+}
 
 /// Outcome of the ASR step.
 pub(super) enum AsrOutcome {
@@ -37,10 +143,13 @@ pub(super) async fn try_asr_fast_path(
     asr_span.set_attr("url", cfg.asr_url.clone());
     asr_span.set_attr("timeout_ms", cfg.asr_timeout_ms as i64);
 
-    let resp = state
-        .asr
-        .transcribe(wav, &turn_id.to_string(), cfg.asr_timeout_ms)
-        .await;
+    let outcome =
+        transcribe_with_retry(&state.asr, wav, &turn_id.to_string(), cfg.asr_timeout_ms).await;
+    if let Some(first_attempt_ms) = outcome.retried_after_ms {
+        asr_span.set_attr("retried", true);
+        asr_span.set_attr("retry_first_attempt_ms", first_attempt_ms as i64);
+    }
+    let resp = outcome.result;
 
     let asr_info = match resp {
         Ok(r) => {
@@ -116,6 +225,284 @@ mod asr_fast_path_tests {
             }
             other => panic!("expected ServeError, got: {}", outcome_kind(&other)),
         }
+    }
+
+    fn outcome_kind(o: &AsrOutcome) -> &'static str {
+        match o {
+            AsrOutcome::Transcribed(_) => "Transcribed",
+            AsrOutcome::FallThroughText(_) => "FallThroughText",
+            AsrOutcome::ServeError(_) => "ServeError",
+        }
+    }
+}
+
+#[cfg(test)]
+mod transcribe_with_retry_tests {
+    //! Drives a REAL `AsrClient` against a REAL in-process gRPC stub — the
+    //! point of the retry-on-deadline-miss behaviour is what happens under
+    //! an actual timed-out RPC, not a hand-constructed `AsrClientError`.
+    //! See .scratch/asr-deadline-miss-during-ollama-rewarm/README.md.
+    use super::*;
+    use radiobox_asr_client::proto::asr_server::{Asr, AsrServer};
+    use radiobox_asr_client::proto::{TranscribeRequest, TranscribeResponse};
+    use radiobox_asr_client::AsrClient;
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::net::TcpListener;
+    use tonic::{
+        transport::Server, Code, Request as TonicRequest, Response as TonicResponse, Status,
+    };
+
+    const TEST_TIMEOUT_MS: u64 = 60;
+
+    /// Stub ASR gRPC service whose behaviour depends on the call index —
+    /// lets tests exercise "first attempt stalls, second answers" without
+    /// touching real hardware.
+    ///
+    /// A "deadline miss" is simulated by returning an explicit
+    /// `Code::DeadlineExceeded` status immediately, rather than by
+    /// `sleep`-ing past the client's timeout and letting the real deadline
+    /// race play out. That race is NOT deterministic: tonic's server
+    /// unconditionally installs its own `grpc-timeout` enforcement for any
+    /// request carrying that header (which `AsrClient::transcribe` always
+    /// sends, using the SAME duration as the client's local
+    /// `tokio::time::timeout`), so a real `sleep`-based stall becomes a
+    /// genuine coin-flip between the client's local timeout firing
+    /// (`AsrClientError::Timeout`) and the server's own timeout responding
+    /// first (`AsrClientError::ServerError{code: Cancelled, ..}` —
+    /// confirmed both by this module flaking under `cargo test` load and
+    /// by matching the exact classification seen in the real 2026-07-21
+    /// incident: "ASR server returned Cancelled: Timeout expired"). An
+    /// explicit `DeadlineExceeded` status sidesteps that race entirely
+    /// while still exercising the real `map_status` codepath end-to-end
+    /// over a real RPC.
+    struct ScriptedAsr {
+        calls: Arc<AtomicUsize>,
+        /// Call numbers (1-indexed) that return `Code::DeadlineExceeded`
+        /// immediately — maps to `AsrClientError::Timeout`.
+        deadline_exceeded_calls: HashSet<usize>,
+        /// Call numbers (1-indexed) that return `Code::Cancelled` with the
+        /// message tonic's own server-side `grpc-timeout` enforcement uses.
+        /// This is the OTHER face of a deadline miss, and the one the real
+        /// 2026-07-21 incident actually wore.
+        cancelled_calls: HashSet<usize>,
+        /// Call numbers (1-indexed) that return a generic gRPC error
+        /// instead of a transcript — maps to `AsrClientError::ServerError`.
+        error_calls: HashSet<usize>,
+    }
+
+    #[tonic::async_trait]
+    impl Asr for ScriptedAsr {
+        async fn transcribe(
+            &self,
+            _req: TonicRequest<TranscribeRequest>,
+        ) -> Result<TonicResponse<TranscribeResponse>, Status> {
+            let call_no = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+
+            if self.deadline_exceeded_calls.contains(&call_no) {
+                return Err(Status::new(Code::DeadlineExceeded, "stub still saturated"));
+            }
+            if self.cancelled_calls.contains(&call_no) {
+                return Err(Status::new(Code::Cancelled, "Timeout expired"));
+            }
+            if self.error_calls.contains(&call_no) {
+                return Err(Status::internal("stub server error"));
+            }
+
+            Ok(TonicResponse::new(TranscribeResponse {
+                transcript: format!("call {call_no}"),
+                dur_ms: 1,
+                model_id: "stub".to_string(),
+            }))
+        }
+    }
+
+    /// Spawn a `ScriptedAsr` on a random loopback port; returns its base URL
+    /// and the shared call counter.
+    async fn spawn_scripted_asr(
+        deadline_exceeded_calls: impl Into<HashSet<usize>>,
+        error_calls: impl Into<HashSet<usize>>,
+    ) -> (String, Arc<AtomicUsize>) {
+        spawn_scripted_asr_full(deadline_exceeded_calls, [], error_calls).await
+    }
+
+    async fn spawn_scripted_asr_full(
+        deadline_exceeded_calls: impl Into<HashSet<usize>>,
+        cancelled_calls: impl Into<HashSet<usize>>,
+        error_calls: impl Into<HashSet<usize>>,
+    ) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind asr stub");
+        let addr = listener.local_addr().expect("asr stub addr");
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_server = calls.clone();
+        let deadline_exceeded_calls = deadline_exceeded_calls.into();
+        let cancelled_calls = cancelled_calls.into();
+        let error_calls = error_calls.into();
+        tokio::spawn(async move {
+            Server::builder()
+                .add_service(AsrServer::new(ScriptedAsr {
+                    calls: calls_for_server,
+                    deadline_exceeded_calls,
+                    cancelled_calls,
+                    error_calls,
+                }))
+                .serve_with_incoming(incoming)
+                .await
+                .expect("asr stub serve");
+        });
+        (format!("http://{addr}"), calls)
+    }
+
+    /// Prod incident 2026-07-21: the first attempt stalls past the deadline
+    /// (Mac Studio re-warming gemma), the transcript is ready fractionally
+    /// later. One retry with the same budget must rescue the turn.
+    #[tokio::test]
+    async fn rescues_a_deadline_miss_on_retry() {
+        let (url, calls) = spawn_scripted_asr([1], []).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome = transcribe_with_retry(&asr, &[0; 44], "turn-rescue", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "expected exactly two RPCs");
+        let resp = outcome.result.expect("second attempt should succeed");
+        assert_eq!(resp.transcript, "call 2");
+        assert!(
+            outcome.retried_after_ms.is_some(),
+            "a retry occurred; first-attempt duration must be reported"
+        );
+    }
+
+    /// The common case — no contention, first attempt answers in time.
+    /// Must not retry and must not report a retry happened.
+    #[tokio::test]
+    async fn no_retry_on_first_attempt_success() {
+        let (url, calls) = spawn_scripted_asr([], []).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome = transcribe_with_retry(&asr, &[0; 44], "turn-ok", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "expected exactly one RPC");
+        let resp = outcome.result.expect("first attempt should succeed");
+        assert_eq!(resp.transcript, "call 1");
+        assert!(
+            outcome.retried_after_ms.is_none(),
+            "no retry occurred; must not report one"
+        );
+    }
+
+    /// A genuinely dead ASR: both attempts time out. Must stop at two
+    /// attempts (never three) and the final error must still be a Timeout
+    /// so the existing fallback mapping is unaffected.
+    #[tokio::test]
+    async fn both_attempts_time_out_caps_at_two_calls() {
+        // Both calls return an explicit Code::DeadlineExceeded — a
+        // genuinely dead ASR that never recovers.
+        let (url, calls) = spawn_scripted_asr([1, 2], []).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome = transcribe_with_retry(&asr, &[0; 44], "turn-dead", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "expected exactly two RPCs, never three"
+        );
+        match outcome.result {
+            Err(AsrClientError::Timeout { .. }) => {}
+            other => panic!("expected Timeout, got {other:?}"),
+        }
+        assert!(outcome.retried_after_ms.is_some());
+
+        // Same fallback mapping as today for both configured policies.
+        let err = outcome.result.unwrap_err();
+        match outcome_for_asr_error(AsrFallback::Error, &err) {
+            AsrOutcome::ServeError(resp) => assert!(resp.status().is_server_error()),
+            other => panic!("expected ServeError, got {}", outcome_kind(&other)),
+        }
+        match outcome_for_asr_error(AsrFallback::GemmaText, &err) {
+            AsrOutcome::FallThroughText(t) => assert!(t.contains("transcription unavailable")),
+            other => panic!("expected FallThroughText, got {}", outcome_kind(&other)),
+        }
+    }
+
+    /// The shape the REAL 2026-07-21 incident wore. Its recorded error was
+    /// `"ASR unavailable: ASR server returned Cancelled: Timeout expired"` —
+    /// which is `AsrClientError::ServerError{code: Cancelled}`, NOT
+    /// `AsrClientError::Timeout`, because `map_status`
+    /// (radiobox-asr-client/src/lib.rs:206-218) only maps `DeadlineExceeded`
+    /// to `Timeout`.
+    ///
+    /// `AsrClient::transcribe` races its own `tokio::time::timeout` against a
+    /// `grpc-timeout` header carrying the SAME duration, so one physical
+    /// deadline miss classifies as either variant depending on which side
+    /// notices first. Both are the "deadline miss" the decision says to retry;
+    /// covering only `Timeout` would miss the very incident that motivated
+    /// the fix.
+    #[tokio::test]
+    async fn rescues_a_server_side_cancelled_deadline_miss_on_retry() {
+        let (url, calls) = spawn_scripted_asr_full([], [1], []).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome =
+            transcribe_with_retry(&asr, &[0; 44], "turn-cancelled", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "a server-side Cancelled deadline miss must be retried once"
+        );
+        let resp = outcome.result.expect("second attempt should succeed");
+        assert_eq!(resp.transcript, "call 2");
+        assert!(outcome.retried_after_ms.is_some());
+    }
+
+    /// `Cancelled` is only treated as a deadline miss; a genuinely dead ASR
+    /// that keeps returning it must still cap at two attempts.
+    #[tokio::test]
+    async fn both_attempts_cancelled_caps_at_two_calls() {
+        let (url, calls) = spawn_scripted_asr_full([], [1, 2], []).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome =
+            transcribe_with_retry(&asr, &[0; 44], "turn-cancelled-dead", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "expected exactly two RPCs, never three"
+        );
+        match outcome.result {
+            Err(AsrClientError::ServerError {
+                code: Code::Cancelled,
+                ..
+            }) => {}
+            other => panic!("expected ServerError(Cancelled), got {other:?}"),
+        }
+    }
+
+    /// A non-timeout error (server error / gRPC status) is NOT the "deadline
+    /// miss" the decision names — it must not be retried.
+    #[tokio::test]
+    async fn no_retry_on_non_timeout_error() {
+        let (url, calls) = spawn_scripted_asr([], [1]).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome =
+            transcribe_with_retry(&asr, &[0; 44], "turn-servererr", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "a ServerError must not be retried"
+        );
+        match outcome.result {
+            Err(AsrClientError::ServerError { .. }) => {}
+            other => panic!("expected ServerError, got {other:?}"),
+        }
+        assert!(outcome.retried_after_ms.is_none());
     }
 
     fn outcome_kind(o: &AsrOutcome) -> &'static str {
