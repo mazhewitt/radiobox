@@ -61,6 +61,42 @@ COOLDOWN_MARKER="${DRIFTWATCH_COOLDOWN_MARKER:-/var/lib/radiobox/reclaim/.last-d
 
 log() { echo "radiobox-librespot-driftwatch: $*"; }
 
+# The matcher has to run on a stream that NEVER ends, and awk implementations
+# differ on whether they will do that.
+#
+# Debian and Raspberry Pi OS ship mawk, which does not execute the program at
+# all until its input buffer fills — measured on the Pi at over 128KB (nothing
+# runs at 128KB; it runs at 256KB). This stream carries a ~27-byte tick every
+# TICK_SECS, about 0.9 bytes/sec, so mawk would need WEEKS of input before the
+# first rule ever ran — and every deploy restarts this unit, resetting the
+# count. `-W interactive` switches mawk to line-buffered reads.
+#
+# This is the bug that made the watcher useless in production while every test
+# passed, through three revisions and a critic review: `--check` feeds a
+# fixture FILE, stdin hits EOF, and EOF flushes the buffer. Only the live path
+# is affected, and until 2026-08-01 nothing tested the live path.
+#
+# Captured on the Pi 2026-08-01: a stranding at 06:02:05Z that signature C
+# should have caught at 06:07:05Z went undetected, and the 07:14Z turn got
+# "The kitchen speaker isn't online for Spotify". Everything looked healthy —
+# ticker alive, journalctl -f alive and delivering byte-for-byte, awk alive and
+# reading one tick per 30s — because awk was reading and simply not running.
+# Replaying that exact captured stream through `--check` fires correctly.
+#
+# It is input buffering, not a missing flush; proven without stdio by
+# `mawk '{system("date +%s >>f")}'` fed one line a second, which stamps every
+# record at EOF, while `mawk -W interactive` stamps them as they arrive.
+#
+# Only mawk gets the flag. BWK awk (macOS) and gawk read line-at-a-time
+# already and both reject it. Identity, not flag-probing, because BWK awk
+# accepts an unknown `-W` with only a warning and would then swallow the next
+# argument as its program.
+AWK=(awk)
+awk_identity="$(awk -W version </dev/null 2>&1 || true)"
+case "$awk_identity" in
+  mawk*) AWK=(awk -W interactive) ;;
+esac
+
 # Streaming matcher: reads lines whose first field is an epoch-seconds
 # timestamp, emits `FIRE <epoch> <signature>` when a drift signature
 # completes. Each signature's state resets after it fires so one wedge episode
@@ -68,7 +104,7 @@ log() { echo "radiobox-librespot-driftwatch: $*"; }
 # backstop). Substring matching via index() keeps the dealer pattern's
 # apostrophe out of any regex/quoting layer and works on any POSIX awk.
 matcher() {
-  awk -v n="$REAUTH_THRESHOLD" -v w="$WINDOW_SECS" -v s="$STRANDED_SECS" \
+  "${AWK[@]}" -v n="$REAUTH_THRESHOLD" -v w="$WINDOW_SECS" -v s="$STRANDED_SECS" \
       -v t="$TICK_SECS" '
     {
       # A line whose first field is not an epoch would yield ts = 0 via int(),

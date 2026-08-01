@@ -1,6 +1,6 @@
 # Librespot drifts off Spotify Connect after hours; needs auto-recovery
 
-Status: ready-for-human (verify on the next natural drift that driftwatch signature C fires and no user turn fails — see the 2026-07-31 entry, which found the root cause AND that no previous fix had ever actually been running in prod). The OpenSpec change `librespot-drift-auto-recovery` was archived 2026-07-25 with its task 5.3 transferred HERE — this scratch issue is now the sole tracker for the observation. Prod verified 2026-07-12: verify-pi green, driftwatch live, manual force-stop wrote the restart-completion stamp (10:38, ~11s restart); task groups 1–4 complete. The 2026-07-11 facets are folded in: host journal-signature driftwatch (proactive), restart-completion stamp gating the reclaim probe (zombie-re-registration race), transfer-500 retry within the reclaim window, and listed-but-500 recovery via the restart-only force-stop trigger.
+Status: ready-for-human (verify on the next natural drift that driftwatch signature C fires and no user turn fails — see the 2026-08-01 entry, which caught the natural drift and found that the matcher had NEVER executed in production on any signature: `awk` is mawk, which buffers >128KB of input before running the program, and every test drove the EOF-terminated `--check` path. Fixed and verified on the Pi under real mawk; the outstanding observation is now a real stranding caught end-to-end without a user turn failing). The OpenSpec change `librespot-drift-auto-recovery` was archived 2026-07-25 with its task 5.3 transferred HERE — this scratch issue is now the sole tracker for the observation. Prod verified 2026-07-12: verify-pi green, driftwatch live, manual force-stop wrote the restart-completion stamp (10:38, ~11s restart); task groups 1–4 complete. The 2026-07-11 facets are folded in: host journal-signature driftwatch (proactive), restart-completion stamp gating the reclaim probe (zombie-re-registration race), transfer-500 retry within the reclaim window, and listed-but-500 recovery via the restart-only force-stop trigger.
 
 Accepted gaps from critic review (watch for these during the live observation, task 5.3):
 - The driftwatch restart deliberately writes NO completion stamp (spec scopes the stamp to orchestrator-signalled restarts). A driftwatch restart racing a mid-turn reclaim/force-stop wait is safe by argument (the orchestrator's own trigger still fires and stamps), but is untested; if both restarts land in one turn the recovery can exceed the 20s window.
@@ -354,6 +354,87 @@ investigation task off the front.
   **Still open, and still the reason this issue stays `ready-for-human`:** the
   natural-drift observation. Everything so far is synthetic or reactive; nobody
   has yet seen signature C fire on a real stranding and save a user turn.
+
+- 2026-08-01: **The natural drift finally arrived — and exposed that the
+  matcher has never executed in production. Not signature C, not B, not A: the
+  watcher has never run a single rule of its program on the Pi, ever.**
+
+  User report: "the kitchen speaker isn't online for Spotify" again. Timeline
+  (UTC): 06:02:05 `Connection to server closed` → 72 minutes of total silence
+  → 07:14:16 "play some blues on spotify" → 07:14:18 librespot notices the dead
+  socket (`Broken pipe`, `Spirc shut down unexpectedly`), reconnects, re-auths
+  → 07:14:19 `Audio key response timeout` → 07:14:21 `play_spotify failed:
+  device not found diagnostic="spotify_device_not_found"` → the offline error.
+  Textbook signature C, with signature B stacked on top of it.
+
+  Signature C should have fired at 06:07:05, **67 minutes before the user
+  asked**. It did not.
+
+  **Everything looked healthy, which is what made this hard.** The unit was
+  `active (running)` since the 00:23 deploy with `NRestarts=0` and the new
+  thresholds in its banner; the live `awk` process carried signature C (the
+  stale-watcher bug fixed 2026-07-31 stayed fixed); the ticker was alive and
+  `journalctl -f` was alive. Both halves of the input were *measurably*
+  arriving: `/proc/<awk>/io` grew exactly 27 bytes per 30s tick, and the
+  `journalctl` child's `wchar` matched the journal byte-for-byte — 2800 bytes
+  written, 2800 bytes in the journal for those 17 lines, including the 138-byte
+  close. Replaying that exact captured stream through `--check` fires at
+  06:07:05, correctly. The data was right, the logic was right, the plumbing
+  was right.
+
+  **Root cause: `awk` on Debian/Raspberry Pi OS is mawk, and mawk does not run
+  the program until its input buffer fills.** Measured on the Pi: fed 128KB
+  with the pipe still open, the program never runs; at 256KB it does. This
+  stream carries ~0.9 bytes/sec, so mawk needs *weeks* of ticks before the
+  first rule executes — and every deploy restarts the unit and resets the
+  count. Confirmed by reproduction: the live script, against a synthetic
+  stranding with `stranded=20s tick=5s`, produced nothing in 45s; the same
+  input through `--check` fired.
+
+  It is input buffering, not a missing flush. Proven without stdio in the loop:
+  `mawk '{system("date +%s >>f")}'` fed one line per second stamps every record
+  at EOF, while `mawk -W interactive` stamps them as they arrive.
+
+  **Why every test passed.** `--check` reads a fixture *file*. stdin hits EOF,
+  and EOF flushes mawk's buffer. Every behavioural test in the suite — all
+  eleven, across three signatures, two fabricated-fixture corrections and a
+  critic review — drove `--check`. **Nothing had ever tested the live path.**
+  The one environment where the code must work was the one environment no test
+  ran in, and `deploy/_lib/tests` only runs on the macOS leg, whose BWK awk
+  streams fine and would pass either way.
+
+  This is the third instance of the same meta-failure on this issue: 07-28
+  fixed a signature that was never running (stale watcher), 07-31 fixed the
+  restart handler so fixes actually ship, and now the matcher itself turns out
+  never to have executed. Each time the artifact was present and correct and
+  the mechanism carrying it was broken.
+
+  **Fixed** (TDD; red on the new guard, green after):
+  - The script resolves its awk once and gives **mawk** `-W interactive`.
+    Selection is by *identity* (`awk -W version` starting with `mawk`), not by
+    probing whether the flag is accepted — BWK awk takes an unknown `-W` with
+    only a warning and would then swallow the next argument as its program.
+  - `deploy/_lib/tests/test_librespot_driftwatch.py::DriftwatchLiveStreamTests`
+    — the first tests of the live path. A fake `journalctl` emits a close and
+    then **holds the pipe open forever** (an exiting fake would EOF and mask
+    exactly this bug), a fake `systemctl` records the restart, and the test
+    asserts the watcher restarts librespot from a stream that never ends. Two
+    further tests shim `awk` to *claim* an identity and assert the flag is
+    passed to mawk and withheld from others — so the decisive guard runs on
+    macOS without mawk installed.
+
+  Verified on the Pi under real mawk 1.3.4: fires at exactly the threshold
+  (20s configured, 20s measured), where the pre-fix script fired never.
+  `--check` still passes on mawk with the flag. `make test-local` green (189 +
+  253 + 59 + 7).
+
+  Prod remediation applied: librespot restarted, re-authenticated, Connect
+  session re-established.
+
+  Residual unchanged: signature C is threshold-bound, so a turn arriving inside
+  the first 300s of a stranding still fails. And the deferred *matcher death
+  hangs the script* item is now more pressing, not less — the matcher is a live
+  participant for the first time.
 
   Cross-reference for the *Restart-loop risk* residual above: the identical
   class of bug was just found and fixed on `radiobox-gluetun` (86484c55) — a

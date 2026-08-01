@@ -52,7 +52,12 @@ script restarts the long-running watcher.
 
 from __future__ import annotations
 
+import os
+import shutil
+import signal
 import subprocess
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -230,6 +235,171 @@ class DriftwatchMatcherTests(unittest.TestCase):
             f"matcher must NOT fire on a lone unplayable track; "
             f"stdout={result.stdout!r}",
         )
+
+
+def _write_exec(path: Path, body: str) -> None:
+    path.write_text(body)
+    path.chmod(0o755)
+
+
+class DriftwatchLiveStreamTests(unittest.TestCase):
+    """The live path — `journalctl -f | matcher | restart loop` — which never EOFs.
+
+    Every other behavioural test in this file drives `--check`, which reads a
+    fixture *file*: stdin hits EOF, and EOF flushes whatever the awk had
+    buffered internally. Production never EOFs. That difference hid a matcher
+    which could not fire at all in production, through three revisions and a
+    full critic review, while the whole suite stayed green.
+
+    Captured on the Pi 2026-08-01. librespot stranded at 06:02:05Z; signature C
+    should have fired at 06:07:05Z; it did not, and the 07:14Z turn ("play some
+    blues on spotify") got "The kitchen speaker isn't online for Spotify" — the
+    exact outage this watcher exists to prevent. The watcher was healthy
+    throughout: ticker alive, `journalctl -f` alive and delivering (its wchar
+    matched the journal byte-for-byte, 2800 = 2800), awk alive and reading one
+    27-byte tick per 30s. Replaying that same captured stream through `--check`
+    fires correctly. Only the live path fails.
+
+    Cause: Debian/Raspberry Pi OS `awk` is mawk, which does not run the program
+    until its input buffer fills — measured on the Pi at >128KB (no execution
+    at 128KB, execution at 256KB). Proven stdio-free, so it is input buffering
+    and not a missing flush: `mawk '{system("date +%s >>f")}'` fed a line per
+    second stamps every record at EOF, while `mawk -W interactive` stamps them
+    as they arrive. The driftwatch stream carries ~0.9 bytes/sec, so mawk would
+    need WEEKS of ticks before executing a single rule — and every deploy
+    restarts the unit.
+
+    These tests pin the live path itself, and the mawk handling that makes it
+    work, WITHOUT requiring mawk to be installed on the machine running them
+    (the local test leg runs on macOS, whose awk streams fine and would
+    therefore pass either way).
+    """
+
+    STRANDED_SECS = "2"
+    TICK_SECS = "1"
+    RESTART_DEADLINE_SECS = 25
+
+    def _sandbox(self, awk_identity: str | None = None) -> tuple[Path, dict]:
+        tmp = Path(tempfile.mkdtemp(prefix="driftwatch-live-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+
+        # A live journal: emit one `Connection to server closed` stamped NOW,
+        # then hold the pipe open forever. The sleep is the whole point — an
+        # exiting fake journalctl would EOF and mask exactly the bug under test.
+        _write_exec(
+            bin_dir / "journalctl",
+            "#!/bin/sh\n"
+            "printf '%s.000000 pi radiobox-librespot[1]: "
+            "[t ERROR librespot_core::session] Connection to server closed.\\n' "
+            '"$(date +%s)"\n'
+            "sleep 600\n",
+        )
+        # Record the restart instead of performing it.
+        _write_exec(
+            bin_dir / "systemctl",
+            f'#!/bin/sh\necho "$@" >> {tmp / "systemctl.log"}\n',
+        )
+
+        if awk_identity is not None:
+            real_awk = shutil.which("awk", path="/usr/bin:/bin")
+            self.assertIsNotNone(real_awk, "no system awk to delegate to")
+            # Claims a chosen identity to `awk -W version`, records the argv it
+            # is invoked with, then strips `-W interactive` (which the real
+            # local awk may not accept) and delegates so the pipeline still runs.
+            _write_exec(
+                bin_dir / "awk",
+                "#!/bin/sh\n"
+                'if [ "$1" = "-W" ] && [ "$2" = "version" ]; then\n'
+                f"  printf '%s\\n' '{awk_identity}'\n"
+                "  exit 0\n"
+                "fi\n"
+                # Leading flags only — the awk program itself is 60 lines and
+                # would bury any failure message.
+                f'printf \'%s\\n\' "$1 $2" >> {tmp / "awk-argv.log"}\n'
+                'if [ "$1" = "-W" ] && [ "$2" = "interactive" ]; then shift 2; fi\n'
+                f'exec {real_awk} "$@"\n',
+            )
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "DRIFTWATCH_STRANDED_SECS": self.STRANDED_SECS,
+            "DRIFTWATCH_TICK_SECS": self.TICK_SECS,
+            "DRIFTWATCH_COOLDOWN_MARKER": str(tmp / "cooldown"),
+        }
+        return tmp, env
+
+    def _run_watcher(self, tmp: Path, env: dict) -> str:
+        """Run the watcher live until it restarts librespot, or the deadline."""
+        out = (tmp / "watcher.out").open("w")
+        proc = subprocess.Popen(
+            ["bash", str(DRIFTWATCH_SCRIPT)],
+            env=env,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        restarts = tmp / "systemctl.log"
+        try:
+            deadline = time.monotonic() + self.RESTART_DEADLINE_SECS
+            while time.monotonic() < deadline:
+                if restarts.exists() and "radiobox-librespot" in restarts.read_text():
+                    break
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.25)
+        finally:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait(timeout=10)
+            out.close()
+        return (tmp / "watcher.out").read_text()
+
+    def test_restarts_librespot_from_a_live_stream_that_never_reaches_eof(self):
+        tmp, env = self._sandbox()
+        watcher_log = self._run_watcher(tmp, env)
+        restarts = tmp / "systemctl.log"
+        self.assertTrue(
+            restarts.exists(),
+            "watcher never invoked systemctl on a stranded live stream; "
+            f"watcher log:\n{watcher_log}",
+        )
+        self.assertIn("restart radiobox-librespot.service", restarts.read_text())
+        self.assertIn("drift signature C", watcher_log)
+
+    def test_gives_mawk_the_line_buffered_flag(self):
+        # The decisive guard, and the one that runs everywhere: with an awk that
+        # identifies as mawk, the matcher MUST be invoked `-W interactive`.
+        # Without it mawk buffers >128KB of input before running the program at
+        # all, so at ~0.9 bytes/sec the watcher never fires — which is exactly
+        # what production did while this suite was green.
+        tmp, env = self._sandbox(awk_identity="mawk 1.3.4 20250131")
+        watcher_log = self._run_watcher(tmp, env)
+        argv_log = tmp / "awk-argv.log"
+        self.assertTrue(
+            argv_log.exists(), f"matcher awk was never invoked:\n{watcher_log}"
+        )
+        self.assertIn(
+            "-W interactive",
+            argv_log.read_text(),
+            "mawk must be given -W interactive for the streaming matcher; "
+            f"invocations were:\n{argv_log.read_text()}",
+        )
+
+    def test_does_not_pass_the_mawk_flag_to_other_awks(self):
+        # BWK awk (macOS) and gawk stream line-at-a-time already and both
+        # reject `-W interactive`; passing it unconditionally would break the
+        # matcher everywhere except Debian.
+        tmp, env = self._sandbox(awk_identity="awk version 20240728")
+        watcher_log = self._run_watcher(tmp, env)
+        argv_log = tmp / "awk-argv.log"
+        self.assertTrue(
+            argv_log.exists(), f"matcher awk was never invoked:\n{watcher_log}"
+        )
+        self.assertNotIn("-W interactive", argv_log.read_text())
 
 
 class DriftwatchStructureTests(unittest.TestCase):
