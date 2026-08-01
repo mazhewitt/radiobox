@@ -1,6 +1,6 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
 Reported: 2026-07-28
 Reporter: mazda (observed live on the dev VM during the [[archive/07-sounds-exclusives-catalog]] human check)
 
@@ -65,9 +65,31 @@ Spotify side — the query handed to the provider does not describe what the use
 asked for. This one is BBC-side and picks the wrong *tier* rather than the wrong
 *query string*.
 
-## Open questions (why needs-triage)
+## Decision (mazda, 2026-08-01)
 
-1. **Fix where?** Three candidate layers, and the choice is not obvious:
+**Fix at layer 2: anchor the station vocabulary.** Require the utterance to
+*be* a station name rather than merely to contain one, the same anchoring D7
+applied to the generic-BBC vocabulary — where the note that "`The News Quiz`
+starts with the same words" as "the news" already recorded exactly this
+problem. Chosen because it is deterministic: the temp-0 gemma classification
+has flipped on model and quant changes before (see the ASR-bump ↔ LLM-decider
+coupling), so a prompt tweak (layer 1) is not a guarantee, and the fix must
+hold across quant swaps.
+
+Layer 3 (consult the programmes index before choosing the kind) was NOT
+chosen — it cannot be decided alone, being entangled with task 4.7 /
+[[archive/02-provider-routing-index-probe]] on what a probe hit means. It
+remains the better long-term answer if the anchored vocabulary proves too
+narrow; revisit when 4.7 is settled.
+
+Test surface as written below: assert the *kind*, not the resolved PID, over a
+table seeded with `The World at One`, `The World This Weekend`, `The News
+Quiz`, `Radio 4 Appeal` plus the genuine station phrasings that must keep
+working ("play radio four", "put the radio on", "play the world service").
+
+## Open questions
+
+1. ~~**Fix where?**~~ — settled above. Original options retained for context: Three candidate layers, and the choice is not obvious:
    - Tighten the scoped intent prompt so a leading "the" plus a multi-word title
      biases to on-demand (cheap, but prompt-tuning is not a guarantee).
    - Anchor station matching the way D7 anchored the generic-BBC vocabulary:

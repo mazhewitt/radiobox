@@ -1,6 +1,10 @@
 # Pi dropped off Wi-Fi for 4+ h with zero signal — add a log-silence alert + rejoin resilience
 
-Status: needs-triage
+Status: ready-for-agent for fix 1's delivery channel (ntfy contact point,
+decided 2026-08-01); fixes 2 and 3 (Wi-Fi rejoin resilience) DEFERRED —
+mazda changed the network config after the incident, so wait and see whether
+it recurs before building a watchdog. The log-silence alert is now the
+detector for that recurrence.
 Reported: 2026-07-27
 Reporter: mazda (noticed deploy failing) / agent (diagnosis)
 
@@ -41,3 +45,25 @@ voice since breakfast and the only symptom was a failed `make update-pi`.
 3. Consider a tiny cron on the Pi that pings the NAS every minute and
    `nmcli device reconnect wlan0` after 3 consecutive failures —
    cheapest self-heal, no router changes.
+
+## Status of fix 1 (already shipped)
+
+The alert rule exists:
+`deploy/nas/loki-grafana/grafana/provisioning/alerting/pi-log-silence.yml`
+(15 m of zero `{job="systemd-journal"}` lines, with the NoData→0 reduce so
+Loki's empty result actually fires). What is missing is delivery — that file
+records "no contact point is configured in this stack", so the alert only
+changes state on a Grafana page nobody has open.
+
+## Decision (mazda, 2026-08-01) — delivery channel
+
+**ntfy push.** Add a Grafana webhook contact point → ntfy (NAS-side, beside
+Loki) and wire `pi-log-silence-15m` to it as the first rule on the channel.
+The whole path stays NAS-side, so it still works when the Pi is the thing that
+died — which is the case that motivated the rule. The WhatsApp control group
+was rejected: the bridge runs on the Pi, so it cannot send the Pi's own death
+notice, and it inherits the bridge's silent-logout dormancy.
+
+Shared with [[studio-ollama-serve-wedge]] follow-up 1, which wants a companion
+rule on `ollama.reachable=false`. One contact point serves both; do them
+together.

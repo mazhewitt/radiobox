@@ -1,6 +1,6 @@
 # ASR fast-path deadline misses when the Mac Studio reloads gemma — turns fail while the transcript arrives 0.4 s late
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
 Priority: medium
 Reported: 2026-07-21
 Reporter: mazda (prod — two consecutive failed "play radio 4" turns, diagnosed same evening)
@@ -59,7 +59,25 @@ outright — even though the transcript is ready fractionally later.
    a prior turn could in principle do the same).
 4. Any combination; 1 + 3 is the belt-and-braces shape.
 
-Open question for triage: how often does this actually happen? One LogQL
+## Decision (mazda, 2026-08-01)
+
+**Do 1: retry the fast path once on a deadline miss, same 1500 ms budget.**
+The evidence rescues both observed failures on one retry, and the added cost
+falls only on a genuinely dead ASR (~1.5 s before today's spoken error), not on
+every turn. Raising the timeout (option 2) was rejected for the opposite
+reason: it taxes every real outage and leaves nothing in the logs marking a
+contention event.
+
+Not in scope: 3 (de-conflicting the Ollama re-warm). It removes one collision
+source but not the general case — a long gemma generation from a prior turn can
+stall whisper the same way — and the retry covers both. Revisit if the retry
+proves insufficient.
+
+Implementation note: log the retry distinctly (a WARN with the first-attempt
+`dur_ms`) so the frequency question below becomes answerable from Loki without
+a separate counting exercise.
+
+Open question, now answerable after the fix lands: how often does this happen? One LogQL
 count over the span archive for `voice.asr ok:false` +
 `Timeout expired` per day would size the problem before choosing (today's
 24h count was exactly these 2).

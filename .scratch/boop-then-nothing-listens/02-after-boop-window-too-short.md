@@ -1,6 +1,6 @@
 # The after-boop second window's 3 s patience is too tight — 43% of them time out
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
 Priority: medium — raised in practice by 01's fix (2026-07-29): the
 `stripped_empty` short-circuit now re-prompts into THIS window, so its patience
 governs both variants of "Hey Jarvis" + pause, not just the no-tick one
@@ -105,6 +105,21 @@ than a redeploy.
    pass against the false-wake clips before it can be trusted.
 4. Wire `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` for real (see drift above)
    so 1 is tunable without a rebuild.
+
+## Decision (mazda, 2026-08-01)
+
+**Do 1 + 4: raise the patience to 5000 ms and wire
+`RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS` for real.** Against the 7-day data
+5 s recovers every sub-4 s onset, which is all 20 bails bar the 4652 ms tail.
+The env var makes any further tuning a `group_vars` edit rather than a
+satellite image rebuild, and closes the spec/code drift recorded above in the
+same change.
+
+Deliberately NOT in scope: 2 (anchoring the clock to the end of the cue) and 3
+(relaxing `min_speech_ms` in window 2). 3 stays blocked on a corpus-replay pass
+against the false-wake clips, as written. 6 s was rejected because the
+false-wake rate is still unmeasured, and a longer window means a longer audio
+duck on every silent false wake.
 
 Acceptance sketch: after the change, `wake.no_speech_after_boop` as a share of
 `wake.capture_after_boop` spans drops materially below the current 20/46, with

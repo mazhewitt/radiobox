@@ -1,6 +1,6 @@
 # Bridge spams "Error sending webhook … localhost:8769 connection refused" — upstream default webhook, not the Radiobox inbound patch
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
 Priority: low
 Reported: 2026-07-21
 Reporter: mazda (spotted during the ASR-deadline diagnosis — recurring in Loki)
@@ -49,6 +49,24 @@ under `deploy/whatsapp/patches/`).
    events the patch webhook misses.
 3. Regression: after the fix, the "Error sending webhook" line should
    disappear from Loki while inbound WhatsApp commands keep working.
+
+## Decision (mazda, 2026-08-01)
+
+**Disable the upstream webhook in the image build / entrypoint.** The log noise
+is the actual harm — it lands in every `|~ "(?i)error"` sweep and buries real
+bridge failures.
+
+**Gating precondition, not a follow-up:** triage step 1 must first confirm the
+upstream webhook fires for the same event set the Radiobox patch already
+delivers. If it carries classes the patch misses, disabling it hides a real
+gap, and this issue reopens as a coverage question.
+
+Re-pointing it at the orchestrator was rejected: it would deliver a
+differently-shaped upstream payload to a handler written for the patch's
+format, and if both fire for one message the orchestrator sees each inbound
+command twice. Double execution on a command surface is a worse failure than
+log noise, so that path would need handler-side dedupe first — far more than a
+noise fix.
 
 ## Files / pointers
 

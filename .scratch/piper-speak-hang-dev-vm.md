@@ -1,6 +1,11 @@
 # Bug: Piper `/speak` hangs on the dev VM (while `/health` is 200)
 
-Status: needs-info (2026-07-12) — likely cleared by full-stack redeploy; re-verify /speak on the VM before diagnosing, see Comments
+Status: SUPERSEDED (2026-08-01) by `.scratch/vm-piper-speak-hang/` — the same
+failure, re-observed 2026-07-26/27 and now characterised as intermittent
+(~1-in-3 on back-to-back long text) rather than a permanent wedge. The
+"likely cleared by full-stack redeploy" note below was wrong: it was not
+cleared, it was just not reproduced by a single smoke. Triage and diagnosis
+plan live in the newer issue; keep this file for the 2026-07-12 evidence.
 Reported: 2026-07-08
 Reporter: mazda (observed while live-verifying timer-improvements issue 01)
 

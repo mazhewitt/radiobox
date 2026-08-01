@@ -1,6 +1,7 @@
 # Studio ollama serve wedged → Pi "cannot understand speech" (2026-07-26)
 
-Status: needs-triage — incident resolved by restart; two follow-ups below
+Status: ready-for-agent for follow-up 1 (channel decided 2026-08-01, see
+below); follow-up 2 stays open pending a recurrence
 Reported: 2026-07-26
 Reporter: mazda (symptom) / agent (diagnosis + fix)
 
@@ -42,6 +43,15 @@ kill both.)
    Pi's /health should page/notify (WhatsApp control group? Grafana
    alert off the NAS Loki stack?) instead of waiting for a human to
    notice failed turns. ~13 h of silent outage.
+   **Decision (mazda, 2026-08-01): ntfy push.** Add a Grafana webhook contact
+   point on the NAS Loki stack pointing at ntfy, and a companion alert rule for
+   `ollama.reachable=false` on the Pi's /health alongside the existing
+   `pi-log-silence.yml`. The WhatsApp control group was rejected: the bridge
+   runs on the Pi, so it cannot report the Pi's own death, and it inherits the
+   bridge's silent-logout failure mode. Shared with
+   [[pi-wifi-dropoff-and-silence-alert]] — the contact point is one piece of
+   work serving both, so do them together.
+
 2. **Why did serve wedge?** Unknown. serve restarted ~07:00 (what
    triggered it — crash? macOS update? memory pressure?) and the new
    instance deadlocked with a stale runner holding the model. Check

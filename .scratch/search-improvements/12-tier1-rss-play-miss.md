@@ -1,6 +1,6 @@
 # Tier 1 RSS play intermittently misses on a large feed, and the turn dies with 422
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
 Reported: 2026-07-28
 Reporter: claude (surfaced by a `make test-all` failure during
 [[archive/05-resolution-verdict-and-confirm]] group 5's gate)
@@ -55,7 +55,28 @@ Two things to check before designing anything:
    argues against a plain timeout and toward an early abort, a partial read, or a
    parse failure on a truncated body. Measure before believing the hypothesis.
 
-## Possible directions, deliberately not decided
+## Decision (mazda, 2026-08-01)
+
+Two parts, in order:
+
+1. **Make `miss` distinguish its causes first** (timeout vs parse failure vs
+   404 vs empty-after-parse). This is the fix regardless of root cause — the
+   issue currently carries a hypothesis instead of an answer precisely because
+   the log cannot tell them apart. 709 ms is far too fast for a 6.6 MB
+   download, so measure before believing the timeout theory.
+2. **Retry once on a transient failure, and keep the no-fallback rule.**
+   `source: "tier1"` continues to mean "played by parsing RSS", so no
+   content-resolution spec delta and no change to the cascade's deliberate
+   commit semantics.
+
+Falling through to the brand→episode `/programmes` path was NOT chosen: it
+would turn a hard failure into a slower success, but it re-opens what the tier
+cascade guarantees, and that is a deliberate design decision rather than a bug
+fix. Keep it as the escalation if (1) shows the failure is not transient — a
+parse failure on a truncated body would repeat, and the retry would buy only
+latency.
+
+## Possible directions, deliberately not decided (superseded by the decision above)
 
 - Retry once on a transient RSS failure before failing the turn.
 - Fall through to the brand→episode `/programmes` path (which now exists — see
