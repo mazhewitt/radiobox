@@ -1,6 +1,9 @@
 # The after-boop second window's 3 s patience is too tight — 43% of them time out
 
-Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
+Status: ready-for-human — the fix ALREADY SHIPPED on 2026-07-29 in `7d9f5ca`,
+three days BEFORE the 2026-08-01 triage below decided to do it. It shipped at
+**6000 ms**, which that triage explicitly rejected. One question for a human:
+does 6000 stand, or drop to the decided 5000? See Comments (2026-08-02).
 Priority: medium — raised in practice by 01's fix (2026-07-29): the
 `stripped_empty` short-circuit now re-prompts into THIS window, so its patience
 governs both variants of "Hey Jarvis" + pause, not just the no-tick one
@@ -146,3 +149,66 @@ though note the clip only covers preroll + window 1 — **window 2's audio is
 not spooled**, which is why this issue had to be diagnosed from span timings
 alone. Spooling the second window would make this class directly replayable
 through `satellite/tools/replay_vad.py`; worth considering as a sub-task.
+
+## Comments
+
+**2026-08-02 (scratch-loop):** Picked this up as the next queue item and found
+**nothing to implement — it shipped on 2026-07-29 in `7d9f5ca`**, three days
+before the 2026-08-01 triage above was written. The triage swept a stale file
+and re-decided finished work. No code was changed by this iteration.
+
+What is already in the tree, i.e. the whole of "do 1 + 4":
+
+- `satellite/src/config.py:44` — `DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 6000`,
+  with a comment citing this issue and the 20-of-46 evidence.
+- `satellite/src/config.py:228-231` — `RADIOBOX_WAKE_SECOND_WINDOW_NO_SPEECH_MS`
+  parsed in `from_env` for real. The spec/code drift recorded above is closed.
+- `deploy/ansible/roles/env_rendering/templates/wakeword.env.j2:23` — rendered
+  from `wake_second_window_no_speech_ms`, so it is a `group_vars` edit now, as
+  item 4 wanted.
+- `openspec/specs/wake-word-loop/spec.md` — "Late-boop cue and boop-then-listen
+  second window" now says default **6000 ms** and names the env var.
+- `satellite/tests/test_wakeword_boop.py:466-478` — asserts the env var
+  overrides (7000) and that clearing it falls back to the default.
+
+### The one open question: 6000 vs 5000
+
+The triage decision above says *"raise the patience to 5000 ms"* and rejects
+6 s in as many words: *"6 s was rejected because the false-wake rate is still
+unmeasured, and a longer window means a longer audio duck on every silent false
+wake."* The shipped value is 6000.
+
+**Deliberately NOT reconciled by the loop.** Lowering a shipped, spec'd,
+VM-verified prod knob on the strength of a triage note written without
+knowledge of the implementation is a decision, not a fix — and the two were
+decided on different evidence. Whoever picks this up should note the
+implementation knew something the triage did not (from `7d9f5ca`'s message):
+
+> The VM then showed the patience alone did nothing: max_frames was capture_ms
+> worth of frames, so 4000 ms was the real ceiling and a command begun at 3.5 s
+> would have been recorded for 0.5 s. Window 2 now gets the wait AND the
+> command. Verified on the VM: a window ran 4711 ms and caught speech that the
+> previous build would have cut off.
+
+So the 3000 → 6000 raise was never the whole fix, and the frame-ceiling bug it
+uncovered is not mentioned in the triage at all. The triage's concern (duck
+held ~3 s longer on a silent false wake) remains legitimate and unmeasured
+either way — but it is now a **tuning** question against shipped behaviour, and
+cheap to answer, because the env var makes it a `group_vars` edit rather than
+an image rebuild. That is the point of item 4 having landed.
+
+The acceptance sketch above is still worth running: re-measure
+`wake.no_speech_after_boop` as a share of `wake.capture_after_boop` since the
+2026-07-29 deploy and compare against the 20/46 baseline.
+
+### Process note
+
+Worth checking the rest of the 2026-08-01 triage sweep (`e9af348`, nine issues)
+for the same staleness. Spot-checked this iteration:
+`asr-deadline-miss-during-ollama-rewarm` is genuinely unimplemented (no retry
+in `crates/radiobox-orchestrator/src/http/listen/asr.rs`, 128 lines), and
+`voice-help/05` was genuinely unimplemented (landed 2026-08-02, `616b91f5`).
+`search-improvements/11` is partially pre-empted — `STATION_PHRASE_INNER`
+(`crates/radiobox-orchestrator/src/skills/bbc.rs:75`) is already a closed
+vocabulary with an anchoring test at `:1055`, so how much of its decision
+remains to do needs checking before dispatch, not assuming.
