@@ -53,6 +53,7 @@ script restarts the long-running watcher.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -60,6 +61,16 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+
+# The systemd-unit parsing helpers live with the gluetun restart-storm test,
+# which exists for the same class of bug (a restart policy that reads as a
+# guard but can never fire). Shared deliberately: `parse_sections` keeps
+# [Unit] and [Service] apart, and that separation is load-bearing here too.
+from deploy._lib.tests.test_gluetun_restart_backoff import (
+    directive,
+    parse_sections,
+    to_seconds,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -71,9 +82,29 @@ DRIFTWATCH_SERVICE = (
     REPO_ROOT
     / "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot-driftwatch.service.j2"
 )
+DRIFTWATCH_ENV = (
+    REPO_ROOT / "deploy/ansible/roles/env_rendering/templates/driftwatch.env.j2"
+)
 QUADLET_TASKS = REPO_ROOT / "deploy/ansible/roles/quadlet_install/tasks/main.yml"
 ENV_RENDERING_TASKS = REPO_ROOT / "deploy/ansible/roles/env_rendering/tasks/main.yml"
+VERIFICATION_TASKS = REPO_ROOT / "deploy/ansible/roles/verification/tasks/main.yml"
 FIXTURES = REPO_ROOT / "deploy/_lib/tests/fixtures/librespot"
+
+
+def env_default(name: str) -> int:
+    """The Jinja `default(...)` for a driftwatch env knob, e.g. the tick cadence.
+
+    Read from the env template rather than hardcoded so the unit's WatchdogSec
+    can be checked against the cadence it actually has to keep up with.
+    """
+    match = re.search(
+        rf"^{name}=\{{\{{.*?default\((\d+)\).*?\}}\}}\s*$",
+        DRIFTWATCH_ENV.read_text(),
+        re.M,
+    )
+    if not match:
+        raise AssertionError(f"no default found for {name} in {DRIFTWATCH_ENV}")
+    return int(match.group(1))
 
 # The tuned production defaults (also asserted present in the env template).
 CHECK_ENV = {
@@ -242,7 +273,167 @@ def _write_exec(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
-class DriftwatchLiveStreamTests(unittest.TestCase):
+# A live journal that strands: one `Connection to server closed` stamped NOW,
+# then hold the pipe open forever. The sleep is the whole point — an exiting
+# fake journalctl would EOF and mask the buffering bug the live tests exist for.
+JOURNAL_STRANDED = (
+    "#!/bin/sh\n"
+    "printf '%s.000000 pi radiobox-librespot[1]: "
+    "[t ERROR librespot_core::session] Connection to server closed.\\n' "
+    '"$(date +%s)"\n'
+    "sleep 600\n"
+)
+# A healthy receiver mid-session logs NOTHING for minutes at a time, so the
+# tick stream is the only input the matcher gets. That is the steady state this
+# watcher spends ~all of its life in, and the state in which all three
+# liveness failures were invisible.
+JOURNAL_IDLE = "#!/bin/sh\nsleep 600\n"
+
+
+class _LiveWatcherHarness(unittest.TestCase):
+    """Runs the real script's live path in a sandbox. No tests of its own.
+
+    Shared by the live-stream and watchdog suites: both need a `journalctl`
+    that never EOFs, a `systemctl` that records instead of restarting, and a
+    watcher process reaped even when a test fails mid-flight.
+    """
+
+    STRANDED_SECS = "2"
+    TICK_SECS = "1"
+    RESTART_DEADLINE_SECS = 25
+
+    def _sandbox(
+        self,
+        awk_identity: str | None = None,
+        journal: str = JOURNAL_STRANDED,
+        trace_awk: bool = False,
+        notify: bool = False,
+    ) -> tuple[Path, dict]:
+        self.assertFalse(
+            awk_identity is not None and trace_awk,
+            "awk_identity and trace_awk both replace the awk shim",
+        )
+        tmp = Path(tempfile.mkdtemp(prefix="driftwatch-live-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+
+        _write_exec(bin_dir / "journalctl", journal)
+        # Record the restart instead of performing it.
+        _write_exec(
+            bin_dir / "systemctl",
+            f'#!/bin/sh\necho "$@" >> {tmp / "systemctl.log"}\n',
+        )
+
+        real_awk = shutil.which("awk", path="/usr/bin:/bin")
+        if awk_identity is not None:
+            self.assertIsNotNone(real_awk, "no system awk to delegate to")
+            # Claims a chosen identity to `awk -W version`, records the argv it
+            # is invoked with, then strips `-W interactive` (which the real
+            # local awk may not accept) and delegates so the pipeline still runs.
+            _write_exec(
+                bin_dir / "awk",
+                "#!/bin/sh\n"
+                'if [ "$1" = "-W" ] && [ "$2" = "version" ]; then\n'
+                f"  printf '%s\\n' '{awk_identity}'\n"
+                "  exit 0\n"
+                "fi\n"
+                # Leading flags only — the awk program itself is 60 lines and
+                # would bury any failure message.
+                f'printf \'%s\\n\' "$1 $2" >> {tmp / "awk-argv.log"}\n'
+                'if [ "$1" = "-W" ] && [ "$2" = "interactive" ]; then shift 2; fi\n'
+                f'exec {real_awk} "$@"\n',
+            )
+        elif trace_awk:
+            self.assertIsNotNone(real_awk, "no system awk to delegate to")
+            # Pure pass-through — including the `-W version` identity probe, so
+            # a real mawk still gets `-W interactive` — that records the PID it
+            # `exec`s into. That PID *is* the matcher, so a test can kill the
+            # matcher specifically without pattern-matching the process table.
+            _write_exec(
+                bin_dir / "awk",
+                "#!/bin/sh\n"
+                'if [ "$1" = "-W" ] && [ "$2" = "version" ]; then\n'
+                f'  exec {real_awk} "$@"\n'
+                "fi\n"
+                f"echo $$ > {tmp / 'awk.pid'}\n"
+                f'exec {real_awk} "$@"\n',
+            )
+
+        if notify:
+            # Stand-in for systemd's notification socket. Records the assignments
+            # the watcher sends so a test can watch the heartbeat's cadence.
+            _write_exec(
+                bin_dir / "systemd-notify",
+                f'#!/bin/sh\necho "$@" >> {tmp / "notify.log"}\n',
+            )
+
+        env = {
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "DRIFTWATCH_STRANDED_SECS": self.STRANDED_SECS,
+            "DRIFTWATCH_TICK_SECS": self.TICK_SECS,
+            "DRIFTWATCH_COOLDOWN_MARKER": str(tmp / "cooldown"),
+        }
+        if notify:
+            # systemd sets this for any unit with Type=notify/WatchdogSec; the
+            # watcher keys off it so a hand-run outside systemd stays quiet.
+            env["NOTIFY_SOCKET"] = "/run/systemd/notify"
+        return tmp, env
+
+    @staticmethod
+    def _notifications(tmp: Path) -> list[str]:
+        log = tmp / "notify.log"
+        if not log.exists():
+            return []
+        return [line for line in log.read_text().splitlines() if line.strip()]
+
+    def _start_watcher(self, tmp: Path, env: dict) -> subprocess.Popen:
+        out = (tmp / "watcher.out").open("w")
+        proc = subprocess.Popen(
+            ["bash", str(DRIFTWATCH_SCRIPT)],
+            env=env,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        self.addCleanup(out.close)
+        self.addCleanup(self._kill_watcher, proc)
+        return proc
+
+    @staticmethod
+    def _kill_watcher(proc: subprocess.Popen) -> None:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+
+    @staticmethod
+    def _wait_for(predicate, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.1)
+        return predicate()
+
+    def _run_watcher(self, tmp: Path, env: dict) -> str:
+        """Run the watcher live until it restarts librespot, or the deadline."""
+        proc = self._start_watcher(tmp, env)
+        restarts = tmp / "systemctl.log"
+        self._wait_for(
+            lambda: (restarts.exists() and "radiobox-librespot" in restarts.read_text())
+            or proc.poll() is not None,
+            self.RESTART_DEADLINE_SECS,
+        )
+        self._kill_watcher(proc)
+        return (tmp / "watcher.out").read_text()
+
+
+class DriftwatchLiveStreamTests(_LiveWatcherHarness):
     """The live path — `journalctl -f | matcher | restart loop` — which never EOFs.
 
     Every other behavioural test in this file drives `--check`, which reads a
@@ -274,89 +465,6 @@ class DriftwatchLiveStreamTests(unittest.TestCase):
     (the local test leg runs on macOS, whose awk streams fine and would
     therefore pass either way).
     """
-
-    STRANDED_SECS = "2"
-    TICK_SECS = "1"
-    RESTART_DEADLINE_SECS = 25
-
-    def _sandbox(self, awk_identity: str | None = None) -> tuple[Path, dict]:
-        tmp = Path(tempfile.mkdtemp(prefix="driftwatch-live-"))
-        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        bin_dir = tmp / "bin"
-        bin_dir.mkdir()
-
-        # A live journal: emit one `Connection to server closed` stamped NOW,
-        # then hold the pipe open forever. The sleep is the whole point — an
-        # exiting fake journalctl would EOF and mask exactly the bug under test.
-        _write_exec(
-            bin_dir / "journalctl",
-            "#!/bin/sh\n"
-            "printf '%s.000000 pi radiobox-librespot[1]: "
-            "[t ERROR librespot_core::session] Connection to server closed.\\n' "
-            '"$(date +%s)"\n'
-            "sleep 600\n",
-        )
-        # Record the restart instead of performing it.
-        _write_exec(
-            bin_dir / "systemctl",
-            f'#!/bin/sh\necho "$@" >> {tmp / "systemctl.log"}\n',
-        )
-
-        if awk_identity is not None:
-            real_awk = shutil.which("awk", path="/usr/bin:/bin")
-            self.assertIsNotNone(real_awk, "no system awk to delegate to")
-            # Claims a chosen identity to `awk -W version`, records the argv it
-            # is invoked with, then strips `-W interactive` (which the real
-            # local awk may not accept) and delegates so the pipeline still runs.
-            _write_exec(
-                bin_dir / "awk",
-                "#!/bin/sh\n"
-                'if [ "$1" = "-W" ] && [ "$2" = "version" ]; then\n'
-                f"  printf '%s\\n' '{awk_identity}'\n"
-                "  exit 0\n"
-                "fi\n"
-                # Leading flags only — the awk program itself is 60 lines and
-                # would bury any failure message.
-                f'printf \'%s\\n\' "$1 $2" >> {tmp / "awk-argv.log"}\n'
-                'if [ "$1" = "-W" ] && [ "$2" = "interactive" ]; then shift 2; fi\n'
-                f'exec {real_awk} "$@"\n',
-            )
-
-        env = {
-            "PATH": f"{bin_dir}:/usr/bin:/bin",
-            "DRIFTWATCH_STRANDED_SECS": self.STRANDED_SECS,
-            "DRIFTWATCH_TICK_SECS": self.TICK_SECS,
-            "DRIFTWATCH_COOLDOWN_MARKER": str(tmp / "cooldown"),
-        }
-        return tmp, env
-
-    def _run_watcher(self, tmp: Path, env: dict) -> str:
-        """Run the watcher live until it restarts librespot, or the deadline."""
-        out = (tmp / "watcher.out").open("w")
-        proc = subprocess.Popen(
-            ["bash", str(DRIFTWATCH_SCRIPT)],
-            env=env,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        restarts = tmp / "systemctl.log"
-        try:
-            deadline = time.monotonic() + self.RESTART_DEADLINE_SECS
-            while time.monotonic() < deadline:
-                if restarts.exists() and "radiobox-librespot" in restarts.read_text():
-                    break
-                if proc.poll() is not None:
-                    break
-                time.sleep(0.25)
-        finally:
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-            proc.wait(timeout=10)
-            out.close()
-        return (tmp / "watcher.out").read_text()
 
     def test_restarts_librespot_from_a_live_stream_that_never_reaches_eof(self):
         tmp, env = self._sandbox()
@@ -402,6 +510,253 @@ class DriftwatchLiveStreamTests(unittest.TestCase):
         self.assertNotIn("-W interactive", argv_log.read_text())
 
 
+class DriftwatchWatchdogTests(_LiveWatcherHarness):
+    """The watcher must assert its own liveness — `ActiveState=active` cannot.
+
+    Three separate failures left this unit `active (running)` with nothing
+    watching, and none was caught by anything but a hand investigation during
+    a user-visible outage:
+
+      1. a deploy rewrote the script while the host kept running the old awk;
+      2. mawk buffered its input and never executed the program at all;
+      3. the matcher stopping while the producer keeps writing — bash waits on
+         the whole pipeline, so the script blocks instead of exiting.
+
+    The fix is a heartbeat emitted from **inside the matcher's output path**:
+    the awk program prints `ALIVE` on every tick it processes, and the restart
+    loop turns each one into `WATCHDOG=1`. That proves the awk program is
+    *running*, not merely that the process exists — which is precisely the
+    distinction #2 turned on. Silence is then a signal systemd can act on.
+
+    These tests drive the real live path with a fake `systemd-notify`, so the
+    heartbeat is observable without a running systemd. The mechanism itself was
+    verified against real systemd 257 + mawk on the Fusion VM, running this
+    script under the real unit template: a matcher held alive but not executing
+    produced `Watchdog timeout (limit 2min)!` 120s after its last beat and a
+    healthy restart 10s later, while five minutes of normal running never
+    tripped it.
+    """
+
+    # Enough ticks to prove a cadence rather than a one-off.
+    HEARTBEATS_WANTED = 3
+
+    def test_pings_the_watchdog_repeatedly_on_an_idle_journal(self):
+        # The steady state: librespot is healthy and silent, so ticks are the
+        # ONLY input. A heartbeat here can only come from the awk program
+        # having executed a tick line, which is the property #2 destroyed.
+        tmp, env = self._sandbox(journal=JOURNAL_IDLE, notify=True)
+        self._start_watcher(tmp, env)
+        got = self._wait_for(
+            lambda: len(self._notifications(tmp)) >= self.HEARTBEATS_WANTED, 20
+        )
+        self.assertTrue(
+            got,
+            "watcher must ping the systemd watchdog on every tick it processes; "
+            f"got {self._notifications(tmp)!r}, watcher log:\n"
+            f"{(tmp / 'watcher.out').read_text()}",
+        )
+        calls = self._notifications(tmp)
+        self.assertTrue(
+            all("WATCHDOG=1" in c for c in calls),
+            f"every notification must carry the watchdog ping; got {calls!r}",
+        )
+
+    def test_declares_readiness_exactly_once(self):
+        # Type=notify: the unit does not reach `active` until READY=1 arrives,
+        # which is what finally makes `ActiveState=active` mean "the matcher has
+        # executed". It must be sent once, on the first processed tick, and not
+        # repeated on every subsequent one.
+        tmp, env = self._sandbox(journal=JOURNAL_IDLE, notify=True)
+        self._start_watcher(tmp, env)
+        self._wait_for(
+            lambda: len(self._notifications(tmp)) >= self.HEARTBEATS_WANTED, 20
+        )
+        calls = self._notifications(tmp)
+        ready = [c for c in calls if "READY=1" in c or "--ready" in c]
+        self.assertEqual(
+            len(ready), 1, f"READY=1 must be sent exactly once; got {calls!r}"
+        )
+        self.assertEqual(
+            ready[0], calls[0], f"READY=1 must be the first notification; got {calls!r}"
+        )
+
+    def test_stops_pinging_when_the_matcher_stops_executing(self):
+        # SIGSTOP, deliberately, not SIGKILL: this models the failure that
+        # actually caused the outage. Under mawk the matcher was ALIVE and
+        # reading one tick per 30s while executing none of it, and no exit path
+        # can ever catch that — the process is fine, the pipe is fine, and
+        # journalctl keeps writing happily into a program nobody is running.
+        # The heartbeat is the only observable that distinguishes it.
+        #
+        # Measured on the Fusion VM against the real unit: SIGSTOP the matcher
+        # and systemd logs `Watchdog timeout (limit 2min)!` 120s after the last
+        # beat, then restarts the watcher healthy 10s later.
+        #
+        # A hard-killed matcher is a milder case that recovers on its own,
+        # because `journalctl -f` exits when its reader goes away (also
+        # measured); the script then completes its pipeline and exits 1. That
+        # recovery is a property of journalctl, though, not of this script —
+        # bash really does wait for the whole pipeline, so any producer that
+        # does NOT notice a closed reader leaves the script blocked. The
+        # heartbeat covers both without depending on which.
+        tmp, env = self._sandbox(journal=JOURNAL_IDLE, notify=True, trace_awk=True)
+        self._start_watcher(tmp, env)
+        self.assertTrue(
+            self._wait_for(lambda: len(self._notifications(tmp)) >= 2, 20),
+            "watcher never established a heartbeat; watcher log:\n"
+            f"{(tmp / 'watcher.out').read_text()}",
+        )
+
+        os.kill(int((tmp / "awk.pid").read_text().strip()), signal.SIGSTOP)
+        # Let any ping already in flight land before taking the baseline.
+        time.sleep(1.0)
+        settled = len(self._notifications(tmp))
+
+        time.sleep(4 * float(self.TICK_SECS))
+        self.assertEqual(
+            len(self._notifications(tmp)),
+            settled,
+            "heartbeats must stop once the matcher stops executing — a watcher "
+            "that keeps pinging while nothing is matching is exactly the silent "
+            f"failure this unit kept having; got {self._notifications(tmp)!r}",
+        )
+
+    def test_does_not_notify_when_not_running_under_systemd(self):
+        # `--check` runs and hand-runs have no NOTIFY_SOCKET; calling
+        # systemd-notify there would fail on every tick. The stranded journal
+        # drives a full detection, so the matcher demonstrably ran.
+        tmp, env = self._sandbox(notify=True)
+        del env["NOTIFY_SOCKET"]
+        watcher_log = self._run_watcher(tmp, env)
+        self.assertIn(
+            "drift signature C",
+            watcher_log,
+            f"matcher did not run, so the check is vacuous:\n{watcher_log}",
+        )
+        self.assertEqual(
+            self._notifications(tmp),
+            [],
+            "watcher must not notify when systemd did not ask it to",
+        )
+
+
+class DriftwatchUnitPolicyTests(unittest.TestCase):
+    """The unit half of the liveness fix, plus the restart policy it lands in.
+
+    A heartbeat is only worth emitting if systemd is configured to miss it, and
+    a watchdog adds a brand new restart path — into a unit whose restart guard
+    could never fire. Both are pinned here, in the same shape as
+    test_gluetun_restart_backoff.py (86484c55), which fixed the identical class
+    of bug: a policy that reads as a guard but is arithmetically unreachable.
+    """
+
+    def setUp(self) -> None:
+        self.assertTrue(DRIFTWATCH_SERVICE.exists(), f"missing: {DRIFTWATCH_SERVICE}")
+        self.sections = parse_sections(DRIFTWATCH_SERVICE.read_text())
+        self.unit = self.sections.get("Unit", [])
+        self.service = self.sections.get("Service", [])
+
+    def test_the_unit_is_watchdog_supervised(self):
+        # Without this, the unit's ONLY liveness signal is ActiveState=active,
+        # which has been wrong three times for three unrelated reasons.
+        self.assertEqual(
+            directive(self.service, "Type"),
+            "notify",
+            "Type=notify is what makes `active` mean the matcher has actually "
+            "run, rather than merely that a bash process exists",
+        )
+        self.assertIsNotNone(
+            directive(self.service, "WatchdogSec"),
+            "a watcher that cannot fail to report is indistinguishable from a "
+            "healthy one with nothing to do",
+        )
+
+    def test_notifications_are_accepted_from_the_pipeline_subshell(self):
+        # The heartbeat is emitted by the restart loop, which bash runs as a
+        # pipeline subshell, and `systemd-notify` is a child of that. Neither is
+        # the main PID, so the default (implicitly `main` once WatchdogSec is
+        # set) would silently drop every ping and the unit would restart-loop.
+        self.assertEqual(directive(self.service, "NotifyAccess"), "all")
+
+    def test_the_watchdog_has_headroom_over_the_tick_cadence(self):
+        # The heartbeat rides the tick stream, so the deadline must tolerate a
+        # few missed ticks — not one — or a busy Pi restarts the watcher for no
+        # reason. Checked against the cadence the env template actually ships.
+        watchdog = to_seconds(directive(self.service, "WatchdogSec"))
+        tick = env_default("DRIFTWATCH_TICK_SECS")
+        self.assertGreaterEqual(
+            watchdog,
+            3 * tick,
+            f"WatchdogSec={watchdog}s leaves no headroom over a {tick}s tick; "
+            "a single delayed tick would kill a healthy watcher",
+        )
+
+    def test_start_limit_is_explicit_and_in_the_unit_section(self):
+        # Measured live on the Pi: with no explicit setting the unit inherited
+        # DefaultStartLimitIntervalSec=10s / Burst=5, and RestartSec=10s keeps
+        # restarts at least 10s apart — so five could never land inside a 10s
+        # window and the guard could never fire. Adding a watchdog adds a new
+        # restart path into exactly that gap, so state the policy outright.
+        interval = directive(self.unit, "StartLimitIntervalSec")
+        self.assertIsNotNone(
+            interval,
+            "StartLimitIntervalSec must be explicit — the inherited default is "
+            "unreachable here and reads as a guard that does not exist",
+        )
+        self.assertIsNone(
+            directive(self.service, "StartLimitIntervalSec"),
+            "StartLimitIntervalSec must NOT be in [Service] — silently ignored there",
+        )
+        self.assertIsNone(
+            directive(self.service, "StartLimitBurst"),
+            "StartLimitBurst must NOT be in [Service] — silently ignored there",
+        )
+
+    def test_a_disabled_start_limit_is_backed_by_restart_backoff(self):
+        # This unit deliberately never latches `failed`: a watcher that needs a
+        # human to `systemctl reset-failed` before it watches again is worse
+        # than the outage it prevents. The cost of that choice is that nothing
+        # caps the restart count, so backoff has to do the throttling.
+        interval = to_seconds(directive(self.unit, "StartLimitIntervalSec"))
+        if interval != 0:
+            self.skipTest("start limit is enabled; backoff is not the only guard")
+        for key in ("RestartSteps", "RestartMaxDelaySec"):
+            self.assertIsNotNone(
+                directive(self.service, key),
+                f"{key} must be set: with the start limit off, a permanently "
+                "broken watcher would otherwise retry forever at a fixed rate",
+            )
+        self.assertGreater(
+            int(directive(self.service, "RestartSteps")),
+            1,
+            "RestartSteps must actually step (>1)",
+        )
+
+    def test_backoff_starts_fast_but_outgrows_the_watchdog_cycle(self):
+        # A transient wedge must recover in seconds, exactly as it does today.
+        base = to_seconds(directive(self.service, "RestartSec"))
+        self.assertLessEqual(
+            base, 15, "RestartSec must stay short so a transient recovers quickly"
+        )
+        # A permanently broken matcher fails on a WatchdogSec beat, so a ceiling
+        # at or below that beat would throttle nothing.
+        watchdog = to_seconds(directive(self.service, "WatchdogSec"))
+        ceiling = to_seconds(directive(self.service, "RestartMaxDelaySec"))
+        self.assertGreaterEqual(
+            ceiling,
+            2 * watchdog,
+            f"RestartMaxDelaySec={ceiling}s must clear the {watchdog}s watchdog "
+            "cycle, or the watchdog still sets the restart pace",
+        )
+
+    def test_the_watcher_comes_back_even_from_a_clean_exit(self):
+        self.assertEqual(
+            directive(self.service, "Restart"),
+            "always",
+            "nothing watches the watcher; it must return from any exit",
+        )
+
+
 class DriftwatchStructureTests(unittest.TestCase):
     def test_artifacts_exist(self):
         for p in (DRIFTWATCH_SCRIPT, DRIFTWATCH_SERVICE):
@@ -441,14 +796,13 @@ class DriftwatchStructureTests(unittest.TestCase):
 
     def test_script_exits_when_its_input_stream_dies(self):
         # A `journalctl -f` that dies used to leave the unit "active (running)"
-        # forever with nothing watching. Exit non-zero so Restart=on-failure
-        # brings it back.
+        # forever with nothing watching. Exit non-zero so Restart= brings it back.
         #
         # NOTE: this is a source-text assertion, not a behavioural one, and it
-        # only covers the journalctl half. If the *matcher* dies while the
-        # journal is idle, bash still waits on the whole pipeline and the
-        # script hangs rather than exiting — see the deferred critic finding
-        # recorded in .scratch/librespot-connect-session-drift.
+        # only covers the producer half. A matcher that is alive but not
+        # executing produces no stream end at all, so no exit path can catch
+        # it; that is covered instead by the heartbeat going silent — see
+        # DriftwatchWatchdogTests.
         script = DRIFTWATCH_SCRIPT.read_text()
         self.assertIn("input stream ended", script)
 
@@ -461,6 +815,23 @@ class DriftwatchStructureTests(unittest.TestCase):
         script = DRIFTWATCH_SCRIPT.read_text()
         self.assertNotIn("-f -n 0", script)
         self.assertIn("--since", script)
+
+    def test_verify_asserts_the_watchdog_is_actually_being_fed(self):
+        # `ActiveState=active` passed during ALL THREE liveness failures,
+        # including a three-day-old stale process, so the deploy gate needs
+        # something a broken watcher cannot fake. A recent watchdog ping can
+        # only come from the matcher having executed.
+        tasks = VERIFICATION_TASKS.read_text()
+        self.assertIn("WatchdogTimestamp", tasks)
+
+    def test_verify_asserts_the_running_watcher_is_the_deployed_script(self):
+        # The watchdog proves *a* matcher is running, not that it is the
+        # CURRENT one — a stale process pings just as happily. Failure #1 was
+        # exactly that: signature B shipped 07-28 and was still not running on
+        # 07-31. The handler that restarts on change is the fix; this is the
+        # assertion that the fix held.
+        tasks = VERIFICATION_TASKS.read_text()
+        self.assertIn("ActiveEnterTimestamp", tasks)
 
     def test_driftwatch_script_change_restarts_the_long_running_watcher(self):
         # The watcher holds its matcher in memory for the life of the process,

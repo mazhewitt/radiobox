@@ -6,20 +6,70 @@
 # channel-closed, captured 2026-07-11) and restarts the unit before a user
 # turn hits the drifted session. Runs on the host because librespot is an
 # upstream image (no in-container probe possible) and only the host can read
-# the journal and restart the unit. Cooldown-guarded in the script; the
-# librespot unit's StartLimit* is the restart-storm backstop.
+# the journal and restart the unit. Cooldown-guarded in the script; the restart
+# backoff below is the restart-storm backstop.
 # See librespot-drift-auto-recovery design D1.
 
 [Unit]
 Description=Radiobox — proactive librespot Connect-session drift watcher
 After=radiobox-librespot.service
 
+# Explicitly OFF, not merely unset. Measured live on the Pi, the inherited
+# defaults are 10s/5 — and RestartSec below keeps restarts at least 10s apart,
+# so five could never land inside a 10s window and the guard could never fire.
+# It read as protection that did not exist.
+#
+# Off rather than widened, because the failure mode of a start limit here is
+# worse than the storm it prevents: the unit latches `failed` and stays there
+# until a human runs `systemctl reset-failed`, which means nothing watches
+# librespot in the meantime — and this watcher exists precisely because nobody
+# is watching. Storms are throttled by RestartSteps/RestartMaxDelaySec instead,
+# which always self-heals. Same trade as radiobox-gluetun (86484c55).
+StartLimitIntervalSec=0
+
 [Service]
-Type=simple
+# Type=notify + WatchdogSec is the liveness fix. This unit's only signal used to
+# be ActiveState=active, and that signal was wrong three times for three
+# unrelated reasons — a stale process left running by a deploy, mawk never
+# executing the matcher, and the matcher stopping while bash waited on the rest
+# of the pipeline. Each left a live process and a green unit, and each was found
+# by hand during a user-visible outage.
+#
+# The script beats WATCHDOG=1 from inside the matcher's output path, so a ping
+# proves the awk program is RUNNING rather than merely that a process exists.
+# READY=1 rides the first processed tick, so `active` now means the matcher has
+# executed at least once. See .scratch/driftwatch-liveness-not-observable.
+#
+# Measured on the Fusion VM (systemd 257 + mawk) against this exact unit: a
+# matcher held alive but not executing — the mawk failure that caused the
+# 2026-08-01 outage — logs `Watchdog timeout (limit 2min)!` 120s after its last
+# beat and is restarted healthy 10s later, while five minutes of normal running
+# never trips it. `systemctl start` still returns in ~40ms despite Type=notify,
+# because the script's first tick is emitted immediately.
+Type=notify
+# The ping comes from the restart loop, which bash runs as a pipeline subshell,
+# via a short-lived systemd-notify child — neither is the main PID. The implicit
+# default (`main`, once WatchdogSec is set) would drop every ping silently and
+# the watcher would restart-loop forever. Verified on systemd 257.
+NotifyAccess=all
+# 4x the default 30s tick cadence: tolerate three missed ticks so a busy Pi
+# cannot kill a healthy watcher, while a genuinely dead matcher is caught in
+# ~2 minutes. Raising librespot_driftwatch_tick_secs past 40s needs this raised
+# to match — deploy/_lib/tests/test_librespot_driftwatch.py pins the ratio.
+WatchdogSec=120s
 EnvironmentFile=-{{ radiobox_env_dir }}/driftwatch.env
 ExecStart={{ radiobox_env_dir }}/radiobox-librespot-driftwatch.sh
-Restart=on-failure
+# Unconditional: nothing watches the watcher, so it must come back from any
+# exit, clean or not.
+Restart=always
 RestartSec=10s
+# Geometric backoff (systemd >= 254; the Pi runs 257). A watcher that cannot
+# stay up — no journal access, a permanently broken matcher — otherwise retries
+# forever on a fixed ~130s watchdog beat. Steps 10s -> 20s -> 40s -> 80s ->
+# 160s -> 300s, so a transient still recovers on the first short retry while a
+# hard failure settles to one attempt per 5 minutes instead of ~660 a day.
+RestartSteps=5
+RestartMaxDelaySec=300s
 
 [Install]
 WantedBy=multi-user.target

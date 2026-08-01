@@ -39,7 +39,37 @@
 # come back on its own, it comes back when something pokes the dead socket.)
 #
 # Restarts are cooldown-guarded so a Spotify-side outage that mimics a
-# signature cannot thrash the unit (the unit's own StartLimit* is the backstop).
+# signature cannot thrash the unit (the unit's restart backoff is the backstop).
+#
+# WHO WATCHES THE WATCHER
+#
+# This unit inherited the exact property it exists to fix. librespot drifts off
+# the Connect session while staying `active (running)`, so systemd cannot see
+# it — and so did this watcher, three times, for three unrelated reasons, each
+# found by hand during a user-reported outage:
+#
+#   1. a deploy rewrote this file while the host kept executing the old awk;
+#   2. mawk buffered its input and never executed the program at all (below);
+#   3. the matcher stopping while the producer keeps writing — bash waits on the
+#      whole pipeline, so the script blocks rather than reaching its `exit 1`.
+#
+# All three left a live process and a green unit, and a broken watcher looks
+# exactly like a healthy one that has had nothing to do. So the watcher asserts
+# its own liveness: the matcher emits an ALIVE beat from inside the awk program
+# on every tick it processes, and the restart loop turns each beat into a
+# systemd watchdog ping (notify_alive). A beat is impossible to produce in any
+# of the broken states, so systemd restarts the unit when they stop — and
+# `verify-pi` can assert a recent ping instead of merely `active`.
+# See .scratch/driftwatch-liveness-not-observable.
+#
+# Note on #3, measured on systemd 257 rather than assumed: bash really does wait
+# for every pipeline member, so a stopped matcher blocks the script — BUT the
+# shipped producer notices. `journalctl -f` exits when its reader goes away, so
+# a hard-KILLED matcher collapses the pipeline and the `exit 1` below fires
+# within a second. That recovery belongs to journalctl, not to this script, and
+# it does nothing for the case that actually caused the outage: a matcher that
+# is alive and simply not executing. Nothing downstream of it can tell. Hence
+# the heartbeat.
 #
 # `--check` mode reads journal-shaped lines (epoch-seconds first field, e.g.
 # `journalctl -o short-unix` output or a replayed fixture) from stdin and
@@ -132,6 +162,15 @@ matcher() {
       # detection always lands within one tick of the threshold. A backward
       # step only delays detection, which is the safe direction.
       if (index($0, "DRIFTWATCH_TICK") > 0) {
+        # Liveness beat. Emitted from inside the awk PROGRAM, so it proves the
+        # program is executing — not merely that the process exists and is
+        # reading, which is the distinction the mawk buffering bug turned on
+        # (awk was alive, reading one tick per 30s, and running none of it).
+        # The restart loop turns each of these into a systemd watchdog ping;
+        # see notify_alive() below.
+        print "ALIVE", ts
+        fflush()
+
         age = ts - closed
         if (closed != "" && age >= s && age <= s + 4 * t) {
           print "FIRE", ts, "C"
@@ -183,7 +222,9 @@ matcher() {
 }
 
 if [ "${1:-}" = "--check" ]; then
-  fired="$(matcher)" || fired=""
+  # ALIVE beats share the matcher's stdout, so select the FIRE lines — `--check`
+  # answers "did a drift signature fire", not "is the matcher breathing".
+  fired="$(matcher | grep '^FIRE ' || true)"
   if [ -n "$fired" ]; then
     first="${fired%%$'\n'*}"   # FIRE <epoch> <signature>
     rest="${first#FIRE }"
@@ -195,11 +236,54 @@ fi
 
 # Periodic clock for signature C, merged into the journal stream. Line writes
 # this short are atomic on a pipe, so ticks cannot corrupt a journal line.
+#
+# The first tick is emitted immediately, before the first sleep. It carries the
+# unit's READY=1 (see notify_alive), so `systemctl restart` during a deploy
+# returns at once instead of blocking a whole tick period; it also lets a
+# stranding replayed out of the journal be actioned without waiting for the
+# next tick. It may race ahead of journalctl's replayed history, which is
+# harmless — `closed` is simply still unset when it arrives.
 ticker() {
   while :; do
-    sleep "$TICK_SECS"
     printf '%s DRIFTWATCH_TICK\n' "$(date +%s)"
+    sleep "$TICK_SECS"
   done
+}
+
+# systemd watchdog heartbeat, driven by the matcher's ALIVE beats.
+#
+# This is the whole point of the liveness work: `ActiveState=active` has been
+# wrong three times for three unrelated reasons (a stale process left running
+# by a deploy, mawk never executing the program, and the matcher stopping while
+# bash waits on the rest of the pipeline). Every one of them left a live
+# process and a green unit. A ping that originates inside the awk program
+# cannot be produced by any of those states, so silence becomes a signal
+# systemd can act on — it kills the unit at WatchdogSec and restarts it.
+#
+# NOTIFY_SOCKET is set by systemd for any unit with Type=notify or WatchdogSec.
+# Unset means `--check`, a hand-run, or a test, where notifying would fail on
+# every tick — so this is a no-op there.
+#
+# The ping is sent from the restart loop, which bash runs as a pipeline
+# subshell, and systemd-notify is a child of that. Neither is the main PID, so
+# the unit needs NotifyAccess=all; the implicit default of `main` (which
+# WatchdogSec alone would select) silently drops every ping and the watcher
+# restart-loops. Verified against systemd 257.
+notified=""
+notify_alive() {
+  [ -n "${NOTIFY_SOCKET:-}" ] || return 0
+  if [ -z "$notified" ]; then
+    # READY=1 gates the unit reaching `active`, so under Type=notify
+    # `ActiveState=active` finally means "the matcher has executed at least
+    # once" rather than "a bash process exists". Latched only on success, so a
+    # transient failure retries on the next tick instead of stranding the unit
+    # in `activating` until TimeoutStartSec.
+    if systemd-notify --ready WATCHDOG=1; then
+      notified=1
+    fi
+  else
+    systemd-notify WATCHDOG=1 || true
+  fi
 }
 
 # Replay just enough history for signature C to see a stranding that began
@@ -225,7 +309,11 @@ log "watching radiobox-librespot journal (threshold=${REAUTH_THRESHOLD} window=$
 # errexit off around the pipeline so a dying journalctl reaches the explicit
 # exit below rather than killing the script mid-pipe.
 set +e
-stream | matcher | while read -r _fire fire_ts sig; do
+stream | matcher | while read -r kind fire_ts sig; do
+  # Every matcher line is proof of life, whether or not it is a detection.
+  notify_alive
+  [ "$kind" = "FIRE" ] || continue
+
   now="$(date +%s)"
   if [ -f "$COOLDOWN_MARKER" ]; then
     last="$(cat "$COOLDOWN_MARKER" 2>/dev/null || echo 0)"

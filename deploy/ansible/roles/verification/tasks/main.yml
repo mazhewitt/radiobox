@@ -74,6 +74,70 @@
   failed_when: driftwatch_status.status.ActiveState != 'active'
   when: librespot_enabled | default(true) | bool
 
+# ActiveState=active is NOT enough here, and this gate used to stop at it. The
+# watcher failed silently three times — a stale process left running by a
+# deploy, mawk never executing the matcher, and the matcher stopping while bash
+# waited on the rest of the pipeline — and every one of those passed the check
+# above, including a three-day-old process. The two checks below assert the
+# things a broken watcher cannot fake.
+# See .scratch/driftwatch-liveness-not-observable.
+#
+# (1) The matcher is EXECUTING. The watchdog ping is emitted from inside the awk
+# program, so a recent WatchdogTimestamp cannot be produced by a process that is
+# merely alive. Retried because a deploy has just restarted the unit and the
+# first ping rides the first tick.
+- name: Check librespot driftwatch is feeding its systemd watchdog (when enabled)
+  ansible.builtin.shell:
+    # Explicit `cmd:` rather than the free-form form: Ansible splits a free-form
+    # shell body into arguments and trips over the Jinja + shell quoting here.
+    cmd: |
+      set -eu
+      ts="$(systemctl show radiobox-librespot-driftwatch.service -p WatchdogTimestamp --value)"
+      if [ -z "$ts" ]; then
+        echo "driftwatch has never pinged its watchdog - the matcher is not running"
+        exit 1
+      fi
+      age=$(( $(date +%s) - $(date -d "$ts" +%s) ))
+      echo "last watchdog ping ${age}s ago"
+      [ "$age" -le {{ driftwatch_watchdog_max_age_secs | default(150) }} ]
+  register: driftwatch_watchdog
+  changed_when: false
+  retries: 6
+  delay: 10
+  until: driftwatch_watchdog.rc == 0
+  when: librespot_enabled | default(true) | bool
+
+# (2) The RUNNING watcher is the DEPLOYED one. The watchdog above proves a
+# matcher is executing, not that it is the current matcher — a stale process
+# pings just as happily. That was failure #1: signature B shipped 07-28 and was
+# still not running on 07-31 because the unit had been up since 07-27 with the
+# pre-B awk. env_rendering now notifies `restart driftwatch` on a script or env
+# change; this asserts that handler actually fired.
+- name: Check librespot driftwatch is running the deployed script (when enabled)
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      started="$(systemctl show radiobox-librespot-driftwatch.service -p ActiveEnterTimestamp --value)"
+      if [ -z "$started" ]; then
+        echo "driftwatch has no ActiveEnterTimestamp - it is not running"
+        exit 1
+      fi
+      started_epoch="$(date -d "$started" +%s)"
+      newest=0
+      for f in "{{ radiobox_env_dir }}/radiobox-librespot-driftwatch.sh" "{{ radiobox_env_dir }}/driftwatch.env"; do
+        mtime="$(stat -c %Y "$f")"
+        # `if`, not `&&` - under `set -e` a false `&&` on the last iteration
+        # would be the loop's exit status and abort the whole check.
+        if [ "$mtime" -gt "$newest" ]; then newest="$mtime"; fi
+      done
+      if [ "$started_epoch" -lt "$newest" ]; then
+        echo "driftwatch started $(( newest - started_epoch ))s BEFORE its script/env was last written - it is executing a stale matcher"
+        exit 1
+      fi
+      echo "driftwatch started $(( started_epoch - newest ))s after its script/env"
+  changed_when: false
+  when: librespot_enabled | default(true) | bool
+
 # librespot-drift-auto-recovery D2: the shared trigger directory must exist and
 # be writable so (a) the host oneshots can record the restart-completion stamp
 # and (b) the orchestrator can drop its sentinels. Without it the reclaim
