@@ -66,6 +66,15 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
    catch that". Different axis (per-turn, not process recovery) but same
    user-facing symptom: the box looks dead and isn't. Keep `needs-info` until
    the log-frequency investigation runs (step 1 of that issue).
+6. **[[driftwatch-liveness-not-observable]]** — *who watches the watcher;
+   `ready-for-agent`, added 2026-08-01.* The recovery mechanism built for #4
+   inherited the exact property it exists to defeat: it reports
+   `ActiveState=active` while not watching. Three instances in five days —
+   stale matcher after a deploy, mawk never executing the program, and the
+   still-open case of the matcher dying while bash waits on the pipeline —
+   none of which systemd or `verify-pi` could see. This is the epic's blind
+   spot in miniature: every fix above adds a self-healing mechanism, and none
+   of them is itself monitored.
 
 ## Sequencing
 
@@ -76,6 +85,11 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
   dropped as deprecated). Awaiting `/opsx:apply`.
 - **Then:** #4 — now known to be a *separate* mechanism (orchestrator-reactive),
   not a rider on #3's in-container probe; #5 (independent, do anytime).
+- **#6 does not wait on #4 closing.** #4 stays open pending a natural-drift
+  observation, which is a matter of waiting; #6 is actionable now and every
+  week it is deferred is a week the recovery path can be silently dead again.
+  The two failures it has already caused were each found by hand, mid-outage,
+  after the thing they were meant to prevent had happened.
 
 ## Deliberately adjacent, not in this epic
 

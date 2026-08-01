@@ -318,6 +318,10 @@ investigation task off the front.
     and wants its own verification on the Pi. Noted in the test as a known
     limitation. **This is the same failure mode as the original bug, so it
     should not stay deferred long.**
+    → **PROMOTED 2026-08-01 to [[driftwatch-liveness-not-observable]]**, with
+    the `verify-pi` and `StartLimit*` residuals below, after the mawk finding
+    made it three separate instances of "the unit is `active` and not
+    watching". Tracked there; do not action from here.
   - *Pruner ranks by build time, not delivery time.* `podman images` exposes no
     "last loaded" timestamp, so a rolled-back image is oldest by `Created` and
     is proposed every deploy (it survives only because it is running).
@@ -326,9 +330,12 @@ investigation task off the front.
     `ActiveState=active`, which the three-day-old stale process passed.
     Comparing the unit's `ActiveEnterTimestamp` against the script mtime would
     close the loop on the new spec scenario. Worth doing next.
+    → **PROMOTED to [[driftwatch-liveness-not-observable]]**.
   - *Restart-loop risk*: new `exit 1` + `Restart=on-failure` + `RestartSec=10s`
     under journald vacuum pressure has no explicit `StartLimitIntervalSec`/
     `StartLimitBurst` on the driftwatch unit.
+    → **PROMOTED to [[driftwatch-liveness-not-observable]]** (see the
+    2026-08-01 cross-reference below for what was measured live).
   - *Spec edited in place* rather than through an `openspec/changes/` proposal,
     contrary to `docs/agents/issue-tracker.md`. Process, not correctness.
 
@@ -432,9 +439,16 @@ investigation task off the front.
   session re-established.
 
   Residual unchanged: signature C is threshold-bound, so a turn arriving inside
-  the first 300s of a stranding still fails. And the deferred *matcher death
-  hangs the script* item is now more pressing, not less — the matcher is a live
-  participant for the first time.
+  the first 300s of a stranding still fails.
+
+  The deferred *matcher death hangs the script* item is now more pressing, not
+  less — the matcher is a live participant for the first time. That, plus
+  *`verify-pi` cannot detect a stale watcher* and the inherited-`StartLimit*`
+  residual, are promoted out of the deferred list into
+  [[driftwatch-liveness-not-observable]]: three instances in five days of the
+  unit reporting `active` while not watching is a pattern, not a footnote, and
+  leaving them buried here would archive them along with this issue when the
+  drift observation finally lands.
 
   Cross-reference for the *Restart-loop risk* residual above: the identical
   class of bug was just found and fixed on `radiobox-gluetun` (86484c55) — a
