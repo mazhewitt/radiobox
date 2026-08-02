@@ -95,18 +95,47 @@ static STATION_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ]
 });
 
-/// Fixed target for "the news" in the closed generic-BBC vocabulary: the
-/// Global News Podcast.
+/// Fixed target for "the news" in the closed generic-BBC vocabulary: the BBC
+/// News *brand*, whose children are the rolling five-minute World Service
+/// bulletins.
 ///
-/// NOT the BBC News brand `p002vsmz`, which is the obvious-looking choice and
-/// does not work: a *brand* PID has no playable media of its own
-/// (`/sounds/play/p002vsmz` is 404) and the tier3 browser path cannot extract
-/// a VPID from it, so "play the news" failed the turn outright on the dev VM.
-/// The only child that brand surfaces is this series, which is in the podcast
-/// directory with a live RSS feed — so it resolves on the fast tier1 path
-/// (verified against the deployed resolver: `/catalog/match?q=Global News
-/// Podcast` returns this pid at score 1.0).
-const NEWS_PROGRAMME_PID: &str = "p02nq0gn";
+/// The brand, not one of its episodes: bulletin PIDs change every hour
+/// (`w1730nkr332chyv` at 11:01 GMT, `w1730nkr332cmpz` at 12:01), so a baked-in
+/// episode is stale before the next turn. The brand is the only stable
+/// address, and the resolver turns it into today's bulletin at play time.
+///
+/// **This was `p02nq0gn` (the Global News Podcast) until 2026-08-02, and the
+/// reason it wasn't the brand is worth keeping.** When this vocabulary
+/// shipped, a brand PID genuinely was not playable: `/sounds/play/p002vsmz` is
+/// 404, the tier3 browser path could not extract a VPID from a brand page, and
+/// "play the news" failed the turn outright on the dev VM
+/// (`provider-routing-index-probe` task 2.7). That is no longer true —
+/// `resolver/src/resolver/brandEpisode.ts` resolves a brand to its playable
+/// child through the Programmes JSON API (`episodes/last.json` →
+/// `children.json` → `playlist.json`), and the raw-PID passthrough in
+/// `mergedSearch.ts` already emits `/sounds/brand/<pid>` for a PID that isn't
+/// in the podcast directory, which is exactly the route that reaches it.
+/// Verified live 2026-08-02 by calling `resolveBrandEpisodeVpid('p002vsmz')`
+/// itself against the real Programmes API — not by hand-fetching the endpoints,
+/// which bypasses the checks the resolver applies:
+/// `{vpid: "p0p128cm", episodePid: "w1730nkr332cmpz", title: "BBC News — …"}`.
+///
+/// That distinction matters here. Every child of this brand reports
+/// `is_available_mediaset_pc_sd: false` with a null `available_until`, and
+/// `brandEpisode.ts` *does* reject on exactly that (`if
+/// (child.is_available_mediaset_pc_sd !== true) return null`) — but only on the
+/// `children.json` fallback path. The `last.json` path this brand takes goes
+/// straight to `playlist.json`, which is the authoritative playability answer
+/// and returns two versions. `archive/07-sounds-exclusives-catalog` warned that
+/// this flag would make the news target "miss"; for the `last.json` path it does
+/// not. Do not re-derive that from the flag alone — run the function.
+///
+/// The trade accepted with that change: the Global News Podcast is a ~30-minute
+/// programme on the fast tier1 RSS path; this is a ~6-minute bulletin on the
+/// tier3 brand path, costing two to three JSON round-trips (measured 240–459 ms
+/// each from inside the resolver's netns). Slower, and much closer to what
+/// someone asking for "the news" means.
+const NEWS_PROGRAMME_PID: &str = "p002vsmz";
 
 /// Closed, fully-anchored generic-BBC vocabulary: "the radio" and "the
 /// news" only. Checked AFTER `STATION_PATTERNS` so specific station names
@@ -196,7 +225,7 @@ impl BbcSkill {
     /// called from `follow_up.rs`, and renaming would widen an unrelated
     /// diff), a `true` result does NOT always mean the utterance resolves
     /// to a live station — "the news" matches here too, and resolves to
-    /// `ResolvedPlayable::Audio("p02nq0gn")`, not a station. Callers that
+    /// `ResolvedPlayable::Audio(NEWS_PROGRAMME_PID)`, not a station. Callers that
     /// care only need "is this in the closed vocabulary", which is what
     /// this checks; the resolved kind, if needed, comes from `match_regex`
     /// directly. `normalise_utterance` (called inside `match_regex`)
@@ -330,7 +359,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
     ) -> Result<SkillOutcome, SkillFailure> {
         if let Some(resolved) = claim.stored_resolved.take() {
             // Station patterns resolve to `LiveStation`; the generic-BBC
-            // vocabulary's "the news" resolves to `Audio(p02nq0gn)` — route
+            // vocabulary's "the news" resolves to `Audio(p002vsmz)` — route
             // by the resolved playable kind rather than assuming live-station
             // unconditionally.
             return match &resolved.playable {
@@ -881,12 +910,18 @@ fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
 
 /// Human label for an `Audio` payload. Normally the payload IS the heard name
 /// ("In Our Time") and speaks fine as-is — but the closed generic-BBC
-/// vocabulary resolves to a known programme PID, and `p02nq0gn` read aloud is not
+/// vocabulary resolves to a known programme PID, and `p002vsmz` read aloud is not
 /// an acceptable confirmation. Mirrors [`station_label`]: a closed lookup for
 /// the ids we mint ourselves, pass-through for everything else.
+///
+/// This lookup is load-bearing for the brand target specifically: the resolver
+/// names the resolved bulletin from its `display_titles`, giving
+/// `"BBC News — 02/08/2026 12:01 GMT"`. Reading a timestamp aloud would be a
+/// worse confirmation than the one it replaced, so the label is minted here
+/// from the PID we sent rather than taken from what came back.
 fn audio_label(name: &str) -> &str {
     match name {
-        NEWS_PROGRAMME_PID => "the Global News Podcast",
+        NEWS_PROGRAMME_PID => "BBC News",
         other => other,
     }
 }
@@ -990,9 +1025,98 @@ mod tests {
             .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
         assert_eq!(
             resolved.playable,
-            ResolvedPlayable::Audio("p02nq0gn".to_string()),
+            // The BBC News BRAND, not a series: its children are the rolling
+            // five-minute World Service bulletins, so the brand is the only
+            // stable address — the newest bulletin's own PID changes hourly.
+            // The resolver turns the brand into today's bulletin at play time
+            // (`brandEpisode.ts`), which is why a brand is playable now and
+            // was not when this vocabulary first shipped.
+            ResolvedPlayable::Audio("p002vsmz".to_string()),
             "for utterance `{text}`"
         );
+    }
+
+    // ---- Explicit provider clues (provider-routing-index-probe §2.1/2.2) ----
+    //
+    // These were specified as work to DO. They are characterisation tests
+    // instead: the routing half already worked, by other means than the tasks
+    // proposed, and pinning it is worth more than adding a second mechanism.
+    // The subject half genuinely does not work, and is pinned as a known gap
+    // rather than quietly fixed — see `.scratch/search-improvements/14-…`.
+
+    /// "On the BBC" / "on Spotify" already route correctly, and NOT via added
+    /// clue patterns: `matches_bbc_keyword` (`\bbbc\b`) and `SPOTIFY_CLAIM_RE`
+    /// (`\b(spotify|album|track|artist|playlist|podcast)\b`) each fire on their
+    /// own provider's phrasing and neither fires on the other's, so registration
+    /// order never has to break a tie. That mutual exclusivity is the property
+    /// worth pinning: adding a word to either alternation could silently create
+    /// an overlap, and then the winner would depend on registration order.
+    #[test]
+    fn explicit_provider_clue_claims_the_named_provider_and_only_that_one() {
+        use crate::skills::spotify::intent::claim_regex_matches;
+
+        let bbc_clue = "play the archers on the bbc";
+        assert!(
+            BbcSkill::matches_bbc_keyword(&Utterance::text(bbc_clue.to_string())),
+            "BBC must claim `{bbc_clue}`"
+        );
+        assert!(
+            !claim_regex_matches(bbc_clue),
+            "Spotify must not also claim `{bbc_clue}` — an overlap would make \
+             the winner depend on registration order"
+        );
+
+        let spotify_clue = "play taylor swift on spotify";
+        assert!(
+            claim_regex_matches(spotify_clue),
+            "Spotify must claim `{spotify_clue}`"
+        );
+        assert!(
+            !BbcSkill::matches_bbc_keyword(&Utterance::text(spotify_clue.to_string())),
+            "BBC must not also claim `{spotify_clue}`"
+        );
+    }
+
+    /// **Known gap, pinned deliberately — this asserts a defect.**
+    ///
+    /// Task 2.1 asked for subject `"the archers"`. `extract_play_subject` uses
+    /// `PLAY_COMMAND_PATTERNS` (`^play (?P<subj>.+)$`), which is greedy to the
+    /// end of the utterance, so the provider clue rides along in the subject.
+    ///
+    /// Not user-visible as a wrong answer — the BBC skill still claims the turn
+    /// — but the subject feeds the index-probe gate, and `"the archers on the
+    /// bbc"` scores worse against the catalog than `"the archers"` would. So the
+    /// most explicit possible "this is BBC" phrasing is the one most likely to
+    /// miss the ≥0.9 short-circuit and pay for the picker LLM the probe exists
+    /// to skip.
+    ///
+    /// Change this assertion when that is fixed; do not delete it.
+    #[test]
+    fn explicit_provider_clue_is_left_in_the_play_subject_today() {
+        assert_eq!(
+            extract_play_subject("play the archers on the bbc"),
+            Some("the archers on the bbc".to_string()),
+            "if this now returns `the archers`, the gap is fixed — update the test"
+        );
+    }
+
+    /// Task 2.1's third case, and it does NOT hold as written: a station name
+    /// with a trailing provider clue is not a regex station match at all.
+    /// `STATION_PATTERNS` is anchored `^…$` by design (D7), so the trailing
+    /// "on the bbc" takes it out of the closed vocabulary and the turn falls
+    /// through to the BBC scoped LLM instead.
+    ///
+    /// Pinned because the anchoring is deliberate and load-bearing: relaxing it
+    /// to make this phrasing match would re-open the hijack that 2.5 closed.
+    #[test]
+    fn station_phrasing_with_a_trailing_provider_clue_is_not_a_regex_station_match() {
+        assert_eq!(
+            BbcSkill::match_regex(&Utterance::text("play radio 4 on the bbc".to_string())),
+            None,
+            "anchoring is deliberate — this falls through to the scoped LLM"
+        );
+        // The un-suffixed phrasing must still match, or the anchoring broke.
+        assert!(BbcSkill::match_regex(&Utterance::text("play radio 4".to_string())).is_some());
     }
 
     #[test]
@@ -1027,7 +1151,14 @@ mod tests {
 
     /// The vocabulary resolves to a brand PID so the resolver gets an exact
     /// target — but the PID must never reach the speaker. Without the
-    /// `audio_label` lookup this says "Playing p02nq0gn".
+    /// `audio_label` lookup this says "Playing p002vsmz".
+    ///
+    /// This lookup is also why retargeting "the news" at the brand costs
+    /// nothing in the spoken confirmation: the resolver's own title for the
+    /// resolved bulletin is `"BBC News — 02/08/2026 12:01 GMT"` (built from
+    /// `display_titles` in `brandEpisode.ts`), which would be a poor thing to
+    /// read aloud. It never reaches the speaker on this path — the
+    /// confirmation is minted here, from the PID we sent.
     #[test]
     fn generic_vocab_the_news_confirmation_speaks_a_human_label() {
         let resolved = BbcSkill::match_regex(&Utterance::text("play the news".to_string()))
@@ -1035,9 +1166,9 @@ mod tests {
 
         let spoken = play_confirmation_text(&resolved.playable);
 
-        assert_eq!(spoken, "Playing the Global News Podcast");
+        assert_eq!(spoken, "Playing BBC News");
         assert!(
-            !spoken.contains("p02nq0gn"),
+            !spoken.contains("p002vsmz"),
             "the brand PID must not be spoken aloud, got: {spoken}"
         );
     }
@@ -1134,7 +1265,7 @@ mod tests {
 
     /// Real regression, not a stub: drives `BbcSkill::dispatch` (not just
     /// `match_regex`) with a `Claim` carrying `stored_resolved =
-    /// ResolvedCommand { playable: Audio("p02nq0gn"), .. }` and asserts the
+    /// ResolvedCommand { playable: Audio(NEWS_PROGRAMME_PID), .. }` and asserts the
     /// resolver actually receives a `POST /play` for that PID — proving the
     /// Audio branch reaches `dispatch_audio` (and its `play_audio` tool),
     /// not `dispatch_live_station`. Verified red/green: reverting the
@@ -1153,7 +1284,7 @@ mod tests {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/play"))
-            .and(body_partial_json(json!({ "kind": "audio", "name": "p02nq0gn" })))
+            .and(body_partial_json(json!({ "kind": "audio", "name": NEWS_PROGRAMME_PID })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "state": "playing",
                 "title": "BBC News",
@@ -1165,7 +1296,7 @@ mod tests {
 
         let ctx = dispatch_test_ctx(&dir, resolver.uri());
         let resolved = ResolvedCommand {
-            playable: ResolvedPlayable::Audio("p02nq0gn".to_string()),
+            playable: ResolvedPlayable::Audio(NEWS_PROGRAMME_PID.to_string()),
             heard_text: "the news".to_string(),
         };
         let claim = Claim::empty()

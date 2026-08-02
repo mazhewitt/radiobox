@@ -1,6 +1,9 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
+Status: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
+recorded decision is not implementable: both station vocabularies are already
+anchored closed sets, so there is nothing to anchor. Needs a re-decision on
+which layer fixes it. See "Finding 2026-08-02" below.
 Reported: 2026-07-28
 Reporter: mazda (observed live on the dev VM during the [[archive/07-sounds-exclusives-catalog]] human check)
 
@@ -86,6 +89,56 @@ Test surface as written below: assert the *kind*, not the resolved PID, over a
 table seeded with `The World at One`, `The World This Weekend`, `The News
 Quiz`, `Radio 4 Appeal` plus the genuine station phrasings that must keep
 working ("play radio four", "put the radio on", "play the world service").
+
+## Finding 2026-08-02 — the decision above cannot be implemented
+
+Checked against the code before dispatching. **Both station vocabularies are
+already exactly what the decision asks for**, so there is no unanchored
+matching to anchor:
+
+- `crates/radiobox-orchestrator/src/skills/bbc.rs:77` — `STATION_PATTERNS` is
+  four fully `^…$`-anchored regexes over a closed alternation
+  (`STATION_PHRASE_INNER:75`). It lists `world service`; it does not list
+  `world`. `"play the world at one"` cannot match it, and did not.
+- `resolver/src/catalog.ts:47` — `resolveStationId` is an **exact** lookup on a
+  whitespace-stripped key. `"the world at one"` → `"theworldatone"` → not a
+  key → `null`.
+- `resolver/src/resolver/cascade.ts:39` throws `unknown_entity` 404 on a `null`
+  station. The trace in this issue shows `resolver.tier2 outcome=win`, so the
+  station **did** resolve — meaning the string handed to the resolver was
+  already a closed-set key (`"world service"` or `"world"`), never the spoken
+  title.
+
+So nothing loose-matched "world" to BBC World Service. **The scoped LLM
+extraction both chose `kind: live_radio` and rewrote the programme title into
+a station name, in one step.** This issue's own "Where it goes wrong" section
+says the station matcher "did what it was asked" — that reading is correct, and
+it means the fix cannot live in either vocabulary.
+
+This is a known species, not a new one: the `gemma-nvfp4-think-false`
+hallucination finding is "scoped BBC intent call mis-extracts a play request
+into a wrong famous programme", and it was fixed there with a verbatim-copy
+prompt rule.
+
+### The re-decision
+
+- **Layer 1 (prompt)** — apply the verbatim-copy rule to the scoped BBC
+  extraction. Precedented; already fixed this class once. It was rejected on
+  08-01 as "not a guarantee across quant swaps" — a fair objection, but one
+  made while believing a deterministic layer-2 option existed. It does not, so
+  the comparison that produced the rejection was never real. A prompt fix needs
+  a **corpus row**, not just a unit test, precisely because of the quant-swap
+  risk (see [[../picker-classifier-corpus-growth]]).
+- **A deterministic pre-claim** — recognise a known programme title before the
+  LLM is consulted, per the general prescription in the ASR-bump ↔ LLM-decider
+  coupling note. This is layer 3 in different clothes.
+- **Layer 3 as framed** — consult the programmes index before choosing kind.
+  Now arguably unblocked: 4a shipped and the index carries `World at One`
+  (`b006qptc`). Still entangled with task 4.7.
+
+**Not downgraded lightly:** left at `ready-for-agent`, the loop would dispatch
+an implementer that finds the vocabulary already anchored and either writes a
+green no-op test or invents a fix nobody chose.
 
 ## Open questions
 

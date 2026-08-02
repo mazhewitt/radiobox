@@ -24,12 +24,44 @@ seam from `index.ts`, which is a refactor of its own and out of scope for this c
 
 ## 2. Explicit provider clues (orchestrator)
 
-- [ ] 2.1 Failing tests first: "play the archers on the bbc" claims BBC with subject
-      "the archers"; "play taylor swift on spotify" claims Spotify with subject
-      "taylor swift"; "play radio 4 on the bbc" still resolves as the live station
-- [ ] 2.2 Add the clue patterns to `skills/bbc.rs` and `skills/spotify/intent.rs`, ordered
-      after the station patterns
-- [ ] 2.3 Regression: `picker_advertised: false` for Spotify stays false
+**Rewritten 2026-08-02 (mazda's call), because the premise was wrong.** These three
+tasks specified adding explicit provider-clue patterns. Routing by clue **already
+works**, by a different mechanism than the tasks proposed — so implementing them
+would have added a second, redundant mechanism, and closing them as obsolete would
+have buried two real findings. They are now characterisation tests over the existing
+behaviour. Verified by execution, not by reading: each assertion below was run, and
+the two non-trivial ones were mutation-tested (break the regex → red; restore → green).
+
+- [x] 2.1 Pin the routing that already works, and its mutual exclusivity.
+      `matches_bbc_keyword` (`\bbbc\b`) claims "play the archers on the bbc";
+      `SPOTIFY_CLAIM_RE` (`\b(spotify|album|track|artist|playlist|podcast)\b`) claims
+      "play taylor swift on spotify"; **neither fires on the other's phrasing**, so
+      registration order never breaks a tie. That last property is the one worth
+      pinning — adding a word to either alternation could silently create an overlap.
+      Test: `explicit_provider_clue_claims_the_named_provider_and_only_that_one`
+- [x] 2.2 ~~Add the clue patterns~~ **Not done, deliberately** — there is nothing to
+      add. Instead, pin the half that genuinely does NOT work: the subject keeps the
+      clue (`extract_play_subject("play the archers on the bbc")` →
+      `Some("the archers on the bbc")`, where 2.1 originally asked for
+      `"the archers"`). `PLAY_COMMAND_PATTERNS`' `^play (?P<subj>.+)$` is greedy to
+      end-of-utterance. Not user-visible — the skill still claims — but the subject is
+      what the index probe is asked, so the most explicit "this is BBC" phrasing is the
+      one most likely to miss the ≥0.9 short-circuit and pay for the picker LLM this
+      change exists to remove. Pinned as a known gap by
+      `explicit_provider_clue_is_left_in_the_play_subject_today`, written to fail when
+      fixed. Tracked in `.scratch/search-improvements/14-play-subject-keeps-the-provider-clue.md`;
+      not fixed here because it changes a routing input and wants its own decision.
+      Also pinned: 2.1's third assertion is **false as written** — "play radio 4 on the
+      bbc" does NOT resolve as the live station, because `STATION_PATTERNS` is anchored
+      `^…$` by design (D7/2.5) and the trailing clue takes it out of the closed
+      vocabulary; it falls through to the scoped LLM. Relaxing the anchor to "fix" this
+      would re-open the hijack 2.5 closed, so the anchoring is pinned instead.
+      Test: `station_phrasing_with_a_trailing_provider_clue_is_not_a_regex_station_match`
+- [x] 2.3 Regression: `picker_advertised: false` for Spotify stays false — **already
+      covered**, no new test needed. `registry_picker_advertised_set_matches_pre_change`
+      (`skills/assembly_snapshot_tests.rs:189`) asserts exact set equality over the
+      picker-advertised ids, and "spotify" is absent from the expected set, so the
+      assertion fails the moment Spotify becomes advertised.
 - [x] 2.4 Closed generic-BBC vocabulary, fully anchored, claiming before the probe:
       "the radio" → live `bbc_radio_fourfm`; "the news" → the Global News Podcast
       `p02nq0gn` (the BBC News brand p002vsmz is not playable — see 2.7). Four phrase shapes mirroring `STATION_PATTERNS`
@@ -49,6 +81,21 @@ seam from `index.ts`, which is a refactor of its own and out of scope for this c
       only child is the Global News Podcast `p02nq0gn`, which is in the directory with a
       live feed and resolves on tier1 — confirmed against the deployed resolver
       (`/catalog/match?q=Global News Podcast` → score 1.0). Decided with the user
+
+      **REVERSED 2026-08-02, and the reasoning above has two errors worth keeping.**
+      (a) "A brand PID is not playable" was true when written and was made false by
+      **D12** later in this same programme — `resolver/src/resolver/brandEpisode.ts`
+      resolves a brand through the Programmes JSON API at play time. Nothing revisited
+      2.7 when that landed. (b) "The brand's only child is the Global News Podcast" is
+      simply wrong: `p002vsmz`'s children are the hourly five-minute World Service
+      bulletins, and `p02nq0gn` is a different series. Verified live 2026-08-02:
+      `/programmes/p002vsmz/episodes/last.json` → `w1730nkr332cmpz` →
+      `/playlist.json` → vpid `p0p128cm`. `NEWS_PROGRAMME_PID` is now `p002vsmz`;
+      the trade (slower tier3 path, much shorter and more news-like content) was put to
+      mazda and accepted. The route needs no new code — the raw-PID passthrough
+      widened by 2.6 emits `/sounds/brand/<pid>`, which is exactly what reaches
+      `resolveBrandEpisodeVpid`. So 2.6 turns out to have been the enabling step for
+      the target 2.7 rejected.
 
 **Open risk surfaced by the 2.6 critic pass, needs a decision before group 3 routes music
 to Spotify.** The raw-PID passthrough infers "this is a PID" from the *string shape*, so

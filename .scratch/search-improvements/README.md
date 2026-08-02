@@ -28,18 +28,23 @@ The Spotify half has not started. Two new bugs were found by the shipping itself
 
 ## What is actually left
 
-### 1. One decision from mazda, blocking the archive chain
+### 1. ~~One decision from mazda, blocking the archive chain~~ — settled 2026-08-02
 
-`openspec/changes/provider-routing-index-probe/` has **8 open tasks**, of three kinds:
+`openspec/changes/provider-routing-index-probe/` had **8 open tasks**. **2.1–2.3 are
+now closed** (mazda: "rewrite as regression tests"). The premise really was wrong —
+both clue phrasings already claim, verified by execution — but rewriting rather than
+closing turned up **two findings that closing would have buried**:
 
-- **3.4** (record the probe outcome in the activations buffer) and **group 4**
-  (routing-corpus additions, `test-local`, `test-all`, issue-file update) — real,
-  loop-able work.
-- **2.1–2.3** ("explicit provider clues", *"play the archers on the bbc"*) — the
-  premise is wrong. **Both clue phrasings already claim today**, so these tasks
-  specify work that is already done by other means. They want **rewriting or
-  closing**, not implementing. Closing three spec'd tasks as obsolete changes what
-  the change claims to have delivered, so it is a scope call for a human.
+- the subject keeps the provider clue (`"the archers on the bbc"`), which costs the
+  probe short-circuit on the most explicitly-BBC phrasing there is →
+  `14-play-subject-keeps-the-provider-clue.md`
+- 2.1's third assertion was **false as written**: "play radio 4 on the bbc" does not
+  resolve as the live station, because the anchoring D7 introduced deliberately
+  excludes it.
+
+Still open in that change: **3.4** (record the probe outcome in the activations
+buffer) and **group 4** (routing-corpus additions, `test-local`, `test-all`,
+issue-file update) — real, loop-able work.
 
 **Archive order is load-bearing:** `resolution-verdict-and-confirm` must archive
 **last** — its deltas contain the other changes' requirement text, so archiving it
@@ -47,26 +52,31 @@ early would let them re-assert text that predates the phonetic-marking requireme
 Order: `provider-routing-index-probe` → `ranker-liveness-probe` →
 `resolution-verdict-and-confirm`.
 
-### 2. Two new bugs, both `needs-triage`
-
-Both were found by shipping stages 2 and 4a, which is the point of shipping.
+### 2. Two bugs found by shipping stages 2 and 4a
 
 - **`11-bbc-intent-live-radio-misfire.md`** — *"play the world at one"* plays BBC
-  World Service. Scoped intent extraction picks `kind: live_radio`, so the merged
-  path is never consulted. This is a **kind** error, which means the verdict layer
-  just shipped **structurally cannot catch it**, and it generalises: any programme
-  title containing a station word is exposed.
+  World Service. **`needs-info` as of 2026-08-02**, downgraded from
+  `ready-for-agent`: the recorded "anchor the station vocabulary" decision cannot be
+  implemented, because **both** station vocabularies are already anchored closed sets
+  (`STATION_PATTERNS` is `^…$` over a closed alternation; `resolveStationId` is an
+  exact key lookup). The scoped LLM chose the kind *and* rewrote the title into a
+  station name in one step, so the fix has to be layer 1 or layer 3. Needs a
+  re-decision.
 - **`12-tier1-rss-play-miss.md`** — intermittent `resolver.tier1 outcome=miss` →
   422, with tier2/tier3 skipping on `tier1_path` so nothing falls back and the
-  whole turn dies. Precedent from `09` says treat an apparent flake as real until
-  measured.
+  whole turn dies. Decision part 1 shipped 2026-08-02: a miss now names its cause
+  (`miss_reason`). Waiting on one prod recurrence to read it off.
+- **`14-play-subject-keeps-the-provider-clue.md`** — `needs-triage`, found
+  2026-08-02 by the 2.1 rewrite. Latency-only, pinned by a test, not fixed.
 
-### 3. The Spotify side, `ready-for-human`
+### 3. The Spotify side
 
-**`04-spotify-side.md`** — consolidated 2026-07-29 from what were issues 04, 06 and
-08. One root cause (`RawTrack` discards `album` and `artists`), two shared gates
-(one activations pull; the response-model fix). Out of loop scope: the strictness
-thresholds must come from the activations sample, not a judgement call.
+- **`13-spotify-response-model.md`** — **`ready-for-agent`**, split out 2026-08-02.
+  Gate 2 (add `artists`/`album` to the response structs) plus a characterisation test
+  for *"play my Release Radar"*. Both inert and offline, so neither needs Gate 1.
+- **`04-spotify-side.md`** — still `ready-for-human`, and now gated on **Gate 1
+  alone**: the activations pull. A's thresholds, B's tier-1 scope and C's whole
+  premise all need that sample; none is answerable from the code.
 
 ### 4. Outstanding human checks on already-landed code
 
@@ -152,7 +162,8 @@ sample), and the reissue-dedup policy (wants a real discography payload).
 | D6 | **Ship the ≥0.9 fast path only; gate the Spotify elimination default on the programmes index.** Measured: the evidence table below sends 8 of 11 utterances to Spotify against the old catalog, four of them unambiguously BBC. | `archive/02` |
 | D7 | **Closed generic-BBC vocabulary, fully anchored:** "the radio" → live `bbc_radio_fourfm`, "the news" → the Global News Podcast `p02nq0gn`. Anchoring is load-bearing — `The News Quiz` starts with the same words. | `archive/02` |
 | D8 | **The data source is the BBC `/programmes` A–Z JSON index**, not a Playwright crawl — 15,257 currently-playable titles, 523 paginated requests, contains PM/Today/TWTW. | `archive/07` |
-| D9 | **"the news" plays the Global News Podcast `p02nq0gn`**, not the BBC News brand `p002vsmz`. A brand PID has no playable media of its own. Chosen by mazda over `Six O'Clock News`. **Retired in practice by D12.** | `archive/02` |
+| D9 | ~~**"the news" plays the Global News Podcast `p02nq0gn`**, not the BBC News brand `p002vsmz`. A brand PID has no playable media of its own.~~ **REVERSED 2026-08-02 (D14).** | `archive/02` |
+| D14 | **"the news" plays the BBC News brand `p002vsmz`** — the rolling five-minute World Service bulletin, resolved to today's episode at play time. D9's blocker was "a brand PID is not playable"; **D12 removed exactly that blocker** and nothing revisited D9. Verified live 2026-08-02: `p002vsmz` → `w1730nkr332cmpz` → vpid `p0p128cm`. Accepted trade: ~6-minute bulletin on the tier3 brand path (2–3 JSON hops) instead of a ~30-minute programme on the tier1 RSS path. Requested by mazda. | `bbc.rs:98`, task 2.7 |
 | D10 | **A brand PID is not a playable address.** `/sounds/brand/<pid>` resolved 1 time in 10 across every content type tried; `/sounds/play/<vpid>` via search works. The discriminator is URL shape, not content type. **Superseded in practice by D12.** | `archive/07` |
 | D11 | **The index keeps radio brands+series only (~6–7k), typed, titles un-inverted.** Bare episodes dropped: they would compete with their own parent brand inside the ≥0.9 band, and a confident wrong match *plays* the wrong thing. | `archive/07` |
 | D12 | **D10's missing capability exists and is one request: `GET /programmes/<brand>/episodes/last.json`.** Verified live. Brands resolve to a playable child **at play time**, not at build time — episodes churn daily and a baked-in child would be stale within a day. | `archive/07` |

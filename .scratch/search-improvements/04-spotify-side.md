@@ -33,13 +33,24 @@ both.** ~100+ turns, or a week. Without it, A's strictness question is a guess
 dressed as a decision, and this slice will start refusing or confirming music
 that currently plays.
 
-**Gate 2 — the response model.** Add `artists` to `RawTrack`/`RawAlbum` (name
-only) and `album` to `RawTrack`. Mechanical, offline-testable, and it is the
-enabling step for A and B both. Arguably this one *could* go to the loop ahead of
-Gate 1, since it changes no behaviour on its own.
+**Gate 2 — the response model.** ~~Add `artists` to `RawTrack`/`RawAlbum` (name
+only) and `album` to `RawTrack`.~~ **Split out 2026-08-02 to
+[[13-spotify-response-model]] and marked `ready-for-agent`** (mazda: "split out
+the loopable elements"). It changes no behaviour on its own, so the "arguably
+this could go to the loop ahead of Gate 1" note below was taken up. The
+characterisation test for *"play my Release Radar"* (§B's regression risk) went
+with it, as sub-item 2 — also pure characterisation, also offline.
+
+Mechanical, offline-testable, and it is the enabling step for A and B both.
+Arguably this one *could* go to the loop ahead of Gate 1, since it changes no
+behaviour on its own.
 
 Suggested order: Gate 2 (free, inert) → Gate 1 (unblocks the judgement calls) →
 A → B tier 1 → C.
+
+**What keeps this file `ready-for-human`:** Gate 1 alone. A's thresholds, B's
+tier-1 scope and C's whole premise all need the activations sample; none of
+them is a design question anyone can settle from the code.
 
 ---
 
