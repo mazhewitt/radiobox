@@ -1,7 +1,7 @@
 # Dev-VM Piper /speak hangs indefinitely (Z7 probe red, blocks test-all)
 
 Status: ready-for-agent (triaged 2026-08-01 — diagnose, see decision below).
-Supersedes the older duplicate `.scratch/piper-speak-hang-dev-vm.md`
+Supersedes the older duplicate `.scratch/piper-speak-hang-dev-vm.md` (deleted 2026-08-02 in the scratch cleanup; this file is now the only record)
 (2026-07-12), which described the same failure before it was known to be
 intermittent.
 Reported: 2026-07-26

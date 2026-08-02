@@ -205,7 +205,7 @@ The acceptance sketch above is still worth running: re-measure
 
 Worth checking the rest of the 2026-08-01 triage sweep (`e9af348`, nine issues)
 for the same staleness. Spot-checked this iteration:
-`asr-deadline-miss-during-ollama-rewarm` is genuinely unimplemented (no retry
+`archive/asr-deadline-miss-during-ollama-rewarm` is genuinely unimplemented (no retry
 in `crates/radiobox-orchestrator/src/http/listen/asr.rs`, 128 lines), and
 `voice-help/05` was genuinely unimplemented (landed 2026-08-02, `616b91f5`).
 `search-improvements/11` is partially pre-empted — `STATION_PHRASE_INNER`

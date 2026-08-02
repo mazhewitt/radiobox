@@ -12,7 +12,7 @@ is now unblocked — see measurements below.
   instance `0003:2886:001A.0004`; boot-time instance was `.0001`). Only an
   analog 3.5mm connection exists between A10 and XVF — suspected electrical
   transient through the shared audio ground, or coincidence with a spontaneous
-  XVF chip reboot (documented in `../xvf3800-pcm-resets-on-usb-enum/`).
+  XVF chip reboot (documented in `../archive/xvf3800-pcm-resets-on-usb-enum/`).
 - **19:24:07 → 22:0x** — `radiobox-pipewire` spun on a stale PCM handle:
   continuous `spa.alsa front:2c: snd_pcm_status error: No such device` /
   `do_prepare()` / `alsa_recover()` error spew, thousands per second at times.
@@ -68,6 +68,6 @@ observe.
   idle) is still open — overnight acoustic probe scheduled 2026-07-09 06:30.
   Tonight's wedge is a *distinct* failure mode from the (suspected) A10
   signal-sense standby, but overlaps in symptom space ("radiobox silent").
-- `../xvf3800-pcm-resets-on-usb-enum/` — the same re-enumeration also resets
+- `../archive/xvf3800-pcm-resets-on-usb-enum/` — the same re-enumeration also resets
   the PCM mixer level; its delayed/retried udev apply could piggyback on the
   same rule file.

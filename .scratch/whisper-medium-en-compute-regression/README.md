@@ -21,7 +21,7 @@ never diagnosed.
 
 It is currently recorded **only** as a parenthetical inside the `pi.yml`
 comment and a cross-reference from
-`.scratch/asr-deadline-miss-during-ollama-rewarm/`. That is misleading, because
+`.scratch/archive/asr-deadline-miss-during-ollama-rewarm/`. That is misleading, because
 it is the *actual* reason prod sits at 3000 ms — not the Ollama-rewarm GPU
 contention that the other issue is about. Two different causes are currently
 filed under one heading, and the more expensive one has no owner.
@@ -51,12 +51,12 @@ suspect". Not yet tested.
 
 A doubled compute budget on a shared host is also what makes the box fragile to
 the GPU-contention failure in
-`.scratch/asr-deadline-miss-during-ollama-rewarm/` — the less headroom whisper
+`.scratch/archive/asr-deadline-miss-during-ollama-rewarm/` — the less headroom whisper
 has, the more a concurrent gemma load pushes it over. The two issues compound.
 
 ## Related
 
-- `.scratch/asr-deadline-miss-during-ollama-rewarm/` — the retry that now
+- `.scratch/archive/asr-deadline-miss-during-ollama-rewarm/` — the retry that now
   covers the tail, and the live "lower the timeout again?" question
 - `deploy/ansible/inventory/group_vars/pi.yml:103-111` — the bump and its
   "revisit when the compute regression is diagnosed" note

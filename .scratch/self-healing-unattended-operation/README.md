@@ -94,7 +94,7 @@ This epic closes that gap: detect "alive but dead" and recover automatically.
 ## Deliberately adjacent, not in this epic
 
 - [[make-deploy-podman-machine-precheck]] — deploy-time reliability, not runtime.
-- [[xvf3800-pcm-resets-on-usb-enum]] — config volatility degrading AEC quality;
+- [[archive/xvf3800-pcm-resets-on-usb-enum]] — config volatility degrading AEC quality;
   not an outage.
 
 These are real and worth doing, but they belong to "deploy/config stability",

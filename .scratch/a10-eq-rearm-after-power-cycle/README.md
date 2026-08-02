@@ -1,6 +1,6 @@
 # A10 EQ stays off after an A10 power-cycle until the content profile changes
 
-Status: done (implemented 2026-07-21 by the scratch-loop) — dedupe dropped, EQ applied on every play; spec synced via `openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`; optional unreachable-counter NOT implemented (still open below), see Comments
+Status: mostly-done — NOT archived in the 2026-08-02 cleanup because one optional item is genuinely still open: the WARN-throttled "A10 unreachable for N consecutive plays" signal (see the two "Optional" bullets below). Everything else shipped 2026-07-21. Decide that one item and this directory closes. Original: done (implemented 2026-07-21 by the scratch-loop) — dedupe dropped, EQ applied on every play; spec synced via `openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`; optional unreachable-counter NOT implemented (still open below), see Comments
 Reported: 2026-07-08
 Reporter: agent (found during the audio wake-clipping diagnosis)
 

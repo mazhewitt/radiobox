@@ -62,3 +62,5 @@ radiobox-activations/
 # Transient deploy/verify/test log output + ad-hoc debug scripts from
 # investigations. Local-only; never tracked.
 .scratch/_logs/
+# Rust build output from scratch-dir spikes (116M of it once landed here untracked)
+.scratch/**/target/
