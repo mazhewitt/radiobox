@@ -68,13 +68,14 @@ Implement tasks from an OpenSpec change.
 
    Read the task line and the surrounding section in `tasks.md`, then judge:
 
-   - **Mechanical task** — one well-scoped behavioral change, obvious test surface, no new design decisions, plausibly ≤3 files / ≤150 lines. Dispatch the **`qwen-implementer` subagent** (Agent tool, `subagent_type: qwen-implementer`) — it drives the local Qwen model through a red→green→refactor TDD loop (see the `qwen-implement` skill) and returns a `Status: done | escalating | blocked` report.
-     Brief it with: the change name, the verbatim task line *with its task number*, the absolute working directory, paths to the relevant `proposal.md` / delta spec / `design.md` sections, and any constraints established earlier in this conversation that the agent wouldn't otherwise see.
-   - **Judgment-heavy or cross-cutting task** — design choices not yet settled, spans subsystems, depends on conversation context, or touches the architectural seams (Rust/Node split, browser-control accessibility tree, content-tier fallback). Implement inline.
+   - **Specified task** — one well-scoped behavioral change with an identifiable test surface and no design decisions left open. Dispatch the **`opus-implementer` subagent** (Agent tool, `subagent_type: opus-implementer`) — it writes the failing test, makes it pass, verifies independently, and returns a `Status: done | escalating | blocked` report. There is **no file-count or line-count bound** on what it can take: judge by whether the task is *decided*, not by how much code it touches.
+     Brief it with: the change name, the verbatim task line *with its task number*, the absolute working directory, paths to the relevant `proposal.md` / delta spec / `design.md` sections, and any constraints established earlier in this conversation that the agent wouldn't otherwise see. Invite pushback explicitly — **your brief can be the bug**, and a flagged contradiction is a finding, not the agent being difficult.
+     (`qwen-implementer` remains available as a zero-token-spend backup for genuinely mechanical apply-style tasks. Its weakness is test design, not edit mechanics: if you use it, own the test table yourself and mutation-test what it wrote.)
+   - **Judgment-heavy or cross-cutting task** — design choices not yet settled, spans subsystems, depends on conversation context you can't hand over, or touches the architectural seams (Rust/Node split, browser-control accessibility tree, content-tier fallback). Implement inline.
 
    **b. Implement / supervise**
 
-   - **Subagent path**: read the returned `Status` report. On `done`, sanity-check the diff and the test the agent claims is passing (it ran the tests itself) before moving on. On `escalating` or `blocked`, take over inline using the agent's report as a starting point — *do not redispatch the same task*, the agent already decided it wasn't mechanical.
+   - **Subagent path**: read the returned `Status` report. On `done`, sanity-check the diff and the test the agent claims is passing — and **check the test can actually fail**: break the behaviour it covers, confirm RED, restore it. A green suite proves nothing about a test nobody watched fail, and the two ways it goes wrong are invisible on inspection (an assertion that doesn't match the test's name; a double that can't observe the defect). Read the report's **Pushback / assumptions** section before accepting: if the agent flagged a contradiction in your brief, resolve that before moving on. On `escalating` or `blocked`, take over inline using the agent's report as a starting point — *do not redispatch the same task unchanged*; if you redispatch at all, it must be with a sharper spec that answers why it stalled.
    - **Inline path**: keep changes minimal and focused. Same TDD discipline applies (failing test first for bug fixes — project rule).
 
    **c. Mark complete**
@@ -101,7 +102,7 @@ Implement tasks from an OpenSpec change.
 
    The critic returns findings under Blocking / Should address / Worth considering / Out of scope. For each:
 
-   - **Blocking** → fix it, or write in the conversation why it doesn't apply. Do *not* cross this boundary (mark group done, proceed to archive) with unresolved blocking findings. A fix may spawn new tasks — add them to `tasks.md` if substantive and dispatch the `qwen-implementer` again if the fix is itself mechanical.
+   - **Blocking** → fix it, or write in the conversation why it doesn't apply. Do *not* cross this boundary (mark group done, proceed to archive) with unresolved blocking findings. A fix may spawn new tasks — add them to `tasks.md` if substantive and dispatch the `opus-implementer` again if the fix is itself well-specified.
    - **Should address** → fix, or state the deferral reason in the conversation. Defer-with-reason is fine; silent skipping is not.
    - **Worth considering** / **Out of scope** → a one-line acknowledgement is enough ("noted, leaving as-is because X"), but never silent skipping.
 
@@ -175,7 +176,8 @@ What would you like to do?
 - Update task checkbox immediately after completing each task
 - Pause on errors, blockers, or unclear requirements - don't guess
 - Use contextFiles from CLI output, don't assume specific file names
-- **Prefer the `qwen-implementer` subagent for mechanical tasks; take inline when judgment is required. Never redispatch a task the `qwen-implementer` escalated.**
+- **Prefer the `opus-implementer` subagent for any task that is already decided — size is not the criterion; take inline when judgment is required. Never redispatch an escalated task unchanged.**
+- **Verify a dispatched test can fail before accepting `done`** — break the behaviour, confirm red, restore.
 - **Critic findings must be addressed or explicitly dismissed in the conversation before crossing a boundary (task-group complete, archive). Silent dismissal is not allowed.**
 
 **Fluid Workflow Integration**

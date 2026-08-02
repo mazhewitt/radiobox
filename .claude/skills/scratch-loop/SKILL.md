@@ -39,19 +39,23 @@ Pick the **smallest qualifying item**. A grab-bag issue (e.g. timer-improvements
 
 If an issue says "implement via OpenSpec promotion", the iteration's work IS the promotion: run the OpenSpec flow (`/opsx:ff` semantics — proposal + spec delta + tasks from the .scratch content and recorded decisions), then implement task group 1 only; later iterations continue the change's remaining tasks before picking new .scratch items.
 
-## 2. Dispatch — cheapest capable model
+## 2. Dispatch
 
-- **qwen-implementer agent** (free, local): mechanical apply-style change with an obvious test surface, confined to 1–2 files, no design judgment. Provide the full task spec (from the issue + recorded decisions) and the absolute working directory. Known weakness: large-file surgical edits — hard bound: no surgical edits inside files over ~400 lines (its one hard failure was a timeout mid-edit in a ~700-line file; greenfield tests/modules of any size are fine).
-- **Sonnet subagent** (`Agent` tool, `model: "sonnet"`, general-purpose): fiddlier but well-specified work, multi-file changes, or the retry tier after a failed qwen attempt.
+- **opus-implementer agent** (DEFAULT — Opus 5 at low effort): every implementation dispatch, unless you have a specific reason to reach for one of the others. No file-size or file-count bound; it is scoped by the task, not by the size of what it edits. Provide the full task spec (from the issue + recorded decisions) and the absolute working directory.
+- **qwen-implementer agent** (BACKUP — free, local Qwen): still available and still works. Reach for it when you want zero token spend on a genuinely mechanical apply-style change, or when the Opus tier is unavailable. Its measured weakness is **test design, not edit mechanics**: it writes tests whose assertion doesn't match their name and doubles that cannot observe the defect, both of which pass green (2026-08-02, iteration 4: a mislabelled test left an entire branch deletable with the suite green; a by-reference span sink passed an attribute that never reached a real logger). If you dispatch it, own the test table yourself and mutation-test what it wrote.
+- **Sonnet subagent** (`Agent` tool, `model: "sonnet"`, general-purpose): still fine for well-specified work when Opus is overkill.
 - **Main loop (you)**: never implements; orchestrates, reviews, fixes up small review findings directly if faster than re-dispatch.
 
-Every dispatch prompt must include: the issue file path, the recorded decision (quote it), the relevant spec text and sibling-issue couplings (from the dispatch package), the TDD requirement (failing test first), the test command to run, and this rule verbatim: "Finish the task within your turn — never end your turn waiting for a background task notification; poll the output file in-turn instead." (Both qwen-implementer and a Sonnet agent have stalled on exactly this; one SendMessage resume per stall is the recovery.)
+Every dispatch prompt must include: the issue file path, the recorded decision (quote it), the relevant spec text and sibling-issue couplings (from the dispatch package), the TDD requirement (failing test first), the test command to run, and this rule verbatim: "Finish the task within your turn — never end your turn waiting for a background task notification; poll the output file in-turn instead." (qwen-implementer, a Sonnet agent, and an Opus agent have all stalled on exactly this; one SendMessage resume per stall is the recovery.)
+
+**Your spec can be the bug.** Twice in one session the dispatched implementer was handed an instruction that was wrong (retry the wrong error variant; set a span attribute after the span had already been emitted). Say so in the prompt — invite the pushback explicitly — and treat a flagged contradiction as a finding, not as the agent being difficult. The one time it was raised, it saved a green-but-inert fix; the one time it wasn't, the fix shipped broken past a passing test.
 
 ## 3. Verify
 
 - `make test-local` must be green (the implementer runs it; re-run to confirm).
 - **Never pipe a gate command** (`make test-local | tail` etc.) — the pipe's exit code masks the failure and a backgrounded pipeline reports success (this bit once: `make test-all | tail` notified exit 0 on a failed run). Redirect to a file, check `$?`, then read the tail.
 - **Empirical verification rule**: when the change's correctness hinges on the runtime behaviour of an external dependency — a library kwarg, systemd directive semantics, podman/container invocation, an on-wire format — prove it against the real thing before landing: drive the installed library in a scratch harness, or run a throwaway experiment on the dev VM (cleanly removed after). Reading the docs or the code is not proof; the two worst near-misses (openwakeword's self-poisoning patience, podman ENTRYPOINT swallowing the command) were only caught by execution.
+- **Mutation-test the new tests before you believe them.** A green suite proves nothing about a test you didn't watch fail. Delete the branch (or invert the condition) each new test claims to cover, re-run, confirm RED, then restore it byte-identically and confirm green. It takes about a minute and it is what caught a dead `parse_failed` branch on 2026-08-02 — the test's name said one thing and its assertion said another, and the whole branch was deletable with the suite green. Watch particularly for test doubles that cannot observe the defect: a span sink storing `attrs` by reference passed an attribute that a real logger would never have carried.
 - Dispatch the **critic agent** over the diff (`git diff` + the issue file). Its pressure-test list must include at least: (a) does any `openspec/specs/` requirement now contradict the change; (b) are the tests exercising the real boundary or an over-mocked stand-in that would pass with the feature broken; (c) deploy/rollback/partial-run paths (does the change survive an old binary reading new state, a partial Ansible run, enable-before-image-rebuild); (d) cross-issue couplings from the sibling `.scratch` files; (e) is the default/unchanged path byte-identical. Address or explicitly dismiss each finding — fix small things directly, re-dispatch big things (counts as the retry).
 - Run `graphify update .` after code changes.
 
@@ -62,7 +66,7 @@ Every dispatch prompt must include: the issue file path, the recorded decision (
 
 ## 5. Failure and escalation
 
-- An implementation attempt that fails tests or critic review gets ONE retry (escalate the model tier: qwen → sonnet → do NOT go higher; that's a signal, not a budget problem).
+- An implementation attempt that fails tests or critic review gets ONE retry. The retry is a **sharper spec, not a bigger model** — opus-implementer is already the top tier, so re-dispatch it with the failure diagnosis and the missing constraint written in, or take the remaining edits inline yourself if they're small. Do NOT keep re-dispatching; a second failure is a signal that the issue is underspecified, not a budget problem.
 - Two failures → revert any half-done changes (`git checkout -- <files>`, remove new files), set `Status: ready-for-human` with a Comments entry explaining exactly what failed and why, and move on to the next item this same iteration.
 
 ## 6. Loop control
