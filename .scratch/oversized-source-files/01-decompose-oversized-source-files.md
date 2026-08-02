@@ -1,9 +1,135 @@
-# Decompose oversized source files (>400 lines) to restore qwen-implementer eligibility
+# Keep source files from outgrowing the people and agents that read them
 
-Status: ready-for-agent
+Status: ready-for-agent — **re-scoped 2026-08-02** (see "Decision 2 (mazda,
+2026-08-02)"). The original premise died; P1 is complete and stays; P3 is
+closed; what remains is a standing rule plus exactly two named files.
 Reported: 2026-07-25
 Reporter: mazda (from a source-file line-count audit)
 Triaged: 2026-07-25 (decisions recorded at the bottom)
+Re-scoped: 2026-08-02 — directory renamed from
+`oversized-source-files-qwen-eligibility`, which named a rationale that no
+longer exists.
+
+## Decision 2 (mazda, 2026-08-02) — re-scope
+
+**The original premise is void, twice over.** Everything below this section was
+justified by "Why this exists": shrink files under ~400 lines so the free
+qwen-implementer can service them. Neither half of that survives.
+
+1. **The bound it quotes no longer exists.** This issue cites
+   `.claude/skills/scratch-loop/SKILL.md:38` — *"no surgical edits inside files
+   over ~400 lines"*. That line is gone. SKILL.md:44 now makes
+   **opus-implementer** the default dispatch tier, explicitly with "no
+   file-size or file-count bound; it is scoped by the task, not by the size of
+   what it edits."
+2. **The bound was never real.** Per `docs/agents/qwen-implementer.md`, the
+   file-size theory was retracted **twice** against actual round transcripts.
+   Qwen's real failure modes are test design, caller Bash timeouts, denied
+   edit-recovery commands and thinking runaways — surgical edits work. So P1
+   was partly chasing a phantom.
+
+The issue had already half-noticed this: its own "Agent-routing caveat" admits
+the decomposition diffs are *not* qwen-eligible. The work was always
+paid-model work buying a free-model capability, and that trade is now strictly
+negative.
+
+### What the re-audit showed (2026-08-02)
+
+| | 2026-07-25 (P1 landed) | 2026-08-02 |
+|---|---|---|
+| prod source files >400 | 58 | **66** |
+| >700 | — | 31 |
+| >1000 | — | 12 |
+| >1500 | — | 1 |
+
+P1 spent ~60 commits to move ~60 → 58. **Eight days of ordinary feature work
+put it at 66.** Two files did most of it:
+
+- `crates/radiobox-orchestrator/src/skills/bbc.rs` — 883 → **1699**
+- `crates/radiobox-orchestrator/src/on_demand.rs` — 274 → **991** (crossed from
+  comfortably compliant to near-P1 scale in a week, unnoticed)
+
+The countervailing fact, and the reason this issue is re-scoped rather than
+closed: **decomposition holds where it happened.** `wakeword.py` is still 95,
+`playback.ts` 260, `playRoute.ts` 270, `control_lights/mod.rs` 250 — not one
+P1 file regressed. The technique works. It is the *campaign framing* that
+loses: a one-shot sweep races feature velocity, and feature velocity is
+currently winning about 4:1.
+
+### Options considered, and why they were rejected
+
+- **Close it outright.** Honest about the dead premise, but throws away the one
+  thing P1 proved, and leaves a 1699-line file that is also the repo's
+  second-most-edited — every future dispatch into it pays the read cost.
+- **Run P2/P3 as written on a navigability justification.** Rejected. ~31 files
+  over 700; at P1's ratio that is 100–200 pure-refactor commits. Worse, the
+  safety net is thinner than guardrail 4 assumes: behaviour-preservation is
+  asserted by `make test-local`, and `.scratch/`'s own bug-storm assessment
+  concluded the recent production failures were health-probe and LLM-drift gaps
+  **that suite does not catch**. Large refactors verified by a suite with known
+  blind spots, across the exact files in-flight search/voice work is editing.
+- **Churn × size sweep, then close.** Right instinct, wrong size — see below;
+  its top two are adopted, its tail is not.
+
+### Decided
+
+**A standing rule instead of a campaign, plus exactly two retroactive files.**
+
+1. **Shrink-on-touch.** If you are already editing a file over the tripwire,
+   extract the seam you are working in as part of that diff. The cost lands
+   where the context is already loaded. This is guidance for dispatch prompts
+   and for `apply.md`-style work, not a gate.
+2. **A crossing tripwire at 800 lines.** Not the standing set — a check that
+   fires when a diff pushes a production source file *from under 800 to over
+   800*. Rationale for the number: it has no agent-capability basis any more,
+   so it is picked, not derived. 400 would fire on 66 files immediately and be
+   ignored within a week; 800 is where a file is plausibly more than one
+   concern, and a crossing-only check fires rarely enough to still mean
+   something. Preferred mechanism: a script plus a checked-in baseline, wired
+   into the existing `make test-local` gate, failing **only** on a new
+   crossing. Pre-existing over-bound files are grandfathered by the baseline.
+3. **Two retroactive decompositions, ranked by churn × size** — commits since
+   2026-06-01:
+
+   ```
+   16 commits    952  server.rs
+   14 commits   1699  skills/bbc.rs
+   10 commits    991  on_demand.rs
+    9 commits    788  airplay_sidecar.py
+    8 commits    917  skills/timer.rs
+   ```
+
+   Take **`skills/bbc.rs` and `on_demand.rs`** only. They are the two that
+   produced the regression, and they are hot. `server.rs` churns more but is
+   mostly wiring; it is not adopted. Refactoring a 1152-line maths parser
+   nobody has touched since June buys nothing — that is the whole argument
+   against the tail.
+4. **P3 is closed.** 400 was never a real threshold; re-running a sweep against
+   a number with no remaining basis is churn.
+5. **P2 is closed except the two files named in (3).**
+
+### Do this first, and be willing to stop
+
+Before either decomposition, **measure the thing the remaining justification
+rests on**: take one recent dispatch that read `bbc.rs` and work out what
+fraction of the implementer's context went to reading it (round logs live under
+`~/.claude/projects/<dispatch-workdir-slug>/`).
+
+- If the fraction is **large**, proceed with (3) — the context argument holds.
+- If it is **small**, **stop and report**. The rule in (1)+(2) is then the whole
+  of this issue, and the two decompositions drop out. Do not refactor anyway
+  because the issue says to; recording a null result here is a valid and
+  preferred outcome.
+
+This is a decided procedure, not an open design question — the loop may run it.
+
+### Ordering constraint
+
+`bbc.rs` and `on_demand.rs` are actively edited by the search/voice work — see
+[[../search-improvements/11-bbc-intent-live-radio-misfire]], which names
+`bbc.rs` in its own "Where it lives". Sequence around in-flight work rather
+than loop-scheduling these two blind; land the tripwire (2) first, since it is
+independent and cannot collide.
 
 ## Progress log
 
@@ -40,6 +166,10 @@ skill_prompts.rs 1232, weather_client.rs 1182, maths/parser.rs 1152, the
 spotify client trio, radiobox-voice tools/ollama), then re-audit before P3.
 
 ## Why this exists
+
+> **Superseded 2026-08-02** — this rationale is void; see Decision 2. Kept as
+> the record of what P1 was done for. The quoted SKILL.md line no longer
+> exists, and the bound it describes was retracted against transcripts.
 
 The scratch-loop routes mechanical apply-style work to the **qwen-implementer
 agent** (free, local). Per `.claude/skills/scratch-loop/SKILL.md:38`, that agent
@@ -120,6 +250,10 @@ formatting into sibling files (`hue.rs`/`colour.rs` already exist alongside it).
 
 ## Priority 2 — 700–1500 lines (~20 files)
 
+> **Closed 2026-08-02 except `skills/bbc.rs` and `on_demand.rs`** (Decision 2).
+> Neither was in this list — both grew into it after P1. The clusters below are
+> not being decomposed; they are grandfathered by the tripwire baseline.
+
 Same seam-extraction approach, lower urgency. Notable clusters:
 - **Spotify**: `spotify/{playback,search,episodes,token}.rs`, `skills/spotify.rs`
   — a coherent group; a single decomposition pass could rework the boundary
@@ -135,6 +269,8 @@ Same seam-extraction approach, lower urgency. Notable clusters:
   `radiobox-voice/src/{tools,ollama}.rs`.
 
 ## Priority 3 — 400–700 lines (~30 files)
+
+> **Closed 2026-08-02** (Decision 2). 400 was never a real threshold.
 
 Marginally over the bound. Many will drop under 400 for free as shared helpers
 move out during P1/P2. Re-run the audit after P1/P2 before touching these
@@ -164,6 +300,12 @@ individually — don't churn files that a dependency extraction will fix anyway.
 
 ### Agent-routing caveat
 
+> **Superseded 2026-08-02** (Decision 2). This paragraph is the closest the
+> original triage came to spotting the flaw: it concedes the diffs are not
+> qwen-eligible, i.e. that the work spent a paid model to buy a free-model
+> capability. Worth keeping visible — a stated payoff that the plan itself
+> cannot collect is the tell to look for next time.
+
 Guardrail 3 (update all call sites) makes many diffs span >2 files, and the
 source files being edited are by definition >400 lines — i.e. **the edit itself
 is a surgical edit inside an over-bound file, which is exactly what the
@@ -174,6 +316,14 @@ qwen-routable. Treat this issue as `ready-for-agent` for a capable agent, not
 specifically the free local one.
 
 ## Success metric
+
+> **Replaced 2026-08-02** (Decision 2). The old metric below is unreachable by
+> construction — it counts a standing set that ordinary feature work refills
+> faster than a sweep can drain it (58 → 66 in eight days). The new metric is a
+> **rate, not a level**: after the tripwire lands, the number of *new* crossings
+> of 800 lines should be ~0 per month, and each one that does happen should be a
+> deliberate, visible decision at the time rather than an audit finding weeks
+> later. `bbc.rs` and `on_demand.rs` end under 800 if (3) proceeds.
 
 Production source files >400 lines: **~60 → target <20**; every touched file
 ends **<300**, with all four >1500-line outliers eliminated. Each file brought
@@ -194,6 +344,14 @@ unattended on future edits.
    once shared helpers move during P1/P2).
 
 ## Decisions (triaged 2026-07-25)
+
+> **Partly superseded 2026-08-02** by Decision 2. Still binding for any
+> decomposition that does go ahead: seam extraction not line-golfing, one file
+> per diff, update all call sites with no re-export shims, `make test-local`
+> green per diff. No longer binding: the **<300 target** (it existed only to
+> leave headroom under the dead 400 bound — the two remaining files should end
+> under 800 and be coherent, which is the actual goal), and the standalone
+> tracking of the timer/spotify decomposition, which is closed with P2.
 
 - **Vehicle:** standalone cleanup diffs in `.scratch/`, **not** an OpenSpec
   change. One file (or one extraction) per diff; seam boundaries per the

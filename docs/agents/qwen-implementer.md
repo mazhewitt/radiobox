@@ -188,7 +188,7 @@ over 60s (where the wall clock actually went).
 
 1. ~~Is the 400-line bound the right variable at all?~~ **Answered
    2026-07-28: no.** See the retraction above. The
-   `oversized-source-files-qwen-eligibility` programme's stated rationale —
+   `oversized-source-files` programme's stated rationale —
    "shrinking files widens what qwen can service" — rests on a bound that the
    evidence does not support. The decomposition may still be worth doing for
    human/graphify navigability, but it should be re-justified on those grounds,
@@ -230,5 +230,5 @@ over 60s (where the wall clock actually went).
 ## See also
 
 - `.claude/skills/scratch-loop/SKILL.md` — the routing rule and retry policy.
-- `.scratch/oversized-source-files-qwen-eligibility/01-decompose-oversized-source-files.md`
+- `.scratch/oversized-source-files/01-decompose-oversized-source-files.md`
   — the programme premised on the 400-line bound (see open question 1).
