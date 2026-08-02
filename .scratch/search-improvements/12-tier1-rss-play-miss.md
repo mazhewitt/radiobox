@@ -152,15 +152,14 @@ substitutes: the span's `dur_ms` plus which side of the headers failed
 produces it — `probeBrandRssFeeds` in `mergedSearch.ts` already does exactly
 that (`RSS_PROBE_TIMEOUT_MS`) and is the local precedent.
 
-**Outstanding, for mazda:** `openspec/specs/latency-observability/spec.md`
-enumerates every other bounded cause-code attribute with its full value set
-(`resolver.mpv.respawn`'s `attrs.reason`, `voice.asr`'s `attrs.error_kind`).
-`attrs.miss_reason` is now the only one that exists in code but not in the
-spec. Not a contradiction — nothing forbids extra attrs on a miss span, and the
-bounded-scalars rule is satisfied — but it breaks that file's convention. Left
-undone because the scratch-loop rails route spec edits through an OpenSpec
-change dir rather than direct edits. Worth folding into the next change that
-touches that spec.
+~~**Outstanding, for mazda:** `attrs.miss_reason` exists in code but not in
+`openspec/specs/latency-observability/spec.md`, the only bounded cause-code
+attribute there not enumerated.~~ **DONE 2026-08-02** (mazda said "fix the
+specs"). The Resolver-stages requirement now lists all eight `miss_reason`
+values, records why there is deliberately no `"timeout"` value, and adds a
+"Tier 1 miss names its cause" scenario noting that a blip absorbed by the
+bounded retry stays a `win` with no `miss_reason`. `openspec validate --specs
+--strict` passes 48/48.
 
 Two review findings caught and fixed before landing, both proved by execution
 rather than argued:

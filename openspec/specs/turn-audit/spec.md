@@ -20,6 +20,46 @@ per-date failure SHALL be logged and SHALL NOT abort the remaining
 dates, and the CLI SHALL exit non-zero with a summary of which dates
 failed only after every date has been attempted.
 
+An unusable environment is a distinct failure class from a per-date
+failure and is exempt from the run-every-date rule. Before attempting any
+date, the CLI SHALL verify that the external binaries the run depends on
+are resolvable, and on a missing binary SHALL abort immediately with a
+dedicated exit code, naming the binary and what requires it. This exists
+because the dependency is transitive — `mlx-whisper` decodes every clip by
+shelling out to `ffmpeg`, which nothing in the tool calls directly — so its
+absence would otherwise surface as a bare `Errno 2` raised from inside the
+first transcription, identifying neither the tool that wanted it nor the
+reason.
+
+The CLI SHALL also make its own failures visible in Loki, not only its
+successes: whenever a date fails, or a preflight check aborts the run, it
+SHALL push a line to the same stream the daily metrics line uses, labelled
+so that a query over that job can distinguish "ran and found nothing" from
+"never ran at all". That push SHALL be best-effort — a failure to emit it
+SHALL NOT mask the original error, change the exit code, or abort the
+remaining dates.
+
+#### Scenario: Missing external binary aborts before any date is attempted
+
+- **WHEN** the operator runs `radiobox-turn-audit --date 2026-08-01` on a
+  host where `ffmpeg` is not installed
+- **THEN** the CLI exits with its dedicated preflight exit code, distinct
+  from both the per-date-failure code and the bad-invocation code
+- **AND** no date is attempted — the run does not reach transcription
+- **AND** the error names `ffmpeg` and states what requires it
+- **AND** a failure line is pushed to Loki for each requested date, so the
+  aborted run is visible to a query rather than silent
+
+#### Scenario: A failed date is visible in Loki, not only on stderr
+
+- **WHEN** a date's run raises and metrics pushing is enabled
+- **THEN** a failure line is pushed to the metrics stream identifying the
+  date and the error
+- **AND** the daily metrics line for a successful date is unchanged
+- **WHEN** pushing that failure line itself fails
+- **THEN** the original error is still reported, the exit code is
+  unchanged, and any remaining dates are still attempted
+
 #### Scenario: Single-date run
 
 - **WHEN** the operator runs `radiobox-turn-audit --date 2026-07-24`

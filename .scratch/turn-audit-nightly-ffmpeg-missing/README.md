@@ -174,14 +174,15 @@ exactly the one that names it. `ansible.posix` was also declared in
 `requirements.yml` — long used by this very role's rsync and never listed, so a
 clean `ansible-galaxy collection install -r requirements.yml` would have 404'd.
 
-**Outstanding, for mazda:** `openspec/specs/turn-audit/spec.md` says a run
-"SHALL exit non-zero with a summary of which dates failed only after every date
-has been attempted". The preflight abort is a deliberately different failure
-class — the host cannot audit at all — but the spec text does not carve it out.
-A short "preflight abort" scenario is wanted. Not written here: the loop's rails
-route spec edits through an OpenSpec change dir. This is the SECOND deferred
-spec addition, after `attrs.miss_reason` in
-[[../search-improvements/12-tier1-rss-play-miss]].
+~~**Outstanding, for mazda:** the preflight abort is not carved out of the
+spec's "only after every date has been attempted" rule.~~ **DONE 2026-08-02**
+(mazda said "fix the specs"). `openspec/specs/turn-audit/spec.md` now states
+that an unusable environment is a distinct failure class exempt from the
+run-every-date rule, requires the preflight to name the binary and what needs
+it, and requires the CLI to make its own failures visible in Loki as a
+best-effort push. Two scenarios added. `openspec validate --specs --strict`
+passes 48/48. The sibling deferral in
+[[../search-improvements/12-tier1-rss-play-miss]] closed in the same pass.
 
 Implementer: opus-implementer (first dispatch on the new tier). Tests: 65
 turn_audit tests, `make test-local` exit 0, `ansible-playbook macstudio.yml

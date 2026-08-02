@@ -212,6 +212,16 @@ The resolver component SHALL emit spans for the following stages while handling 
 
 For each tier span, `attrs.outcome` SHALL be one of `"win"` (this tier produced the result), `"miss"` (tried but did not produce a result), or `"skip"` (not attempted, e.g., because a higher-priority tier already won).
 
+A `resolver.tier1` span with `attrs.outcome = "miss"` SHALL additionally carry `attrs.miss_reason`, a bounded string naming the cause: one of `"fetch_failed"` (no response arrived on either attempt), `"not_found"` (HTTP 404 — the feed does not exist), `"http_error"` (any other non-2xx, after the 5xx retry), `"body_read_failed"` (headers arrived but the body did not), `"parse_failed"` (the body is not parseable XML), `"empty_feed"` (parsed, zero `<item>` elements), `"no_enclosure"` (the newest item carries no playable URL), or `"unknown"` (the failure was not a typed resolver error).
+
+There is deliberately no `"timeout"` value. The Tier 1 fetch sets no deadline of its own, so a timeout reaches the resolver as an ordinary transport error and cannot be distinguished from a refused connection at that layer; what separates them is the span's `dur_ms` together with which side of the response headers failed — `"fetch_failed"` (nothing arrived) versus `"body_read_failed"` (headers did). A `"timeout"` value SHALL only be introduced alongside an explicit deadline that produces it.
+
+#### Scenario: Tier 1 miss names its cause
+
+- **WHEN** a Tier 1 RSS resolution fails for any reason
+- **THEN** the `resolver.tier1` span records `attrs.outcome = "miss"` with `attrs.miss_reason` set to the bounded value identifying the cause
+- **AND** a transient failure that succeeds on the bounded retry produces `attrs.outcome = "win"` and no `miss_reason`, so the attribute counts genuine turn failures rather than blips
+
 #### Scenario: Tier spans emitted with outcome
 
 - **WHEN** the resolver handles a content-resolution request
