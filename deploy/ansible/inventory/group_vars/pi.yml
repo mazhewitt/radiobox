@@ -92,23 +92,11 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # silently routing audio to the LLM (path removed).
 radiobox_asr_url: "http://192.168.1.117:8645"
 # Bumped from 500ms 2026-05-18 after live Pi observation: Whisper-base.en on
-# Mac Studio is fast (server-side dur 150–270 ms) but Pi→Studio gRPC round-trip
-# consistently adds 200–350 ms, putting total `voice.asr` dur in the 350–560 ms
-# band. With ASR mandatory + `error` fallback, every turn past 500 ms surfaced
-# as an error TTS (Cancelled: Timeout expired). 1500 ms gives ~3× headroom on
-# the observed typical call and matches the UTM laptop-VM budget. The 200–350 ms
-# is connect-per-call overhead — `radiobox-asr-client` opens a new gRPC channel
-# on every transcribe; persistent channel would amortise it to ~5–10 ms. See
-# `.scratch/asr-client-creates-new-grpc-channel-per-call/`.
-# Bumped 1500→3000 ms 2026-07-26: whisper medium.en server compute doubled to
-# 620–810 ms after the 2026-07-25 ASR redeploy (initial-prompt biasing is the
-# prime suspect — see `.scratch/asr-deadline-miss-during-ollama-rewarm/`),
-# putting total `voice.asr` at 900–1100 ms on SUCCESSFUL turns; live turns at
-# ~800 ms server compute blew the 1500 ms deadline while their transcripts
-# completed correctly 0.3–0.5 s later ("Sorry, I couldn't hear you"). 3000 ms
-# restores ~3× headroom over the observed typical call; revisit when the
-# compute regression is diagnosed or the retry-once fast-path lands.
-radiobox_asr_timeout_ms: "3000"
+# `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
+# group_vars/all.yml (3000 ms), which carries the full history and the note
+# that the Pi→Studio hop adds 200–350 ms of connect-per-call overhead
+# (`.scratch/asr-client-creates-new-grpc-channel-per-call/`). Re-declaring it
+# per group is what let the four layers drift apart in the first place.
 radiobox_asr_fallback: "error"
 # voice-help (2026-07-27): Piper's /speak returns only after PLAYBACK
 # completes, so long authored help answers (~10-20 s spoken) blow the 10 s

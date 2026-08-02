@@ -120,7 +120,7 @@ NOT change wake-model behaviour, thresholds, or dispatch paths.
 The orchestrator component SHALL emit spans for the following stages while handling a `/listen` request:
 
 - `orch.recv` — outer span covering the entire `/listen` handler.
-- `voice.asr` — covers the gRPC `Transcribe` call to the Mac Studio ASR server. Emitted on every `/listen`. `attrs.dur_ms` reflects the gRPC round-trip; `attrs.transcript_len` is an integer character count of the returned transcript. `attrs` MUST NOT contain the transcript text itself (per the bounded-scalars rule).
+- `voice.asr` — covers the gRPC `Transcribe` call to the Mac Studio ASR server, INCLUDING the one retry the orchestrator issues on a deadline miss (see the `speech-understanding` capability). Emitted on every `/listen`. The span's top-level `dur_ms` reflects the gRPC round-trip; on a retried turn it therefore covers BOTH attempts summed, not one, which is why a retried turn can exceed `RADIOBOX_ASR_TIMEOUT_MS` without the span being anomalous. `attrs.transcript_len` is an integer character count of the returned transcript. `attrs.url` and `attrs.timeout_ms` record the configured endpoint and per-attempt budget. When and only when a retry was issued, `attrs.retried` is `true` and `attrs.retry_first_attempt_ms` is the failed first attempt's wall-clock duration — so subtracting it recovers the successful attempt's own latency, and counting the attribute answers "how often does the deadline get missed?" without a separate exercise. `attrs` MUST NOT contain the transcript text itself (per the bounded-scalars rule).
 - `voice.regex_match` — covers the regex pre-parser run on the ASR transcript. Emitted on every `/listen` after a successful `voice.asr`. `attrs.matched` is a boolean; `attrs.tool` is the matched tool name (string) or the literal `"none"` if no pattern matched.
 - `voice.intent` — covers a call to Ollama returning a tool call. Emitted on any path that reaches `ollama::chat` — i.e. when a skill makes a scoped LLM call (after its regex claim) OR when the aggregator runs (because no skill claimed). The regex-fast-path (a skill that dispatches without an LLM call) SHALL NOT emit `voice.intent`. `attrs.scope` records `"scoped"` (per-skill prompt + 1–3 tools) or `"aggregator"` (full skill-union prompt + tools); `attrs.skill` records the owning skill id on the scoped path.
 - `orch.tts.confirm` — covers the optimistic confirmation TTS call (Play flow only).
@@ -192,8 +192,10 @@ The orchestrator component SHALL emit spans for the following stages while handl
 
 #### Scenario: ASR failure marked but does not stop the turn
 
-- **WHEN** the gRPC `Transcribe` call fails (timeout, connection refused, server-side error)
-- **THEN** the `voice.asr` span is emitted with `ok=false` and `attrs.error_kind` set to a bounded string (e.g. `"timeout"`, `"unavailable"`, `"server_error"`)
+- **WHEN** the gRPC `Transcribe` call fails (timeout, connection refused, server-side error), and the retry — if the failure was a deadline miss — also failed
+- **THEN** the `voice.asr` span is emitted with `ok=false` and `attrs.error_kind` set to a bounded string (one of `"timeout"`, `"unavailable"`, `"server_error"`, `"invalid_response"`)
+- **AND** a deadline miss reports `"timeout"` whichever side of the RPC enforced it, so the two faces of one physical timeout aggregate together rather than splitting across `"timeout"` and `"server_error"`
+- **AND** `attrs.error` carries the full error string for reading a single turn; `attrs.error_kind` is the aggregatable form
 - **AND** the orchestrator falls back per `RADIOBOX_ASR_FALLBACK`
 - **AND** if the configured fallback is `gemma_text` (test opt-in), the subsequent aggregator LLM call emits a `voice.intent` span as on a normal aggregator path
 - **AND** if the configured fallback is `error` (production), the orchestrator returns 5xx without emitting any further `voice.*` spans for that turn

@@ -1,10 +1,10 @@
 # ASR fast-path deadline misses when the Mac Studio reloads gemma — turns fail while the transcript arrives 0.4 s late
 
-Status: ready-for-human — retry implemented 2026-08-02 (see Comments), but the
-decision's latency arithmetic assumed a 1500 ms budget and prod has been at
-3000 ms since 2026-07-26, so the retry costs 6 s on the failure path, not 3 s.
-`pi.yml:109-110` asked for exactly this revisit by name once the retry landed.
-One tuning call needed: lower the Pi's ASR timeout, or accept 6 s.
+Status: done — retry implemented 2026-08-02; the timeout revisit it triggered
+was settled by mazda the same day: 3000 ms accepted and consolidated into a
+single `group_vars/all.yml` value (it had diverged four ways), so the failure
+path is ~6 s by deliberate choice. Only the frequency measurement remains, and
+it now answers itself from the retry's own logs. See Comments.
 Priority: medium
 Reported: 2026-07-21
 Reporter: mazda (prod — two consecutive failed "play radio 4" turns, diagnosed same evening)
@@ -186,3 +186,42 @@ accept 6 s. The loop deliberately did not choose — it is a prod tuning call.
   ("initial-prompt biasing is the prime suspect") has no `.scratch/` issue of
   its own — it is only referenced parenthetically from `pi.yml` and from here,
   despite being the actual reason prod sits at 3000 ms.
+
+**2026-08-02 (mazda) — timeout settled at 3000 ms, single configuration.**
+The flagged question above is closed: 3000 ms stands, and the ~6 s worst-case
+failure path is accepted.
+
+The value had diverged **four ways**, which is why the decision above could be
+written against a 1500 ms budget that no deployed host had used for a week:
+
+| layer | was | now |
+|---|---|---|
+| `crates/radiobox-orchestrator/src/config.rs` fallback | 500 | 3000 |
+| `roles/env_rendering/templates/orchestrator.env.j2` default | 500 | 3000 |
+| `group_vars/laptop_vms.yml` | 1500 | *(removed)* |
+| `group_vars/pi.yml` | 3000 | *(removed)* |
+| `group_vars/all.yml` | *(absent)* | **3000 — single source of truth** |
+
+Both per-group overrides are gone and replaced by pointer comments, so the next
+person to change this changes it once. Verified empirically with
+`ansible-inventory --host`: radiobox-pi and radiobox-vm both resolve `"3000"`.
+
+Two things that fixes beyond tidiness:
+
+- The dev VM ran a **tighter** deadline (1500 ms) than prod (3000 ms), so it
+  could not reproduce prod's timing behaviour — the opposite of what a dev
+  mirror is for.
+- The Rust and Jinja fallbacks both read **500 ms**, a value every real turn
+  now blows. Any host that lost the env var would have failed 100% of turns
+  while looking configured.
+
+`error_kind` was also added to the `voice.asr` span as a bounded label
+(`timeout` / `unavailable` / `server_error` / `invalid_response`) — the
+latency-observability spec had required it since before this change but nothing
+ever emitted it. A server-side `Cancelled` deadline maps to `timeout`, not
+`server_error`, so the "how often do we miss the deadline?" count does not
+split across two labels.
+
+The open frequency question at the top of this issue is now self-answering:
+count `event="asr.fast_path_retry"`, or `voice.asr` spans carrying
+`attrs.retried`, over whatever window you like.

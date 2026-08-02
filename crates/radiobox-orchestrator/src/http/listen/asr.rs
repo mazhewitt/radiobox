@@ -165,12 +165,35 @@ pub(super) async fn try_asr_fast_path(
         }
         Err(err) => {
             tracing::warn!(error = %err, "[listen] ASR fast-path failed");
+            asr_span.set_attr("error_kind", error_kind(&err));
             asr_span.set_attr("error", err.to_string());
             asr_span.end(false);
             return outcome_for_asr_error(cfg.asr_fallback, &err);
         }
     };
     AsrOutcome::Transcribed(asr_info)
+}
+
+/// Bounded, low-cardinality label for the `voice.asr` span's `error_kind`
+/// attribute — the aggregatable form the latency-observability capability
+/// specifies. The sibling `error` attribute keeps the full Display string for
+/// a human reading one turn; this is what you group by.
+fn error_kind(err: &AsrClientError) -> &'static str {
+    match err {
+        AsrClientError::Timeout { .. } => "timeout",
+        AsrClientError::Unavailable { .. } => "unavailable",
+        // A deadline miss the SERVER noticed first arrives as a Cancelled
+        // status (see `is_deadline_miss`); label it as the timeout it is
+        // rather than burying it in `server_error`, or the "how often do we
+        // miss the deadline?" query undercounts by exactly the population
+        // that motivated the retry.
+        AsrClientError::ServerError {
+            code: radiobox_asr_client::Code::Cancelled,
+            ..
+        } => "timeout",
+        AsrClientError::ServerError { .. } => "server_error",
+        AsrClientError::InvalidResponse(_) => "invalid_response",
+    }
 }
 
 /// Pure mapping from `RADIOBOX_ASR_FALLBACK` config to the dispatch outcome

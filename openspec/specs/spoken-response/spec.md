@@ -15,11 +15,22 @@ The orchestrator SHALL provide a `tts.speak(text)` abstraction that calls a loca
 - **THEN** the TTS service synthesises and plays the utterance locally
 - **AND** the call returns success with `duration_ms`, `voice`, `audio_out`, and `chars`
 
+A failure to reach the service and a failure to answer in time SHALL be distinguishable typed errors, not collapsed into one. Because `/speak` blocks until playback completes, a slow-but-working service is an ordinary condition — reporting it as "unreachable" sends diagnosis at a healthy service, which is what happened when the two shared a kind. The timeout budget applies from connection through response-body read, so a stall at any point in that window SHALL report as a timeout.
+
 #### Scenario: TTS service is unreachable
 
 - **WHEN** the orchestrator calls `tts.speak("Sorry, I cannot reach Radio 4")`
 - **AND** the TTS service is not reachable at `${RADIOBOX_TTS_URL}`
 - **THEN** the call returns a typed `tts_unreachable` error
+- **AND** the orchestrator process remains running
+
+#### Scenario: TTS service is reachable but does not answer in time
+
+- **WHEN** the orchestrator calls `tts.speak(...)` on a spoken answer whose synthesis and playback exceed `${RADIOBOX_TTS_TIMEOUT_SECS}`
+- **AND** the TTS service is reachable and accepts the connection
+- **THEN** the call returns a typed `tts_timeout` error, distinct from `tts_unreachable`
+- **AND** the error message identifies the elapsed budget rather than describing the service as unreachable
+- **AND** this holds whether the stall occurred before any response was received or partway through reading the response body
 - **AND** the orchestrator process remains running
 
 ### Requirement: Voice bridge uses spoken responses when enabled

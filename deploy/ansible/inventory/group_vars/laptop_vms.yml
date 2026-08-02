@@ -59,10 +59,10 @@ gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
 # See crates/radiobox-asr-server/IMPL_NOTES.md.
 # ASR is mandatory — boot fails if `radiobox_asr_url` is unset.
 radiobox_asr_url: "http://192.168.158.1:8645"
-# Bumped from 500ms 2026-05-15: observed laptop base.en transcribing
-# in 875ms after a quiet stretch (Whisper cache cold). 1500ms keeps
-# headroom while still failing fast if ASR is truly broken.
-radiobox_asr_timeout_ms: "1500"
+# `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
+# group_vars/all.yml (3000 ms). The VM previously ran 1500 ms while the Pi ran
+# 3000 ms, so the dev VM was a strictly tighter deadline than prod and could
+# not reproduce prod's timing behaviour.
 # `error` (not `gemma_text`): an ASR-unreachable turn surfaces as a Piper
 # error TTS + 5xx response, not a silent placeholder routed to the LLM.
 radiobox_asr_fallback: "error"

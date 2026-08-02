@@ -318,10 +318,16 @@ impl Config {
                  server's gRPC endpoint, e.g. http://<studio-lan-ip>:8645)"
             ),
         };
+        // Keep this in step with `radiobox_asr_timeout_ms` in
+        // deploy/ansible/inventory/group_vars/all.yml, which is the single
+        // source of truth for deployed hosts. This fallback only applies when
+        // the env var is absent (local runs, tests) — it read 500 ms long after
+        // deployed hosts had moved to 1500 then 3000, so an unset var silently
+        // ran a deadline every real turn would blow.
         let asr_timeout_ms = std::env::var("RADIOBOX_ASR_TIMEOUT_MS")
             .ok()
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(500);
+            .unwrap_or(3000);
         let asr_fallback = match std::env::var("RADIOBOX_ASR_FALLBACK")
             .unwrap_or_default()
             .trim()

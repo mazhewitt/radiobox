@@ -465,8 +465,8 @@
     "semantic_hash": "f26ad5ec5ef5587d5c9af0de18a72cfc"
   },
   "crates/radiobox-orchestrator/src/config.rs": {
-    "mtime": 1781464846.276634,
-    "ast_hash": "5e10a797f056fe7b2811c8e7721ba946",
+    "mtime": 1785660313.7854874,
+    "ast_hash": "7bf99e6b5a9072be4ef160f2d48e5523",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/confirmation.rs": {
@@ -2400,8 +2400,8 @@
     "semantic_hash": "18c52a753e5d3f6ff668797ecb958fba"
   },
   "deploy/ansible/inventory/group_vars/laptop_vms.yml": {
-    "mtime": 1781461650.1057186,
-    "ast_hash": "315972de570918cdc6e77b32df8c38ae",
+    "mtime": 1785660299.8532994,
+    "ast_hash": "4ac887a1e4a035a1244270b234f7e933",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/mac_studios.yml": {
@@ -3685,8 +3685,8 @@
     "semantic_hash": "9aa1b160200755106f0de88f2eeacd8e"
   },
   "openspec/specs/latency-observability/spec.md": {
-    "mtime": 1784637038.4273946,
-    "ast_hash": "35ff54322897e07b6f5881c218ffc3aa",
+    "mtime": 1785660348.1086729,
+    "ast_hash": "43d3978f3205a97938da1841debf9110",
     "semantic_hash": ""
   },
   "openspec/specs/light-control/spec.md": {
@@ -3760,13 +3760,13 @@
     "semantic_hash": ""
   },
   "openspec/specs/speech-understanding/spec.md": {
-    "mtime": 1785534874.9321702,
-    "ast_hash": "d4850c9825cee9d4b3498f6e1dfc870e",
+    "mtime": 1785660368.4090507,
+    "ast_hash": "090ded31da6761501c5fdf30e46f8a53",
     "semantic_hash": ""
   },
   "openspec/specs/spoken-response/spec.md": {
-    "mtime": 1781720887.2775578,
-    "ast_hash": "c53b0c734ed7d637d5c531fdbf4494a9",
+    "mtime": 1785660379.0139272,
+    "ast_hash": "2cac54bfaebe1140bf054efd973b85e2",
     "semantic_hash": ""
   },
   "openspec/specs/spotify-dev-mock/spec.md": {
@@ -5155,8 +5155,8 @@
     "semantic_hash": "852f723e9cbb0fbb2cba3c7f6cb0a184"
   },
   "deploy/ansible/inventory/group_vars/all.yml": {
-    "mtime": 1785010495.0891526,
-    "ast_hash": "2cd7f2b61947ec52757f9b0edb800b4a",
+    "mtime": 1785660281.2239037,
+    "ast_hash": "a888c0024b72290a7d3326a638645ef1",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/gluetun_netns/tasks/main.yml": {
@@ -5350,8 +5350,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/pi.yml": {
-    "mtime": 1785148743.9035876,
-    "ast_hash": "aece36fa543f28d3d6f1d26b681b3f08",
+    "mtime": 1785660292.381586,
+    "ast_hash": "bf4654bdee5a5f591f0b5336c8281af7",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/host_vars/radiobox-vm.yml": {
@@ -5805,8 +5805,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/listen/asr.rs": {
-    "mtime": 1785625698.3379285,
-    "ast_hash": "06d3d0a3137c4eeec72951d2e29526a5",
+    "mtime": 1785660332.497037,
+    "ast_hash": "9cc5cf3a3cbffd069f74d089631bcdaa",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/http/listen/follow_up.rs": {

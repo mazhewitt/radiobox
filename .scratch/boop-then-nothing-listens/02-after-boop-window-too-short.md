@@ -1,9 +1,9 @@
 # The after-boop second window's 3 s patience is too tight — 43% of them time out
 
-Status: ready-for-human — the fix ALREADY SHIPPED on 2026-07-29 in `7d9f5ca`,
-three days BEFORE the 2026-08-01 triage below decided to do it. It shipped at
-**6000 ms**, which that triage explicitly rejected. One question for a human:
-does 6000 stand, or drop to the decided 5000? See Comments (2026-08-02).
+Status: done — fix shipped 2026-07-29 in `7d9f5ca`; the 6000-vs-5000 question
+resolved by mazda 2026-08-02 in favour of **6000**, now declared explicitly in
+`group_vars/all.yml` rather than left to a template default. Pi deploy still
+outstanding for the live acceptance measurement. See Comments.
 Priority: medium — raised in practice by 01's fix (2026-07-29): the
 `stripped_empty` short-circuit now re-prompts into THIS window, so its patience
 governs both variants of "Hey Jarvis" + pause, not just the no-tick one
@@ -212,3 +212,18 @@ in `crates/radiobox-orchestrator/src/http/listen/asr.rs`, 128 lines), and
 (`crates/radiobox-orchestrator/src/skills/bbc.rs:75`) is already a closed
 vocabulary with an anchoring test at `:1055`, so how much of its decision
 remains to do needs checking before dispatch, not assuming.
+
+**2026-08-02 (mazda) — 6000 stands.** The open question above is closed in
+favour of the shipped value. `wake_second_window_no_speech_ms: "6000"` is now
+declared explicitly in `deploy/ansible/inventory/group_vars/all.yml` instead of
+relying on the `| default('6000')` in `wakeword.env.j2`, so the knob is visible
+and tunable where the other wake defaults live. Verified with
+`ansible-inventory --host`: both radiobox-pi and radiobox-vm resolve 6000.
+
+Behaviour is unchanged by that edit — it was already 6000 everywhere. What
+changes is that the value is now stated rather than implied.
+
+Still outstanding: the acceptance measurement from the triage above
+(`wake.no_speech_after_boop` as a share of `wake.capture_after_boop`, against
+the 20/46 baseline) needs a Pi deploy and a few days of turns. That is the only
+thing left on this issue.

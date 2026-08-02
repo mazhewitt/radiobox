@@ -330,10 +330,34 @@ The directionality is strictly: `WAV → ASR → text → router → (regex | sc
 - **AND** dispatches whatever tool the LLM returns
 - **AND** the response envelope is shaped identically to the regex-matched path
 
+### Requirement: The ASR fast path retries once on a deadline miss
+
+When the `Transcribe` call fails because the fast-path deadline expired, the orchestrator SHALL issue exactly ONE further `Transcribe` call with the same `RADIOBOX_ASR_TIMEOUT_MS` budget before applying `RADIOBOX_ASR_FALLBACK`. It SHALL NOT make a third attempt, and it SHALL NOT retry any other failure — a connection refusal, a non-deadline server error, or a malformed response falls through to the fallback immediately.
+
+A deadline miss SHALL be recognised regardless of which side of the RPC enforced it. The client bounds the call locally AND sends a `grpc-timeout` header of the same duration, so one physical timeout surfaces either as a client-side timeout or as a server-side cancellation; both SHALL be treated as the same condition. Recognising only one of them would leave the more common face unretried.
+
+The retry exists because ASR and the intent LLM share one host: while a model is being loaded, transcription stalls pre-compute long enough to blow the deadline and then completes correctly a fraction of a second later. The retry converts that class of failure from a dead turn into a slightly slower successful one. The cost falls only on a genuinely failing ASR, which now takes two budgets rather than one before the spoken error.
+
+#### Scenario: A stalled transcription is rescued by the retry
+
+- **WHEN** the satellite POSTs `/listen`
+- **AND** the first `Transcribe` call exceeds `RADIOBOX_ASR_TIMEOUT_MS` because the shared host is loading another model
+- **AND** the second call returns a transcript within the budget
+- **THEN** the turn proceeds and routes on that transcript exactly as an un-retried turn would
+- **AND** no error TTS is spoken and no 5xx is returned
+- **AND** the `voice.asr` span records that a retry occurred (see the `latency-observability` capability)
+
+#### Scenario: A non-deadline failure is not retried
+
+- **WHEN** the satellite POSTs `/listen`
+- **AND** the `Transcribe` call fails with a connection refusal rather than a deadline miss
+- **THEN** the orchestrator makes exactly one `Transcribe` call
+- **AND** applies `RADIOBOX_ASR_FALLBACK` without a second attempt
+
 #### Scenario: ASR is unreachable under the error fallback
 
 - **WHEN** the satellite POSTs `/listen`
-- **AND** the gRPC `Transcribe` call fails (timeout, connection refused, server returned error)
+- **AND** the gRPC `Transcribe` call fails (timeout, connection refused, server returned error), and any permitted retry has also failed
 - **AND** `RADIOBOX_ASR_FALLBACK=error` (the default for production hosts)
 - **THEN** the orchestrator emits the error TTS per the "ASR unreachable surfaces as error TTS" requirement
 - **AND** returns 5xx
@@ -342,7 +366,7 @@ The directionality is strictly: `WAV → ASR → text → router → (regex | sc
 #### Scenario: ASR is unreachable under the gemma_text fallback
 
 - **WHEN** the satellite POSTs `/listen`
-- **AND** the gRPC `Transcribe` call fails
+- **AND** the gRPC `Transcribe` call fails, and any permitted retry has also failed
 - **AND** `RADIOBOX_ASR_FALLBACK=gemma_text` (opt-in, primarily for tests)
 - **THEN** the orchestrator invokes the LLM with placeholder text `"audio transcription unavailable"` and no audio
 - **AND** an error counter or log entry records the ASR failure for diagnosis

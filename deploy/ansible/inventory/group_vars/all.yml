@@ -124,6 +124,18 @@ wake_confidence: "0.72"
 wake_patience: "0"
 wake_detector_vad_threshold: "0"
 wake_speex_ns: "false"
+# Patience of the SECOND capture window — the one opened after the late-boop
+# "go ahead" cue, and after an orchestrator re-prompt. Far more generous than
+# the first window's 500 ms because the user is explicitly waiting for the cue
+# before speaking. Raised 3000 → 6000 on 2026-07-29: at 3000 ms, 20 of 46
+# second windows in a week of prod timed out, every one inside a 90 ms band at
+# the ceiling — the signature of a clock running out, not of users who said
+# nothing. Declared explicitly here (rather than left to the template default)
+# so it is tunable from group_vars without a satellite image rebuild, which was
+# the point of wiring the env var. Cost of the raise: a silent false wake holds
+# the audio duck ~3 s longer before "I didn't catch that".
+# See .scratch/boop-then-nothing-listens/02-after-boop-window-too-short.md.
+wake_second_window_no_speech_ms: "6000"
 
 # Journald retention. Persistent storage keeps ~30 days of host logs (incl. the
 # `wake detected` / `wake.no_speech` lines used for false-wake / confidence
@@ -135,6 +147,27 @@ journald_system_max_use: "4G"
 # TTS defaults
 tts_enabled: "true"
 tts_timeout_secs: "10"
+
+# ASR fast-path deadline. SINGLE SOURCE OF TRUTH — do not re-declare this per
+# group or host. It previously diverged four ways (Rust default 500, Ansible
+# template default 500, laptop_vms 1500, pi 3000), so what a host actually ran
+# depended on which layer answered first. All four now read 3000.
+#
+# History: 500 → 1500 (2026-05-15, laptop base.en transcribed in 875 ms from
+# cold) → 3000 (2026-07-26, whisper medium.en server compute doubled to
+# 620–810 ms after the 2026-07-25 ASR redeploy, putting total `voice.asr` at
+# 900–1100 ms on SUCCESSFUL turns; turns at ~800 ms compute blew the 1500 ms
+# deadline while their transcripts completed correctly 0.3–0.5 s later). 3000
+# restores ~3× headroom over the observed typical call.
+#
+# Note the fast path now retries ONCE on a deadline miss
+# (.scratch/asr-deadline-miss-during-ollama-rewarm), so a genuinely dead ASR
+# costs 2× this value before the spoken error — currently ~6 s. Lowering this
+# is the lever if that proves too long; the retry covers the tail that the
+# smaller budget would otherwise clip. The compute regression that forced the
+# 1500→3000 bump is still undiagnosed —
+# `.scratch/whisper-medium-en-compute-regression/`.
+radiobox_asr_timeout_ms: "3000"
 
 # Orchestrator
 rust_log: "info"
