@@ -1,6 +1,10 @@
 # Nightly automated turn audit — daily success rate + failure taxonomy
 
-Status: done (implemented 2026-07-25; Studio launchd deploy + week-unattended observation pending — deploy at end-of-loop, observation is the remaining human step)
+Status: DEPLOYED BUT BROKEN IN PRODUCTION — see
+`../turn-audit-nightly-ffmpeg-missing/README.md` (raised 2026-08-02). The
+LaunchDaemon is installed and firing nightly, but every run since
+2026-07-24 has failed on a missing `ffmpeg` and produced ZERO reports, so
+the week-unattended acceptance this issue waits on has never started.
 
 ## Comments
 

@@ -1,6 +1,7 @@
 # Confirmation gate for state-changing intents from low-trust extraction paths
 
-Status: done (implemented 2026-07-25; Pi deploy pending — end-of-loop step)
+Status: DONE — deployed and verified deployed 2026-08-02 (reconciliation pass): 1639e27 is an ancestor of the Pi's
+running orchestrator image (`radiobox-orchestrator:debian-bookworm-34a754f`).
 
 ## Comments
 

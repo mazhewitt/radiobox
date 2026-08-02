@@ -1,6 +1,7 @@
 # Spotify skill: unknown_entity on resolvable track; validation error on bare "play spotify"
 
-Status: done (F10 + F6 implemented 2026-07-25; VM test-all + Pi deploy pending — end-of-loop step)
+Status: DONE — deployed and verified deployed 2026-08-02 (reconciliation pass): 77f7313 and 14ece17 are both ancestors
+of the Pi's running orchestrator image (`radiobox-orchestrator:debian-bookworm-34a754f`).
 
 ## Comments
 

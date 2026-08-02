@@ -1,6 +1,7 @@
 # Fuzzy wake-prefix stripping — ASR variants of "Jarvis" survive and poison routing
 
-Status: done (implemented 2026-07-25; Pi deploy pending — end-of-loop step)
+Status: DONE — deployed and verified deployed 2026-08-02 (reconciliation pass): 0223249 is an ancestor of the Pi's
+running orchestrator image (`radiobox-orchestrator:debian-bookworm-34a754f`).
 
 ## Comments
 

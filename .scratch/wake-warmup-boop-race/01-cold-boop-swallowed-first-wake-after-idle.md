@@ -1,6 +1,8 @@
 # Cold-start ack boop races the speaker warm-up poke — first wake after idle is silently abandoned
 
-Status: code done (implemented 2026-07-21 by the scratch-loop, see Comments) — final audibility check on a genuinely cold A10 gate needs the physical Pi before close
+Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 7c40a8c is an ancestor of the Pi's running
+wakeword image (`radiobox-wakeword:v1.0.0-7d9f5ca`). Remaining: the audibility
+check on a genuinely cold A10 gate, at the physical Pi.
 Priority: medium
 Reported: 2026-07-14
 Reporter: mazda (prod — "took a few goes to play Radio 4")

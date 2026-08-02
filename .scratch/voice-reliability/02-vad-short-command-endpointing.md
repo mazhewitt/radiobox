@@ -1,6 +1,9 @@
 # VAD no-speech bail eats short commands ("stop", "resume")
 
-Status: done (implemented 2026-07-25; Pi deploy + on-Pi validation pending — end-of-loop step. F9's clip 4acf1229 honestly NOT fixed, see Comments)
+Status: DONE — deployed and verified deployed 2026-08-02 (reconciliation pass): d44fd4c is an ancestor of the Pi's
+running wakeword image (`radiobox-wakeword:v1.0.0-7d9f5ca`). F9's clip
+4acf1229 remains honestly NOT fixed — see Comments; that is a known
+residual, not outstanding deploy work.
 
 ## Comments
 

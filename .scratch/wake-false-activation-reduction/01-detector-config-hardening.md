@@ -1,6 +1,10 @@
 # Detector config hardening: patience, pre-trigger VAD, noise suppression
 
-Status: plumbing done (2026-07-21 by the scratch-loop, all knobs shipped OFF, see Comments) — live tuning (enable one knob at a time on the Pi, week-long false-wake observation) is the remaining human step
+Status: plumbing deployed, verified deployed 2026-08-02 (reconciliation pass): 7d043a2 is an ancestor of the Pi's running
+wakeword image, and `/etc/radiobox/wakeword.env` carries the knobs at their OFF
+defaults (`RADIOBOX_WAKE_PATIENCE=0`, `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0`).
+Remaining: live tuning — enable one knob at a time on the Pi, week-long
+false-wake observation.
 
 ## Problem
 

@@ -1,6 +1,10 @@
 # Orchestrator spans never reach the DuckDB span archive
 
-Status: code done (implemented 2026-07-21 by the scratch-loop) — bare-JSON emitter shipped; deploy-time acceptance (real Pi turn → archive rows for all components) still open before close, see Comments
+Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 674349b is an ancestor of the Pi's running
+orchestrator image (`…-34a754f`), and the Pi emitted 108 `radiobox.span/v1`
+lines in the last 36h — so EMISSION is confirmed live. Still open: the other
+half of the acceptance, that those lines land as archive rows in the NAS
+DuckDB for all components (not checked by this pass).
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda

@@ -1,7 +1,9 @@
 # The `stripped_empty` boop is a "go ahead" cue with nothing listening behind it
 
-Status: code done (fix 1 implemented 2026-07-29, see Comments) — Pi deploy and a
-spoken "Hey Jarvis" … pause … "play radio 4" needed before this closes
+Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 7d9f5ca is an ancestor of BOTH the Pi's running
+orchestrator (`…-34a754f`) and wakeword (`…-7d9f5ca`) images. The deploy step is
+DONE; what remains is only the spoken check — "Hey Jarvis" … pause …
+"play radio 4" at the mic.
 Priority: high
 Reported: 2026-07-29
 Reporter: mazda (prod — "you get the tick and the boop and it doesn't listen")

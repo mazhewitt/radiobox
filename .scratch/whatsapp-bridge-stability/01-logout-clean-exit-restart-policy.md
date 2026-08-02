@@ -1,6 +1,9 @@
 # Bridge dies on logout (clean rc 0); restart policy should distinguish paired vs unpaired
 
-Status: code done (2026-07-21) — ExecCondition store-check gate implemented, see Comments; live logged-out validation on the Pi remains before close
+Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): the Pi's running `radiobox-whatsapp.service`
+carries both `Restart=always` and the `ExecCondition=` paired-state gate, and the
+unit is active with ExecMainStatus 0. Remaining: live logged-out validation —
+needs an actual logout to occur.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — verify-pi failure)

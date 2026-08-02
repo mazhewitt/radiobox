@@ -1,6 +1,9 @@
 # Re-pair workflow is non-deterministic: start-not-restart + journal-scrape + QR-channel-closed dead-end
 
-Status: code done (mechanical minimum implemented 2026-07-21 by the scratch-loop, see Comments) — real-phone re-pair validation remains before close; the "better" pairing-endpoint path stays open as a possible OpenSpec promotion
+Status: code deployed, verified deployed 2026-08-02 (reconciliation pass) (fc024df on main; the pair script ships as
+`/etc/radiobox/radiobox-whatsapp-paired-check.sh` and siblings on the Pi).
+Remaining: real-phone re-pair validation; the "better" pairing-endpoint path
+stays open as a possible OpenSpec promotion.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — could not re-pair after logout)

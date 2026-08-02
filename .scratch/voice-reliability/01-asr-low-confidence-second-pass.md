@@ -1,6 +1,8 @@
 # ASR: small.en garbles commands that large-v3 hears perfectly — upgrade or second-pass
 
-Status: done (implemented 2026-07-25; production `make deploy-macstudio` pending — end-of-loop step)
+Status: DONE — deployed and verified deployed 2026-08-02 (reconciliation pass). The Studio's ASR LaunchDaemon runs
+`RADIOBOX_ASR_MODEL_PATH=/usr/local/var/radiobox/models/ggml-medium.en.bin`
+(`RADIOBOX_ASR_MODEL_ID=whisper.cpp/ggml-medium.en`). Closeable.
 
 Triage 2026-07-24: measured on the Studio 2026-07-25 (results below);
 **decision: option 1, straight upgrade to ggml-medium.en.** Second-pass
