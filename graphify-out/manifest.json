@@ -2185,8 +2185,8 @@
     "semantic_hash": "4cb814cd1456983dc6965141065d0359"
   },
   ".claude/commands/opsx/apply.md": {
-    "mtime": 1781340595.5339706,
-    "ast_hash": "628bf2d650c7ecc09f3ba981eb4afa4a",
+    "mtime": 1785666019.3882833,
+    "ast_hash": "6a864f48a497cc7eb76624bdd24edeef",
     "semantic_hash": ""
   },
   ".claude/commands/opsx/archive.md": {
@@ -2405,8 +2405,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/mac_studios.yml": {
-    "mtime": 1784949049.126928,
-    "ast_hash": "39c1a9ccab6e156bbf9b3b4a3bac3623",
+    "mtime": 1785667199.2927396,
+    "ast_hash": "bf2419e45a8f250441e7c02e384c3c12",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/host_vars/radiobox-pi.yml": {
@@ -5370,8 +5370,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/requirements.yml": {
-    "mtime": 1781212545.356658,
-    "ast_hash": "ae6caf8c96c4e73ce9590d4bed4a683a",
+    "mtime": 1785667982.1555033,
+    "ast_hash": "6381691f9210c7a5c3335e662990de83",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/base_packages/tasks/main.yml": {
@@ -5910,8 +5910,8 @@
     "semantic_hash": ""
   },
   ".claude/skills/scratch-loop/SKILL.md": {
-    "mtime": 1785152954.105494,
-    "ast_hash": "96a4db7bb38c8e09da14be4453947918",
+    "mtime": 1785665863.9706173,
+    "ast_hash": "fefa42a50cd75cf8722a34f54006da44",
     "semantic_hash": ""
   },
   "deploy/_lib/tests/test_whatsapp_pair.py": {
@@ -5955,8 +5955,8 @@
     "semantic_hash": ""
   },
   "tools/turn_audit/src/cli.py": {
-    "mtime": 1784949120.6544964,
-    "ast_hash": "0e99613991e79087feaaac914390d027",
+    "mtime": 1785668040.5010626,
+    "ast_hash": "49d5094d8208cff2e39403b3678dcb27",
     "semantic_hash": ""
   },
   "tools/turn_audit/src/clips.py": {
@@ -6005,8 +6005,8 @@
     "semantic_hash": ""
   },
   "tools/turn_audit/tests/test_cli.py": {
-    "mtime": 1784949171.7999914,
-    "ast_hash": "06d88c6cda53b37626a077d0d56904c8",
+    "mtime": 1785668058.6353757,
+    "ast_hash": "822aca8d19ff9c7ad2ca6d6d531169a5",
     "semantic_hash": ""
   },
   "tools/turn_audit/tests/test_clips.py": {
@@ -6055,8 +6055,8 @@
     "semantic_hash": ""
   },
   "deploy/ansible/roles/macstudio_turn_audit/tasks/install_package.yml": {
-    "mtime": 1784948998.940685,
-    "ast_hash": "3f08c97321f914d3d6e7708341fcfd6d",
+    "mtime": 1785667211.6697142,
+    "ast_hash": "9f7b1c5953463cf859b6264e36bc453d",
     "semantic_hash": ""
   },
   "deploy/ansible/roles/macstudio_turn_audit/tasks/install_plist.yml": {

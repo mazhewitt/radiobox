@@ -1,8 +1,8 @@
 # Nightly turn audit has failed every night since deployment — `ffmpeg` is not installed on the Mac Studio
 
-Status: ready-for-agent — one-line root cause, but the fix belongs in Studio
-provisioning (`deploy/ansible/…/mac_studios`) and needs a `deploy-macstudio`
-run, which is a human step. Land the provisioning change; a human deploys.
+Status: code done (implemented 2026-08-02, see Comments) — awaiting
+`make deploy-macstudio`, which is a human step. The backlog replay
+(2026-07-24 → 2026-08-01) and one natural nightly fire remain after that.
 Reported: 2026-08-02
 Reporter: claude (found by the scratch-loop tracker reconciliation pass)
 
@@ -60,9 +60,13 @@ has been silently dark for its entire life:
 - 06's own acceptance criterion is a week of unattended runs. That week has
   never started — the issue has been sitting at "observation is the remaining
   human step" while the observation was structurally impossible.
-- Per the programme notes, a nightly success-rate metric in Loki
-  (`job="radiobox-turn-audit"`) feeds a **<90% pivot tripwire**. A tripwire fed
-  by a job that always exits 1 before emitting anything is not a tripwire.
+- ~~Per the programme notes, a nightly success-rate metric in Loki
+  (`job="radiobox-turn-audit"`) feeds a **<90% pivot tripwire**.~~ **Corrected
+  2026-08-02 while fixing this** — no such automated tripwire exists. Two
+  searches of `deploy/nas/loki-grafana/` found no turn-audit dashboard and no
+  alert rule; the "<90%" figure is a threshold a human is supposed to read off
+  the reports. Which is worse, not better: there was never anything watching
+  that could have noticed the silence.
 - The failure is invisible by construction: it exits 1 into a log nobody reads,
   on a schedule nobody watches. Eight nights passed. It was found only because
   someone reconciled the tracker against the machines.
@@ -116,3 +120,69 @@ measure.
 - Loki: `{job="radiobox-turn-audit"}`
 - Plist: `/Library/LaunchDaemons/co.radiobox.turn-audit.plist`
 - Logs: `/usr/local/var/log/radiobox-turn-audit.{out,err}.log`
+
+## Comments
+
+**2026-08-02 (scratch-loop iteration 5):** All three parts landed.
+
+1. **ffmpeg is installed, not just asserted.** `community.general.homebrew`
+   in `macstudio_turn_audit/tasks/install_package.yml`, plus a post-install
+   `ffmpeg -version` assertion so a skipped or differently-prefixed install
+   fails the DEPLOY loudly rather than the nightly job silently. The role's
+   `uv` comment claimed it "only manages the turn_audit package, not its
+   toolchain" — now false, so it was reworded rather than left to contradict
+   the task below it. `macstudio.yml` runs this role on every
+   `deploy-macstudio`, so there is no bootstrap-only gap.
+2. **CLI preflight.** `REQUIRED_BINARIES` maps each external binary to *what
+   needs it*; a missing one raises `MissingBinaryError` naming the binary and
+   the reason, before any date is touched. ffmpeg is transitive — nothing in
+   `tools/turn_audit` calls it, `mlx_whisper.transcribe` shells out to it —
+   which is why nothing had ever declared it.
+3. **Loki failure line**, labels `{job, date, status="failed"}`, body
+   `{date, ok:false, stage, error}`. Best-effort by construction: if the push
+   itself fails it warns and returns, never masking the original error, never
+   changing the exit code.
+
+The implementer pushed back on the brief, correctly: a preflight abort happens
+*before* `run_dates`, so a date-failure line would never have fired for the
+very ffmpeg outage that motivated this — the tripwire would still have been
+silent. `main` therefore also pushes a `stage="preflight"` line per requested
+date. That pushback is the difference between a fix and a fix that works.
+
+Preflight gets its OWN exit code (3), not 1 ("a date failed") or 2 ("bad
+invocation"), so `launchctl print`'s `last exit code` distinguishes a missing
+dependency from a typo without opening a log. Test pinned to the constant.
+
+**A correction on the record.** Reviewing, I claimed the failure line risked
+poisoning a provisioned `<90%` success-rate alert on `job="radiobox-turn-audit"`.
+Two independent searches of `deploy/nas/loki-grafana/` found **no turn-audit
+consumer at all** — no dashboard, no alert rule. The "<90% pivot tripwire" is a
+human-read threshold in this programme's notes, not an automated rule that was
+ever built. So the change is strictly additive there. Worth recording, because
+it means the acceptance criterion in
+[[../voice-reliability/06-nightly-turn-audit]] ("misses zero days, accessible
+without ssh archaeology") is still not met by anything automated — someone must
+still look. The new `status="failed"` label is exactly what a future alert would
+key off, in the shape `deploy/nas/.../pi-log-silence.yml` already uses.
+
+Also fixed while here, both found by the critic: three pre-existing tests were
+silently leaning on the new best-effort swallow (they passed `loki=object()`,
+whose missing `push_line` got caught), so they'd have stayed green with the push
+path broken. They now use a recording double and assert what reached Loki.
+Mutation-checked: removing the swallow used to fail 3 tests, now it fails
+exactly the one that names it. `ansible.posix` was also declared in
+`requirements.yml` — long used by this very role's rsync and never listed, so a
+clean `ansible-galaxy collection install -r requirements.yml` would have 404'd.
+
+**Outstanding, for mazda:** `openspec/specs/turn-audit/spec.md` says a run
+"SHALL exit non-zero with a summary of which dates failed only after every date
+has been attempted". The preflight abort is a deliberately different failure
+class — the host cannot audit at all — but the spec text does not carve it out.
+A short "preflight abort" scenario is wanted. Not written here: the loop's rails
+route spec edits through an OpenSpec change dir. This is the SECOND deferred
+spec addition, after `attrs.miss_reason` in
+[[../search-improvements/12-tier1-rss-play-miss]].
+
+Implementer: opus-implementer (first dispatch on the new tier). Tests: 65
+turn_audit tests, `make test-local` exit 0, `ansible-playbook macstudio.yml
+--syntax-check` exit 0. Nothing was run against the Studio.

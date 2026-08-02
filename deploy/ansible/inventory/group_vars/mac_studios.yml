@@ -49,6 +49,13 @@ radiobox_asr_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_asr_launchd
 # verification note for what that actually requires).
 radiobox_turn_audit_user: "{{ ansible_user | default('mazhewitt') }}"
 radiobox_turn_audit_uv_bin: "/opt/homebrew/bin/uv"
+# ffmpeg is a *transitive* requirement of the audit: mlx-whisper shells out
+# to it to decode each wake clip. Unlike uv (asserted, hand-installed) the
+# role installs this one via Homebrew -- it was missing on the Studio for
+# the nightly job's entire life and every run failed with a bare Errno 2
+# (.scratch/turn-audit-nightly-ffmpeg-missing), so it must survive a
+# rebuild rather than being remembered by a human.
+radiobox_turn_audit_ffmpeg_bin: "/opt/homebrew/bin/ffmpeg"
 radiobox_turn_audit_install_dir: "/usr/local/radiobox/turn-audit"
 radiobox_turn_audit_clip_cache_root: "/usr/local/var/radiobox/turn-audit/clips"
 radiobox_turn_audit_report_root: "/usr/local/var/radiobox/turn-audit/reports"

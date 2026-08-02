@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -31,6 +32,74 @@ import turns
 
 DEFAULT_CLIP_CACHE_ROOT = Path.home() / ".cache" / "radiobox-turn-audit" / "clips"
 DEFAULT_REPORT_ROOT = Path.home() / ".cache" / "radiobox-turn-audit" / "reports"
+
+# External binaries the run needs but this package does not install, mapped
+# to what needs them. ffmpeg is a *transitive* requirement: nothing here
+# calls it, but mlx_whisper decodes every clip by shelling out to it, so a
+# Studio without ffmpeg fails eight nights running with a bare
+# "[Errno 2] No such file or directory: 'ffmpeg'" raised from deep inside
+# transcribe_clips -- with no hint of which tool wanted it or why. Checking
+# up front turns that into a named error before any date is touched.
+REQUIRED_BINARIES = {
+    "ffmpeg": "mlx-whisper shells out to it to decode each wake clip before transcribing",
+}
+
+# Exit code for an unusable environment (missing binary). Deliberately its
+# own value: 1 is "some date failed", 2 is "you invoked me wrong", and this
+# is neither — the host cannot run an audit at all. launchd only records
+# zero-vs-nonzero, but an operator reading `last exit code` should be able
+# to tell a bad command line from a missing dependency without opening a log.
+EXIT_PREFLIGHT_FAILED = 3
+
+
+class MissingBinaryError(RuntimeError):
+    """A binary listed in REQUIRED_BINARIES is not on PATH."""
+
+
+def preflight_binaries(required: dict[str, str] | None = None, *, which=None) -> None:
+    """Raise MissingBinaryError naming every unresolvable external binary
+    (and what needs it). `which` is injectable for tests."""
+    required = REQUIRED_BINARIES if required is None else required
+    lookup = which or shutil.which
+    missing = [(name, why) for name, why in required.items() if not lookup(name)]
+    if not missing:
+        return
+    detail = "; ".join(f"{name} (needed because {why})" for name, why in missing)
+    raise MissingBinaryError(
+        f"required external binary not found on PATH: {detail}. "
+        "Install it on this host (the Mac Studio installs it via the "
+        "macstudio_turn_audit Ansible role) and re-run."
+    )
+
+
+def push_failure_line(
+    loki: loki_client.LokiClient,
+    *,
+    date: str,
+    error: str,
+    stage: str,
+    source_label: str | None = None,
+) -> None:
+    """Best-effort: push a failure record to the same Loki stream the daily
+    metrics line uses, so `{job="radiobox-turn-audit"}` can tell "ran and
+    found nothing" from "never ran at all".
+
+    Deliberately swallows its own errors: this is a tripwire, and a
+    tripwire that can turn a date failure into a *different* failure (or
+    hide the real one) is worse than no tripwire. The caller's original
+    exception, stderr line, failed-date list and exit code are unaffected.
+    """
+    try:
+        labels = {"job": loki_client.METRICS_JOB_LABEL, "date": date, "status": "failed"}
+        if source_label:
+            labels["source"] = source_label
+        body = {"date": date, "ok": False, "stage": stage, "error": error}
+        loki.push_line(json.dumps(body, sort_keys=True), labels=labels)
+    except Exception as exc:  # noqa: BLE001 -- see docstring: never mask the real failure
+        print(
+            f"turn_audit: WARNING could not push failure line to Loki date={date}: {exc}",
+            file=sys.stderr,
+        )
 
 
 def _day_window_ns(date: str) -> tuple[int, int]:
@@ -246,6 +315,10 @@ def run_dates(
         except Exception as exc:  # noqa: BLE001 -- one bad date must not sink the run
             print(f"turn_audit: ERROR date={date} failed: {exc}", file=sys.stderr)
             failed.append(date)
+            if push_metrics:
+                push_failure_line(
+                    loki, date=date, error=str(exc), stage="run_date", source_label=source_label
+                )
     return failed
 
 
@@ -257,6 +330,27 @@ def main(argv: list[str] | None = None) -> int:
 
     dates = [args.date] if args.date else _date_range(*args.backfill)
     loki = loki_client.LokiClient(args.loki_url)
+
+    # Before any date: a missing external binary would otherwise surface as
+    # an Errno 2 from inside the first transcode. Emit a failure line per
+    # requested date too -- a preflight abort happens before run_dates, so
+    # without this the tripwire stream would stay completely silent, which
+    # is precisely how the missing-ffmpeg outage went unnoticed for eight
+    # nights.
+    try:
+        preflight_binaries()
+    except MissingBinaryError as exc:
+        print(f"turn_audit: ERROR preflight failed: {exc}", file=sys.stderr)
+        if not args.no_push_metrics:
+            for date in dates:
+                push_failure_line(
+                    loki,
+                    date=date,
+                    error=str(exc),
+                    stage="preflight",
+                    source_label=args.source_label,
+                )
+        return EXIT_PREFLIGHT_FAILED
 
     failed = run_dates(
         dates,

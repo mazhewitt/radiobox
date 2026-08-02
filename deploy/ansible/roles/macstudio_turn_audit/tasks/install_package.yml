@@ -8,7 +8,37 @@
   # Fails with Ansible's own "command not found" message if uv isn't on
   # PATH at radiobox_turn_audit_uv_bin — install it once by hand
   # (`brew install uv` or the official installer) before the first deploy;
-  # this role only manages the turn_audit package, not its toolchain.
+  # this role does not manage uv itself, only the turn_audit package.
+  # (It DOES install ffmpeg — see the next two tasks for why that one is
+  # treated differently.)
+
+- name: Install ffmpeg on the Studio (mlx-whisper decodes every clip through it)
+  # Installed, not merely asserted like uv above: ffmpeg is a transitive
+  # runtime dependency nobody thinks about (nothing in this repo calls it;
+  # mlx_whisper shells out to it), and its absence is invisible until the
+  # nightly job has silently failed for a week — which is exactly what
+  # happened, 2026-07-24..2026-08-01, see
+  # .scratch/turn-audit-nightly-ffmpeg-missing. A hand-installed binary
+  # evaporates on the next rebuild; this does not.
+  # Idempotent: state=present reports changed only on an actual install,
+  # so the role's "second run is a no-op" promise holds.
+  # become_user because Homebrew refuses to run as root and the play is
+  # become: true (same pattern as the `uv sync` task below).
+  community.general.homebrew:
+    name: ffmpeg
+    state: present
+  become_user: "{{ radiobox_turn_audit_user }}"
+
+- name: Confirm ffmpeg is now resolvable at the expected path
+  # Belt-and-braces after the install: a skipped/failed/differently-prefixed
+  # brew install must fail THIS deploy loudly rather than the nightly job
+  # quietly, eight nights later. The path is also what the CLI's preflight
+  # looks for on PATH (see tools/turn_audit/src/cli.py REQUIRED_BINARIES).
+  ansible.builtin.command:
+    cmd: "{{ radiobox_turn_audit_ffmpeg_bin }} -version"
+  register: ffmpeg_check
+  changed_when: false
+  failed_when: ffmpeg_check.rc != 0
 
 - name: Ensure the turn-audit install directory exists
   ansible.builtin.file:
