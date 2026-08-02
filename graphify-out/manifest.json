@@ -670,8 +670,8 @@
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/bbc.rs": {
-    "mtime": 1785623296.0219927,
-    "ast_hash": "2a4b3a1a20ffdca8759c72655ff8661e",
+    "mtime": 1785675369.430121,
+    "ast_hash": "a2db92aef3404f013b01f4ab91928139",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/skills/classifier.rs": {
@@ -3685,8 +3685,8 @@
     "semantic_hash": "9aa1b160200755106f0de88f2eeacd8e"
   },
   "openspec/specs/latency-observability/spec.md": {
-    "mtime": 1785660348.1086729,
-    "ast_hash": "43d3978f3205a97938da1841debf9110",
+    "mtime": 1785671084.3234012,
+    "ast_hash": "668b1d5f746940ab19c22809622a9d91",
     "semantic_hash": ""
   },
   "openspec/specs/light-control/spec.md": {
@@ -6475,8 +6475,8 @@
     "semantic_hash": ""
   },
   "openspec/specs/turn-audit/spec.md": {
-    "mtime": 1785010572.9944932,
-    "ast_hash": "88a80f6299a2011e15c0122b02c5a23f",
+    "mtime": 1785671098.8385398,
+    "ast_hash": "5379444c0a785c7edd8993f42a68ade6",
     "semantic_hash": ""
   },
   "resolver/src/catalogMatchRoute.ts": {
@@ -6520,8 +6520,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/tasks.md": {
-    "mtime": 1785186169.2045486,
-    "ast_hash": "1fea55bdb5a276163b996236c8927a8b",
+    "mtime": 1785674487.8285227,
+    "ast_hash": "0a8aa6673bc9c81e94449469fbe0e37d",
     "semantic_hash": ""
   },
   "openspec/specs/voice-help/spec.md": {
@@ -6600,8 +6600,8 @@
     "semantic_hash": ""
   },
   "docs/agents/qwen-implementer.md": {
-    "mtime": 1785302427.2707822,
-    "ast_hash": "7fd59f1cf9a019b739e00df0efc833ad",
+    "mtime": 1785672324.4527512,
+    "ast_hash": "8b5094c9683f76ac0711f9518258cef7",
     "semantic_hash": ""
   },
   "resolver/src/catalog/programmesIndex.ts": {
