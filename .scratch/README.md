@@ -18,6 +18,7 @@ These are the ones the scratch-loop can pick up without a human first.
 
 | Directory | Item |
 |---|---|
+| `resolver-dependabot-highs/` | `01` four high npm alerts, all transitive — plain `npm audit fix` + `make test-all` |
 | `search-improvements/` | `13` Spotify response model (Gate 2, inert + offline) |
 | `oversized-source-files/` | `01` re-scoped 2026-08-02 — tripwire + two files, and it opens by measuring whether the remaining justification even holds |
 | `whatsapp-bridge-stability/` | `04` upstream-webhook default noise |
