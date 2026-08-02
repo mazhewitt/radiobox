@@ -1,6 +1,7 @@
 # Gemma intent extraction degrades over long sessions on Ollama 0.31.1 (KV-cache contamination)
 
-Status: ready-for-human — RE-PINNED to 0.30.8 (2026-07-06, user-approved; auto_update_enabled=0). NOTE the cache-state sensitivity exists on 0.30.8 TOO (exact-path A/B: post-suite state → play_live_radio(radio 1); fresh server → clarify window opens; temp 0.0, identical prompt). The clarify e2e now flushes the intent model (keep_alive:0 unload) before its turns and `make test-all` is fully green. Remaining: watch upstream for a KV-cache determinism fix; consider a minimal repro (needs accumulated session state — single-shot replicas don't trigger it). Prod (Mac Studio, 0.30.9, long-lived sessions) is exposed to the same class of drift — watch turn logs for garbage `query=` extractions.
+Status: wontfix (upstream) — UNPINNED to 0.32.5 on 2026-08-02; the flushes stay permanently (see "Update 2026-08-02"). History below.
+Previously: ready-for-human — RE-PINNED to 0.30.8 (2026-07-06, user-approved; auto_update_enabled=0). NOTE the cache-state sensitivity exists on 0.30.8 TOO (exact-path A/B: post-suite state → play_live_radio(radio 1); fresh server → clarify window opens; temp 0.0, identical prompt). The clarify e2e now flushes the intent model (keep_alive:0 unload) before its turns and `make test-all` is fully green. Remaining: watch upstream for a KV-cache determinism fix; consider a minimal repro (needs accumulated session state — single-shot replicas don't trigger it). Prod (Mac Studio, 0.30.9, long-lived sessions) is exposed to the same class of drift — watch turn logs for garbage `query=` extractions.
 Reported: 2026-07-06
 Reporter: claude (found during catalog-from-podcast-directory task 7.1; root-caused after test-all Error 22)
 
@@ -75,3 +76,56 @@ Upstream KV-cache determinism issue remains open; prod (Mac Studio,
 long-lived) still exposed — the new `tool_call.salvaged_from_prose`
 stderr line (radiobox-voice ollama.rs) gives Loki a counter for one
 symptom class.
+
+## Update 2026-08-02 — upstream WONTFIX; laptop unpinned to 0.32.5
+
+**There is no upstream fix coming, so "wait for it" is dead as a plan.**
+ollama/ollama#16860 "MLX prompt-cache restore can change deterministic output"
+(opened 2026-06-22, our exact symptom — gemma4 MLX at temperature 0 changing
+answers with cached prompt order) was closed 2026-06-26 by maintainer
+@jessegross as **inherent, not a bug**: the amount of prompt that is cached
+changes the batch size, a different batch size selects different kernels, and
+different kernels give different floating-point results. His words: the cost of
+making it deterministic (disabling caching or restricting kernels) "is too
+significant for most use cases. We also don't plan to add a flag for this at
+this time." The reporter's patch (`43345b3`, "mlx: disable unsafe prompt cache
+restore") was never merged to main. MLX kernels are the least stable, GGUF-on-
+Mac somewhat better, CUDA-GGUF similar to MLX.
+
+**Consequence: `flush_intent_model` is permanent, not a workaround awaiting a
+fix.** Do not remove the keep_alive:0 flushes from
+`deploy/satellite/tests/follow-up-clarify-e2e.sh`.
+
+**Version A/B run on the Fusion VM (2026-08-02)**, candidate 0.32.5 served from
+an alt port (`:11435`) with the pinned 0.30.8 left on `:11434`, VM orchestrator
+repointed via `/etc/radiobox/orchestrator.env`:
+
+| arm | clarify e2e, flushes DISABLED | full `make test-all` |
+|---|---|---|
+| 0.30.8 (pinned) | 9/10 pass — 1 run flipped the vague request to a tool call | (green, historically) |
+| 0.32.5 (candidate) | 10/10 pass | green, incl. the womens-hour podcast e2e |
+
+Flushes are disabled for that arm by pointing `RADIOBOX_OLLAMA_URL` at a dead
+port (`http://127.0.0.1:9`) — the flush curl fails silently and the script runs
+unprotected. That is the only sensitive detector we have; note it only fires
+~10% of the time, so 10 runs is weak evidence of "better", but it is solid
+evidence of "not worse". A same-prompt repetition probe (N=20 identical vague
+turns) does **not** drift — 20/20 opened the window on 0.30.8 — because the
+cache hit is exact; the drift needs *heterogeneous* interleaved traffic, which
+is why the 3-class e2e is the reproducer and a simple loop is not.
+
+Tool-call smoke on 0.32.5 for the models the ORIGINAL 0.30.9 pin protected:
+`charaf/qwen3.6-35b-a3b-coding-nvfp4-mlx` and `qwen3.6:27b-mlx` both return
+clean `get_weather(city="Paris")` calls, `done_reason=stop`.
+
+**Action taken:** `/Applications/Ollama.app` replaced with 0.32.5 (latest;
+0.32.5 also fixes an MLX Metal bug affecting nvfp4 models, which ours are), and
+`auto_update_enabled` deliberately left at **0**. The pin is now a
+*known-good-version* pin, not a *don't-go-forward* pin: uncontrolled self-update
+is what landed 0.30.9 and 0.31.1 on us unannounced, and since the drift class is
+inherent, a future release can regress the balance again. Bump deliberately,
+re-run the A/B above. Rollback: the 0.30.8 bundle is
+`https://github.com/ollama/ollama/releases/download/v0.30.8/Ollama-darwin.zip`.
+
+**Prod (Mac Studio) NOT touched** — still 0.30.9, auto-update off. Same
+exposure as before, no worse; bump it separately if desired.
