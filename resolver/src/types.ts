@@ -28,6 +28,10 @@ export class ResolverError extends Error {
     public readonly status: number,
     message: string,
     public readonly tried?: TriedTier[],
+    // Bounded, aggregatable cause code for the failing stage. `kind`/`status`
+    // are the wire contract; `reason` is what an operator groups a Loki query
+    // by. Optional: only stages that classify their failures set it.
+    public readonly reason?: string,
   ) {
     super(message)
     this.name = 'ResolverError'

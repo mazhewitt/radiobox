@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { runWithTurnId } from '../../src/span.js'
+import { ResolverError } from '../../src/types.js'
 import type { Candidate } from '../../src/resolver/vpidExtraction.js'
 
 // ── module mocks ──────────────────────────────────────────────────────────────
@@ -45,6 +46,19 @@ interface CapturedSpan {
   durMs: number
 }
 
+/**
+ * Snapshot `attrs` AT EMIT TIME, the way a real logger transport does.
+ *
+ * `withSpan` passes `attrs` by reference and emits from a `finally`, so a sink
+ * that merely stored the object would also show mutations made *after* the
+ * span was logged — and a test asserting such an attribute would pass while
+ * production logs never carried it. Deep-copying here makes these assertions
+ * mean what they claim.
+ */
+function snapshotAttrs(attrs: unknown): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(attrs ?? {}))
+}
+
 function captureSpans<T>(fn: () => Promise<T>): Promise<{ result: T; spans: CapturedSpan[] }> {
   return new Promise((resolve, reject) => {
     const spans: CapturedSpan[] = []
@@ -53,7 +67,7 @@ function captureSpans<T>(fn: () => Promise<T>): Promise<{ result: T; spans: Capt
         if (obj.schema === 'radiobox.span/v1') {
           spans.push({
             stage: obj.stage as string,
-            attrs: (obj.attrs as Record<string, unknown>) ?? {},
+            attrs: snapshotAttrs(obj.attrs),
             ok: obj.ok as boolean,
             durMs: (obj.dur_ms as number) ?? 0,
           })
@@ -74,7 +88,7 @@ function captureSpansAndError<T>(fn: () => Promise<T>): Promise<{ error: unknown
         if (obj.schema === 'radiobox.span/v1') {
           spans.push({
             stage: obj.stage as string,
-            attrs: (obj.attrs as Record<string, unknown>) ?? {},
+            attrs: snapshotAttrs(obj.attrs),
             ok: obj.ok as boolean,
             durMs: (obj.dur_ms as number) ?? 0,
           })
@@ -247,9 +261,30 @@ describe('Resolver.resolveContent — audio_candidate (tier1 RSS)', () => {
     expect(err.tried).toEqual([{ tier: 'tier1', reason: 'feed 404' }])
 
     expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
-    expect(spans[0].attrs).toMatchObject({ outcome: 'miss' })
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'unknown' })
     expect(spans[1].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'tier1_path' })
     expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'tier1_path' })
+  })
+
+  it('tags spans[0] with the ResolverError.reason when resolvePodcast rejects with one', async () => {
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockRejectedValueOnce(
+      new ResolverError('upstream_bad', 502, 'RSS body read failed', undefined, 'body_read_failed'),
+    )
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qykl',
+      title: 'Test Episode',
+      href: '/sounds/play/b006qykl',
+      source: 'tier1',
+    }
+
+    const { spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate }))
+
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'body_read_failed' })
   })
 
   // The PRODUCTION shape of a tier1 candidate, which the two tests above do not

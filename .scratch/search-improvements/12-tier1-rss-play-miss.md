@@ -1,6 +1,8 @@
 # Tier 1 RSS play intermittently misses on a large feed, and the turn dies with 422
 
-Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
+Status: ready-for-human — decision part 1 implemented 2026-08-02 (see Comments);
+the root cause is still unknown by construction and now needs one recurrence in
+prod or on the VM to read `miss_reason` off. Part 2 (retry) was already shipped.
 Reported: 2026-07-28
 Reporter: claude (surfaced by a `make test-all` failure during
 [[archive/05-resolution-verdict-and-confirm]] group 5's gate)
@@ -91,8 +93,10 @@ parsing RSS". Decide that deliberately, not incidentally.
 
 ## Where it lives
 
-- `resolver/src/resolver/tiers/tier1Rss.ts` — the RSS fetch/parse and the
-  deliberate no-fallback rule
+- `resolver/src/tiers/tier1Rss.ts` — the RSS fetch/parse (the path in this list
+  was wrong: there is no `src/resolver/tiers/`)
+- `resolver/src/resolver/cascade.ts` — the deliberate no-fallback rule, and
+  where the `resolver.tier1` span's outcome is set
 - `resolver/src/playRoute.ts` — `/play/chosen`, which returns the 422
 - `crates/radiobox-orchestrator/src/skills/bbc.rs` — maps it to a 502
 
@@ -104,3 +108,87 @@ parsing RSS". Decide that deliberately, not incidentally.
   serve as a fallback
 - [[archive/05-resolution-verdict-and-confirm]] — surfaced this; its group-5 gate is
   where the failure appeared
+
+## Comments
+
+**2026-08-02 (scratch-loop iteration 4):** Decision part 1 implemented. Part 2
+(*"retry once on a transient failure"*) turned out to be **already shipped** —
+`fetchFeed` in `resolver/src/tiers/tier1Rss.ts` had a bounded retry with tests,
+predating the triage. But it wrapped only `fetch()`. The body read
+(`await response.text()`) sat outside it, unguarded and unretried, which is
+exactly the shape this issue's own reasoning points at: *"709 ms is
+suspiciously fast for a 6.6 MB download, which argues against a plain timeout
+and toward an early abort, a partial read"*. A body-stream error after headers
+arrived would therefore fail the turn on the first blip. That gap is now closed
+— the retried attempt covers fetch **and** body read.
+
+What landed:
+
+- `Tier1MissReason` — a bounded 7-value union (`fetch_failed`, `not_found`,
+  `http_error`, `body_read_failed`, `parse_failed`, `empty_feed`,
+  `no_enclosure`) attached to every error `resolvePodcast` throws, via a new
+  optional `reason` field on `ResolverError`.
+- `resolver.tier1` now carries `attrs.miss_reason` on a miss (`"unknown"` when
+  the thrown error isn't a `ResolverError`). **That is the whole diagnostic
+  payload this issue was blocked on** — the next recurrence says which of the
+  seven it was instead of a bare `outcome=miss`.
+- `fetchFeed` → `fetchFeedText`: a bounded 2-attempt loop returning the body
+  text. Every thrown error keeps its previous `kind`/`status`/message
+  byte-identically, so the cascade's `tier_exhausted` 422 and the empty-feed
+  contract are unchanged.
+
+Deliberate behaviour change, small: the old code could issue **three** fetches
+(initial throw → retry returns 5xx → retry again). The loop caps every path at
+two, which is what "one bounded retry" always claimed. Nothing asserted or
+relied on the third.
+
+**No `timeout` cause code**, against the decision's own "timeout vs parse
+failure vs 404" framing. This path sets no deadline of its own, so a timeout
+reaches us as an ordinary transport error indistinguishable from a refused
+connection; inventing a `timeout` label would have been a guess. What
+substitutes: the span's `dur_ms` plus which side of the headers failed
+(`fetch_failed` = nothing arrived, `body_read_failed` = headers did). If a
+`timeout` code is ever wanted, add an explicit `AbortController` deadline that
+produces it — `probeBrandRssFeeds` in `mergedSearch.ts` already does exactly
+that (`RSS_PROBE_TIMEOUT_MS`) and is the local precedent.
+
+**Outstanding, for mazda:** `openspec/specs/latency-observability/spec.md`
+enumerates every other bounded cause-code attribute with its full value set
+(`resolver.mpv.respawn`'s `attrs.reason`, `voice.asr`'s `attrs.error_kind`).
+`attrs.miss_reason` is now the only one that exists in code but not in the
+spec. Not a contradiction — nothing forbids extra attrs on a miss span, and the
+bounded-scalars rule is satisfied — but it breaks that file's convention. Left
+undone because the scratch-loop rails route spec edits through an OpenSpec
+change dir rather than direct edits. Worth folding into the next change that
+touches that spec.
+
+Two review findings caught and fixed before landing, both proved by execution
+rather than argued:
+
+1. `miss_reason` was first set in the cascade's **outer** `catch`, after
+   `withSpan` had already emitted the span from its own `finally` — so it never
+   reached a real logger. The unit test passed anyway, because the test span
+   sink stored `attrs` **by reference** and saw the later mutation. Proved with
+   a throwaway probe that serialised at emit time (red), fixed by classifying
+   inside the `withSpan` callback (green). The sinks in
+   `tests/unit/resolverModule.test.ts` now deep-copy at emit time, so this
+   class of false pass is closed for **every** span assertion in that file, not
+   just this one.
+2. The test named *"tags malformed XML with reason parse_failed"* asserted
+   `no_enclosure`: `fast-xml-parser` is lenient enough that the truncated
+   fixture parses fine. Deleting the entire `parse_failed` branch left the
+   suite green. Replaced with a fixture the installed parser genuinely throws
+   on (unterminated attribute value, verified against the real parser), and
+   kept the truncated case under an honest name — a truncated body reaching
+   the parser really is `no_enclosure`, and that distinction matters here.
+   Mutation-tested: deleting the branch now goes red.
+
+Implementer: qwen-implementer (3 rounds; one whole-file-rewrite failure on the
+second test file, reverted and applied by the supervisor). Critic: found both
+of the above — the second one independently, by mutating the source and
+observing the suite stay green.
+
+Tests: `resolver` offline suite 587 passed / 0 failed, `npm run typecheck`
+clean, `make test-local` exit 0. **Not** run: `make test-all` / `make test-vm`.
+Worth running before deploy — this change alters fetch/retry behaviour on the
+VPN hop that produced the original incident.

@@ -100,9 +100,20 @@ export async function resolveAudioByCandidate(
     let result: Resolved | undefined
     try {
       result = await withSpan('resolver.tier1', tier1Attrs, async () => {
-        const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
-        tier1Attrs.outcome = 'win'
-        return resolved
+        try {
+          const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
+          tier1Attrs.outcome = 'win'
+          return resolved
+        } catch (error) {
+          // Classify INSIDE the callback. `withSpan` emits from its own
+          // `finally`, which runs as the throw propagates out of it — i.e.
+          // strictly before the `catch` below. Setting the attribute there
+          // would be too late for a real logger, which serialises at
+          // `log.info()` time, even though an in-memory span sink holding
+          // `attrs` by reference would still show it.
+          tier1Attrs.miss_reason = error instanceof ResolverError ? (error.reason ?? 'unknown') : 'unknown'
+          throw error
+        }
       })
     } catch (error) {
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
