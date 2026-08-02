@@ -176,8 +176,31 @@ function handleEofReached(value: boolean): void {
   transitionTo('stopped')
 }
 
+/**
+ * mpv reports `media-title` from the container's metadata when there is any,
+ * and falls back to the URL's own basename when there is not. The fallback is
+ * useless as a spoken answer and actively harmful: an HLS master playlist URL
+ * carries a query string, so "what's playing" tries to read
+ * `pc_hd_abr_v2_uk_hls_master.m3u8?__gda__=1785698703_…` aloud, which on the
+ * box overran the 10 s TTS timeout and produced silence (2026-08-02, found
+ * after "the news" was retargeted onto a tier3 HLS path).
+ *
+ * Detect the fallback by asking whether the reported title appears inside the
+ * URL we asked mpv to play — mpv derives it from that string, so it always
+ * does. A genuine metadata title only matches by coincidence, and when it does
+ * we keep the resolver's own title, which is at least as good.
+ *
+ * Real metadata is still accepted: live radio publishes now-playing track
+ * information this way, and updating the title from it is why the property is
+ * observed at all.
+ */
+function isUrlDerivedTitle(value: string): boolean {
+  const url = currentContentRef?.url
+  return typeof url === 'string' && url.includes(value)
+}
+
 function handleMediaTitleChange(value: string): void {
-  if (typeof value === 'string' && value) {
+  if (typeof value === 'string' && value && !isUrlDerivedTitle(value)) {
     currentState.title = value
   }
 }

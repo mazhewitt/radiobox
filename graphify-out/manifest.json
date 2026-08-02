@@ -6310,8 +6310,8 @@
     "semantic_hash": ""
   },
   "resolver/src/mpvEvents.ts": {
-    "mtime": 1785010495.1301608,
-    "ast_hash": "7e0df9e80d78757851bcec1c4cb9d501",
+    "mtime": 1785681872.588011,
+    "ast_hash": "8b95cd03ee1f8d66aac745405d343ef7",
     "semantic_hash": ""
   },
   "resolver/src/mpvIpc.ts": {
@@ -6737,6 +6737,11 @@
   "hue-bridge-info.json": {
     "mtime": 1781208646.285437,
     "ast_hash": "73937860cdd8b718744f43d0baa12706",
+    "semantic_hash": ""
+  },
+  "resolver/tests/mpvMediaTitle.test.ts": {
+    "mtime": 1785681827.8661103,
+    "ast_hash": "db544f498cc0c31e1df3f5c11651b3e8",
     "semantic_hash": ""
   }
 }
