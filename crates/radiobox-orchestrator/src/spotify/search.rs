@@ -32,6 +32,39 @@ struct RawTrack {
     #[serde(default)]
     #[allow(dead_code)]
     popularity: Option<u32>,
+    /// Deserialised-but-unread until `04-spotify-side` §A (match
+    /// confidence: compare the returned artist against the requested one).
+    #[serde(default)]
+    #[allow(dead_code)]
+    artists: Vec<RawArtistRef>,
+    /// Deserialised-but-unread until `04-spotify-side` §B (resolve by
+    /// description: "the Doors album with Riders on the Storm on it" →
+    /// top track → `track.album.uri` → play).
+    #[serde(default)]
+    #[allow(dead_code)]
+    album: Option<RawAlbumRef>,
+}
+
+/// Nested artist reference carried by track and album objects.
+#[derive(Deserialize, Debug)]
+struct RawArtistRef {
+    #[serde(default)]
+    #[allow(dead_code)]
+    name: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    uri: String,
+}
+
+/// Nested album reference carried by track objects.
+#[derive(Deserialize, Debug)]
+struct RawAlbumRef {
+    #[serde(default)]
+    #[allow(dead_code)]
+    name: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    uri: String,
 }
 
 #[derive(Deserialize, Debug)]
@@ -49,6 +82,11 @@ struct RawAlbum {
     name: String,
     #[allow(dead_code)]
     popularity: Option<u32>,
+    /// Deserialised-but-unread until `04-spotify-side` §A (match
+    /// confidence on album hits).
+    #[serde(default)]
+    #[allow(dead_code)]
+    artists: Vec<RawArtistRef>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -549,6 +587,66 @@ mod tests {
 
     use super::super::tests_common::{build_client, standard_search_setup};
     use super::super::{ContextKind, SearchOutcome, StructuredQuery};
+    use super::SearchResponse;
+
+    /// Real-shaped `type=track` search payload (trimmed of image/market
+    /// noise): the track object nests a full `album` and an `artists` array.
+    #[test]
+    fn raw_track_keeps_nested_album_and_artists() {
+        let resp: SearchResponse = serde_json::from_value(json!({
+            "tracks": {"items": [{
+                "uri": "spotify:track:5uvosCdMlFdTXhoazkTI5R",
+                "name": "Riders on the Storm",
+                "popularity": 79,
+                "disc_number": 1, "explicit": false,
+                "album": {
+                    "album_type": "album", "total_tracks": 10,
+                    "uri": "spotify:album:1JCLYzM3RJvyfBiFhbPTFP",
+                    "name": "L.A. Woman",
+                    "release_date": "1971-04-19",
+                    "artists": [{"uri": "spotify:artist:22WZ7M8sxp5THdruNY3gXt",
+                                 "name": "The Doors"}]
+                },
+                "artists": [{"uri": "spotify:artist:22WZ7M8sxp5THdruNY3gXt",
+                             "name": "The Doors"}]
+            }]},
+            "albums": {"items": [{
+                "uri": "spotify:album:1JCLYzM3RJvyfBiFhbPTFP",
+                "name": "L.A. Woman", "popularity": 71,
+                "artists": [{"uri": "spotify:artist:22WZ7M8sxp5THdruNY3gXt",
+                             "name": "The Doors"}]
+            }]}
+        }))
+        .expect("realistic payload deserialises");
+        let t = resp.tracks.unwrap().items.into_iter().next().unwrap().unwrap();
+        assert_eq!(t.artists.len(), 1);
+        assert_eq!(t.artists[0].name, "The Doors");
+        assert_eq!(t.artists[0].uri, "spotify:artist:22WZ7M8sxp5THdruNY3gXt");
+        let album = t.album.expect("track carries its album");
+        assert_eq!(album.name, "L.A. Woman");
+        assert_eq!(album.uri, "spotify:album:1JCLYzM3RJvyfBiFhbPTFP");
+        let a = resp.albums.unwrap().items.into_iter().next().unwrap().unwrap();
+        assert_eq!(a.artists[0].name, "The Doors");
+    }
+
+    /// The inert direction: a response omitting `album`/`artists` entirely
+    /// must still deserialise, so widening the structs cannot fail a search.
+    #[test]
+    fn raw_track_tolerates_missing_album_and_artists() {
+        let resp: SearchResponse = serde_json::from_value(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:BARE", "name": "Bare Track"}
+            ]},
+            "albums": {"items": [
+                {"uri": "spotify:album:BARE", "name": "Bare Album", "popularity": null}
+            ]}
+        }))
+        .expect("payload without album/artists still deserialises");
+        let t = resp.tracks.unwrap().items.into_iter().next().unwrap().unwrap();
+        assert!(t.artists.is_empty());
+        assert!(t.album.is_none());
+        assert!(resp.albums.unwrap().items.into_iter().next().unwrap().unwrap().artists.is_empty());
+    }
 
     #[tokio::test]
     async fn search_track_field_picks_top_track() {
@@ -675,6 +773,56 @@ mod tests {
             SearchOutcome::Pick(r) => {
                 assert_eq!(r.kind, ContextKind::Playlist);
                 assert_eq!(r.uri, "spotify:playlist:OFFICIAL");
+            }
+            other => panic!("expected Pick(Playlist), got {other:?}"),
+        }
+    }
+
+    /// CHARACTERISATION (`.scratch/search-improvements/13-spotify-response-model.md`
+    /// sub-item 2). Pins today's "play my Release Radar" resolution, including
+    /// the uncomfortable part: it runs over **public search**, not the user's
+    /// library — the client has no `/v1/me/playlists` endpoint at all. So the
+    /// listener's OWN playlist of that name is ignored in favour of whichever
+    /// `owner.id == "spotify"` result ranks first, even when that is a
+    /// same-named playlist belonging to someone else entirely.
+    ///
+    /// This is spec-conformant, not a defect: `openspec/specs/spotify-playback/spec.md`
+    /// §"User asks to play a named playlist" says "picks the top playlist owned
+    /// by `spotify` (else the top playlist by any owner)". Changing it needs
+    /// auth-scoped library endpoints and is its own slice. Do not "fix" this
+    /// test — if the strategy changes, that is a spec change first.
+    #[tokio::test]
+    async fn search_playlist_resolves_via_public_search_not_user_library() {
+        let (_dir, token_path, accounts, api) = standard_search_setup().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/search"))
+            .and(query_param("type", "playlist"))
+            .and(query_param("q", "release radar"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "playlists": {"items": [
+                    // The listener's own Release Radar, ranked first.
+                    {"uri": "spotify:playlist:MINE", "name": "Release Radar",
+                     "owner": {"id": "mazda"}},
+                    // A stranger's identically-named playlist that happens to
+                    // sit under the `spotify` account.
+                    {"uri": "spotify:playlist:SOMEONE_ELSES", "name": "Release Radar",
+                     "owner": {"id": "spotify"}}
+                ]}
+            })))
+            .expect(1)
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let q = StructuredQuery {
+            playlist: Some("release radar".to_string()),
+            ..Default::default()
+        };
+        match client.search_structured(&q).await.expect("ok") {
+            SearchOutcome::Pick(r) => {
+                assert_eq!(r.kind, ContextKind::Playlist);
+                // NOT `spotify:playlist:MINE` — owner `spotify` beats rank,
+                // and personalisation is not consulted.
+                assert_eq!(r.uri, "spotify:playlist:SOMEONE_ELSES");
             }
             other => panic!("expected Pick(Playlist), got {other:?}"),
         }

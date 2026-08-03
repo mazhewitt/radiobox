@@ -1,8 +1,9 @@
 # Spotify response model: stop discarding `artists` and `album` at the deserialisation boundary
 
-Status: ready-for-agent (split out 2026-08-02 from
-[[04-spotify-side]] on mazda's instruction — "split out the loopable
-elements")
+Status: done (implemented 2026-08-02, scratch-loop — see Comments). Both
+sub-items landed; `make test-all` outstanding as the loop's final gate. Split
+out 2026-08-02 from [[04-spotify-side]] on mazda's instruction — "split out the
+loopable elements"
 Reported: 2026-07-26 (as part of 04)
 Reporter: claude (architecture review)
 
@@ -103,3 +104,69 @@ and is its own slice.
 - [[04-spotify-side]] — the parent; A/B/C all consume this and all stay
   `ready-for-human` behind Gate 1
 - [[README]] — programme state of play
+
+## Comments
+
+### 2026-08-02 — scratch-loop: both sub-items landed, diff verified inert
+
+Done in the issue's own order — sub-item 2 (characterisation) first, then
+sub-item 1 — because 2 is the safety net for 1.
+
+**Sub-item 2.** `search_playlist_resolves_via_public_search_not_user_library`
+pins today's Release Radar resolution. The fixture puts the listener's OWN
+playlist **first** in rank order with `owner.id: "mazda"` and a stranger's
+identically-named `spotify`-owned playlist second; today's code picks the
+stranger's. That ordering is what makes it a real discriminator rather than a
+test that passes for the wrong reason.
+
+Not fixed, per the issue. Worth recording *why* it is not a defect: the spec
+already says this. `openspec/specs/spotify-playback/spec.md:42-48` —
+*"picks the top playlist owned by `spotify` (else the top playlist by any
+owner)"*. So the library-vs-public-search gap is a **spec-level** question, not
+a code bug, and changing it needs auth-scoped endpoints. No spec delta opened;
+the test's doc comment says all of this inline so a future reader does not
+"fix" it.
+
+**Sub-item 1.** `RawTrack` gains `artists: Vec<RawArtistRef>` and
+`album: Option<RawAlbumRef>`; `RawAlbum` gains `artists`. New `RawArtistRef` /
+`RawAlbumRef` carry `name` + `uri`. Every new field is `#[serde(default)]`
+`#[allow(dead_code)]` with a doc comment naming its consumer slice (04 §A or
+§B), so the next reader does not delete an unread field as cruft — which is
+exactly how `popularity` ended up fetched-and-ignored.
+
+**Inertness verified, not assumed.** No production code reads any new field:
+the only `.artists` hit above the test module is `parsed.artists` (the
+top-level `SearchResponse` page, pre-existing) and every `.album` hit is
+`q.album` on `StructuredQuery`. `RawArtistRef`/`RawAlbumRef` appear nowhere
+outside `search.rs`.
+
+**Mutation-tested.** Each new assertion was killed on purpose and restored
+byte-identically:
+
+| Mutation | Result |
+|---|---|
+| `#[serde(skip)]` on `RawTrack.artists`/`.album` | round-trip test RED, missing-field test stayed GREEN — correct discrimination (independently re-run in the main loop) |
+| drop `#[serde(default)]` from `RawAlbum.artists` | missing-field test RED |
+| invert the owner check to `!= "spotify"` | characterisation test RED, plus the pre-existing `search_playlist_field_prefers_spotify_owner` |
+| drop `#[serde(default)]` from `RawTrack.album` | **SURVIVED** — see below |
+
+The survivor is not a gap in the tests. serde already maps a missing field to
+`None` for `Option<T>`, so `#[serde(default)]` there is a no-op that no test
+can kill. It is kept because it states intent, and the same redundancy exists
+on the pre-existing `popularity`. Recorded so nobody reads that survival as an
+untested assertion later.
+
+**Size gate — the baseline was raised, deliberately.** `search.rs` went
+1082 → **1230**, i.e. 48 lines past the +100 band that landed earlier the same
+day in [[../oversized-source-files/01-decompose-oversized-source-files]]. The
+gate fired and forced the decision, which is the design working. Accepted via
+`./scripts/check-source-file-size.sh --update-baseline`, landing as a one-line
+baseline diff. Nothing was relocated into a `*_tests.rs` sibling to dodge the
+count. If the band should be spent elsewhere, the fixture can be compacted —
+but that costs the realistic-nested-payload property this issue asked for.
+
+Note for the programme: the earlier review estimate that this slice would "fit
+comfortably inside the 100-line band" was wrong — it needed 148.
+
+`cargo test -p radiobox-orchestrator spotify::search::` 27 passed;
+`make test-local` green.
