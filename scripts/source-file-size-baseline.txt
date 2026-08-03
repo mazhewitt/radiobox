@@ -1,0 +1,40 @@
+# 800-line crossing tripwire — grandfathered files.
+# Governing issue: .scratch/oversized-source-files/01-decompose-oversized-source-files.md
+#
+# Format: <lines> TAB <repo-relative path>, LC_ALL=C sorted by path.
+# <lines> is the raw `wc -l` count at the moment the size was ACCEPTED — it is
+# an anchor, not a current measurement. Inline #[cfg(test)] blocks are counted;
+# that is deliberate (see check-source-file-size.sh's header).
+#
+# Rules enforced by scripts/check-source-file-size.sh:
+#   * a file NOT listed here fails at  >800 lines               (new crossing)
+#   * a file listed here fails at      >(<lines> + 100)  (regrowth)
+#   * every <lines> value must itself be >800; a smaller one means the file
+#     was decomposed and the entry should be deleted
+#
+# Accept a change deliberately: ./scripts/check-source-file-size.sh --update-baseline
+1311	crates/radiobox-common/src/skill_prompts.rs
+866	crates/radiobox-orchestrator/src/confirmation.rs
+1315	crates/radiobox-orchestrator/src/conversation.rs
+884	crates/radiobox-orchestrator/src/follow_up.rs
+821	crates/radiobox-orchestrator/src/http/listen/mod.rs
+991	crates/radiobox-orchestrator/src/on_demand.rs
+881	crates/radiobox-orchestrator/src/playback_ops/restart.rs
+951	crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs
+952	crates/radiobox-orchestrator/src/server.rs
+1830	crates/radiobox-orchestrator/src/skills/bbc.rs
+1097	crates/radiobox-orchestrator/src/skills/control_lights/hue.rs
+1152	crates/radiobox-orchestrator/src/skills/maths/parser.rs
+928	crates/radiobox-orchestrator/src/skills/maths/skill.rs
+904	crates/radiobox-orchestrator/src/skills/playback_control/mod.rs
+917	crates/radiobox-orchestrator/src/skills/timer.rs
+1073	crates/radiobox-orchestrator/src/spotify/episodes.rs
+1091	crates/radiobox-orchestrator/src/spotify/playback.rs
+1082	crates/radiobox-orchestrator/src/spotify/search.rs
+1343	crates/radiobox-orchestrator/src/timer/service.rs
+892	crates/radiobox-orchestrator/src/wake_phrase.rs
+895	crates/radiobox-orchestrator/src/waste_schedule.rs
+1182	crates/radiobox-orchestrator/src/weather_client.rs
+804	crates/radiobox-orchestrator/src/whatsapp_inbound.rs
+852	crates/radiobox-voice/src/ollama.rs
+1062	crates/radiobox-voice/src/tools.rs

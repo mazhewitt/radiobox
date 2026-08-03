@@ -22,6 +22,11 @@ cargo test
 cd resolver && npm run build
 cd resolver && npm test
 python3 -m unittest discover -s deploy/_lib/tests -t .
+cd satellite && uv run pytest tests/ -q
+cd tools/turn_audit && uv run pytest tests/ -q
+bash deploy/scripts/tests/test_xvf_flash.sh
+bash scripts/check-source-file-size.sh          # 800-line crossing tripwire
+bash scripts/tests/test_check_source_file_size.sh
 ```
 
 Required local tools:

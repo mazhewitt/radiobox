@@ -1405,8 +1405,8 @@
     "semantic_hash": "f7c36546f585c30f4c1bed7599edf591"
   },
   "deploy/test-all.sh": {
-    "mtime": 1784948172.668396,
-    "ast_hash": "92d383b02d13218557554b42e997f7d1",
+    "mtime": 1785733734.6513197,
+    "ast_hash": "13ca4294335d65e181055358587ee0ea",
     "semantic_hash": ""
   },
   "deploy/test-from-scratch.sh": {
@@ -3870,9 +3870,9 @@
     "semantic_hash": "c0b8b3cf9e9044edae3c059b30eb284f"
   },
   "scripts/README.md": {
-    "mtime": 1781212545.5065284,
-    "ast_hash": "d35728402e4d3668dabcfc45f00642a9",
-    "semantic_hash": "d35728402e4d3668dabcfc45f00642a9"
+    "mtime": 1785735035.3408587,
+    "ast_hash": "cd1c992080d2c83983294d965da740d4",
+    "semantic_hash": ""
   },
   "scripts/fixtures/pi-spans-2026-05-08-post-canned-ack.notes.md": {
     "mtime": 1781212545.5068712,
@@ -5320,8 +5320,8 @@
     "semantic_hash": ""
   },
   "deploy/TESTING.md": {
-    "mtime": 1781427459.0683134,
-    "ast_hash": "45a563a766e4157b10f9af53bfafac0e",
+    "mtime": 1785735019.6156945,
+    "ast_hash": "0ebabe38aab576f27d5ab811834803ea",
     "semantic_hash": ""
   },
   "deploy/ansible/SOPS.md": {
@@ -6742,6 +6742,21 @@
   "resolver/tests/mpvMediaTitle.test.ts": {
     "mtime": 1785681827.8661103,
     "ast_hash": "db544f498cc0c31e1df3f5c11651b3e8",
+    "semantic_hash": ""
+  },
+  "scripts/check-source-file-size.sh": {
+    "mtime": 1785735004.2587905,
+    "ast_hash": "7fb53a17dacf41189685a55e3944827f",
+    "semantic_hash": ""
+  },
+  "scripts/tests/test_check_source_file_size.sh": {
+    "mtime": 1785734962.7967253,
+    "ast_hash": "04b5a7197e84cc460efa3c764be5a36e",
+    "semantic_hash": ""
+  },
+  "scripts/source-file-size-baseline.txt": {
+    "mtime": 1785733667.1368325,
+    "ast_hash": "99bce1d73489e68fb36222c69b02f3bf",
     "semantic_hash": ""
   }
 }

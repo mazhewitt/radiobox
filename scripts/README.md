@@ -4,6 +4,55 @@ Utility scripts for the Radiobox project.
 
 ---
 
+## check-source-file-size.sh
+
+The 800-line crossing tripwire. Run by `make test-local` / `make test-all` as
+the last stage of `run_local()` (`deploy/test-all.sh`), so it never delays the
+functional test results.
+
+It compares the working tree against the checked-in baseline
+[`source-file-size-baseline.txt`](source-file-size-baseline.txt) and fails when
+either:
+
+- a production source file **not** in the baseline exceeds **800** lines — a new
+  crossing; or
+- a file **in** the baseline exceeds its recorded anchor by more than **+100**
+  lines — unbounded regrowth. (Without this clause the gate would have missed
+  `bbc.rs` going 883 → 1699, because it was already over 800 when it started.)
+
+"Production source file" means a git-known path under a first-party `src/` tree
+(`crates/*`, `resolver`, `satellite`, `airplay`, `tts`, `tools/*`) with a
+`.rs`/`.ts`/`.py` extension, excluding tests, fixtures and generated artefacts.
+Counting includes inline `#[cfg(test)]` blocks — deliberately, since the read
+cost applies to them too. A final line with no trailing newline still counts
+(`wc -l` counts newline characters, so it would read such a file one line short
+and let an 801-line file slip under the bound).
+
+The preferred fix is shrink-on-touch: extract the seam you are already working
+in as part of the same diff. There is no environment-variable escape hatch; the
+only way to accept a size is a reviewable baseline diff:
+
+```bash
+./scripts/check-source-file-size.sh --update-baseline
+```
+
+That mode only **adds** new entries and **raises** entries that are *currently
+failing*; an entry that passes keeps its anchor byte-for-byte, so accepting one
+file cannot silently grant every other over-bound file a fresh +100. It also
+**lowers** stale-high anchors and **drops** entries whose file fell under the
+bound or vanished — both strict tightenings.
+
+Proven by [`tests/test_check_source_file_size.sh`](tests/test_check_source_file_size.sh),
+which runs the gate against throwaway git fixture repos plus one real-repo
+self-check that asserts the *counts* of files checked and grandfathered (a
+broken pathspec that matches nothing would otherwise exit 0).
+
+Governing issue:
+[`.scratch/oversized-source-files/01-decompose-oversized-source-files.md`](../.scratch/oversized-source-files/01-decompose-oversized-source-files.md)
+(Decision 2 item 2, Decision 3).
+
+---
+
 ## latency-waterfall.py
 
 Offline latency analyser for the Radiobox voice pipeline. Reads

@@ -122,6 +122,17 @@ run_local() {
     cd "$REPO_ROOT"
     bash deploy/scripts/tests/test_xvf_flash.sh
   )
+  (
+    # 800-line crossing tripwire: fails when a diff pushes a production source
+    # file from under 800 lines to over 800, or grows a grandfathered file more
+    # than +100 lines past its baseline anchor
+    # (.scratch/oversized-source-files/01, Decisions 2 and 3). Deliberately
+    # LAST, after the functional layers: a developer mid-TDD on a crossed file
+    # still gets their test results before the size complaint.
+    cd "$REPO_ROOT"
+    bash scripts/check-source-file-size.sh
+    bash scripts/tests/test_check_source_file_size.sh
+  )
   ok "local isolated and mocked tests passed"
 }
 

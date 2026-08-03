@@ -1,8 +1,12 @@
 # Keep source files from outgrowing the people and agents that read them
 
-Status: ready-for-agent — **re-scoped 2026-08-02** (see "Decision 2 (mazda,
-2026-08-02)"). The original premise died; P1 is complete and stays; P3 is
-closed; what remains is a standing rule plus exactly two named files.
+Status: done (2026-08-02) — the crossing tripwire shipped, and the two
+decompositions **dropped out on a null result** from this issue's own
+"Do this first" gate (median 4.2% of implementer context, max 7.9% — see the
+Progress log). What remains of the issue is the shipped gate plus the
+shrink-on-touch rule, both of which are now standing behaviour rather than
+work. Re-scoped 2026-08-02 (see "Decision 2"), amended by "Decision 3".
+`make test-all` outstanding as the scratch-loop's final gate.
 Reported: 2026-07-25
 Reporter: mazda (from a source-file line-count audit)
 Triaged: 2026-07-25 (decisions recorded at the bottom)
@@ -108,6 +112,33 @@ currently winning about 4:1.
    a number with no remaining basis is churn.
 5. **P2 is closed except the two files named in (3).**
 
+### Decision 3 (mazda, 2026-08-02) — grandfathered files get a growth band
+
+Decision 2 item 2 said the tripwire fires **only** on a new crossing. That is
+amended: a file already over the bound also fails once it grows more than
+**+100 lines** above its recorded baseline anchor.
+
+**Why the amendment.** The "Do this first" gate below returned a null result on
+2026-08-02, so `bbc.rs` and `on_demand.rs` are *not* being decomposed and stay
+at 1830 / 991 permanently. Under a literal crossing-only rule they are then
+never checked again, and `bbc.rs` could go 1830 → 3000 exactly as it went 883 →
+1699 — the precise failure this issue was opened for. Crossing-only was safe
+while the two files were going to be split; with the split dropped it is not.
+
+**Why +100 rather than a strict ratchet.** A no-growth ratchet fires on ordinary
+feature work in the repo's two hottest files, and a gate that fires on ordinary
+work gets disabled. +100 absorbs normal feature commits and catches sustained
+drift.
+
+**Binding constraint on the accept path** (from the design critique — this is
+what makes the band safe rather than decorative): `--update-baseline` may only
+ADD new entries and RAISE entries that are **currently failing**. An entry that
+passes keeps its recorded anchor byte-for-byte. Without this, accepting an
+unrelated new file silently re-anchors every over-bound file to its current
+size, granting each a fresh +100 — an unbounded staircase, each step landing in
+a diff nominally about something else. It may additionally LOWER or DROP entries
+whose file has shrunk or gone, which is always a tightening.
+
 ### Do this first, and be willing to stop
 
 Before either decomposition, **measure the thing the remaining justification
@@ -132,6 +163,114 @@ than loop-scheduling these two blind; land the tripwire (2) first, since it is
 independent and cannot collide.
 
 ## Progress log
+
+### 2026-08-02 — Tripwire shipped (item 2 of Decision 2, as amended by Decision 3)
+
+`scripts/check-source-file-size.sh` + `scripts/source-file-size-baseline.txt`
+(25 grandfathered entries, all anchored to today's real sizes — every entry is a
+first-time add, none inherited from stale data), proven by
+`scripts/tests/test_check_source_file_size.sh` (26 assertions against throwaway
+git fixture repos, plus one real-repo self-check). Wired as the **last** stage of
+`run_local()` in `deploy/test-all.sh`, so it runs on both `make test-local` and
+`make test-all` with no Makefile change. Gate cost ~2.2 s.
+
+Placed last on UX grounds, not spec grounds: a developer mid-TDD on a crossed
+file still gets their functional test results before the size complaint. (An
+earlier draft of this note claimed the placement avoided a `test-harness` spec
+conflict — the review refuted that. `openspec/specs/test-harness/spec.md`
+constrains only local-stage-before-VM-stage ordering, nothing *within*
+`run_local()`, so any placement would have been spec-legal. No spec delta
+needed, consistent with the issue's "standalone cleanup diff, not an OpenSpec
+change" decision.)
+
+Verification beyond a green suite: every behaviour was mutation-tested — the
+implementation was broken, the specific test watched go RED, then restored
+byte-identically. Kills confirmed for re-anchoring a passing entry, disabling
+the +100 band, dropping `core.quotePath=false`, reverting the line count to
+`wc -l`, and breaking baseline header generation.
+
+Two holes found by the adversarial review and fixed before landing:
+
+1. **`wc -l` undercounts by one when the last line has no trailing newline.**
+   Demonstrated with a real 801-line file that passed the 800 bound. Since
+   `wc -l` counts newline *characters*, this silently exempted exactly the class
+   of file the gate exists to catch — and Python sources and hand-edited files
+   routinely lack the trailing newline rustfmt/prettier enforce. Now counts via
+   `awk 'END { print NR }'`, with a ragged-file fixture.
+2. **`git ls-files` C-quotes non-ASCII paths** under the default
+   `core.quotePath=true`, so they failed the existence filter and became
+   permanently invisible. Now `git -c core.quotePath=false`, with a fixture.
+
+Deliberately not fixed, recorded instead:
+
+- **`cargo fmt --all -- --check` is red on an unmodified tree** (76 hunks / 24
+  files) and **`cargo clippy --all-targets -- -D warnings` exits 101**
+  (`radiobox-common/src/skill_prompts.rs:1021`, `radiobox-asr-client/build.rs:13`
+  fail before the orchestrator crate is reached, so that crate is effectively
+  never linted). Both pre-existing, both deserve their own issue.
+- The real-repo self-check's "independent reference pipeline" is a copy of the
+  production pipeline. It catches an edit to one copy but not a first-party tree
+  missing from both. No such tree exists today (`crates`, `resolver`,
+  `satellite`, `airplay`, `tts`, `tools/*` are the only `*/src` roots).
+- Scope is `src/`-rooted by construction: crate-root `build.rs` and any future
+  `bin/` dir are invisible to the gate. Nothing outside `src/` exceeds 800 lines
+  today.
+
+**Coupling worth knowing before dispatching queued work:** `spotify/search.rs`
+is anchored at 1082 and `timer/service.rs` at 1343, each with +100 headroom.
+`.scratch/search-improvements/13-spotify-response-model.md` fits comfortably.
+`.scratch/timer-improvements/03-multi-timer-core-service.md` plausibly will not
+— that feature diff will need its own `--update-baseline` raise, landing as a
+reviewable line in the same diff. That is the designed consequence, not an
+obstruction.
+
+### 2026-08-02 — "Do this first" gate run: NULL RESULT, the two decompositions drop out
+
+Ran the mandatory measurement at lines 111–124 before touching either file.
+Per that section's own instruction, the result is small, so this is a **stop and
+report**: `bbc.rs` and `on_demand.rs` are **not** being decomposed, and the
+standing rule (1) + the crossing tripwire (2) are now the whole of this issue.
+
+**Method.** Scanned all 136 subagent dispatch transcripts under
+`~/.claude/projects/-Users-mazhewitt-radiobox{,-search}/**/subagents/`. Twenty
+genuine prior dispatches read `bbc.rs`. For each, measured the bytes of the
+`bbc.rs` read result against that agent's peak context (input + cache-read +
+cache-creation tokens at its high-water mark). The design run that produced this
+entry was excluded — it reads `bbc.rs` by construction and would have flattered
+the number.
+
+**Result — fraction of implementer context spent reading `bbc.rs`:**
+
+| | % of peak context |
+|---|---|
+| median | **4.2 %** |
+| max (worst single dispatch, 2026-07-27) | **7.9 %** |
+| min | 1.3 % |
+
+Range across 20 dispatches: 2 462 – 13 266 tokens against contexts of 46 k – 303 k.
+
+**Why it is even weaker than 4.2 % suggests.** The whole file is ~14 800 tokens,
+but only one of the twenty dispatches read anything close to all of it. The rest
+issued offset/limit slice reads and pulled 2 500–6 900 tokens — implementers
+already navigate to the region they need rather than swallowing the file. The
+context tax the decomposition was meant to remove is largely not being paid.
+
+**Conclusion.** The context argument does not hold at 1830 lines. Decomposing
+`bbc.rs` and `on_demand.rs` would cost a large refactor — verified only by a
+suite this issue itself records as having health-probe and LLM-drift blind spots
+— to reclaim a median 4 % of context, on the two files in-flight search work is
+actively editing. Recorded as the preferred null result.
+
+Two further findings from the design pass, kept because they outlive this issue:
+
+- **The tree is not `cargo fmt`-clean.** `cargo fmt --all -- --check` reports 76
+  hunks across 24 files in three crates. Any plan with a bare `cargo fmt` step
+  would have dragged ~25 unrelated files into its diff.
+- **`cargo clippy --all-targets -- -D warnings` does not pass anywhere.** It
+  exits 101 on an unmodified tree — `radiobox-common/src/skill_prompts.rs:1021`
+  and `radiobox-asr-client/build.rs:13` fail before the orchestrator crate is
+  reached, so that crate is effectively never linted. Pre-existing; not fixed
+  here; worth its own issue.
 
 ### 2026-07-25 — Priority 1 complete (agent run, jj workspace radiobox-refactor)
 
