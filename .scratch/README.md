@@ -16,16 +16,22 @@ grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive
 
 These are the ones the scratch-loop can pick up without a human first.
 
-| Directory | Item |
-|---|---|
-| `vm-piper-speak-hang/` | diagnose (decision recorded; its `voice-help/05` sequencing note is satisfied — the TTS timeout/unreachable split landed in `616b91f`) |
+**Empty as of 2026-08-04.** Not because the work is done — because every
+remaining item needs a decision a human has to make. The loop read all four
+candidates that day and disqualified each on its own terms; see the
+"Relabelled" note below and each file's Status line. Three short answers
+(`whatsapp-bridge-stability/04` ×2, `vm-piper-speak-hang` ×1) would put two
+genuinely small implementation items back on this list.
 
 Relabelled off this list on 2026-08-04 after the loop actually read them:
 `whatsapp-bridge-stability/04` (its gating precondition evaluates false and its
-recorded mechanism doesn't exist — two one-line decisions needed) and
-`seek-relative-corpus` (step 1 is a Pi data pull, so it was never loop-able and
-the label was pure churn). `timer-improvements/06` keeps its label because item
-1 is genuinely done, but everything left in it needs a decision first.
+recorded mechanism doesn't exist — two one-line decisions needed);
+`vm-piper-speak-hang` (diagnosis done — the stall is `pw-play`, and `/speak`
+awaits both children unbounded; needs one decision on the timeout bound's
+shape); and `seek-relative-corpus` (step 1 is a Pi data pull, so it was never
+loop-able and the label was pure churn). `timer-improvements/06` keeps its
+label because item 1 is genuinely done, but everything left in it needs a
+decision first.
 
 Landed by the loop on 2026-08-02 and no longer on this list:
 `resolver-dependabot-highs/01`, `search-improvements/13`,
