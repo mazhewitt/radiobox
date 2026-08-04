@@ -1,7 +1,13 @@
 # Studio ollama serve wedged → Pi "cannot understand speech" (2026-07-26)
 
-Status: ready-for-agent for follow-up 1 (channel decided 2026-08-01, see
-below); follow-up 2 stays open pending a recurrence
+Status: needs-info — **downgraded 2026-08-03 from ready-for-agent** by the
+scratch-loop, for the same reason as its twin
+[[../pi-wifi-dropoff-and-silence-alert]]: the ntfy *channel* is decided but the
+*mechanism* is not, and no ntfy exists in the repo for a Grafana webhook to
+point at. The blocker and the one question that unblocks both are written up in
+that issue under "Blocker (2026-08-03)" — this issue's follow-up 1 is the
+companion `ollama.reachable=false` rule on the same contact point and lands with
+it. Follow-up 2 stays open pending a recurrence.
 Reported: 2026-07-26
 Reporter: mazda (symptom) / agent (diagnosis + fix)
 
