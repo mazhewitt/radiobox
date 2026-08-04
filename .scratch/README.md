@@ -18,10 +18,14 @@ These are the ones the scratch-loop can pick up without a human first.
 
 | Directory | Item |
 |---|---|
-| `whatsapp-bridge-stability/` | `04` upstream-webhook default noise |
-| `vm-piper-speak-hang/` | diagnose (decision recorded) |
-| `timer-improvements/` | `06` small cleanups — item 1 done, rest open |
-| `seek-relative-corpus/` | `issue.md` |
+| `vm-piper-speak-hang/` | diagnose (decision recorded; its `voice-help/05` sequencing note is satisfied — the TTS timeout/unreachable split landed in `616b91f`) |
+
+Relabelled off this list on 2026-08-04 after the loop actually read them:
+`whatsapp-bridge-stability/04` (its gating precondition evaluates false and its
+recorded mechanism doesn't exist — two one-line decisions needed) and
+`seek-relative-corpus` (step 1 is a Pi data pull, so it was never loop-able and
+the label was pure churn). `timer-improvements/06` keeps its label because item
+1 is genuinely done, but everything left in it needs a decision first.
 
 Landed by the loop on 2026-08-02 and no longer on this list:
 `resolver-dependabot-highs/01`, `search-improvements/13`,

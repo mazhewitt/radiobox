@@ -1,6 +1,8 @@
 # Bridge spams "Error sending webhook … localhost:8769 connection refused" — upstream default webhook, not the Radiobox inbound patch
 
-Status: ready-for-agent (triaged 2026-08-01 — decision recorded below)
+Status: ready-for-human (2026-08-04 — the gating precondition below evaluates
+FALSE, and the recorded mechanism turns out not to exist. Two one-line decisions
+needed; see "Triage step 1 executed".)
 Priority: low
 Reported: 2026-07-21
 Reporter: mazda (spotted during the ASR-deadline diagnosis — recurring in Loki)
@@ -67,6 +69,80 @@ format, and if both fire for one message the orchestrator sees each inbound
 command twice. Double execution on a command surface is a worse failure than
 log noise, so that path would need handler-side dedupe first — far more than a
 noise fix.
+
+## Triage step 1 executed (scratch-loop, 2026-08-04)
+
+Read the pinned upstream source directly — `verygoodplugins/whatsapp-mcp` at
+`ba186471` (the sha in `deploy/whatsapp/upstream.yml`), cloned and read offline.
+The hypothesis is **confirmed**, and two things came out of it that change what
+this issue can do next.
+
+**1. The hypothesis is right, and the noise is unavoidable in the current
+build.** `whatsapp-bridge/webhook.go:41-45`:
+
+```go
+func sendWebhookPayload(payload WebhookPayload) {
+	webhookURL := os.Getenv("WEBHOOK_URL")
+	if webhookURL == "" {
+		webhookURL = "http://localhost:8769/whatsapp/webhook"
+	}
+	…
+	fmt.Printf("Error sending webhook: %v\n", err)   // ← the exact Loki line
+```
+
+We never set `WEBHOOK_URL` (only `WHATSAPP_INBOUND_WEBHOOK_URL`, in
+`radiobox-whatsapp.container.j2:40`), so every forwarded message POSTs to a port
+nothing listens on.
+
+**The recorded decision's mechanism does not exist.** "Disable the upstream
+webhook in the image build / entrypoint env" cannot be done with env alone:
+`WEBHOOK_URL=""` is indistinguishable from unset and falls through to the same
+hardcoded default. There is no `WEBHOOK_ENABLED`, no nil guard, no other switch
+in the file. Disabling it requires **editing upstream code** — i.e. extending
+`patches/0001-radiobox-hooks.patch` to return early from `sendWebhookPayload`
+when `WEBHOOK_URL` is unset. That is a normal-sized change for us (we already
+patch `main.go` and ship four Go files with build-gated tests), but it is a
+different decision from the one recorded, so it needs saying out loud.
+
+**2. The gating precondition evaluates FALSE.** The decision above says: *"triage
+step 1 must first confirm the upstream webhook fires for the same event set the
+Radiobox patch already delivers. If it carries classes the patch misses,
+disabling it hides a real gap, and this issue reopens as a coverage question."*
+It does carry classes the patch misses. The two conditions, side by side:
+
+| | fires when |
+|---|---|
+| upstream (`main.go:1142-1156`) | `(FORWARD_SELF ∨ ¬IsFromMe) ∧ (text ≠ "" ∨ mediaType == "image")` |
+| Radiobox patch (`0001-radiobox-hooks.patch`) | `¬IsFromMe ∧ text ≠ ""` |
+
+`FORWARD_SELF` is unset in our deploy and **defaults to `true`**
+(`main.go:40`, `getEnvBool("FORWARD_SELF", true)`). So upstream's set is a
+strict superset, by two classes:
+
+- **self-sent text** — messages from the *paired phone's own account*. Worth a
+  human's eye specifically: it is the class a "message Radiobox from my own
+  phone" flow would land in, and the patch drops it on the floor today.
+- **image-only messages** (no caption) — no plausible Radiobox use, listed for
+  completeness.
+
+Nothing is *lost* by disabling, because both classes already go nowhere — the
+port is refused and always has been. But that is the coverage question the gate
+was written to force, so per its own terms this stops here rather than shipping
+past it.
+
+**What a human needs to decide (two lines):**
+
+1. Is the self-sent class in or out? If "out, Radiobox is inbound-only", the
+   noise fix is unblocked as written below. If "in", that is a new capability on
+   `whatsapp-control` and a change of its own, and this issue waits behind it.
+2. Given (1) is "out": approve patching upstream rather than setting env — skip
+   `sendWebhookPayload` when `WEBHOOK_URL` is unset, leaving upstream behaviour
+   byte-identical for anyone who *does* set it.
+
+With those two answers this is a small, well-bounded loop item: one hunk added
+to `0001-radiobox-hooks.patch`, one `radiobox_webhook_gate_test.go` alongside
+the existing patch tests (stdlib `httptest` only, gated by the Containerfile's
+`go test ./...`), no runtime config change, no Quadlet change.
 
 ## Files / pointers
 

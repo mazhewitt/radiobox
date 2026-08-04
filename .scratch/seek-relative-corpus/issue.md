@@ -1,6 +1,10 @@
 # Add picker corpus rows for SeekRelative once we have real activations
 
-Status: ready-for-agent
+Status: needs-info (relabelled 2026-08-04 — mislabelled `ready-for-agent` since
+filing. Step 1 is "pull recent activations from the Pi", so this is not
+offline-verifiable and the scratch-loop can never pick it up. It becomes
+loop-able the moment someone drops the filtered rows into this directory; until
+then the label was only causing the loop to re-read and re-skip it.)
 Reported: 2026-05-22
 Reporter: mazda (surfaced during /opsx:apply add-time-based-seek)
 
