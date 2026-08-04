@@ -463,3 +463,18 @@ investigation task off the front.
   missing guard but an inherited one that cannot fire, which is harder to spot.
   `deploy/_lib/tests/test_gluetun_restart_backoff.py` is a ready-made pattern for
   pinning a fix.
+
+> **Observation 2026-08-04 (signature B fires in production, first sighting).**
+> A mid-listening key starvation at 20:27:29Z was detected and actioned live:
+> `drift signature B at 1785875250 — restarting radiobox-librespot`, restart
+> complete 10s later, device back on the account. This is the first production
+> firing of *any* signature since the mawk fix, so the matcher is confirmed
+> executing on the live path — but it is B, not the C stranding this issue's
+> task 5.3 is still waiting on, so the outstanding observation stands.
+>
+> It surfaced a gap the design did not cover: the watcher restores the *device*
+> but nothing resumes the *queue*, so the household experience was "Spotify
+> suddenly stopped". Filed separately as
+> [[01-key-starvation-stops-music-no-resume]] — the accepted-gaps list above
+> anticipated the stamp-scoping question, but not the absence of any resume path
+> after an autonomous restart.

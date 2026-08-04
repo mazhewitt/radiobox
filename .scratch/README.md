@@ -18,15 +18,16 @@ These are the ones the scratch-loop can pick up without a human first.
 
 | Directory | Item |
 |---|---|
-| `resolver-dependabot-highs/` | `01` four high npm alerts, all transitive — plain `npm audit fix` + `make test-all` |
-| `search-improvements/` | `13` Spotify response model (Gate 2, inert + offline) |
-| `oversized-source-files/` | `01` re-scoped 2026-08-02 — tripwire + two files, and it opens by measuring whether the remaining justification even holds |
 | `whatsapp-bridge-stability/` | `04` upstream-webhook default noise |
 | `vm-piper-speak-hang/` | diagnose (decision recorded) |
 | `timer-improvements/` | `06` small cleanups — item 1 done, rest open |
-| `studio-ollama-serve-wedge/` | follow-up 1 (channel decided) |
 | `seek-relative-corpus/` | `issue.md` |
-| `pi-wifi-dropoff-and-silence-alert/` | fix 1's delivery channel |
+
+Landed by the loop on 2026-08-02 and no longer on this list:
+`resolver-dependabot-highs/01`, `search-improvements/13`,
+`oversized-source-files/01`. Downgraded the same day for an undecided delivery
+mechanism: `studio-ollama-serve-wedge/` follow-up 1 and
+`pi-wifi-dropoff-and-silence-alert/` fix 1 (both now `ready-for-human`).
 
 ## Waiting on a human decision (`ready-for-human` / `needs-info`)
 
@@ -45,6 +46,11 @@ yet. Notable ones:
   clip data.
 - `corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.
 - `openwakeword-late-fire-tuning/` — blocked on instrumentation data.
+- `librespot-connect-session-drift/01` — **`needs-triage`**, filed 2026-08-04
+  from a live stop. Driftwatch signature B fired in production for the first
+  time and restored the *device* but not the *queue*; needs a decision on
+  whether "resume after an autonomous restart" is a new requirement on
+  `spotify-connect-drift-recovery` or a change of its own.
 
 ## Awaiting validation on the box
 

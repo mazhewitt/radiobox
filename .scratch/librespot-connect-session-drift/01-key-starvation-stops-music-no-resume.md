@@ -1,0 +1,124 @@
+# Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
+
+Status: needs-triage
+Reported: 2026-08-04
+Reporter: mazda ("spotify on the pi suddenly stopped playing")
+Epic: [[self-healing-unattended-operation]]
+Related: this directory's `README.md` (the driftwatch tracker), spec `spotify-connect-drift-recovery`
+
+## Summary
+
+Music stopped mid-album on 2026-08-04 at 20:27Z and never came back. The
+driftwatch worked exactly as specified — signature B (key starvation) fired and
+restarted `radiobox-librespot`, so `Radiobox` was back in the device list ~12s
+later. What is missing is the other half: **a watcher-initiated restart recovers
+the *device* but not the *queue*.** Nothing re-issues a play, so from the
+kitchen it presents as "Spotify just stopped".
+
+This is the first production sighting of signature B firing end-to-end.
+
+## Evidence (Loki, `radiobox-librespot.service` + driftwatch journal on the Pi)
+
+All times UTC; the driftwatch journal is CEST (+2).
+
+```
+20:23:52  Loading <No Better Than Chance - Mixed> … (216891 ms)   ← last good track
+20:26:22  WARN  librespot_core::session] Connection to server closed.
+20:27:28  WARN  librespot_connect::spirc] unexpected shutdown
+20:27:29  WARN  librespot] Spirc shut down unexpectedly
+20:27:29  INFO  Authenticated as '1x4h…' / Connecting to AP "ap-gew4.spotify.com:4070"
+20:27:29  INFO  Loading <Swing King - Mixed> …                    ← queue advanced
+20:27:30  ERROR librespot_core::audio_key] Audio key response timeout
+20:27:30  WARN  Unable to load key, continuing without decryption
+20:27:33  ERROR Unable to read audio file: Symphonia Decoder Error: end of stream
+22:27:31  driftwatch: drift signature B at 1785875250 — restarting radiobox-librespot
+20:27:41  container died / re-created (SIGTERM → SIGKILL after 10s), librespot 0.8.0 back up
+20:27:42  Authenticated as '1x4h…' — device registered, idle, nothing playing
+```
+
+Reading of the sequence: the previous track ended exactly on schedule
+(20:23:52 + 216891 ms = 20:27:29). The queue advanced onto a dead channel — the
+session had closed at 20:26:22 and spirc had just shut down — so the audio-key
+request for the next track timed out and it decoded to nothing. **Audio had
+already ceased before the restart**; the restart is the recovery, not the cause.
+It just doesn't finish the job.
+
+Post-restart state, confirmed 25 minutes later:
+- `radiobox-librespot.service` — `active (running) since 22:27:41 CEST`, healthy.
+- No `radiobox-orchestrator` / `radiobox-resolver` Spotify activity of any kind
+  since 20:08. Nobody tried to resume.
+- Orchestrator `/health`: `"spotify":{"configured":true,"degraded":false}` — the
+  Web API token is fine. This is not the [[spotify-refresh-token-revoked]] path.
+- `radiobox-gluetun` logged nothing around the drop (and librespot is outside
+  gluetun's netns anyway — `Network=host`), so this is a plain Spotify AP
+  disconnect, not a VPN event. `Country: "CH"` is the account, not an exit node.
+
+## Frequency
+
+The underlying session drop is routine — 7 days of Loki show
+`Connection to server closed` / `Spirc shut down unexpectedly` roughly daily
+(07-28, 07-29, 07-30 ×2, 07-31, 08-01 ×3, 08-03 ×2, 08-04 ×2). What makes this
+one user-visible is that it landed *while the household was listening*, on a
+track boundary. Expect it to recur at the same rate.
+
+## The gap
+
+`openspec/specs/spotify-connect-drift-recovery/spec.md` frames every recovery
+scenario around the *next* user turn ("`Radiobox` is back in the kitchen
+account's device list before the next user turn", "serves the next play
+normally"). In-progress playback is out of scope everywhere:
+
+- The **in-turn** recovery path (transfer-5xx → force-stop trigger → wait for
+  the restart stamp → retry the play once) does resume, but only because the
+  user is mid-turn asking for something.
+- The **autonomous** driftwatch path has no equivalent. It restarts and stops.
+
+Consequences worth confirming during any fix:
+
+1. **No resume.** The obvious shape is: after a watcher-initiated restart,
+   re-issue the play against the restarted device. The Web API surface already
+   exists — `PUT /v1/me/player {device_ids:[id], play:…}` then
+   `/v1/me/player/play` with `context_uri`
+   (`crates/radiobox-orchestrator/src/spotify/playback.rs:40-110`). Open
+   questions: does the orchestrator still know the context it started, or does
+   it lean on Spotify's own last-played context; and does it resume at position
+   or from the top of the context.
+2. **No signal to hang a resume off.** The driftwatch deliberately writes no
+   `librespot-restart.stamp` (the spec scopes the stamp to orchestrator-signalled
+   restarts, and this restart isn't one — the stamp on the Pi is still from
+   2026-07-31). So today the orchestrator has no way to learn that a restart
+   happened. A resume needs *some* signal — stamp, sentinel in the other
+   direction, or the `--onevent` hook.
+3. **Stale `current_provider`.** The container was SIGKILLed, so
+   `librespot-onevent.sh` never fired `stopped`. The orchestrator's notion of
+   the current provider is likely still Spotify-playing after the music has
+   stopped — worth checking what "resume" / a barge-in duck does in that state.
+
+## Related observation, same evening (probably a different presentation)
+
+Before this incident the session was already flaky — at 19:17 the Web API could
+not see the device while librespot was, by its own journal, alive:
+
+```
+19:17:45 WARN spotify: listening_start: spotify pause failed … error=DeviceNotFound { name: "Radiobox" }
+19:17:48 WARN spotify: spotify playback_control failed action="resume" error=spotify device "Radiobox" not found
+19:18:02 INFO spotify search … hit=true      ← a fresh play re-established it
+19:18:03 INFO spirc] session update: <Ok(NEW_SESSION)>
+```
+
+Same pattern at 18:23. Ducking calls are log-and-continue by design, so these
+are cosmetic on their own — but they say the receiver was drifting on and off
+the account's device list for at least an hour before the stop, and no signature
+fired for that.
+
+## Suggested next step
+
+Triage decision needed on whether "resume in-progress playback after an
+autonomous restart" is a new requirement on `spotify-connect-drift-recovery` or
+a change of its own. It needs (2) before (1) is implementable.
+
+## Comments
+
+- 2026-08-04 — Filed from a live diagnosis ~15 min after the stop. Nothing was
+  restarted or reset by hand during the investigation; the Pi is in its
+  post-incident state (librespot up since 22:27:41 CEST, idle).
