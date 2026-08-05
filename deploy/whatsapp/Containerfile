@@ -27,6 +27,7 @@ COPY patches/radiobox_react.go         /src/whatsapp-bridge/radiobox_react.go
 COPY patches/radiobox_inbound.go       /src/whatsapp-bridge/radiobox_inbound.go
 COPY patches/radiobox_react_test.go    /src/whatsapp-bridge/radiobox_react_test.go
 COPY patches/radiobox_inbound_test.go  /src/whatsapp-bridge/radiobox_inbound_test.go
+COPY patches/radiobox_webhook_gate_test.go /src/whatsapp-bridge/radiobox_webhook_gate_test.go
 RUN git apply /src/patches/0001-radiobox-hooks.patch
 WORKDIR /src/whatsapp-bridge
 RUN go get "go.mau.fi/whatsmeow@${WHATSMEOW_VERSION}" && go mod tidy

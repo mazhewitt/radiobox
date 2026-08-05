@@ -1,7 +1,8 @@
 # Bridge spams "Error sending webhook … localhost:8769 connection refused" — upstream default webhook, not the Radiobox inbound patch
 
-Status: ready-for-agent (2026-08-05 — gate cleared, both decisions recorded at
-the bottom of this file. Implement the patch hunk + Go test.)
+Status: done (implemented 2026-08-05) — patch hunk + Go test landed. The Loki
+regression check (step 3 below) is the one outstanding step and needs the image
+deployed plus a real inbound message.
 Priority: low
 Reported: 2026-07-21
 Reporter: mazda (spotted during the ASR-deadline diagnosis — recurring in Loki)
@@ -171,3 +172,48 @@ set the variable. Add a Go test alongside the existing patch tests
 (stdlib `httptest` only, gated by the Containerfile's `go test ./...`).
 
 This unblocks implementation: `Status` back to `ready-for-agent`.
+
+## Comments
+
+### 2026-08-05 — implemented (scratch-loop, opus-implementer)
+
+`sendWebhookPayload` now returns early when `WEBHOOK_URL` is unset or empty,
+instead of falling through to upstream's hardcoded
+`http://localhost:8769/whatsapp/webhook`. When the variable **is** set the
+function is byte-identical to upstream — same request, headers, logging and
+error handling.
+
+- `patches/0001-radiobox-hooks.patch` — new hunk against
+  `whatsapp-bridge/webhook.go`.
+- `patches/radiobox_webhook_gate_test.go` — new, `package main`, stdlib only.
+- `Containerfile` — matching `COPY` line, so the file reaches the build.
+- `patches/radiobox_inbound.go` — header comment corrected. It claimed "we keep
+  both so upstream behaviour is unchanged", which this change makes false in
+  the unset case; it now states the one deliberate divergence.
+
+Verified by reproducing the Containerfile's own build gate against a fresh
+clone at the pinned SHA `ba186471a057da8fa9c908e2e3edfcf9f483acc1`, inside
+`golang:1.25-bookworm`: `git apply` clean, `go vet ./...` OK, `go test ./...`
+OK, `go build` OK. `make test-local` EXIT=0.
+
+Mutation-verified independently, not just self-reported: restoring upstream's
+`webhookURL = "http://localhost:8769/whatsapp/webhook"` assignment turns **3 of
+the 4 new tests RED**; restored, green again. The failure text is the reported
+production symptom verbatim.
+
+Two notes worth keeping:
+
+- The upstream suite was *already* emitting ~8 `connection refused` lines per
+  test run for the same reason. The noise was never only a prod phenomenon.
+- `TestSendWebhookPayloadDoesNotHitHardcodedDefault` binds the hardcoded port
+  and `t.Skip`s if it cannot. A skip does not fail `go test`, so it can
+  contribute nothing in a constrained build environment — deliberately kept as
+  a supplement rather than promoted to a hard failure, because the two stdout
+  assertions already catch the regression on their own and a fixed-port bind
+  should not be able to break an image build. Its doc comment now says so.
+
+**Still outstanding — triage step 3, the actual regression check.** Nothing has
+been deployed. Once the image ships, confirm
+`{unit="radiobox-whatsapp.service"} |= "Error sending webhook"` goes quiet in
+Loki *while* an inbound WhatsApp command still works end-to-end. Both halves
+matter: silence alone would also be what a broken bridge looks like.

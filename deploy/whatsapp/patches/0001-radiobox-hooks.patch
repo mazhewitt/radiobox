@@ -31,3 +31,24 @@ index 0c52c6c..aa57181 100644
  	// Health check endpoint
  	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
  		w.Header().Set("Content-Type", "application/json")
+diff --git a/whatsapp-bridge/webhook.go b/whatsapp-bridge/webhook.go
+index a88ab34..24eb1ed 100644
+--- a/whatsapp-bridge/webhook.go
++++ b/whatsapp-bridge/webhook.go
+@@ -41,7 +41,15 @@ type WebhookPayload struct {
+ func sendWebhookPayload(payload WebhookPayload) {
+ 	webhookURL := os.Getenv("WEBHOOK_URL")
+ 	if webhookURL == "" {
+-		webhookURL = "http://localhost:8769/whatsapp/webhook"
++		// Radiobox: upstream fell back to a hardcoded
++		// http://localhost:8769/whatsapp/webhook here. Radiobox never sets
++		// WEBHOOK_URL -- inbound delivery goes through
++		// WHATSAPP_INBOUND_WEBHOOK_URL (radiobox_inbound.go), a separate
++		// mechanism with a different payload shape -- so the fallback POSTed
++		// to a port nothing listens on for every forwarded message and filled
++		// the journal (and Loki) with "connection refused". Skip delivery when
++		// the variable is unset; behaviour when it IS set is unchanged.
++		return
+ 	}
+ 
+ 	jsonData, err := json.Marshal(payload)

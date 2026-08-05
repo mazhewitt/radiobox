@@ -3,8 +3,16 @@
 // When WHATSAPP_INBOUND_WEBHOOK_URL is set, the bridge POSTs every text
 // message it observes to that URL with an exponential-backoff retry
 // policy. Distinct from the upstream `WEBHOOK_URL` path (webhook.go),
-// which uses a different payload shape and no retry — we keep both so
-// upstream behaviour is unchanged.
+// which uses a different payload shape and no retry — we keep both.
+//
+// Upstream's path is byte-identical to upstream WHEN `WEBHOOK_URL` is set.
+// It no longer falls through to upstream's hardcoded
+// http://localhost:8769/whatsapp/webhook when the variable is unset, which
+// is the one deliberate divergence: Radiobox never sets `WEBHOOK_URL`, so
+// that fallback POSTed to a dead port for every forwarded message and filled
+// the journal (and Loki) with "connection refused". See
+// radiobox_webhook_gate_test.go and
+// .scratch/whatsapp-bridge-stability/04-upstream-webhook-default-noise.md.
 //
 // Wired into the upstream message-handling path by a one-line patch in
 // main.go's handleMessage (see deploy/whatsapp/patches/0001-radiobox-hooks.patch).
