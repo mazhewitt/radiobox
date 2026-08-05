@@ -226,6 +226,26 @@ class GitBackendTests(_RepoFixture):
         with self.assertRaises(source_rev.VcsError):
             source_rev.resolve(root, {"piper": ["tts/"]})
 
+    def test_short_shas_are_pinned_regardless_of_git_auto_abbreviation(self):
+        # git widens `--short`/`%h` on its own as a repo accumulates objects,
+        # to keep abbreviations unambiguous. The jj backend pins to
+        # SHORT_SHA_LEN, and the image-tag shape assertion in the
+        # image_delivery role requires exactly that many hex chars — so an
+        # auto-widened git sha silently breaks every deploy once the repo
+        # crosses the threshold. `core.abbrev` reproduces that growth
+        # deterministically without needing a repo of the real size.
+        root = self.build_git_repo()
+        subprocess.run(["git", "config", "core.abbrev", "12"],
+                       cwd=root, check=True, capture_output=True)
+        result = source_rev.resolve(root, REAL_SERVICE_PATHS)
+
+        n = source_rev.SHORT_SHA_LEN
+        self.assertEqual(len(result["head"]), n, result["head"])
+        self.assertEqual(
+            len(result["services"]["resolver"]["commit"]), n,
+            result["services"]["resolver"]["commit"],
+        )
+
 
 @unittest.skipUnless(shutil.which("jj"), "jj not installed")
 class JjBackendEquivalenceTests(_RepoFixture):

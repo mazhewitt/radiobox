@@ -149,13 +149,23 @@ class GitBackend:
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root
 
+    # Both commands take an explicit width. Left to itself git widens `--short`
+    # and `%h` as the repo grows, to keep abbreviations unambiguous — so the
+    # same checkout yields 7 chars one month and 8 the next, while the jj
+    # backend stays pinned at SHORT_SHA_LEN. The image-tag shape assertion in
+    # the image_delivery role requires exactly SHORT_SHA_LEN hex chars, so
+    # letting git choose breaks every deploy the day it crosses the threshold.
     def head(self) -> str:
-        return _run(self.repo_root, ["git", "rev-parse", "--short", "HEAD"]).strip()
+        return _run(
+            self.repo_root,
+            ["git", "rev-parse", f"--short={SHORT_SHA_LEN}", "HEAD"],
+        ).strip()
 
     def last_touch(self, pathspecs: list[str]) -> str:
         return _run(
             self.repo_root,
-            ["git", "log", "-1", "--format=%h", "--", *pathspecs],
+            ["git", "log", "-1", f"--abbrev={SHORT_SHA_LEN}", "--format=%h",
+             "--", *pathspecs],
         ).strip()
 
     def dirty(self, pathspecs: list[str]) -> bool:
