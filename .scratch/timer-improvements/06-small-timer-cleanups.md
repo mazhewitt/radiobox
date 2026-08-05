@@ -1,6 +1,11 @@
 # Small timer cleanups
 
-Status: ready-for-agent — item 1 DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into issues 01/03/05 per the text below; item 3 + the manifest item need small decisions first
+Status: ready-for-human (relabelled 2026-08-05) — nothing here is loop-able.
+Item 1 is DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into
+issues 01/03/05 and should be done there, not here; item 3 and the
+`i-didnt-catch-that` manifest item each need a one-line decision first. The
+old `ready-for-agent` label kept pulling the loop back to a file with no
+actionable work in it.
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 

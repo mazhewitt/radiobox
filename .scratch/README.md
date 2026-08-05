@@ -16,22 +16,21 @@ grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive
 
 These are the ones the scratch-loop can pick up without a human first.
 
-**Empty as of 2026-08-04.** Not because the work is done — because every
-remaining item needs a decision a human has to make. The loop read all four
-candidates that day and disqualified each on its own terms; see the
-"Relabelled" note below and each file's Status line. Three short answers
-(`whatsapp-bridge-stability/04` ×2, `vm-piper-speak-hang` ×1) would put two
-genuinely small implementation items back on this list.
+**Empty as of 2026-08-05**, and this time because the work is actually done,
+not deferred. The two items that were blocked on a human decision on 2026-08-04
+both got their answers and both landed: `vm-piper-speak-hang` (code landed, one
+Pi audibility check outstanding) and `whatsapp-bridge-stability/04` (done, Loki
+regression check outstanding).
+
+`timer-improvements/06` was relabelled `ready-for-human` on 2026-08-05. Its
+`ready-for-agent` label was stale — item 1 has been done since 2026-07-21,
+items 2/4/5 belong to sibling issues, and the two that remain each need a
+one-line decision. It kept pulling the loop back to a file with no actionable
+work in it.
 
 Relabelled off this list on 2026-08-04 after the loop actually read them:
-`whatsapp-bridge-stability/04` (its gating precondition evaluates false and its
-recorded mechanism doesn't exist — two one-line decisions needed);
-`vm-piper-speak-hang` (diagnosis done — the stall is `pw-play`, and `/speak`
-awaits both children unbounded; needs one decision on the timeout bound's
-shape); and `seek-relative-corpus` (step 1 is a Pi data pull, so it was never
-loop-able and the label was pure churn). `timer-improvements/06` keeps its
-label because item 1 is genuinely done, but everything left in it needs a
-decision first.
+`seek-relative-corpus` (step 1 is a Pi data pull, so it was never loop-able and
+the label was pure churn).
 
 Landed by the loop on 2026-08-02 and no longer on this list:
 `resolver-dependabot-highs/01`, `search-improvements/13`,
@@ -68,6 +67,15 @@ Code shipped and confirmed *deployed*, but nobody has stood at the mic and
 confirmed the symptom is gone. Cheap to close, and they will sit here forever
 if nobody does.
 
+- `vm-piper-speak-hang` — bounded Piper children; **deployed to the Pi
+  2026-08-05**. Needs one listen: a long spoken reply on the kitchen speaker,
+  confirmed not clipped at the end. The playback bound is `wav_duration + 5s`
+  and the 5s was measured on the VM only, so a truncated reply is the signal
+  that it is too tight.
+- `whatsapp-bridge-stability/04` — upstream webhook gated 2026-08-05, **not yet
+  deployed**. Check `{unit="radiobox-whatsapp.service"} |= "Error sending
+  webhook"` goes quiet in Loki *while* an inbound command still works; silence
+  alone is also what a broken bridge looks like.
 - `voice-reliability/01`–`05` — deployed + reconciled 2026-08-02
 - `voice-reliability/06` — the nightly turn audit; its `ffmpeg` blocker was
   fixed and deployed 2026-08-02, so its acceptance week can finally start.
