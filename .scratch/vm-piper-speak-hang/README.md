@@ -1,9 +1,7 @@
 # Dev-VM Piper /speak hangs indefinitely (Z7 probe red, blocks test-all)
 
-Status: ready-for-human (2026-08-04 — diagnosis DONE, see "Diagnosis executed"
-at the bottom. The requested synthesis-vs-playback split is answered and the
-issue's own stale-socket hypothesis is disproven by experiment; what is left is
-one decision on the shape of the timeout bound.)
+Status: ready-for-agent (2026-08-05 — diagnosis DONE and the timeout-bound
+decision is recorded at the bottom. Implement the WAV-derived bound.)
 Supersedes the older duplicate `.scratch/piper-speak-hang-dev-vm.md` (deleted 2026-08-02 in the scratch cleanup; this file is now the only record)
 (2026-07-12), which described the same failure before it was known to be
 intermittent.
@@ -178,3 +176,21 @@ Synthesis is easier — it never exceeded 1 s, so a flat generous bound is fine.
 Once that is answered this is a small, well-bounded loop item entirely inside
 `tts/src/main.rs`, with an obvious test surface: the crate's existing `/speak`
 handler tests already cover the typed-error shapes.
+
+## Decision (mazda, 2026-08-05)
+
+**Derive the playback bound from the WAV; flat bound for synthesis.**
+
+- playback: `bound = wav_duration + 5s`. The service already parses the WAV
+  header for the warm-up lead-in (`parse_pcm_wav`, `main.rs:341`), so the
+  duration is free. This scales with the text instead of being one loose
+  constant: Z7's 18-char smoke gets ~6.5s, a 250-char reply ~18.6s, the
+  500-char cap ~32s.
+- synthesis: flat 30s. Piper never exceeded 1s in the measurements above, so
+  there is nothing to scale to.
+- On expiry: kill the child, run `cleanup()`, and return a typed error that
+  names the stalled stage (`playback_timeout` / `synthesis_timeout`) rather
+  than today's single `synthesis_failed`.
+
+Explicitly NOT papering over Z7: a stall still fails the probe, but now with a
+diagnosis attached instead of a bare curl `000`.

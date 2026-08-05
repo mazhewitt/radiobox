@@ -1,8 +1,7 @@
 # Bridge spams "Error sending webhook … localhost:8769 connection refused" — upstream default webhook, not the Radiobox inbound patch
 
-Status: ready-for-human (2026-08-04 — the gating precondition below evaluates
-FALSE, and the recorded mechanism turns out not to exist. Two one-line decisions
-needed; see "Triage step 1 executed".)
+Status: ready-for-agent (2026-08-05 — gate cleared, both decisions recorded at
+the bottom of this file. Implement the patch hunk + Go test.)
 Priority: low
 Reported: 2026-07-21
 Reporter: mazda (spotted during the ASR-deadline diagnosis — recurring in Loki)
@@ -152,3 +151,23 @@ the existing patch tests (stdlib `httptest` only, gated by the Containerfile's
 - Sibling issues: 01 (restart policy — ExecCondition gate implemented
   2026-07-21), 02 (pair workflow — mechanical fix implemented 2026-07-21),
   03 (unpaired-vs-down observability)
+
+## Decisions (mazda, 2026-08-05) — the gate is cleared
+
+**1. Self-sent messages are out of scope.** In mazda's words: *"actions from
+jarvis are always from other people chatting on the Jarvis Control group chat.
+Jarvis responds on that chat."* Commands arrive from *other* participants, so
+they are never `IsFromMe`; the only self-sent traffic is Jarvis's own outgoing
+replies, which there is no reason to feed back in. The coverage question the
+gating precondition raised is therefore answered "no gap" — the upstream
+webhook's extra classes carry nothing Radiobox wants, and disabling it loses
+nothing.
+
+**2. Patching upstream is approved.** Extend
+`patches/0001-radiobox-hooks.patch` so `sendWebhookPayload` returns early when
+`WEBHOOK_URL` is unset, instead of falling through to the hardcoded
+`localhost:8769`. Upstream behaviour stays byte-identical for anyone who does
+set the variable. Add a Go test alongside the existing patch tests
+(stdlib `httptest` only, gated by the Containerfile's `go test ./...`).
+
+This unblocks implementation: `Status` back to `ready-for-agent`.
