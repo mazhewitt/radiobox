@@ -281,3 +281,22 @@ Both restored byte-identically, both suites green after.
 Still open, deliberately: the 5s margin has never been measured on the Pi, and
 `tts_timeout_secs` (10s VM / 30s Pi) still expires before the server-side bound
 for long replies — see the two sections above, both unchanged by this work.
+
+### 2026-08-05 — deployed to the Pi
+
+`make test-all` green (exit 0, zero failures) against radiobox-vm carrying this
+build — including **probe Z7, the Piper /speak smoke this issue was filed
+against, at 1917 ms**. Then `make update-pi` (exit 0) and `make verify-pi`
+(exit 0, 51 checks). Pi now runs `radiobox-piper:v1.0.0-1d4059a` and
+`radiobox-orchestrator:debian-bookworm-1d4059a`.
+
+So the 5s margin is now live on the Pi **still unmeasured there** — that was a
+deliberate call by mazda, not an oversight. What remains is one listen: play a
+long reply on the kitchen speaker and confirm it is not clipped at the end. If
+it is, the margin is the suspect and `PLAYBACK_MARGIN` in `tts/src/timeouts.rs`
+is the single knob.
+
+Unrelated blocker found and fixed en route: `make deploy-vm` failed on the
+whatsapp image-tag shape assertion because git had widened its auto
+abbreviation from 7 to 8 chars as the repo grew, while the jj backend stayed
+pinned. That broke *every* deploy regardless of content. Fixed in `c8d28fab`.
