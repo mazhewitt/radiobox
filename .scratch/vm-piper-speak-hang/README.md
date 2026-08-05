@@ -1,7 +1,9 @@
 # Dev-VM Piper /speak hangs indefinitely (Z7 probe red, blocks test-all)
 
-Status: ready-for-agent (2026-08-05 — diagnosis DONE and the timeout-bound
-decision is recorded at the bottom. Implement the WAV-derived bound.)
+Status: code landed 2026-08-05 — the WAV-derived bound is implemented and
+tested; the 5s margin is still VM-derived and unverified on the Pi (see
+"Open caveat" below), so this stays open until someone hears a full-length
+reply on the kitchen speaker without truncation.
 Supersedes the older duplicate `.scratch/piper-speak-hang-dev-vm.md` (deleted 2026-08-02 in the scratch cleanup; this file is now the only record)
 (2026-07-12), which described the same failure before it was known to be
 intermittent.
@@ -194,3 +196,88 @@ handler tests already cover the typed-error shapes.
 
 Explicitly NOT papering over Z7: a stall still fails the probe, but now with a
 diagnosis attached instead of a bare curl `000`.
+
+## Open caveat on the 5s margin — VM-only data, unverified on the Pi
+
+Raised by the critic pass on 2026-08-05 and **deliberately not resolved by the
+loop**, because it is a judgement about prod audio, not a code question.
+
+The `wav_duration + 5s` bound introduces a failure mode that did not exist
+before. Previously a slow-but-working `pw-play` always finished — the
+orchestrator might give up and log `tts_timeout`, but the speaker still spoke
+the complete sentence. Now, once a *legitimate* playback overruns its bound,
+the child is SIGKILLed mid-utterance and the user hears a reply cut off
+mid-word. A hang has been traded for a truncation.
+
+The 5s figure was sized from six samples of one 250-char clip **on the dev VM**
+(13, 14, 14, 13, 14, 13 s). It has never been measured on the Pi, which is the
+hardware the issue exists to protect and the one with the contention the VM
+does not have (cf. the XVF/PipeWire notes). Overrunning by >5s on a ~13s clip
+would be a 38% overshoot — a severe stall rather than ordinary scheduler
+jitter, so the margin is probably generous. "Probably" is doing real work in
+that sentence.
+
+Two ways to close it, whichever mazda prefers:
+
+1. Take one jitter sample on the Pi — loop a long `/speak` and record the
+   spread — and either confirm 5s or set the margin from the real number.
+   Deliberately not done unattended: it makes the kitchen speaker talk.
+2. Accept it on the record as a VM-derived number carried to the Pi unverified,
+   and let the first truncated reply be the signal.
+
+The change does not reach the Pi until someone deploys, so there is no rush —
+but this should be a conscious call before `make update-pi`, not a surprise.
+
+## Follow-ups recorded, not fixed here
+
+- **The client still gives up first for long replies.** `tts_timeout_secs` is
+  10s (VM) / 30s (Pi) against a 500-char `/speak` cap of ~32s of audio. So for
+  anything past ~90 chars on the VM, the orchestrator reports `tts_timeout`
+  before the server-side bound could fire. The new `playback_timeout` is
+  reliably observable only on short-to-medium replies — which are the least
+  likely to stall. Worth revisiting the client budget alongside this.
+- **`aplay` / `pw-play` non-zero-exit failures are still labelled
+  `synthesis_failed`.** Pre-existing mislabelling, now codified in
+  `timeouts.rs`'s `From<String>` impl. Cosmetic, but it is in the taxonomy's
+  authoritative home now.
+
+## Comments
+
+### 2026-08-05 — implemented (scratch-loop, opus-implementer)
+
+Both Piper children are now bounded, and a stall is reported as a *typed stage
+failure* instead of hanging until the client's budget expires.
+
+- `tts/src/timeouts.rs` (new) owns the whole taxonomy: `SYNTHESIS_TIMEOUT` 30s
+  flat, playback bound = WAV duration + `PLAYBACK_MARGIN` 5s, `PLAYBACK_FALLBACK`
+  40s when the WAV can't be parsed, and `SpeakErrorKind{SynthesisFailed,
+  SynthesisTimeout, PlaybackTimeout}`. `From<String>` keeps every pre-existing
+  failure path on `synthesis_failed`, so the success path and all old error
+  strings are byte-identical.
+- `run_bounded_synthesis` / `run_bounded_playback` **derive their own bounds**
+  rather than taking one as an argument. That was a deliberate second pass: the
+  first version passed the bound in, and weakening it at the call site left the
+  suite fully green — the entire fix was revertible unnoticed. With the bound
+  owned by the helper the mutation is no longer expressible in `main.rs`.
+- On expiry the child is killed (`kill_on_drop`) and `cleanup()` removes the
+  temp WAV. A *spawn* failure now cleans up too — that leak was pre-existing.
+- `crates/radiobox-orchestrator/src/tts.rs` gained `TtsError::SynthesisTimeout`
+  / `PlaybackTimeout` (kinds `synthesis_timeout` / `playback_timeout`), kept
+  distinct from the spec'd `Timeout`/`tts_timeout`, which remains the
+  client-side budget error. Without these the new kinds collapsed to
+  `internal` and the stage name was lost in transit.
+- `deploy/test-all.sh` now runs `cd tts && cargo test`. **`tts/` declares its
+  own `[workspace]`, so its tests had never run in the gate** — 11 pre-existing
+  tests were dead weight in CI. That is a second, unrelated defect this issue
+  turned up.
+
+Test evidence: tts 25 pass (was 11), orchestrator `tts::` 9 pass (was 6),
+`make test-local` EXIT=0, size gate 26/26 (`main.rs` 797 → 737 lines).
+Mutation-verified independently by the coordinator, not just self-reported:
+weakening the synthesis bound to 99999s → RED (1 test); deleting the two new
+`map_error` arms → RED (2 tests, `left: "internal" right: "synthesis_timeout"`).
+Both restored byte-identically, both suites green after.
+
+Still open, deliberately: the 5s margin has never been measured on the Pi, and
+`tts_timeout_secs` (10s VM / 30s Pi) still expires before the server-side bound
+for long replies — see the two sections above, both unchanged by this work.

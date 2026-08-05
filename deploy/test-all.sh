@@ -96,6 +96,13 @@ run_local() {
     cargo test
   )
   (
+    # tts/ declares its own [workspace], so the root `cargo test` above never
+    # compiles it — its tests had never run in the gate
+    # (.scratch/vm-piper-speak-hang).
+    cd "$REPO_ROOT/tts"
+    cargo test
+  )
+  (
     cd "$REPO_ROOT/resolver"
     npm run build
     npm test

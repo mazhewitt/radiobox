@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::Stdio;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+mod timeouts;
+use timeouts::{run_bounded_playback, run_bounded_synthesis, SpeakError};
 
 fn build_router(state: AppState) -> Router {
     Router::new()
@@ -161,24 +163,25 @@ async fn speak(
             voice: state.voice,
             chars: request.text.len(),
         })),
-        Err(msg) => Err((
+        Err(err) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
-                error: "synthesis_failed".to_string(),
-                message: msg,
+                error: err.kind.as_str().to_string(),
+                message: err.message,
             }),
         )),
     }
 }
 
-async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result<(), String> {
+async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result<(), SpeakError> {
     match state.audio_out.as_str() {
         "null" | "alsa" | "pipewire" => {}
         other => {
             return Err(format!(
                 "unknown audio output mode: {}. Use 'alsa', 'pipewire', or 'null'",
                 other
-            ));
+            )
+            .into());
         }
     }
 
@@ -195,7 +198,7 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
             .unwrap_or(0)
     );
 
-    let mut piper = Command::new("piper")
+    let piper = Command::new("piper")
         .args([
             "--model",
             &state.model_path,
@@ -205,21 +208,18 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("failed to spawn piper: {}", e))?;
 
-    if let Some(mut stdin) = piper.stdin.take() {
-        stdin
-            .write_all(text.as_bytes())
-            .await
-            .map_err(|e| format!("failed to write text to piper stdin: {}", e))?;
-        stdin.shutdown().await.ok();
-    }
-
-    let piper_output = piper
-        .wait_with_output()
-        .await
-        .map_err(|e| format!("piper wait failed: {}", e))?;
+    // vm-piper-speak-hang: bound synthesis. The helper owns the 30 s bound and
+    // the stdin write, so this call site has no unbounded-await shape and no
+    // bound argument to weaken; on expiry the child is killed and the
+    // half-written WAV removed.
+    let piper_output = run_bounded_synthesis(piper, text, || {
+        let _ = std::fs::remove_file(&wav_path);
+    })
+    .await?;
 
     if !piper_output.status.success() {
         let _ = std::fs::remove_file(&wav_path);
@@ -228,14 +228,16 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
             "piper synthesis failed (status {}): {}",
             piper_output.status,
             stderr.trim()
-        ));
+        )
+        .into());
     }
 
     if !Path::new(&wav_path).exists() {
         return Err(format!(
             "piper reported success but no WAV produced at {}",
             wav_path
-        ));
+        )
+        .into());
     }
 
     // wake-speaker-warmup: for non-wake spoken output (WhatsApp / orchestrator
@@ -281,15 +283,8 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
         }
         aplay_args.push(play_path.clone());
 
-        let aplay_output = Command::new("aplay")
-            .args(&aplay_args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .await
-            .map_err(|e| format!("failed to spawn aplay: {}", e))?;
-
-        cleanup();
+        let aplay_output =
+            run_bounded_playback("aplay", &aplay_args, &play_path, cleanup).await?;
 
         if !aplay_output.status.success() {
             let stderr = String::from_utf8_lossy(&aplay_output.stderr);
@@ -302,7 +297,8 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
                 device_hint,
                 aplay_output.status,
                 stderr.trim()
-            ));
+            )
+            .into());
         }
     } else if state.audio_out == "pipewire" {
         // pipewire-airplay-zones §3.3: play as a PipeWire client. `--media-role
@@ -311,15 +307,13 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
         // onto the Onkyo). No `--target`/device: the rule + default sink decide
         // routing. PIPEWIRE_RUNTIME_DIR/PULSE_SERVER (set by the Quadlet) point
         // pw-play at the shared engine socket.
-        let pwplay_output = Command::new("pw-play")
-            .args(["--media-role", "Notification", &play_path])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .await
-            .map_err(|e| format!("failed to spawn pw-play: {}", e))?;
-
-        cleanup();
+        let pwplay_args: Vec<String> = vec![
+            "--media-role".to_string(),
+            "Notification".to_string(),
+            play_path.clone(),
+        ];
+        let pwplay_output =
+            run_bounded_playback("pw-play", &pwplay_args, &play_path, cleanup).await?;
 
         if !pwplay_output.status.success() {
             let stderr = String::from_utf8_lossy(&pwplay_output.stderr);
@@ -327,7 +321,8 @@ async fn run_speak(state: &AppState, text: &str, warmup_lead_in: bool) -> Result
                 "pw-play playback failed (status {}): {}",
                 pwplay_output.status,
                 stderr.trim()
-            ));
+            )
+            .into());
         }
     } else {
         cleanup();
@@ -609,8 +604,8 @@ mod tests {
 
     #[tokio::test]
     async fn speak_response_includes_audio_out_and_voice_on_success() {
-        // Uses /bin/true as a piper stand-in to validate response shape.
-        // Writes a temp WAV so the existence check passes, then null mode skips aplay.
+        // Validates the response shape only: piper is not on PATH in CI, so
+        // this asserts the union of SpeakResponse and ErrorResponse.
         let wav_dir = std::env::temp_dir().join("radiobox-tts-test");
         std::fs::create_dir_all(&wav_dir).unwrap();
         let sentinel = wav_dir.join("sentinel");

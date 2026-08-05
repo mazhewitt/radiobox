@@ -49,6 +49,15 @@ pub enum TtsError {
     #[error("Playback failed: {message}")]
     PlaybackFailed { message: String },
 
+    /// vm-piper-speak-hang: the Piper service bounded its two child processes
+    /// and now names the stalled stage. Distinct from [`TtsError::Timeout`],
+    /// which is the CLIENT's RADIOBOX_TTS_TIMEOUT_SECS budget expiring.
+    #[error("TTS synthesis stalled: {message}")]
+    SynthesisTimeout { message: String },
+
+    #[error("TTS playback stalled: {message}")]
+    PlaybackTimeout { message: String },
+
     #[error("TTS internal error: {message}")]
     Internal { message: String },
 }
@@ -143,6 +152,8 @@ impl TtsError {
             TtsError::SynthesisFailed { .. } => "synthesis_failed",
             TtsError::AudioUnavailable { .. } => "audio_unavailable",
             TtsError::PlaybackFailed { .. } => "playback_failed",
+            TtsError::SynthesisTimeout { .. } => "synthesis_timeout",
+            TtsError::PlaybackTimeout { .. } => "playback_timeout",
             TtsError::Internal { .. } => "internal",
         }
     }
@@ -324,6 +335,12 @@ fn map_error(error: &ErrorResponse) -> TtsError {
             message: error.message.clone(),
         },
         "playback_failed" => TtsError::PlaybackFailed {
+            message: error.message.clone(),
+        },
+        "synthesis_timeout" => TtsError::SynthesisTimeout {
+            message: error.message.clone(),
+        },
+        "playback_timeout" => TtsError::PlaybackTimeout {
             message: error.message.clone(),
         },
         _ => TtsError::Internal {
@@ -510,5 +527,57 @@ mod tests {
         let err = result.unwrap_err();
         assert_eq!(err.kind(), "tts_timeout");
         assert!(!err.to_string().contains("unreachable"));
+    }
+
+    /// vm-piper-speak-hang: the Piper service now names the stalled stage
+    /// (`synthesis_timeout` / `playback_timeout`) instead of collapsing a
+    /// stall into `synthesis_failed`. Those must survive the HTTP boundary as
+    /// queryable kinds, not land in the `_ =>` arm as `internal`.
+    #[test]
+    fn map_error_preserves_the_stage_named_by_a_piper_stall() {
+        let synth = map_error(&ErrorResponse {
+            error: "synthesis_timeout".to_string(),
+            message: "piper synthesis did not finish within 30s".to_string(),
+        });
+        assert_eq!(synth.kind(), "synthesis_timeout");
+        assert!(synth.to_string().contains("30s"), "{synth}");
+
+        let play = map_error(&ErrorResponse {
+            error: "playback_timeout".to_string(),
+            message: "pw-play playback did not finish within 18.6s (bound = 13.6s of audio + 5s margin)"
+                .to_string(),
+        });
+        assert_eq!(play.kind(), "playback_timeout");
+        assert!(play.to_string().contains("13.6s of audio"), "{play}");
+    }
+
+    /// A server-side stage stall is NOT the client's budget expiring: the
+    /// spec'd `tts_timeout` means RADIOBOX_TTS_TIMEOUT_SECS ran out
+    /// (spoken-response spec lines 27-34). Two events, two kinds.
+    #[test]
+    fn piper_stage_stalls_are_distinct_from_the_client_budget_timeout() {
+        let client_budget = TtsError::Timeout {
+            base_url: "http://127.0.0.1:8091".to_string(),
+            timeout_secs: 10,
+        };
+        assert_eq!(client_budget.kind(), "tts_timeout");
+        for stage in ["synthesis_timeout", "playback_timeout"] {
+            let mapped = map_error(&ErrorResponse {
+                error: stage.to_string(),
+                message: "stalled".to_string(),
+            });
+            assert_eq!(mapped.kind(), stage);
+            assert_ne!(mapped.kind(), client_budget.kind());
+        }
+    }
+
+    /// The `_ =>` arm still exists for genuinely unknown server errors.
+    #[test]
+    fn map_error_still_falls_back_to_internal_for_unknown_kinds() {
+        let unknown = map_error(&ErrorResponse {
+            error: "something_new".to_string(),
+            message: "boom".to_string(),
+        });
+        assert_eq!(unknown.kind(), "internal");
     }
 }
