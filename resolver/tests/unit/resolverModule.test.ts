@@ -187,14 +187,53 @@ describe('Resolver.resolveContent — live_radio', () => {
     expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'live_radio_no_tier3' })
   })
 
-  it('emits tier2 skip with vpn_unavailable when VPN is not GB', async () => {
+  // Replaces the former 'emits tier2 skip with vpn_unavailable when VPN is not
+  // GB'. That test encoded the behaviour this change deliberately reverses: a
+  // non-UK exit used to fail the whole turn (skip -> tier_exhausted -> 422).
+  // Per .scratch/bbc-vpn-uk-exit-blocked/03 it now degrades to BBC's WW feed.
+  it('degrades live radio to the WW feed when VPN is not GB, instead of failing', async () => {
+    const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2LiveRadio).mockResolvedValueOnce({
+      tier: 'tier2',
+      title: 'Radio 4',
+      stream_url: 'https://example.invalid/ww/bbc_radio_fourfm.m3u8',
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+    })
+
     const { resolver } = await buildResolver({ vpnCountry: 'US' })
 
-    const { error, spans } = await captureSpansAndError(() =>
+    const { result, spans } = await captureSpans(() =>
       resolver.resolveContent({ kind: 'live_radio', name: 'Radio 4' }))
 
-    expect((error as { kind?: string }).kind).toBe('tier_exhausted')
-    expect(spans[1].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'vpn_unavailable' })
+    expect(result.stream_url).toBe('https://example.invalid/ww/bbc_radio_fourfm.m3u8')
+    expect(t2LiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'Radio 4', undefined, 'ww')
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', feed: 'ww', degraded: true })
+  })
+
+  // The single highest-value test in this file. Decision 2 of issue 03 makes the
+  // box deliberately silent about degraded mode on a successful turn, so a leak
+  // of the WW feed into the healthy path would be inaudible until someone
+  // noticed the wrong programme playing during a rights-restricted slot.
+  it('uses the UK feed and does not mark degraded when VPN is GB', async () => {
+    const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2LiveRadio).mockResolvedValueOnce({
+      tier: 'tier2',
+      title: 'Radio 4',
+      stream_url: 'https://example.invalid/uk/bbc_radio_fourfm.m3u8',
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver } = await buildResolver()
+
+    const { spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'live_radio', name: 'Radio 4' }))
+
+    expect(t2LiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'Radio 4', 'session=stub', 'uk')
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', feed: 'uk', degraded: false })
   })
 
   it('throws unknown_entity (404) when the station name is not in the catalog', async () => {

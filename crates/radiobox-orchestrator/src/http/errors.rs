@@ -26,6 +26,25 @@ pub enum AppError {
         tool: Option<String>,
         message: String,
     },
+    /// The resolver is reachable and working, but its VPN exit is not
+    /// UK-eligible, so UK-only content (on-demand) cannot be served.
+    ///
+    /// Deliberately a separate variant from `ResolverUnreachable` even though
+    /// it is IDENTICAL on the wire — same `kind()`, same `status()`. The split
+    /// exists purely so the listener hears what degraded mode can still do
+    /// instead of a generic failure (`.scratch/bbc-vpn-uk-exit-blocked/03`,
+    /// decision 3).
+    ///
+    /// Note the asymmetry this creates in the `SkillFailure` round trip below:
+    /// `GeoBlocked` converts to `K::ResolverUnreachable` and comes back as
+    /// `ResolverUnreachable`. That is safe *because* the spoken phrase is
+    /// resolved before the conversion (see `skills/bbc.rs`, which calls
+    /// `spoken_error_message` on the `AppError` and only then converts), and
+    /// because every wire-visible property survives unchanged.
+    GeoBlocked {
+        tool: Option<String>,
+        message: String,
+    },
     OllamaUnreachable {
         tool: Option<String>,
         message: String,
@@ -64,7 +83,10 @@ impl AppError {
         match self {
             AppError::Validation { .. } => "validation",
             AppError::UnknownEntity { .. } => "unknown_entity",
-            AppError::ResolverUnreachable { .. } => "resolver_unreachable",
+            // Same wire kind as ResolverUnreachable on purpose — see GeoBlocked.
+            AppError::ResolverUnreachable { .. } | AppError::GeoBlocked { .. } => {
+                "resolver_unreachable"
+            }
             AppError::OllamaUnreachable { .. } => "ollama_unreachable",
             AppError::ResolveFailed { .. } => "resolve_failed",
             AppError::PlaybackFailed { .. } => "playback_failed",
@@ -79,6 +101,7 @@ impl AppError {
             AppError::Validation { message, .. }
             | AppError::UnknownEntity { message, .. }
             | AppError::ResolverUnreachable { message, .. }
+            | AppError::GeoBlocked { message, .. }
             | AppError::OllamaUnreachable { message, .. }
             | AppError::ResolveFailed { message, .. }
             | AppError::PlaybackFailed { message, .. }
@@ -92,6 +115,7 @@ impl AppError {
         match self {
             AppError::Validation { tool, .. }
             | AppError::ResolverUnreachable { tool, .. }
+            | AppError::GeoBlocked { tool, .. }
             | AppError::OllamaUnreachable { tool, .. }
             | AppError::ResolveFailed { tool, .. }
             | AppError::PlaybackFailed { tool, .. }
@@ -107,6 +131,7 @@ impl AppError {
             AppError::Validation { .. } => StatusCode::BAD_REQUEST,
             AppError::UnknownEntity { .. } => StatusCode::NOT_FOUND,
             AppError::ResolverUnreachable { .. }
+            | AppError::GeoBlocked { .. }
             | AppError::OllamaUnreachable { .. }
             | AppError::WhatsAppUnreachable { .. } => StatusCode::SERVICE_UNAVAILABLE,
             AppError::ResolveFailed { .. }
@@ -141,7 +166,9 @@ pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure
     let kind = match &err {
         AppError::Validation { .. } => K::Validation,
         AppError::UnknownEntity { .. } => K::UnknownEntity,
-        AppError::ResolverUnreachable { .. } => K::ResolverUnreachable,
+        // GeoBlocked collapses to ResolverUnreachable here; the spoken phrase
+        // has already been chosen by this point. See the variant's doc comment.
+        AppError::ResolverUnreachable { .. } | AppError::GeoBlocked { .. } => K::ResolverUnreachable,
         AppError::OllamaUnreachable { .. } => K::OllamaUnreachable,
         AppError::ResolveFailed { .. } => K::ResolveFailed,
         AppError::PlaybackFailed { .. } => K::PlaybackFailed,
@@ -282,6 +309,16 @@ pub fn spoken_error_message(error: &AppError) -> &'static str {
         AppError::Validation { .. } => "Sorry, I could not use that request.",
         AppError::UnknownEntity { .. } => "Sorry, I could not find that BBC audio.",
         AppError::ResolverUnreachable { .. } => "Sorry, I cannot reach playback right now.",
+        // Names live radio AND podcasts because both demonstrably work from a
+        // non-UK exit — verified on the Fusion VM 2026-08-08 with the UK gate
+        // broken: `play_audio "The Archers"` played a real episode via tier1,
+        // as did a less-common series. A named programme resolves through the
+        // local catalog to a tier1 RSS candidate, which returns before the VPN
+        // gate in cascade.ts; only a catalog MISS falls through to
+        // `audio_search`, and that is the case this phrase answers.
+        AppError::GeoBlocked { .. } => {
+            "Sorry, the UK connection is down, so I can only play live radio and podcasts."
+        }
         AppError::OllamaUnreachable { .. } => "Sorry, I cannot understand speech right now.",
         AppError::ResolveFailed { .. } => "Sorry, I could not resolve that BBC audio.",
         AppError::PlaybackFailed { .. } => "Sorry, I could not control playback.",
@@ -324,8 +361,14 @@ pub fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> Ap
             tool: tool.to_string(),
             message,
         },
+        // VpnUnavailable is split out from the other two: the resolver is fine,
+        // the geography isn't, and degraded mode can still serve live radio and
+        // podcasts — so the listener gets told that rather than a flat failure.
+        ResolverError::VpnUnavailable(message) => AppError::GeoBlocked {
+            tool: Some(tool.to_string()),
+            message,
+        },
         ResolverError::ResolverUnreachable(message)
-        | ResolverError::VpnUnavailable(message)
         | ResolverError::BrowserUnavailable(message) => AppError::ResolverUnreachable {
             tool: Some(tool.to_string()),
             message,
@@ -346,6 +389,103 @@ pub fn map_resolve_error(tool: &str, error: crate::resolve::ResolverError) -> Ap
             tool: Some(tool.to_string()),
             message,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resolve::ResolverError;
+
+    // .scratch/bbc-vpn-uk-exit-blocked/03, decision 3: degraded mode is silent
+    // on a successful turn and speaks ONLY when the user asks for something it
+    // cannot serve. On-demand is that case, so a geo-block needs its own phrase
+    // rather than the generic "cannot reach playback".
+    #[test]
+    fn geo_blocked_speaks_a_degraded_mode_phrase_not_the_generic_one() {
+        let geo = AppError::GeoBlocked {
+            tool: Some("play_audio".to_string()),
+            message: "Resolver VPN is not connected to a UK endpoint".to_string(),
+        };
+        let generic = AppError::ResolverUnreachable {
+            tool: Some("play_audio".to_string()),
+            message: "connection refused".to_string(),
+        };
+
+        let spoken = spoken_error_message(&geo);
+        assert_ne!(spoken, spoken_error_message(&generic));
+        // It must tell the listener what they CAN have, not just that it failed.
+        assert!(
+            spoken.to_lowercase().contains("live radio"),
+            "geo-blocked phrase should name what still works, got: {spoken}"
+        );
+    }
+
+    // The phrase must name BOTH things that survive a non-UK exit, because it
+    // is the listener's only guidance about what to ask for next. Measured on
+    // the Fusion VM 2026-08-08 with the UK gate broken: live radio played off
+    // the WW feed, and `play_audio` played real podcast episodes via tier1 RSS
+    // (a named programme resolves through the local catalog to a tier1
+    // candidate, which returns before the VPN gate in cascade.ts).
+    //
+    // Dropping either word would under-sell degraded mode and push the listener
+    // toward the one thing that genuinely cannot be served — an on-demand
+    // programme the catalog does not know, which is what raised this error.
+    #[test]
+    fn geo_blocked_phrase_names_both_things_degraded_mode_can_still_serve() {
+        let spoken = spoken_error_message(&AppError::GeoBlocked {
+            tool: Some("play_audio".to_string()),
+            message: "Resolver VPN is not connected to a UK endpoint".to_string(),
+        })
+        .to_lowercase();
+
+        assert!(
+            spoken.contains("live radio"),
+            "phrase must name live radio, which plays off the WW feed: {spoken}"
+        );
+        assert!(
+            spoken.contains("podcast"),
+            "phrase must name podcasts, which resolve via catalog + tier1 RSS \
+             with no UK IP: {spoken}"
+        );
+    }
+
+    // The envelope kind and status are the wire contract with the satellite and
+    // are asserted by mcp_resolver_contract.rs. GeoBlocked is a presentation
+    // split only — it must stay indistinguishable on the wire.
+    #[test]
+    fn geo_blocked_keeps_the_resolver_unreachable_wire_contract() {
+        let geo = AppError::GeoBlocked {
+            tool: Some("play_audio".to_string()),
+            message: "VPN down".to_string(),
+        };
+        assert_eq!(geo.kind(), "resolver_unreachable");
+        assert_eq!(geo.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(geo.message(), "VPN down");
+        assert_eq!(geo.tool().as_deref(), Some("play_audio"));
+    }
+
+    #[test]
+    fn vpn_unavailable_maps_to_geo_blocked() {
+        let mapped = map_resolve_error(
+            "play_audio",
+            ResolverError::VpnUnavailable("not a UK endpoint".to_string()),
+        );
+        assert!(
+            matches!(mapped, AppError::GeoBlocked { .. }),
+            "vpn_unavailable should map to GeoBlocked so it gets its own spoken phrase"
+        );
+    }
+
+    // browser_unavailable is a genuinely different fault (the browser is down,
+    // not the geography) and must keep the generic phrase.
+    #[test]
+    fn browser_unavailable_still_maps_to_resolver_unreachable() {
+        let mapped = map_resolve_error(
+            "play_audio",
+            ResolverError::BrowserUnavailable("browser down".to_string()),
+        );
+        assert!(matches!(mapped, AppError::ResolverUnreachable { .. }));
     }
 }
 

@@ -114,6 +114,43 @@ describe('tier2MediaSelector', () => {
     await expect(resolveLiveRadio('bbc_radio_one', 'BBC Radio 1')).rejects.toBeInstanceOf(ResolverError)
   })
 
+  // ── degraded mode (.scratch/bbc-vpn-uk-exit-blocked/03) ────────────────────
+  // When the VPN exit is not UK-eligible, live radio falls back to BBC's
+  // international (WW) feed instead of failing the turn. Measured 2026-08-06
+  // from a Swiss IP: the UK Akamai path 403s on segments while this Cloudfront
+  // path serves 200 for radio 4, world service, radio 2 and 6 music.
+
+  it('builds the deterministic WW manifest URL when the ww feed is requested', () => {
+    expect(deterministicLiveDashUrl('bbc_radio_fourfm', 'ww')).toBe(
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+    )
+  })
+
+  it('defaults to the UK feed when no feed is given, so the healthy path is unchanged', () => {
+    expect(deterministicLiveDashUrl('bbc_radio_fourfm')).toBe(
+      deterministicLiveDashUrl('bbc_radio_fourfm', 'uk'),
+    )
+  })
+
+  it('resolveLiveRadio on the ww feed returns the WW URL without calling MediaSelector', async () => {
+    // MediaSelector answers `selectionunavailable` for most stations from a
+    // non-UK IP (measured: radio 4 and radio 2 both refuse), so calling it in
+    // degraded mode is a round-trip that is expected to fail. Going straight to
+    // the deterministic WW URL also removes the risk that a non-
+    // selectionunavailable upstream error re-throws and kills the fallback.
+    const fetchMock = vi.fn(async () => new Response('should not be called', { status: 500 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const resolved = await resolveLiveRadio('bbc_radio_fourfm', 'Radio 4', undefined, 'ww')
+
+    expect(resolved.tier).toBe('tier2')
+    expect(resolved.title).toBe('Radio 4')
+    expect(resolved.stream_url).toBe(
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs/bbc_radio_fourfm.m3u8',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('resolves on-demand media selector payload to first playable HLS URL (pc/cvid shape, no cookies)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

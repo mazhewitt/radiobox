@@ -71,12 +71,24 @@ The resolver SHALL gate Tier 2 and Tier 3 paths on Gluetun being connected (the 
 - **THEN** the resolver attempts the requested tier
 - **AND** does not call back to the orchestrator for any health gate
 
-#### Scenario: Gluetun is not connected and Tier 2/3 are blocked
+#### Scenario: Gluetun is not connected and on-demand is blocked
 
-- **WHEN** the resolver receives a `/resolve` request requiring Tier 2 or Tier 3
+- **WHEN** the resolver receives a `/resolve` request requiring on-demand Tier 2 or Tier 3
 - **AND** the in-netns geo-IP probe fails or returns a non-`GB` country
 - **THEN** the response is HTTP 503 with body `{ "error": { "kind": "vpn_unavailable", "message": "..." } }`
 - **AND** Tier 1 (RSS) requests are still served (they do not require VPN)
+
+#### Scenario: Gluetun is not connected but live radio still plays
+
+- **WHEN** the resolver receives a live-radio `/resolve` or `/play` request
+- **AND** the in-netns geo-IP probe fails or returns a non-`GB` country
+- **THEN** the response is HTTP 200 carrying the deterministic WW manifest URL for that station
+- **AND** NOT HTTP 503 — live radio does not require a UK-eligible exit
+
+Note the readiness signal is BBC's own `X-Ip_is_uk_combined`, not geolocation:
+an exit can report `detected_country: "GB"` and still be scored non-UK when BBC
+classifies the address as datacentre/VPN. `connected: false` with
+`detected_country: "GB"` is exactly that case and SHALL trigger degraded mode.
 
 #### Scenario: Browser is unavailable and Tier 3 is blocked
 

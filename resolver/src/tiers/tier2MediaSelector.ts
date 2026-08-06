@@ -26,6 +26,22 @@ const LIVE_HLS_BASE_URL = process.env.RADIOBOX_LIVE_HLS_BASE_URL
   ?? process.env.RADIOBOX_LIVE_DASH_BASE_URL
   ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'
 
+// The international (WW) counterpart of the base above, used by degraded mode
+// when the VPN exit is not UK-eligible. Measured 2026-08-06 from a Swiss IP:
+// this Cloudfront path serves segments 200 for bbc_radio_fourfm,
+// bbc_world_service, bbc_radio_two and bbc_6music while the UK Akamai path 403s
+// on all four. See .scratch/bbc-vpn-uk-exit-blocked/03.
+//
+// The caveat in the LIVE_HLS_BASE_URL comment above still stands and is the
+// whole reason this is a *fallback* rather than the default: the WW feed
+// silently substitutes rights-restricted UK content instead of erroring. That
+// cost was put to mazda and accepted for degraded mode only (decision 2).
+const LIVE_HLS_BASE_URL_WW = process.env.RADIOBOX_LIVE_HLS_BASE_URL_WW
+  ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/nonuk/pc_hd_abr_v2/cfs'
+
+/** Which live simulcast feed to resolve against. `ww` is degraded mode. */
+export type LiveFeed = 'uk' | 'ww'
+
 // Both live-radio and on-demand use the same pc/cvid URL shape. The whole
 // CVID is one path segment — note urn:bbc:pips:pid: is the prefix, not a
 // separate segment; BBC returns selectionunavailable if split incorrectly.
@@ -104,8 +120,9 @@ export function pickLiveStreamUrl(payload: MediaSelectorResponse): string | null
   return connections[0]?.href ?? null
 }
 
-export function deterministicLiveDashUrl(stationId: string): string {
-  return `${LIVE_HLS_BASE_URL.replace(/\/$/, '')}/${stationId}.m3u8`
+export function deterministicLiveDashUrl(stationId: string, feed: LiveFeed = 'uk'): string {
+  const base = feed === 'ww' ? LIVE_HLS_BASE_URL_WW : LIVE_HLS_BASE_URL
+  return `${base.replace(/\/$/, '')}/${stationId}.m3u8`
 }
 
 /**
@@ -140,7 +157,26 @@ export async function resolveLiveRadio(
   stationId: string,
   label: string,
   cookieHeader?: string,
+  feed: LiveFeed = 'uk',
 ): Promise<Resolved> {
+  // Degraded mode goes straight to the deterministic WW manifest and never
+  // calls MediaSelector. Two reasons, both measured from a non-UK IP:
+  //   - MediaSelector answers `selectionunavailable` for most stations there
+  //     (radio 4 and radio 2 both refuse), so the call is a round trip we
+  //     expect to fail — and this is the latency-sensitive voice path.
+  //   - Any *other* upstream error would re-throw below rather than fall back,
+  //     which would defeat the whole point of the fallback.
+  if (feed === 'ww') {
+    return {
+      tier: 'tier2',
+      title: label,
+      stream_url: deterministicLiveDashUrl(stationId, 'ww'),
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+    }
+  }
+
   try {
     return await resolveLiveViaMediaSelector(stationId, label, cookieHeader)
   } catch (error) {
@@ -148,7 +184,7 @@ export async function resolveLiveRadio(
       return {
         tier: 'tier2',
         title: label,
-        stream_url: deterministicLiveDashUrl(stationId),
+        stream_url: deterministicLiveDashUrl(stationId, feed),
         programme_id: null,
         vpid: null,
         expires_at: null,

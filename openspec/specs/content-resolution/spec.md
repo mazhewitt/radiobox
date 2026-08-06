@@ -141,12 +141,27 @@ The resolver SHALL check VPN readiness before performing Tier 2 BBC API requests
 - **THEN** the resolver performs the MediaSelector call directly from inside `bbc`
 - **AND** the response is processed assuming UK geographic access
 
-#### Scenario: VPN is not available, Tier 2 API request is not attempted
-- **WHEN** the resolver receives a Tier 2 request
-- **AND** the in-netns geo-IP probe fails or returns a non-`GB` country
-- **THEN** the resolver does NOT attempt the Tier 2 API request
-- **AND** falls back to Tier 1 (RSS-based content) for podcasts (which does not require VPN)
-- **OR** returns HTTP 503 with `error.kind: "vpn_unavailable"` for live-radio and on-demand requests that cannot be served by Tier 1
+#### Scenario: VPN is not available, live radio degrades to the international feed
+- **WHEN** the resolver receives a live-radio request
+- **AND** the in-netns readiness probe fails or reports the exit is not UK-eligible
+- **THEN** the resolver SHALL resolve the station against BBC's international (WW) simulcast feed instead of failing the request
+- **AND** the returned `stream_url` SHALL be the deterministic WW manifest for that station
+- **AND** the resolver SHALL NOT call MediaSelector, which answers `selectionunavailable` for most stations from a non-UK IP
+- **AND** the `resolver.tier2` span SHALL carry `outcome: "win"`, `feed: "ww"` and `degraded: true`
+
+This is a deliberate trade. The WW feed silently substitutes rights-restricted UK
+content during some slots rather than returning an error, so a listener may hear
+different programming than the UK feed would carry. That cost is accepted for
+degraded mode only, because the alternative is that a geo-block takes down all
+BBC audio — which it did on 2026-08-06.
+
+#### Scenario: VPN is not available, on-demand is refused
+- **WHEN** the resolver receives an on-demand request (Tier 2 by vpid, or Tier 3)
+- **AND** the in-netns readiness probe fails or reports the exit is not UK-eligible
+- **THEN** the resolver does NOT attempt the request
+- **AND** returns HTTP 503 with `error.kind: "vpn_unavailable"`
+- **AND** the orchestrator SHALL speak a phrase naming what degraded mode can still serve, distinct from its generic "cannot reach playback" phrase
+- **AND** Tier 1 (RSS-based podcasts) remains servable, as it does not require the VPN
 
 #### Scenario: Health check cannot be determined, Tier 2 API request is deferred
 - **WHEN** the in-netns geo-IP probe times out or errors
@@ -344,7 +359,9 @@ The resolver's on-demand MediaSelector call SHALL use the `mediaset/pc` + `cvid/
 
 ### Requirement: Resolver emits tier cascade spans uniformly across all entry points
 
-The resolver SHALL emit one `resolver.tier1`, one `resolver.tier2`, and one `resolver.tier3` span for every cascade entry, regardless of which HTTP endpoint initiated it (`POST /resolve`, `POST /resolve/chosen`, `POST /resolve/candidates`, `POST /play`). Each span SHALL carry an `outcome` attribute equal to `"win"`, `"miss"`, or `"skip"`. Skipped spans SHALL additionally carry a `skip_reason` attribute identifying why the tier was bypassed (for example `"live_radio"` when Tier 1 is skipped for a live-radio request, `"tier1_path"` when Tier 2/3 are skipped because Tier 1 succeeded, `"vpn_unavailable"` when Tier 2/3 are skipped because VPN is not UK).
+The resolver SHALL emit one `resolver.tier1`, one `resolver.tier2`, and one `resolver.tier3` span for every cascade entry, regardless of which HTTP endpoint initiated it (`POST /resolve`, `POST /resolve/chosen`, `POST /resolve/candidates`, `POST /play`). Each span SHALL carry an `outcome` attribute equal to `"win"`, `"miss"`, or `"skip"`. Skipped spans SHALL additionally carry a `skip_reason` attribute identifying why the tier was bypassed (for example `"live_radio"` when Tier 1 is skipped for a live-radio request, `"tier1_path"` when Tier 2/3 are skipped because Tier 1 succeeded, `"vpn_unavailable"` when Tier 3 / on-demand Tier 2 are skipped because VPN is not UK).
+
+For live-radio requests the `resolver.tier2` span SHALL additionally carry `feed` (`"uk"` or `"ww"`) and `degraded` (boolean). `skip_reason: "vpn_unavailable"` SHALL NOT appear on a live-radio `resolver.tier2` span, because a non-UK exit now degrades to the WW feed rather than skipping the tier. `degraded: true` is the only machine-readable trace that a turn was served from the international feed — the box stays silent about it to the listener — so operator alerting on geo-blocking SHALL key off this attribute.
 
 This requirement fixes the prior implicit behaviour where `POST /play` emitted these spans but `POST /resolve*` did not, leaving the latter endpoints invisible in tracing.
 

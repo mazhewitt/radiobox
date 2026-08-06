@@ -4,9 +4,20 @@
 Resolve and play BBC live radio stations by name, using the simplest content tier available.
 ## Requirements
 ### Requirement: Play a live radio station by name
-The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
+The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback with a UK-eligible egress, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. When the egress is NOT UK-eligible the resolver SHALL instead return the international feed (`hls/nonuk/.../cfs`) so the station still plays; see the degraded-mode requirement below. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
 
 The rewind-capable variant SHALL target BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), not the international Cloudfront WW feed (`hls/nonuk/.../cfs`), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted.
+
+**Known limitation — rewind is UK-only, so it does not work in degraded mode.**
+The shim derives its rewind variant from the UK base (`liveShim.ts`, both
+`buildShimManifest` and the `masterUrlContentRef` swap base), so a rewind seek
+while the egress is not UK-eligible fetches a UK URL and receives 403. Live
+playback itself is unaffected — only rewind. This is a gap, not a design choice:
+the WW feed *does* serve an equivalent `.rewind.m3u8` variant (verified
+2026-08-06, HTTP 200 with a valid media sequence), so degraded rewind is
+implementable. It is deferred because the swap base is also consumed by the
+auto-swap and watchdog-respawn paths, which are riskier to change than the
+resolution path. Tracked in `.scratch/bbc-vpn-uk-exit-blocked/03`.
 
 #### Scenario: Play a station for live listening (happy path)
 - **WHEN** the user runs `radiobox play radio4`
@@ -36,11 +47,28 @@ The rewind-capable variant SHALL target BBC's UK-rights HLS feed (`hls/uk/.../ak
 - **AND** reports playback started based on resolver playback contract state
 - **AND** rewind support is not available on the Tier 3 path (browser-driven playback has its own seek semantics, out of scope for this requirement)
 
-#### Scenario: UK-rights regression surfaces loudly
+#### Scenario: UK-rights regression is detected and degrades rather than failing
 - **WHEN** the bbc-netns egress regresses to `X-Ip_is_uk_combined: "no"` (Akamai re-flagged the VPN exit, dedicated IP rotated, etc.)
-- **AND** Tier 2 returns the UK Akamai URL
+- **AND** the readiness probe observes this BEFORE resolution
+- **THEN** Tier 2 SHALL return the WW URL, not the UK Akamai URL, and the station plays
+- **AND** the turn is marked `degraded: true` on its `resolver.tier2` span
+
+This supersedes the previous behaviour, which deliberately preferred a loud 403
+over silent international substitution. That preference was correct while a
+geo-block was assumed rare and brief; it proved wrong on 2026-08-06, when a
+blacklisted exit took down all BBC audio for hours. The substitution risk is
+unchanged and still real — it is now an accepted cost of staying on air rather
+than a reason to fail.
+
+#### Scenario: UK-rights regression that the probe misses still surfaces loudly
+- **WHEN** readiness reports UK-eligible (for example its ~10 s cache is stale, or eligibility flips between the probe and the segment fetch)
+- **AND** Tier 2 therefore returns the UK Akamai URL
 - **THEN** segment fetches from mpv return 403 and the playback contract reports `error` rather than `playing`
-- **AND** the failure mode is observable in resolver logs and in the playback state, not silently masked by international-catalog substitution
+- **AND** the failure mode is observable in resolver logs and in the playback state
+
+Degraded mode narrows this window but cannot close it: the readiness probe and
+the segment fetch are separate events, so a flip between them still produces the
+loud 403 path. That path therefore remains specified, not removed.
 
 #### Scenario: Unknown station name
 - **WHEN** the user runs `radiobox play radio99`

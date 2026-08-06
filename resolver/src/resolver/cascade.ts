@@ -1,5 +1,5 @@
 import { withSpan } from '../span.js'
-import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2 } from '../tiers/tier2MediaSelector.js'
+import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2, type LiveFeed } from '../tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from '../tiers/tier1Rss.js'
 import { resolveOnDemand as resolveOnDemandCandidate, type Candidate } from './vpidExtraction.js'
 import { resolveBrandEpisodeVpid } from './brandEpisode.js'
@@ -43,24 +43,34 @@ export async function resolveLiveRadio(
 
   await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'live_radio' }, async () => {})
 
-  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
+  // A non-UK exit no longer fails the turn. Live radio degrades to BBC's
+  // international (WW) feed, which serves without a UK IP — so a geo-block
+  // costs the listener rights-restricted substitutions during some slots
+  // rather than all BBC audio. See .scratch/bbc-vpn-uk-exit-blocked/03.
+  //
+  // `degraded` on the span is the only machine-readable trace that this
+  // happened: per decision 2 the box stays silent about it on a successful
+  // turn, so this attribute is what an operator alert has to key off.
+  const vpn = await deps.getVpnReadiness()
+  const ukEligible = vpn.connected && vpn.detected_country === 'GB'
+  const feed: LiveFeed = ukEligible ? 'uk' : 'ww'
+
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss', feed, degraded: !ukEligible }
   let result: Resolved | undefined
 
-  const vpn = await deps.getVpnReadiness()
-  if (vpn.connected && vpn.detected_country === 'GB') {
-    try {
-      result = await withSpan('resolver.tier2', tier2Attrs, async () => {
-        const cookieHeader = await deps.getCookieHeader('https://www.bbc.co.uk')
-        const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader)
-        tier2Attrs.outcome = 'win'
-        return resolved
-      })
-    } catch (error) {
-      const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
-      tried.push({ tier: 'tier2', reason: mapped.message })
-    }
-  } else {
-    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'vpn_unavailable' }, async () => {})
+  try {
+    result = await withSpan('resolver.tier2', tier2Attrs, async () => {
+      // The BBC session cookie is only meaningful to the UK path; the WW
+      // manifest is served anonymously and the cookie fetch is a needless
+      // round trip when we already know the exit is not UK-eligible.
+      const cookieHeader = ukEligible ? await deps.getCookieHeader('https://www.bbc.co.uk') : undefined
+      const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader, feed)
+      tier2Attrs.outcome = 'win'
+      return resolved
+    })
+  } catch (error) {
+    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
+    tried.push({ tier: 'tier2', reason: mapped.message })
   }
 
   await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'live_radio_no_tier3' }, async () => {})
