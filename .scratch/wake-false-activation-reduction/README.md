@@ -19,6 +19,46 @@ Two workstreams, ordered:
 corpus starts accumulating on the NAS (needs the wake-clips receiver built
 there first — `deploy/nas/loki-grafana/README.md` §"Wake-clip corpus").
 
+**State 2026-08-30: the corpus is UNBLOCKED.** The 2000 ms-preroll fix is
+confirmed live on the Pi (`RADIOBOX_WAKE_CLIP_PREROLL_MS=2000` in
+`/etc/radiobox/wakeword.env`) and **325 clips have accumulated 2026-08-10 →
+08-30** (21 days, ~15.5/day). Replaying all 325 at the production config
+(hey_jarvis @ 0.72, no patience/VAD/speex) **reproduces 325/325 = 100 %** of
+their own detections, median peak **0.977** (was 0.354), peak at a median
+2000 ms into the clip with **0/325 peaking inside the old 600 ms window**.
+The `reproduction_report` go/no-go gate is therefore PASSED — a knob sweep on
+this corpus measures detector behaviour, not clip truncation.
+
+A second blocker surfaced and was fixed the same day: every clip the NAS
+receiver ever wrote landed `-rw------- root root`
+(`tempfile.NamedTemporaryFile` creates at 0600, `os.replace` preserves it), so
+the tar-over-ssh pull could not read any of them — the pre-08-09 clips only
+worked because they had been hand-chmod'd. `receiver.py` now chmods to 0644
+before the atomic replace, guarded by
+`deploy/_lib/tests/test_wake_clips_receiver.py`; the backlog was chmod'd and
+the container rebuilt.
+
+**Labelling is DONE (same day).** `labels.csv` = 325 rows, **137 true / 188
+false = 57.8 % false, 9.0 false wakes/day**; label_source 194 heuristic-agree,
+122 agent (Gemini 3.7 Flash on the 131 disagreements), 9 human; human queue
+empty. On the NAS at `wake-clips/labels-2026-08-30/` — a NEW dated directory,
+with the Aug-9 486-clip `labels.csv` left untouched beside it.
+
+The honest false rate is therefore **worse than the 44 % of June/August**, not
+better. Most likely a better measurement rather than a real regression (the
+old corpus was labelled partly on truncated audio), but either way nothing has
+improved and the confidence dial still cannot fix it — plenty of the confirmed
+false wakes fire at 0.90+.
+
+Policy set 2026-08-30: a clip where the phrase is genuinely uttered while
+quoting ("He's like, 'Hey, Jarvis…'") counts as **true_wake** — the definition
+is "the phrase was uttered in the room", not "the speaker meant to address the
+device". The verifier must accept these, so they must not become negatives.
+
+Remaining before 03 can train: 03's independent `get_reference_clip_features`
+defect (it only harvests frames scoring ≥ 0.5). 01's knob sweep is now
+unblocked and has a valid corpus to sweep against.
+
 **State 2026-08-09 (late):** Labels are DONE and final — 486 clips, 274
 true / 212 false, human queue empty, on the NAS. Honest false rate **44 %
 of fires (~7.9/day)**, statistically unchanged from June's 43 %: the box

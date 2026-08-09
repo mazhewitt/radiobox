@@ -1,0 +1,2 @@
+# Audio pulled from the NAS on demand; never commit it.
+*.wav

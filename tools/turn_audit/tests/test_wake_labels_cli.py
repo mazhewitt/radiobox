@@ -2,6 +2,7 @@
 the transcript cache is pre-warmed so transcribe_clips never misses)."""
 from __future__ import annotations
 
+import base64
 import csv
 import json
 import sys
@@ -142,3 +143,43 @@ def test_merge_folds_verdicts_and_queues_uncertain(tmp_path):
     assert {r["clip_id"]: r["turn_id"] for r in rows}[DISAGREE_CLIP] == (
         "cccccccc-1111-2222-3333-444444444444"
     )
+
+
+def _gemini_stub_response(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def test_gemini_describe_sends_wav_as_audio_inline_data(monkeypatch, tmp_path):
+    """Gemini takes audio natively via inline_data with an audio/wav mime type
+    -- NOT through Gemma's `images` attachment hack. Getting the part shape
+    wrong makes the API either reject the call or silently ignore the audio,
+    which is how the Gemma `audio`-field mistake burned us on 2026-08-09."""
+    clip = tmp_path / "clip.wav"
+    clip.write_bytes(b"RIFF" + b"\0" * 40)
+    sent = {}
+
+    def fake_post(url, body, headers, timeout):
+        sent["url"] = url
+        sent["body"] = json.loads(body)
+        return _gemini_stub_response("A person in the room says hello.")
+
+    monkeypatch.setattr(wake_labels_cli, "_post_json", fake_post)
+    out = wake_labels_cli._gemini_describe(str(clip), api_key="test-key")
+
+    assert out == "A person in the room says hello."
+    parts = sent["body"]["contents"][0]["parts"]
+    inline = [p["inline_data"] for p in parts if "inline_data" in p]
+    assert len(inline) == 1, f"expected exactly one audio part, got {parts}"
+    assert inline[0]["mime_type"] == "audio/wav"
+    assert base64.b64decode(inline[0]["data"]) == clip.read_bytes()
+    # The key must never travel in the URL query (it lands in logs/history).
+    assert "test-key" not in sent["url"]
+
+
+def test_gemini_describe_reuses_the_unprimed_prompt():
+    """Priming is model-independent: naming the wake phrase makes the model
+    hallucinate hearing it. The Gemini path must reuse the same audited
+    prompt as the Gemma path, never its own copy."""
+    assert wake_labels_cli.GEMINI_PROMPT is wake_labels_cli.GEMMA_PROMPT
+    for banned in ("jarvis", "hey jarvis", "wake word", "wake phrase"):
+        assert banned not in wake_labels_cli.GEMMA_PROMPT.lower()

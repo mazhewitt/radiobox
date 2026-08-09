@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -186,6 +187,74 @@ def _gemma_describe(path: str, *, model: str = "gemma4:12b") -> str:
         return str(json.load(resp).get("message", {}).get("content", "")).strip()
 
 
+# Gemini takes audio natively (inline_data, audio/wav) rather than through
+# Gemma's `images` attachment hack. Same prompt object deliberately -- the
+# no-priming rule above is model-independent, and sharing the constant stops
+# the two paths drifting apart.
+GEMINI_PROMPT = GEMMA_PROMPT
+DEFAULT_GEMINI_MODEL = "gemini-3.7-flash"
+
+
+def _post_json(url: str, body: bytes, headers: dict, timeout: int) -> dict:
+    """Seam so the Gemini transport is testable without network."""
+    import urllib.request
+
+    req = urllib.request.Request(url, body, headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+def _gemini_describe(
+    path: str,
+    *,
+    api_key: str | None = None,
+    model: str = DEFAULT_GEMINI_MODEL,
+) -> str:
+    """Audio second-opinion via the Gemini API.
+
+    Off-LAN: Mazda approved sending wake-clip WAVs on 2026-08-30 against a
+    paid-tier (Tier 2 - Prepay) key. Keep it to the disagreement bucket.
+    """
+    import base64
+
+    key = api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set")
+
+    body = json.dumps(
+        {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": GEMINI_PROMPT},
+                        {
+                            "inline_data": {
+                                "mime_type": "audio/wav",
+                                "data": base64.b64encode(
+                                    Path(path).read_bytes()
+                                ).decode(),
+                            }
+                        },
+                    ]
+                }
+            ]
+        }
+    ).encode()
+    # Key goes in a header, never the query string: query params land in
+    # shell history, proxy logs and crash reports.
+    data = _post_json(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        body,
+        {"Content-Type": "application/json", "x-goog-api-key": key},
+        300,
+    )
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return "(no candidate returned: %s)" % json.dumps(data)[:200]
+    parts = candidates[0].get("content", {}).get("parts") or []
+    return " ".join(str(p.get("text", "")) for p in parts).strip()
+
+
 def enrich(out_dir: Path, clips_dir: Path, describe_fn=None) -> int:
     """Add `audio_description` to every disagreements.json entry (idempotent:
     entries that already carry one are skipped, so a crashed run resumes)."""
@@ -275,6 +344,13 @@ def main() -> int:
     en = sub.add_parser("enrich", help="Gemma audio descriptions for disagreements")
     en.add_argument("--out-dir", type=Path, required=True)
     en.add_argument("--clips-dir", type=Path, required=True)
+    en.add_argument(
+        "--describer",
+        choices=("gemma", "gemini"),
+        default="gemma",
+        help="gemma = local Ollama, on-LAN (default); gemini = Gemini API, "
+        "sends the clip audio off-LAN (needs GEMINI_API_KEY)",
+    )
     mg = sub.add_parser("merge", help="fold adjudication verdicts into labels.csv")
     mg.add_argument("--out-dir", type=Path, required=True)
     mg.add_argument("--verdicts", type=Path, required=True)
@@ -282,7 +358,8 @@ def main() -> int:
     if args.cmd == "extract":
         return extract(args.clips_dir, args.spans_dir, args.out_dir, args.limit)
     if args.cmd == "enrich":
-        return enrich(args.out_dir, args.clips_dir)
+        describer = _gemini_describe if args.describer == "gemini" else _gemma_describe
+        return enrich(args.out_dir, args.clips_dir, describe_fn=describer)
     return merge(args.out_dir, args.verdicts)
 
 

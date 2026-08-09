@@ -39,6 +39,9 @@ RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
 # 16 kHz mono int16 ≈ 32 KB/s; the satellite sends preroll (≤1 s) + capture
 # window (≤4 s), so a genuine clip is well under 1 MB. 10 MB is a sanity cap.
 MAX_CLIP_BYTES = int(os.environ.get("MAX_CLIP_BYTES", str(10 * 1024 * 1024)))
+# Clips must be readable by the unprivileged account the corpus pull uses;
+# the receiver itself runs as root in-container. See test_wake_clips_receiver.
+CLIP_MODE = 0o644
 
 # <UTC ts>_<turn_id>_c<confidence>.wav — the satellite's spool filename. The
 # strict match doubles as path-traversal protection (no separators, no dots
@@ -97,6 +100,12 @@ class Handler(BaseHTTPRequestHandler):
                 dir=dest_dir, delete=False
             ) as tmp:
                 tmp.write(body)
+            # NamedTemporaryFile creates at 0600 and os.replace preserves the
+            # mode, so without this every clip lands root-only and the corpus
+            # pull (tools/turn_audit, tar-over-ssh as an unprivileged account)
+            # cannot read it. Same LAN-only/no-auth posture as the rest of the
+            # share, so 0644 is the intended mode, not a loosening.
+            os.chmod(tmp.name, CLIP_MODE)
             os.replace(tmp.name, dest)
         except OSError as err:
             self._respond(500, f"write failed: {err}")
