@@ -1,6 +1,23 @@
+import sys
+import types
 from pathlib import Path
 
 import transcribe
+
+
+def test_mlx_transcribe_pins_english(monkeypatch):
+    calls = {}
+
+    def fake_transcribe(path, **kwargs):
+        calls["path"] = path
+        calls.update(kwargs)
+        return {"text": " hello "}
+
+    monkeypatch.setitem(
+        sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=fake_transcribe)
+    )
+    assert transcribe._mlx_transcribe("clip.wav") == "hello"
+    assert calls["language"] == "en"
 
 
 def test_transcribe_clips_uses_cache_and_skips_transcribe_fn(tmp_path):

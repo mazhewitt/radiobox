@@ -23,6 +23,7 @@ transcribe = [
 
 [project.scripts]
 radiobox-turn-audit = "cli:main"
+radiobox-wake-labels = "wake_labels_cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -37,6 +38,9 @@ py-modules = [
     "metrics",
     "report",
     "cli",
+    "wake_labels",
+    "wake_labels_cli",
+    "wake_replay",
 ]
 
 [dependency-groups]

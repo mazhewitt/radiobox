@@ -17,6 +17,12 @@ from typing import Callable
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-mlx"
 
+# Radiobox is an English-only household device. Pin the language so short or
+# noisy clips can't flip whisper's auto-detect into another language
+# (observed 2026-08-09 on the wake corpus: TV bleed transcribed as Welsh,
+# near-silence hallucinated as "Gracias.").
+LANGUAGE = "en"
+
 # Injectable so tests can stub out the actual model call.
 TranscribeFn = Callable[[str], str]
 
@@ -24,7 +30,7 @@ TranscribeFn = Callable[[str], str]
 def _mlx_transcribe(path: str, *, model: str = DEFAULT_MODEL) -> str:
     import mlx_whisper  # deferred import: Apple-silicon-only dependency
 
-    result = mlx_whisper.transcribe(path, path_or_hf_repo=model)
+    result = mlx_whisper.transcribe(path, path_or_hf_repo=model, language=LANGUAGE)
     return str(result.get("text", "")).strip()
 
 
