@@ -102,7 +102,26 @@ OPENVPN_USER on the Pi == SOPS == /v1/users/services/credentials   <-- same cred
 prod exit IP                      -> 84.233.178.21
 ```
 
-So the exit IP that BBC is refusing **is** the dedicated IP. A dedicated address
+**RESOLVED 2026-08-09 — Nord renumbered the dedicated IP.** The DIP is now
+`89.18.217.81`, still on UK #2961 (Manchester), confirmed on the Nord account
+dashboard. Nothing changed on our side: the ovpn config still points at
+`remote 84.233.178.20:443` (the server entry point, not the exit), and no
+credentials or server selection were touched. BBC scores the new address as
+UK-eligible (`X-Ip_is_uk_combined: "yes"`, verified from the Pi), so live UK
+content works again.
+
+Two things this establishes for next time:
+- **The remedy is a renumber, not a server swap.** The 14-server probe below
+  proved swapping servers does nothing, because the block follows the address.
+  Asking Nord to reassign the DIP is the lever that actually worked.
+- **`84.233.178.21` is stale everywhere it appears below.** It was the DIP at
+  the time of the incident; it is not ours any more. Read the rest of this file
+  as a record of the incident, not as current fact.
+
+The ticket asking Nord to confirm whether reassignment is their standard remedy
+is still open (#21532661).
+
+So the exit IP that BBC was refusing **was** the dedicated IP. A dedicated address
 does not help here because BBC blacklists by hosting range/ASN (CDNEXT
 Manchester), not by observed sharing — being the only user of the address is
 irrelevant if the whole netblock is flagged.
