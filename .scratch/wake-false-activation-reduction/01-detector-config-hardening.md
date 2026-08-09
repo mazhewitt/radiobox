@@ -105,3 +105,13 @@ vad_speech_ms=0 cluster, then patience 2-3, then speex), watch false-wake
 rate + true-wake loss + latency in the span archive for a week per knob,
 against the success criteria (<2/day false, <3% true loss, <=250ms added
 latency). Corpus replay once 02's clip corpus exists.
+
+**2026-08-09 (sequencing revision):** 02's corpus now exists (486 clips), so
+invert the order: build 02's replay harness FIRST and sweep the knob
+combinations OFFLINE against the labelled clips (patience 2/3 × detector-VAD
+0.3/0.5 × speex, plus combos) instead of burning a live week per knob. Pick
+the best combo from the offline ROC, ship that single config, and use one
+live week only to CONFIRM it. Same success criteria. Note the offline replay
+measures rejection of already-fired clips only — added wake latency
+(patience) and any new misses (detector VAD dropping soft real wakes) still
+need the live confirmation week + the fixture e2e.

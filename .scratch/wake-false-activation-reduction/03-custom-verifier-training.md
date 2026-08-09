@@ -1,6 +1,47 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: needs-info (re-triaged 2026-07-21) — blocked on 02's labelled corpus (≥50 true + ≥50 false, ~2–3 weeks accumulation); .pkl shipping (image bake vs host volume) and verifier threshold decisions deferred until training data exists
+Status: **blocked (re-triaged 2026-08-09, evening)** — blocked on
+re-collection, NOT on label volume. The labels are done (486 clips, 274
+true / 212 false) but the clip AUDIO cannot train a verifier: it was saved
+with only 600 ms of pre-detection preroll, so the wake phrase is truncated
+(full evidence in [02](02-clip-corpus-labelling-and-eval.md), comment
+"STOP — the corpus is not replayable").
+
+Two independent ways that breaks this issue:
+
+1. **Most positives yield no features at all.** `train_custom_verifier`
+   harvests features via `get_reference_clip_features(..., threshold=0.5)`
+   — only frames whose model score reaches 0.5 contribute. Replayed, just
+   **38 % of our true clips ever reach 0.5** (median peak 0.35). The other
+   62 % would contribute nothing, and the survivors are a biased subset
+   (the fastest-firing, cleanest, closest-to-mic wakes) — i.e. a verifier
+   trained to accept only the easy half of the household's real wakes.
+2. **Train/inference feature mismatch.** At inference oww scores
+   `preprocessor.get_features(model_inputs[mdl])` — the internal buffer at
+   the fire instant, a full ~1.4 s window ending at detection, phrase
+   complete. Training on our clips computes features from a window
+   containing a truncated phrase plus command audio. Different alignment,
+   different feature distribution.
+
+**Unblocks when** the `RADIOBOX_WAKE_CLIP_PREROLL_MS=2000` fix (shipped in
+`satellite/`, 2026-08-09) is deployed to the Pi and ~2 weeks of clips have
+re-accumulated. The labelling pipeline (`radiobox-wake-labels`) re-runs
+unchanged on the new corpus. Re-verify with
+`wake_replay.reproduction_report` BEFORE training: if the true-wake
+re-fire rate at the prod config isn't high, the corpus is still bad.
+
+Prior status (superseded): ready-for-agent — 02's labels
+exist: NAS `wake-clips/labels.csv`, **254 true / 201 false** (floor was
+50/50). Use `label_source`/`label_confidence` columns for training
+hygiene: heuristic-agree rows are the trustworthy core; consider excluding
+`agent`+`low` rows (67 of them) from training and keeping them in eval
+only. Recommendation recorded: ship the `.pkl` via host volume (not image
+bake) so monthly retrains don't need an image rebuild; training runs stay
+on the laptop/Studio (clips never leave the LAN — 02's privacy note).
+NB when the satellite integration lands: clips must still upload for
+verifier-REJECTED fires (save-at-detection ordering), or the corpus goes
+blind to exactly what the verifier rejects
+(`.scratch/wake-corpus-workflows/03`).
 
 Blocked on: 02's labelled corpus (the verifier trains directly on those
 clips — roughly ≥50 true + ≥50 false is the practical floor, ~2–3 weeks
