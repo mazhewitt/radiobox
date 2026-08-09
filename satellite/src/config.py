@@ -59,6 +59,19 @@ DEFAULT_VAD_THRESHOLD = 0.5
 # wake phrase from the ASR transcript before LLM invocation.
 DEFAULT_PREROLL_MS = 600
 
+# Pre-detection audio saved into the WAKE-CLIP CORPUS (wake_clips), which is
+# deliberately LONGER than the ASR preroll above. OpenWakeWord classifies a
+# ~1.4 s context window and fires 96-700 ms after the phrase ends, so a clip
+# that starts 600 ms before the fire has a truncated wake phrase in it.
+# Measured 2026-08-09 by replaying the labelled 486-clip corpus through the
+# production config: only 36 % of true fires and 3 % of false fires could be
+# reproduced (median true peak 0.35 against the 0.72 gate) — the corpus could
+# not reproduce the very detections it exists to explain, which blocks both
+# the offline knob sweep and custom-verifier training (whose feature
+# extraction only captures frames scoring >= 0.5).
+# 2000 ms covers the ~1.4 s window plus the late-fire spread.
+DEFAULT_CLIP_PREROLL_MS = 2000
+
 
 # Require sustained continuous speech before the silence-tail endpoint can
 # trigger. Filters out brief noise (music fade-out leaking through the mic
@@ -125,6 +138,9 @@ class Config:
     # hardware (extra per-wake VAD inference over ~preroll_ms of audio).
     vad_prime_from_preroll: bool = True
     preroll_ms: int = DEFAULT_PREROLL_MS
+    # Pre-detection audio kept for the wake-clip corpus only (never sent to
+    # ASR). See DEFAULT_CLIP_PREROLL_MS for why it must exceed preroll_ms.
+    wake_clip_preroll_ms: int = DEFAULT_CLIP_PREROLL_MS
     # When true, the preroll-rescue path is allowed to fire even when
     # `/listening/start` reports that audio WAS playing. Set on hardware
     # with reliable AEC (e.g. Jabra Chat 50, ReSpeaker XVF3800) where the
@@ -248,6 +264,11 @@ def load_config() -> Config:
         vad_prime_from_preroll=_bool("RADIOBOX_WAKE_VAD_PRIME_FROM_PREROLL", True),
         preroll_ms=int(
             os.environ.get("RADIOBOX_WAKE_PREROLL_MS", str(DEFAULT_PREROLL_MS))
+        ),
+        wake_clip_preroll_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_CLIP_PREROLL_MS", str(DEFAULT_CLIP_PREROLL_MS)
+            )
         ),
         hardware_aec=_bool("RADIOBOX_WAKE_HARDWARE_AEC", False),
         ack_grace_ms=int(os.environ.get("RADIOBOX_ACK_GRACE_MS", "1500")),

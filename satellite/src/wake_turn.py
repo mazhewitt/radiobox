@@ -206,8 +206,15 @@ def handle_wake_turn(
     # the false-wake corpus. Best-effort and off-thread for the upload;
     # never blocks or breaks the turn.
     if clip_spool is not None:
+        # NOT preroll_slice: the corpus needs more pre-detection audio than
+        # the ASR does. The detector classifies a ~1.4 s window and fires
+        # after the phrase ends, so a 600 ms slice saves a truncated phrase
+        # that can no longer reproduce the detection offline (see
+        # config.DEFAULT_CLIP_PREROLL_MS for the measured evidence).
         clip_spool.save_async(
-            preroll=preroll_slice,
+            preroll=preroll.slice_from(
+                wake_detect_ns - cfg.wake_clip_preroll_ms * 1_000_000
+            ),
             captured=captured,
             turn_id=turn_id,
             confidence=best_score,

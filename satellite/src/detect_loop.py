@@ -90,7 +90,12 @@ def run_loop(cfg: config.Config) -> None:
     capture_frames = max(
         1, (cfg.capture_ms * capture.SAMPLE_RATE) // (capture.FRAME_SAMPLES * 1000)
     )
-    preroll = vad_capture.PrerollBuffer(cfg.preroll_ms)
+    # Sized for the LONGER of the two consumers: the ASR dispatch slice
+    # (cfg.preroll_ms) and the wake-clip corpus slice
+    # (cfg.wake_clip_preroll_ms, which must span the detector's own ~1.4 s
+    # context window — see DEFAULT_CLIP_PREROLL_MS). slice_from() filters on
+    # timestamp, so a wider buffer leaves the ASR slice byte-identical.
+    preroll = vad_capture.PrerollBuffer(max(cfg.preroll_ms, cfg.wake_clip_preroll_ms))
     # Frame counter for the ~10 s AEC residual logging cadence (125 × 80 ms = 10 s).
     _aec_frame_counter = 0
     _AEC_LOG_INTERVAL = 125

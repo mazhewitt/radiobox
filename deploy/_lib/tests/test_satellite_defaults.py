@@ -41,6 +41,7 @@ class WakewordDefaultTests(unittest.TestCase):
             "RADIOBOX_WAKE_CLIPS_DIR=",
             "RADIOBOX_WAKE_CLIPS_URL=",
             "RADIOBOX_WAKE_CLIPS_MAX_MB=",
+            "RADIOBOX_WAKE_CLIP_PREROLL_MS=",
         ):
             self.assertIn(key, script)
 

@@ -28,6 +28,12 @@ loki_endpoint: ""
 # have no NAS and no need for a corpus; group_vars/pi.yml flips it ON.
 wake_clips_enabled: false
 wake_clips_endpoint: ""
+# Pre-detection audio per corpus clip. 600 ms (the ASR preroll) proved far too
+# short: the detector classifies a ~1.4 s window and fires after the phrase
+# ends, so clips held a truncated phrase and only 36 % of true fires could be
+# reproduced offline — blocking the knob sweep AND verifier training
+# (.scratch/wake-false-activation-reduction/02). Corpus-only; ASR unaffected.
+wake_clip_preroll_ms: "2000"
 
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
 # Image tags are per-service: each carries the short SHA of the commit that
