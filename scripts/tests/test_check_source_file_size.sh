@@ -342,6 +342,54 @@ else
   bad "expected '$expected_grand grandfathered' and 25 baseline entries; out=$out"
 fi
 
+# ── 16. jj WORKSPACE — enumeration must not depend on .git ─────────────────
+# CLAUDE.md mandates prod deploys from a jj workspace (`jj workspace add`), and
+# a jj workspace has .jj but NO .git. Enumerating with `git ls-files` there
+# exits 128, which under `set -euo pipefail` aborted the whole gate — so
+# `make test-local` could never pass in the one tree deploys are required to
+# run from (observed 2026-08-30 deploying the wake VAD knob).
+if command -v jj >/dev/null 2>&1; then
+  P="$TMP/jj-parent"
+  mkdir -p "$P/scripts"
+  ( cd "$P" && jj git init >/dev/null 2>&1 )
+  mkfile "$P" crates/demo/src/big.rs 11
+  mkbaseline "$P"
+  ( cd "$P" && jj commit -m fixture >/dev/null 2>&1 )
+  W="$TMP/jj-workspace"
+  ( cd "$P" && jj workspace add "$W" >/dev/null 2>&1 )
+
+  if [[ -e "$W/.git" ]]; then
+    bad "fixture invalid: jj workspace unexpectedly has a .git"
+  else
+    ok "fixture: the jj workspace has no .git (matches the real deploy tree)"
+  fi
+
+  out="$(gate "$W" 2>&1)"; rc=$?
+  # The over-bound file must still be caught: enumeration working means the
+  # gate FAILS here, and a silent empty enumeration would exit 0 instead.
+  if [[ $rc -ne 0 ]] && grep -q 'crates/demo/src/big.rs' <<<"$out"; then
+    ok "the gate enumerates and fails on an over-bound file inside a jj workspace"
+  else
+    bad "gate should have caught big.rs in a jj workspace; rc=$rc out=$out"
+  fi
+else
+  echo "SKIP jj workspace enumeration (jj not installed)"
+fi
+
+# ── 17. NEITHER git NOR jj — fail loudly, never silently pass ──────────────
+# A tree the gate cannot enumerate must be an error. Exiting 0 on an empty
+# enumeration would disarm the tripwire exactly where nobody would look.
+R="$TMP/no-vcs"
+mkdir -p "$R/scripts"
+mkfile "$R" crates/demo/src/big.rs 11
+mkbaseline "$R"
+out="$(gate "$R" 2>&1)"; rc=$?
+if [[ $rc -ne 0 ]] && grep -qi 'enumerate' <<<"$out"; then
+  ok "an un-enumerable tree fails with an explicit error"
+else
+  bad "expected an explicit enumeration error; rc=$rc out=$out"
+fi
+
 echo "----"
 echo "source file size gate: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

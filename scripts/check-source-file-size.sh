@@ -97,20 +97,39 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # ── enumeration ─────────────────────────────────────────────────────────────
-# git is used only as an ignore-aware `find`: --cached --others
-# --exclude-standard = tracked files PLUS untracked-but-not-ignored ones, so a
-# brand-new oversized file is seen before jj snapshots it, and target/,
-# node_modules/, .venv/ and dist/ are excluded for free.
+# The VCS is used only as an ignore-aware `find`.
+#
+# git: --cached --others --exclude-standard = tracked files PLUS
+# untracked-but-not-ignored ones, so a brand-new oversized file is seen before
+# jj snapshots it, and target/, node_modules/, .venv/ and dist/ are excluded
+# for free.
 #
 # core.quotePath=false is load-bearing: with the default (true), git C-quotes a
 # non-ASCII path and wraps it in literal double quotes, which then fails the
 # `[[ -f ]]` existence check below — silently exempting the file forever.
 #
+# jj fallback: a jj WORKSPACE (`jj workspace add`) has .jj but no .git, so git
+# exits 128 there and, under `set -euo pipefail`, aborted this entire gate.
+# CLAUDE.md requires prod deploys to run from exactly such a workspace, so
+# `make test-local` could never pass in the one tree deploys must come from
+# (hit 2026-08-30 deploying the wake VAD knob). `jj file list` covers it: jj
+# snapshots the working copy on every command, so new files are included.
+#
+# Neither available is a hard error, never an empty list: silently enumerating
+# nothing exits 0 and disarms the tripwire in the place least likely to be
+# noticed.
+if git -c core.quotePath=false ls-files --cached --others --exclude-standard -- \
+      crates resolver satellite airplay tts tools > "$WORK/raw" 2>/dev/null; then
+  :
+elif command -v jj >/dev/null 2>&1 && jj file list > "$WORK/raw" 2>/dev/null; then
+  :
+else
+  die "cannot enumerate source files under $ROOT: not a git repo, and no jj workspace either"
+fi
+
 # `sort -u` rather than `sort`: during a conflicted merge, `ls-files --cached`
 # emits a path once per stage, which would otherwise triplicate every line.
-git -c core.quotePath=false ls-files --cached --others --exclude-standard -- \
-      crates resolver satellite airplay tts tools 2>/dev/null \
-  | { grep -E '^(crates/[^/]+|resolver|satellite|airplay|tts|tools/[^/]+)/src/.*\.(rs|ts|py)$' || true; } \
+{ grep -E '^(crates/[^/]+|resolver|satellite|airplay|tts|tools/[^/]+)/src/.*\.(rs|ts|py)$' "$WORK/raw" || true; } \
   | { grep -vE '/tests?/|(_tests?|\.test|\.spec)\.(rs|ts|py)$|/tests?\.rs$|\.d\.ts$|egg-info|__pycache__' || true; } \
   | LC_ALL=C sort -u > "$WORK/paths"
 
