@@ -5760,8 +5760,8 @@
     "semantic_hash": ""
   },
   "deploy/nas/loki-grafana/wake-clips/receiver.py": {
-    "mtime": 1783770789.7659962,
-    "ast_hash": "32b55966933d07ca8e4e0eeaa18301a7",
+    "mtime": 1788091299.153309,
+    "ast_hash": "1df478d7b4f79c76fa93cd58da22e3f5",
     "semantic_hash": ""
   },
   "satellite/src/wake_clips.py": {
@@ -6775,8 +6775,8 @@
     "semantic_hash": ""
   },
   "tools/turn_audit/src/wake_labels_cli.py": {
-    "mtime": 1786273611.4642837,
-    "ast_hash": "860eaee3bb4c71d8aceb595cc204ccc5",
+    "mtime": 1788092690.902022,
+    "ast_hash": "daaf3fa2d007beeb182446d7033fb42e",
     "semantic_hash": ""
   },
   "tools/turn_audit/tests/test_wake_labels.py": {
@@ -6785,8 +6785,8 @@
     "semantic_hash": ""
   },
   "tools/turn_audit/tests/test_wake_labels_cli.py": {
-    "mtime": 1786273587.2893977,
-    "ast_hash": "f6b0bac765161cab5052a7c825910741",
+    "mtime": 1788092653.0628598,
+    "ast_hash": "f7a33dd889689eb4934e89c94e892a3c",
     "semantic_hash": ""
   },
   "tools/turn_audit/src/wake_replay.py": {
@@ -6797,6 +6797,11 @@
   "tools/turn_audit/tests/test_wake_replay.py": {
     "mtime": 1786277108.7257638,
     "ast_hash": "4d6e6165ee9b72e8a748dda5335c3a49",
+    "semantic_hash": ""
+  },
+  "deploy/_lib/tests/test_wake_clips_receiver.py": {
+    "mtime": 1788091287.4727218,
+    "ast_hash": "e6c98abc31badd6ee7681807eabbbb33",
     "semantic_hash": ""
   }
 }
