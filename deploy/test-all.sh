@@ -140,6 +140,17 @@ run_local() {
     bash scripts/check-source-file-size.sh
     bash scripts/tests/test_check_source_file_size.sh
   )
+  (
+    # Session-artifact tripwire: fails when any TRACKED path looks like a
+    # browser profile or captured session state — cookie jars, saved-login
+    # databases, bbc-storage-state*.json (openspec change
+    # remove-committed-bbc-profile, Decision 3; resolver-packaging spec).
+    # A live Chromium profile with BBC ID cookies sat tracked in git for four
+    # months before anyone looked; this is the "anyone looks" part.
+    cd "$REPO_ROOT"
+    bash scripts/check_no_session_artifacts.sh
+    bash scripts/tests/test_check_no_session_artifacts.sh
+  )
   ok "local isolated and mocked tests passed"
 }
 

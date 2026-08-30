@@ -19,7 +19,6 @@
     "deploy": "sh -c 'cd .. && ANSIBLE_CONFIG=deploy/ansible/ansible.cfg ansible-playbook deploy/ansible/update.yml --limit \"${RADIOBOX_DEPLOY_LIMIT:-laptop_vms}\" ${RADIOBOX_DEPLOY_EXTRA_VARS_FILE:+-e @${RADIOBOX_DEPLOY_EXTRA_VARS_FILE}}'"
   },
   "dependencies": {
-    "@playwright/test": "^1.52.0",
     "dotenv": "^16.5.0",
     "double-metaphone": "^2.0.1",
     "fast-xml-parser": "^5.7.2",
@@ -27,6 +26,7 @@
     "playwright": "^1.52.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.52.0",
     "@types/node": "^22.15.3",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",

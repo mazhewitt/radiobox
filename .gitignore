@@ -11,6 +11,11 @@ dist/
 .env
 *.env.local
 bbc-storage-state.json
+bbc-storage-state*.json
+# Browser profiles / session artifacts — see openspec change
+# remove-committed-bbc-profile. Enforced by scripts/check_no_session_artifacts.sh.
+resolver/.bbc-profile/
+resolver/**/test_output*.log
 *.wg.conf
 nordvpn-*.conf
 *-wireguard.conf

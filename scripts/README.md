@@ -180,3 +180,27 @@ uv run --with moonshine-voice --python 3.12 -- \
 The 2026-05-09 baseline run lives at
 [`openspec/changes/archive/2026-05-09-voice-tiered-asr/results/`](../openspec/changes/archive/2026-05-09-voice-tiered-asr/results/).
 
+
+---
+
+## check_no_session_artifacts.sh
+
+The tracked-session-artifact tripwire. Run by `make test-local` / `make
+test-all` alongside the size tripwire. Fails when any **tracked** path looks
+like a browser profile or captured session state — `.bbc-profile/`, a Chromium
+`Cookies` jar, `Login Data*`, `*.pma`, `resolver/test_output*.log`, or
+`bbc-storage-state*.json`. Path-text matching only: nothing is opened, so it
+is instant and works on a bare checkout.
+
+Background: a live Chromium profile with BBC ID cookies was tracked in git
+from 2026-05-03 until the 2026-08-30 architecture-debt survey found it
+(openspec change `remove-committed-bbc-profile`, Decision 3).
+
+Untrack an offender without losing your local copy:
+
+```bash
+git rm -r --cached <path>   # then add <path> to .gitignore
+```
+
+Accepting a false positive is a deliberate one-line edit to `PATTERNS` in the
+script, in a reviewed diff. There is no environment-variable escape hatch.
