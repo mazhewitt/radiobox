@@ -115,3 +115,53 @@ live week only to CONFIRM it. Same success criteria. Note the offline replay
 measures rejection of already-fired clips only — added wake latency
 (patience) and any new misses (detector VAD dropping soft real wakes) still
 need the live confirmation week + the fixture e2e.
+
+
+## Offline sweep results (2026-08-30)
+
+Swept against the 325-clip labelled corpus (137 true / 188 false, 21 days,
+`wake-clips/labels-2026-08-30/` on the NAS). Valid because
+`wake_replay.reproduction_report` passes 100 % on this corpus — the earlier
+600 ms-preroll corpus could not have supported this sweep. Method: score every
+clip once per detector-VAD setting, then sweep confidence x patience
+analytically over the cached frame scores (patience is a pure function of the
+score sequence). Speex NOT swept — Linux-only, and the sweep ran on macOS.
+
+Best achievable false/day within a true-wake loss budget:
+
+| loss budget | vad | conf | patience | true lost | false/day | vs 9.0 |
+|---|---|---|---|---|---|---|
+| 1 % | 0.0 | 0.75 | 0 | 0.7 % | 8.4 | -6 % |
+| **3 %** | **0.5** | **0.75** | **0** | **2.2 %** | **3.4** | **-62 %** |
+| 5 % | 0.5 | 0.85 | 0 | 3.6 % | 2.7 | -70 % |
+| 10 % | 0.5 | 0.80 | 2 | 9.5 % | 1.3 | -85 % |
+| 20 % | 0.5 | 0.90 | 3 | 19.7 % | 0.3 | -96 % |
+
+**Detector VAD is the whole story; patience is not worth it.** At production
+confidence 0.72, `vad_threshold=0.5` alone costs **2.2 % of true wakes and
+removes 59 % of false ones (9.0 -> 3.7/day)**, with no added latency. Patience=2
+alone buys the same 62 % reduction for 5.1 % true loss, and it adds 160 ms of
+wake latency on top (interacts with `.scratch/openwakeword-late-fire-tuning/`).
+Raising confidence alone is near-useless, as the 2026-07-11 AUC analysis
+predicted: 0.72 -> 0.75 removes 6 % of false wakes.
+
+**01's success criterion is NOT reachable with these knobs.** < 2 false/day
+costs ~10 % of true wakes, not < 3 %. Either accept ~3.7/day as phase 1 and let
+the second-stage verifier (03) close the rest, or revise the target.
+
+The 3 true wakes `vad=0.5` costs are milder than 2.2 % suggests: one is the
+quoted-speech clip ("He's like, hey, Garvin"), and the other two are the same
+17:18 interaction retried, i.e. **one** lost interaction across 21 days.
+
+**The overnight cluster is gone, and that changes the problem.** This window
+has only **6 night (22:00-07:00) false wakes out of 188** — the ~38-over-26-days
+02:00-06:00 mechanical-noise cluster from the June analysis has not recurred.
+False wakes are now overwhelmingly **daytime media and room speech** (182/188).
+VAD still blocks 58 % of those, which looks odd for a speech detector until you
+read the clips: they are *faint, distant* broadcast bleed that scores below the
+VAD gate, while a real user speaks close and loud. So VAD is now acting as a
+proximity/loudness gate, not a speech/noise gate — a different mechanism than
+this issue originally proposed, and worth knowing before tuning it further.
+
+**Recommendation:** ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5` alone.
+Leave `RADIOBOX_WAKE_PATIENCE=0` and confidence at 0.72.
