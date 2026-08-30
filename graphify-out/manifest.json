@@ -1405,8 +1405,8 @@
     "semantic_hash": "f7c36546f585c30f4c1bed7599edf591"
   },
   "deploy/test-all.sh": {
-    "mtime": 1785906780.5563426,
-    "ast_hash": "9033eba833536f05f23ff50b354c87f9",
+    "mtime": 1788123574.0373092,
+    "ast_hash": "4c7b6d713c7315a70ab1686dd115ec4d",
     "semantic_hash": ""
   },
   "deploy/test-from-scratch.sh": {
@@ -1550,14 +1550,9 @@
     "semantic_hash": "82d75cc7ea4984e7e298c335d4d60523"
   },
   "resolver/package.json": {
-    "mtime": 1783142400.7651558,
-    "ast_hash": "d5eb18ed87b2ec0b32455a2ddbbb6d73",
+    "mtime": 1788123432.526671,
+    "ast_hash": "009dfb56408ff456020b7d71ce3c639a",
     "semantic_hash": ""
-  },
-  "resolver/scripts/capture-bbc-radio1.mjs": {
-    "mtime": 1781212545.4988716,
-    "ast_hash": "1e38b1a0da41e9df8adc63bec6eb8bb4",
-    "semantic_hash": "1e38b1a0da41e9df8adc63bec6eb8bb4"
   },
   "resolver/src/airplaySidecar.ts": {
     "mtime": 1781212545.4989588,
@@ -3870,8 +3865,8 @@
     "semantic_hash": "c0b8b3cf9e9044edae3c059b30eb284f"
   },
   "scripts/README.md": {
-    "mtime": 1785735035.3408587,
-    "ast_hash": "cd1c992080d2c83983294d965da740d4",
+    "mtime": 1788123651.0120995,
+    "ast_hash": "8cab5c7be16c0b2a070f23c715e4229f",
     "semantic_hash": ""
   },
   "scripts/fixtures/pi-spans-2026-05-08-post-canned-ack.notes.md": {
@@ -5320,8 +5315,8 @@
     "semantic_hash": ""
   },
   "deploy/TESTING.md": {
-    "mtime": 1785735019.6156945,
-    "ast_hash": "0ebabe38aab576f27d5ab811834803ea",
+    "mtime": 1788123642.0655034,
+    "ast_hash": "6b02adb81412b49a0a268d9e4decd19f",
     "semantic_hash": ""
   },
   "deploy/ansible/SOPS.md": {
@@ -6745,13 +6740,13 @@
     "semantic_hash": ""
   },
   "scripts/check-source-file-size.sh": {
-    "mtime": 1785735004.2587905,
-    "ast_hash": "7fb53a17dacf41189685a55e3944827f",
+    "mtime": 1788097103.5157652,
+    "ast_hash": "04fc68f021071eba833b916976659614",
     "semantic_hash": ""
   },
   "scripts/tests/test_check_source_file_size.sh": {
-    "mtime": 1785734962.7967253,
-    "ast_hash": "04b5a7197e84cc460efa3c764be5a36e",
+    "mtime": 1788097103.5155487,
+    "ast_hash": "73aae292a280a4341a931d8293747059",
     "semantic_hash": ""
   },
   "scripts/source-file-size-baseline.txt": {
@@ -6802,6 +6797,41 @@
   "deploy/_lib/tests/test_wake_clips_receiver.py": {
     "mtime": 1788091287.4727218,
     "ast_hash": "e6c98abc31badd6ee7681807eabbbb33",
+    "semantic_hash": ""
+  },
+  "scripts/check_no_session_artifacts.sh": {
+    "mtime": 1788123633.1470976,
+    "ast_hash": "aea4a49fe8306eac5e377c1d2653b61b",
+    "semantic_hash": ""
+  },
+  "scripts/tests/test_check_no_session_artifacts.sh": {
+    "mtime": 1788123609.4669108,
+    "ast_hash": "6ea8a86d2ea8d7ff99aace2f7742c3b6",
+    "semantic_hash": ""
+  },
+  "openspec/changes/remove-committed-bbc-profile/.openspec.yaml": {
+    "mtime": 1788122779.905471,
+    "ast_hash": "d002e9c711953f69c65a0ac30f57a724",
+    "semantic_hash": ""
+  },
+  "openspec/changes/remove-committed-bbc-profile/design.md": {
+    "mtime": 1788122904.8901746,
+    "ast_hash": "db04d127832e59c34a844b5c5291cbe2",
+    "semantic_hash": ""
+  },
+  "openspec/changes/remove-committed-bbc-profile/proposal.md": {
+    "mtime": 1788122818.1002698,
+    "ast_hash": "350e7399e2f2225c817ecccc9b2867f1",
+    "semantic_hash": ""
+  },
+  "openspec/changes/remove-committed-bbc-profile/specs/resolver-packaging/spec.md": {
+    "mtime": 1788122904.8950574,
+    "ast_hash": "9970b9bd74ed3b3e058b11c11e80dfeb",
+    "semantic_hash": ""
+  },
+  "openspec/changes/remove-committed-bbc-profile/tasks.md": {
+    "mtime": 1788123651.0322702,
+    "ast_hash": "78cbf9d5d576985df13a2af855083fd3",
     "semantic_hash": ""
   }
 }
