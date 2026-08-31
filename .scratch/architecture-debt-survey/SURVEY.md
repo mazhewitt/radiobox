@@ -12,7 +12,7 @@ compatible with shrink-on-touch + the 800-line tripwire.
 
 ## Issues (roughly by priority)
 
-- 01 — Committed BBC browser profile w/ cookies + stale artifacts (CRITICAL, ready-for-human)
+- 01 — ~~Committed BBC browser profile w/ cookies + stale artifacts~~ DONE 2026-08-31 — promoted to `openspec/changes/remove-committed-bbc-profile`; tip fix + tripwire landed, password rotated + both hosts re-authed, history purged + force-pushed (issue file removed)
 - 02 — Free deletions: dead voice_bridge.rs, archived router_race spike still in workspace, stale deploy/satellite/quadlets/ claiming source-of-truth, misc dead exports
 - 03 — Scoped-LLM-call block copy-pasted across 8 orchestrator skills (+5x classify_voice_error)
 - 04 — Command/ResolvedPlayable parallel 20-variant enums; adding a skill = ~8 edits in 3 crates

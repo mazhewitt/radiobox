@@ -39,15 +39,27 @@
 
 ## 4. History purge (human-run checklist — do NOT run from an agent loop)
 
-- [ ] 4.1 Prepare: stop other sessions/workspaces; create a backup bundle
+- [x] 4.1 Prepare: stop other sessions/workspaces; create a backup bundle
       (`git bundle create ../radiobox-pre-purge.bundle --all`)
-- [ ] 4.2 Run `git filter-repo --invert-paths --path resolver/.bbc-profile
+      (done 2026-08-31 — bundle at `~/radiobox-pre-purge.bundle`, 70M; wake-vad
+      workspace WIP saved to `~/radiobox-wake-vad-wip.patch` first)
+- [x] 4.2 Run `git filter-repo --invert-paths --path resolver/.bbc-profile
       --path-glob 'resolver/test_output*.log'`; force-push; verify blobs gone
       (`git rev-list --objects --all | grep bbc-profile` empty, repo size down)
-- [ ] 4.3 Re-sync jj (`jj git import`; re-clone + re-add workspaces if
+      (done 2026-08-31 — all branches + tags force-pushed; .git 89M→37M; only
+      remaining path matches are this change's own docs and 5 innocuous
+      historical `vm-service/test_output*.log` vitest logs, secret-scanned
+      clean and left in place as out of the recorded scope)
+- [x] 4.3 Re-sync jj (`jj git import`; re-clone + re-add workspaces if
       wedged); re-sync VM/cloud checkouts
-- [ ] 4.4 Alternatively, record an explicit accept-exposure decision in
-      design.md Open Questions and mark 4.1–4.3 not applicable
+      (done 2026-08-31 — jj wedged as anticipated; recovered by dropping stale
+      `refs/jj/*`, reflog expire + gc, `rm -rf .jj` + `jj git init --colocate`.
+      jj op history lost (accepted recovery path); wake-vad workspace must be
+      re-added, its WIP is in the patch above. VM has no repo clone
+      (`/opt/radiobox` is deployed fixtures only) — nothing to re-sync)
+- [ ] ~~4.4 Alternatively, record an explicit accept-exposure decision in
+      design.md Open Questions and mark 4.1–4.3 not applicable~~ — n/a, the
+      purge (4.1–4.3) was run
 
 ## 5. Close out
 
@@ -62,3 +74,10 @@ gated green; groups 3–4 are ready-for-human and NOT started — the leaked BBC
 session material remains valid until task 3.1–3.2 (password rotation +
 re-auth) run. Group 5 waits on 3–4 (or an explicit accept-exposure decision
 recorded in design.md Open Questions).
+
+**Status note (2026-08-31):** groups 3–4 done (human-directed): password
+rotated, both hosts re-rendered + re-authenticated (`session.authenticated:
+true` on VM and Pi), history purged and force-pushed. Outstanding: 3.4
+`make test-all` regression pass, re-add the wake-vad jj workspace, and delete
+`~/radiobox-pre-purge.bundle` after final verification — **the bundle itself
+still contains the leaked profile**.
