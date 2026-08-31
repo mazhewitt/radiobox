@@ -1555,7 +1555,7 @@
     "semantic_hash": "48b5db5cf955bac471d63539ee9fd9dc"
   },
   "resolver/src/browser.ts": {
-    "mtime": 1788204070.2516434,
+    "mtime": 1788204404.8548255,
     "ast_hash": "87157555211f27e68471192d16850d4d",
     "semantic_hash": ""
   },
@@ -1775,8 +1775,8 @@
     "semantic_hash": "e54894b477729718d788814cf6786ea4"
   },
   "resolver/tests/unit/browser.test.ts": {
-    "mtime": 1788202405.1404848,
-    "ast_hash": "a3972c9777f7295eab214dea9e38a98c",
+    "mtime": 1788204588.109553,
+    "ast_hash": "f077ff9180e535201ae0ba3d1ceced0e",
     "semantic_hash": ""
   },
   "resolver/tests/unit/catalogRefresher.test.ts": {
