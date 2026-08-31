@@ -5335,13 +5335,13 @@
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/laptop_vms.sops.yml": {
-    "mtime": 1781212545.3561633,
-    "ast_hash": "372671b35557e1b1ebab305c5aec609e",
+    "mtime": 1788177250.5874174,
+    "ast_hash": "a4636ae69754209a42f6a5265ca3dce4",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/pi.sops.yml": {
-    "mtime": 1781340224.9859776,
-    "ast_hash": "f79d13320af0409fb62de3c3c1577f01",
+    "mtime": 1788177283.317228,
+    "ast_hash": "2a1b70c6b5e732b8a87d6ac2e726ce82",
     "semantic_hash": ""
   },
   "deploy/ansible/inventory/group_vars/pi.yml": {
@@ -6830,8 +6830,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/remove-committed-bbc-profile/tasks.md": {
-    "mtime": 1788123651.0322702,
-    "ast_hash": "78cbf9d5d576985df13a2af855083fd3",
+    "mtime": 1788177713.4277768,
+    "ast_hash": "2e5b2b7b05173cf5b41451ae1f429475",
     "semantic_hash": ""
   }
 }

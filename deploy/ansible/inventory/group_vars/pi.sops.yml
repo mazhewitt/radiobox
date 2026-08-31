@@ -1,6 +1,6 @@
 gluetun_wireguard_private_key: ENC[AES256_GCM,data:2cNVkAdE/T8K9t0zFlZjFxpvrt3x2lfT29N+Oclgzm60gDvfOA1K3T1W6MM=,iv:9kYwy/xS/u5N1U+NdVJvXcEC+Sf7feGNT+mlVcITygk=,tag:+AgmxAQkNfGaHcT9IWOaRg==,type:str]
 bbc_id_email: ENC[AES256_GCM,data:T/rwcv6/2T7bRWwpqKNA3b4=,iv:DF/PMOpeVky/Zqdxz2E0wmE8poITgkPCqEkyI3ZuuLU=,tag:m0gJzrRR4QQ5kQ1P35M/pQ==,type:str]
-bbc_id_password: ENC[AES256_GCM,data:PyOhFXUPn6Y=,iv:v7Dw9w79SMUv6+Eheb4Eqn7edbdsKslQ3uT+hGSyca8=,tag:BzQWrX65b0H5kSmZWH7UkQ==,type:str]
+bbc_id_password: ENC[AES256_GCM,data:xgUaacHEoz8OM+6+osf4,iv:RFTujKL88XDp2c5byD6y4km45E+BrItYOaMvdiGsPXI=,tag:DSjtO3btjyb1wz8/elfeWQ==,type:str]
 nordvpn_access_token: ENC[AES256_GCM,data:/LtWfafcRssEd6J57Jv76swrXAFdrGHAs6EboQBowXFv6OZWKwRXR8YrX3S8kQaj0aKBtHdfvWG2Ntkyp9jYiQ==,iv:UO1MFs4AP64fnHJU9h4SqEpt1KMFpXCsUCoSY6qn4a8=,tag:8ZplU6ZL5sNo51NHb99tDg==,type:str]
 nordvpn_openvpn_user: ENC[AES256_GCM,data:4x1SAxDpDtDLkSKoTwcWQoN5k+q/Ty/L,iv:VQ8WfxMRjhHLMARfArwrLw73hBtbjr8qVwSdeJ+xdw0=,tag:e+oTcdx64Cv343hJe98X9g==,type:str]
 nordvpn_openvpn_password: ENC[AES256_GCM,data:a+y6QaL1Y3YYjkOig9c+evtrRXXNuvHG,iv:pBt9WrOJnGDwqb8YI6OtvNfuowmhP+Sg4KoNWdY64eY=,tag:0wTpMSexhmEe5XkfOJWV9g==,type:str]
@@ -18,7 +18,7 @@ sops:
             OdJPL3MUYbBwfX6G1CuOBIfuCZfpgJC+y/vs81lBYYuSNlczBGSwXw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age1n8rmxzzerft4szql7rfn73jnl7zx595yj82c35at9za5jtlq6s4sr8ljkj
-    lastmodified: "2026-06-13T08:43:44Z"
-    mac: ENC[AES256_GCM,data:SGPMXtLzUhlx0K2kiydyusdUrpDxoIRIpcFUzE2/pd/bfOi5C/IdLmjksAJq3HzUWhhkKIKJo+YFU4kH6sPci/7oU+jgw6wlKApvNtHe2o3GAYy4pqJPwKpKh3+eYpdUJWTbEiO2KGokuFjZI3/h8lLs/LKU9mtn3rv1R9SPUwM=,iv:zlpTI60pT5Dx+lVBuKtzJEFqRDs/BYZ/RFDgtoMXffo=,tag:lXkU0IYOBYCI1lfONHJe9Q==,type:str]
+    lastmodified: "2026-08-31T11:54:43Z"
+    mac: ENC[AES256_GCM,data:gKDb7Zs3+1x5acZulI32zzmms5raOeqGkeosLbzj7iTBSlIPs7zuvNEhvlV5u5jry93IqBUiSkb2GwNUtjqUzE4Ic7sBWLiR++ZMfLMOpuygXr6CTge1X5PNCVeZIKnmtRLkOj3vjlgFOI/RKd4RGL7zhj6RB/J7qXolTcHYYaQ=,iv:7OyBgcPt8WGtwZAa6Z4SCpNbqsJnc5WdTGzRU44j9G4=,tag:SEcEJr/LEbzcR+3R+Opz/g==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.1

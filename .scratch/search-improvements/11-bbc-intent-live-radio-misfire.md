@@ -1,7 +1,7 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
 Status: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
-recorded decision is not implementable: both station vocabularies are already
+recorded decision is not implementable: both station vocabularies are already/clear
 anchored closed sets, so there is nothing to anchor. Needs a re-decision on
 which layer fixes it. See "Finding 2026-08-02" below.
 Reported: 2026-07-28

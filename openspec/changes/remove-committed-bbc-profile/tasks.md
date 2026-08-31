@@ -26,12 +26,15 @@
 
 ## 3. Session invalidation (vm + prod, human-in-the-loop for credentials)
 
-- [ ] 3.1 Rotate the BBC ID password (human); update `resolver.env` on VM and
+- [x] 3.1 Rotate the BBC ID password (human); update `resolver.env` on VM and
       prod hosts via the Ansible env flow — vm, mac-studio
-- [ ] 3.2 Re-authenticate the resolver (fresh `bbc-storage-state.json`) on the
+      (done 2026-08-31 — sops edit both group_vars, deploy-vm + update-pi re-rendered both hosts)
+- [x] 3.2 Re-authenticate the resolver (fresh `bbc-storage-state.json`) on the
       VM; verify `/health` reports `session.authenticated: true` — vm
-- [ ] 3.3 Repeat re-auth + `/health` verification on prod — satellite/vm prod
-      stack
+      (done 2026-08-31 13:01 — login ok, health authenticated, storage state rewritten)
+- [x] 3.3 Repeat re-auth + `/health` verification on prod — satellite/vm prod
+      stack (done 2026-08-31 14:29 — Pi resolver login ok, health authenticated,
+      storage state rewritten)
 - [ ] 3.4 `make test-all` to confirm no playback regression
 
 ## 4. History purge (human-run checklist — do NOT run from an agent loop)
