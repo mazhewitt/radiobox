@@ -300,3 +300,58 @@ Unrelated blocker found and fixed en route: `make deploy-vm` failed on the
 whatsapp image-tag shape assertion because git had widened its auto
 abbreviation from 7 to 8 chars as the repo grew, while the jj backend stayed
 pinned. That broke *every* deploy regardless of content. Fixed in `c8d28fab`.
+
+### 2026-08-31 — recurred on the VM; the symptom has changed shape
+
+Hit again running `make test-all` as the final gate for the
+architecture-debt Unit A deletions (`.scratch/architecture-debt-survey/02`).
+As in 2026-07-26, **nothing was deployed in that session** — the VM was running
+`radiobox-piper:v1.0.0-1d4059a` and `radiobox-orchestrator:debian-bookworm-f2cac1b`,
+both predating the commits under test, and `make test-vm` verifies the deployed
+stack rather than rebuilding. So this is again pre-existing, not a regression.
+
+**The 2026-08-05 bound is doing its job.** The failure is no longer an
+indefinite hang — `/speak` now returns promptly with a typed error:
+
+```
+HTTP 500
+{"error":"playback_timeout","message":"pw-play playback did not finish within 5.6s (bound = 0.6s of audio + 5s margin)"}
+```
+
+That is the WAV-derived bound converting a wedged request into a bounded,
+diagnosable failure. The underlying PipeWire stall is unchanged; only its
+presentation improved.
+
+**Two PipeWire daemons are running,** which is the shape of the Pi problem
+recorded in the `pi-pipewire-xvf-reenumeration-spinloop` memory (host
+login-session daemon vs container daemon, fighting over the card). On the VM
+right now:
+
+- host: `1340 pipewire`, `1341 pipewire-pulse`, `1342 wireplumber`
+- container `radiobox-pipewire`: `33 pipewire`, `34 pipewire-pulse`
+
+The container sees 7 nodes and the expected sinks (`kitchen`, `living_room`,
+`kitchen_mic`). Worth checking whether the durable systemd mask that fixed the
+Pi (shipped in Ansible as `xvf3800_init` + `verify-pi`) was ever applied to the
+Fusion VM — if not, that is the obvious next experiment, and it would explain
+why this is intermittent on the VM but settled on the Pi.
+
+**Probe ZW6 (fixture-mode wakeword round-trip) fails alongside it** and is very
+likely downstream — no TTS means no spoken answer to complete the round-trip.
+Worth confirming they rise and fall together before treating ZW6 as its own bug.
+
+Also noted while gating, unrelated to Piper and now fixed by itself:
+
+- **Probe T was a false alarm from host-IP drift, not a service fault.**
+  `/etc/hosts` pins `radiobox-vm` to `192.168.158.130` while the VM is actually
+  on `192.168.158.129`; `~/.ssh/config` hardcodes the correct address, so ssh
+  works and every hostname-based `curl` in the probes times out. Re-running with
+  `VM_HOST=192.168.158.129` turned Probe T green. This is the drift already
+  recorded in the `radiobox-dev-vm-fusion-nat` memory; consider fixing
+  `/etc/hosts` so the two agree.
+- **Probe E (gluetun health) was transient** — the preceding run's Probe J/K
+  deliberately restarts gluetun, and the next run checked while OpenVPN was
+  still reconnecting (`ping-restart` at 20:00:56, `Initialization Sequence
+  Completed` at 20:01:09). It settled to `Up (healthy)` with
+  `vpn.connected: true`, `detected_country: "GB"` on its own. Back-to-back
+  `test-all` runs will reproduce it.
