@@ -38,6 +38,25 @@ Related: six skills expose a second entry point
 the aggregator-fallthrough path can reach them — the trait is not the real
 seam; you must know which of two doors a turn came through.
 
+### `SkillManifest::claims_via_regex` (moved here from issue 02, 2026-08-31)
+
+Issue 02 proposed this as a free deletion. It isn't one — it belongs to the
+registration surface described above, so it is recorded here instead.
+
+Verified: no production code branches on the field. The only reads are two test
+assertions (`radiobox-voice/src/skill.rs:533`,
+`skills/reclaim_speaker.rs:243`). But it is *written* at ~25 sites across ~20
+files — every skill manifest sets it — so deleting it is a 20-file mechanical
+edit whose payoff is one field, and it does self-document which router phase a
+skill claims in (`spotify/mod.rs:7` and `control_lights/mod.rs:5` both explain
+their choice in prose).
+
+The interesting question is not "delete it?" but "why is a field that describes
+router behaviour inert?" Either the router should consult it (making the
+first-phase/regex claim data-driven rather than implicit in each skill's
+`claim`), or it should go — and that decision falls out of the per-skill-module
+consolidation proposed below, not before it.
+
 ## Deepening opportunity
 
 - Collapse to one command type + a `resolve_entities` step handling only the
