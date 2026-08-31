@@ -227,4 +227,65 @@ describe('browser lifecycle over CDP', () => {
     warnSpy.mockRestore()
     errorSpy.mockRestore()
   })
+
+  it('logs exactly one console.error per browser crash', async () => {
+    // markBrowserCrashed is the only console.error emitter in browser.ts, so a
+    // duplicated log line here double-counts every crash in Loki. One crash =>
+    // exactly one error line.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    // One retry delay => two connect attempts per recovery attempt.
+    process.env.CDP_RETRY_DELAYS_MS = '1'
+
+    let disconnectedHandler: (() => void) | undefined
+
+    const makeBrowser = (version: string, on: ReturnType<typeof vi.fn>) => ({
+      version: vi.fn(() => version),
+      newContext: vi.fn()
+        .mockResolvedValueOnce({
+          newPage: vi.fn(async () => ({ evaluate: vi.fn(async () => 'probably') })),
+          close: vi.fn(async () => {}),
+        })
+        .mockResolvedValueOnce({
+          newPage: vi.fn(async () => ({ url: vi.fn(() => 'https://www.bbc.co.uk/sounds') })),
+        }),
+      on,
+      close: vi.fn(async () => {}),
+    })
+
+    const firstBrowser = makeBrowser(
+      'Chromium 130.0.6723.116',
+      vi.fn((event: string, callback: () => void) => {
+        if (event === 'disconnected') {
+          disconnectedHandler = callback
+        }
+      }),
+    )
+    const secondBrowser = makeBrowser('Chromium 133.0.0.0', vi.fn())
+
+    mockConnectOverCDP
+      .mockResolvedValueOnce(firstBrowser)
+      // One failed recovery attempt (both CDP attempts reject) => one crash.
+      .mockRejectedValueOnce(new Error('connect refused'))
+      .mockRejectedValueOnce(new Error('connect refused'))
+      .mockResolvedValueOnce(secondBrowser)
+
+    const { launchBrowser, getBrowserStatus } = await import('../../src/browser.js')
+    await launchBrowser()
+
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    disconnectedHandler?.()
+    await vi.runAllTimersAsync()
+
+    expect(getBrowserStatus().state).toBe('ready')
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    expect(errorSpy.mock.calls[0][0]).toMatch(/^\[resolver\] Failed to connect to Chromium CDP/)
+
+    warnSpy.mockRestore()
+    infoSpy.mockRestore()
+    errorSpy.mockRestore()
+  })
 })

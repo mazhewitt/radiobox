@@ -19,8 +19,8 @@ toml = "0.8"
 [dev-dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-# Spike-only — used by examples/prompt_growth_smoke.rs (utility-domains-spike).
-# Removed when the spike is archived if its recommendation is "abandon".
+# Used only by examples/prompt_growth_smoke.rs, the retained corpus-runner
+# skeleton from the archived utility-domains-spike.
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 gethostname = "0.5"

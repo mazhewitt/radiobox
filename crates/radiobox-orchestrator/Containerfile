@@ -9,9 +9,6 @@ RUN apt-get update \
 WORKDIR /workspace
 
 # Cache dependency layer before copying full source.
-# The voice spike (`crates/radiobox-voice/spike/router_race`) is also a workspace
-# member; we don't include its manifest here because nothing the orchestrator
-# binary depends on touches it. Cargo only validates members it has to compile.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/radiobox-common/Cargo.toml crates/radiobox-common/Cargo.toml
 COPY crates/radiobox-voice/Cargo.toml   crates/radiobox-voice/Cargo.toml

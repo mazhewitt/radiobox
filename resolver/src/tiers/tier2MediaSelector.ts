@@ -126,21 +126,6 @@ export function deterministicLiveDashUrl(stationId: string, feed: LiveFeed = 'uk
 }
 
 /**
- * Construct the loopback URL for the resolver's local manifest shim.
- *
- * Per D9 (two-mode shim), this URL is used ONLY when the user has issued a
- * rewind seek — initial live playback uses BBC's master URL directly so mpv
- * gets a normal forward-only live HLS sliding window with no EOF.
- *
- * mpv runs in the same container/netns as the resolver, so 127.0.0.1 is
- * always reachable. PORT defaults to 3000 to match resolver/src/index.ts.
- */
-export function liveShimUrl(stationId: string): string {
-  const port = parseInt(process.env.PORT ?? '3000', 10)
-  return `http://127.0.0.1:${port}/live-shim/${stationId}.m3u8`
-}
-
-/**
  * Resolve a live-radio station to a playable stream URL.
  *
  * Returns BBC's master live HLS URL (the normal forward-only sliding-window

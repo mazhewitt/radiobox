@@ -9,7 +9,7 @@ mod catalog_probe;
 mod envelopes;
 mod errors;
 mod host_volume;
-mod legacy;
+mod play;
 mod playback;
 mod schedule;
 mod search;
@@ -22,7 +22,7 @@ pub use catalog_probe::{catalog_match, CatalogMatch};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
 pub use errors::ResolverError;
 pub use host_volume::{host_volume, host_volume_absolute, HostVolumeResult};
-pub use legacy::{play, resolve};
+pub use play::play;
 pub use playback::{pause, stop, unpause};
 pub use schedule::{
     schedule, seek, seek_relative, Programme, RelativeSeekKind, RelativeSeekOutcome, Schedule,

@@ -296,7 +296,6 @@ app.get('/live-shim/:stationId.m3u8', async (req, reply) => {
 // ── startup ───────────────────────────────────────────────────────────────────
 
 async function start() {
-  // 8.6 deploy canary: no-op source change to validate image rebuild/reload path.
   initAuthState()
   await launchBrowser()
 

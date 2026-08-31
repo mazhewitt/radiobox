@@ -5,9 +5,8 @@
 # tests/eval_corpus.rs harness — which exercises the production tool surface
 # only — keeps loading manifest.toml unchanged.
 #
-# The spike runner (crates/radiobox-voice/examples/prompt_growth_smoke.rs and
-# crates/radiobox-voice/spike/router_race/) loads either or both manifests via
-# its --corpus flag.
+# The corpus runner (crates/radiobox-voice/examples/prompt_growth_smoke.rs)
+# loads either or both manifests via its --corpus flag.
 #
 # Kept in the repo regardless of spike outcome (per tasks.md §1.4).
 #

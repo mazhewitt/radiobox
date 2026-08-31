@@ -17,10 +17,6 @@ export function currentTurnId(): string | undefined {
   return als.getStore()?.turnId
 }
 
-export function currentOrigin(): 'inherited' | 'self' | undefined {
-  return als.getStore()?.origin
-}
-
 /**
  * Called from the onRequest Fastify hook. Runs `fn` (the done callback) inside
  * the ALS scope so all subsequent async continuations in this request inherit

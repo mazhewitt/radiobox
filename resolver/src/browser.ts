@@ -109,7 +109,6 @@ function markBrowserCrashed(reason: string): void {
   }
 
   console.error(`[resolver] ${reason}`)
-  console.error(`[resolver] ${reason}`)
 }
 
 function markBrowserRelaunching(reason: string): void {

@@ -25,7 +25,6 @@ pub mod skills;
 pub mod spotify;
 pub mod timer;
 pub mod tts;
-pub mod voice_bridge;
 pub mod wake_phrase;
 pub mod waste_schedule;
 pub mod weather_client;
