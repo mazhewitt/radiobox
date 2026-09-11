@@ -23,7 +23,7 @@ compatible with shrink-on-touch + the 800-line tripwire.
 - 09 — satellite: turn_policy owns a thin slice of real policy; 4-layer config knobs (confidence already diverged 0.5 vs 0.72); import-time env reads; no conftest
 - 10 — airplay_sidecar.py: four concerns, staleness predicate is a buried pure decision core
 - 11 — deploy: per-service enumeration in 5 places, 4 verification surfaces, duplicated group_vars
-- 12 — `content-resolution-service` spec contradicts itself on whether the orchestrator may call `/resolve` (`:8`/`:143` vs `:171`); needs a spec delta, not loop-able — found reviewing 02
+- 12 — ~~`content-resolution-service` spec contradicts itself on whether the orchestrator may call `/resolve` (`:8`/`:143` vs `:171`)~~ DONE 2026-09-11 — spec-only change `fix-content-resolution-service-spec-contradiction` archived: `:8` retired, delegation requirement rewritten in both `content-resolution-service` and `content-resolution` to name the real surface (`/resolve/candidates`, `/resolve/chosen`, `/play`, `/play/chosen`); issue file removed. Residual, not fixed: the playback-API requirement still lists `kind: live_radio|podcast|on_demand` while the resolver accepts `live_radio|audio` — carry it on the next `/play` delta (bbc-episode-navigation 01)
 
 Filed elsewhere from this survey's review work: `.scratch/bbc-search-endpoint-missing/` — `search_bbc_sounds` calls a `GET /resolve` route the resolver never registers and never checks the status, so a 404 body reaches the user as search results; the contract test passes because its mock serves an endpoint the real resolver doesn't.
 
