@@ -42,6 +42,11 @@ human QR scan. So "self-healing" here really means three separate things:
   so "logged out" and "crashed" both look like connection-refused; the verify
   gate and monitoring can't tell them apart, and nothing alerts on a prolonged
   unpaired state.
+- `05-upstream-pin-orphaned-by-history-rewrite.md` — (2026-09-11) upstream
+  rewrote history and the pinned commit fell off every branch, so the image
+  build's `git clone && git checkout` failed and blocked every deploy behind
+  it. Fixed by fetching the pin by SHA; whether to move or vendor the pin is
+  still open.
 
 ## Current operational state (2026-07-08 ~10:53 CEST)
 

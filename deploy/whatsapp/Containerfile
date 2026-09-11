@@ -18,8 +18,14 @@ WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates patch \
     && rm -rf /var/lib/apt/lists/*
-RUN git clone https://github.com/verygoodplugins/whatsapp-mcp.git . \
-    && git checkout "$WHATSAPP_BRIDGE_COMMIT"
+# Fetch the pinned commit by SHA rather than clone-then-checkout: upstream rewrote
+# history on 2026-08-28 and the pin is no longer reachable from any branch or tag,
+# so a plain clone fails with "reference is not a tree". GitHub still serves any
+# existing SHA on fetch, which is exactly what a pin should depend on.
+RUN git init -q . \
+    && git remote add origin https://github.com/verygoodplugins/whatsapp-mcp.git \
+    && git fetch -q --depth 1 origin "$WHATSAPP_BRIDGE_COMMIT" \
+    && git checkout -q FETCH_HEAD
 # Radiobox patches: POST /api/react + WHATSAPP_INBOUND_WEBHOOK_URL.
 # See deploy/whatsapp/patches/ and openspec/changes/add-whatsapp-control/.
 COPY patches/0001-radiobox-hooks.patch /src/patches/0001-radiobox-hooks.patch
