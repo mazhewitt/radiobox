@@ -3645,8 +3645,8 @@
     "semantic_hash": ""
   },
   "openspec/specs/content-resolution/spec.md": {
-    "mtime": 1786192963.2520666,
-    "ast_hash": "e805c60c488166fb7068f909b0a93ac6",
+    "mtime": 1789129428.5573785,
+    "ast_hash": "6e3d61abea08ca7ae675b9e407217bd0",
     "semantic_hash": ""
   },
   "openspec/specs/device-health/spec.md": {
@@ -3705,8 +3705,8 @@
     "semantic_hash": "88a9dd703264bd6c334dd364be83d667"
   },
   "openspec/specs/podcasts/spec.md": {
-    "mtime": 1785302427.3977027,
-    "ast_hash": "22ea214e0e521df694e45217d7275c94",
+    "mtime": 1789129428.5587823,
+    "ast_hash": "6dc7fa87d19ada35aaedcce1267e4c78",
     "semantic_hash": ""
   },
   "openspec/specs/provider-named-resume/spec.md": {
@@ -5605,8 +5605,8 @@
     "semantic_hash": ""
   },
   "openspec/specs/log-aggregation/spec.md": {
-    "mtime": 1783881814.4086034,
-    "ast_hash": "425c4b7af58e477e7ed9d09f7b51c535",
+    "mtime": 1789129428.5581772,
+    "ast_hash": "8c92835eccdc13ec23fcf2183669ee2f",
     "semantic_hash": ""
   },
   "crates/radiobox-orchestrator/src/follow_up.rs": {
@@ -6475,8 +6475,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/specs/podcasts/spec.md": {
-    "mtime": 1785174076.2916594,
-    "ast_hash": "a339bf383c985d6e67896ebb0b3c2e6f",
+    "mtime": 1789129551.7363894,
+    "ast_hash": "515cdbd109cdb87f54724aa554c0500d",
     "semantic_hash": ""
   },
   "openspec/changes/provider-routing-index-probe/specs/skill-routing/spec.md": {
@@ -6630,33 +6630,8 @@
     "semantic_hash": ""
   },
   "openspec/changes/ranker-liveness-probe/specs/log-aggregation/spec.md": {
-    "mtime": 1785302427.3950205,
-    "ast_hash": "af37746e2502e2cd8b0d8c3ace2f64c1",
-    "semantic_hash": ""
-  },
-  "openspec/changes/resolution-verdict-and-confirm/proposal.md": {
-    "mtime": 1785302427.3953702,
-    "ast_hash": "3b01c0f479859c4c1e71e83119491367",
-    "semantic_hash": ""
-  },
-  "openspec/changes/resolution-verdict-and-confirm/specs/content-resolution/spec.md": {
-    "mtime": 1785302427.3957388,
-    "ast_hash": "590049c043527c5b41b0d97dc05ba3d2",
-    "semantic_hash": ""
-  },
-  "openspec/changes/resolution-verdict-and-confirm/specs/podcasts/spec.md": {
-    "mtime": 1785302427.3962276,
-    "ast_hash": "de7bcf2df2f041bf22f9c23718ba3f3b",
-    "semantic_hash": ""
-  },
-  "openspec/changes/resolution-verdict-and-confirm/tasks.md": {
-    "mtime": 1785302427.3964405,
-    "ast_hash": "852ea121ee29802ca3d4627bebf2e2b3",
-    "semantic_hash": ""
-  },
-  "openspec/changes/resolution-verdict-and-confirm/specs/log-aggregation/spec.md": {
-    "mtime": 1785302427.3960319,
-    "ast_hash": "14982320d3196c1f383f65af835aba55",
+    "mtime": 1789129551.7338197,
+    "ast_hash": "8ec36e1ccf85c9f68ea69189772b6472",
     "semantic_hash": ""
   },
   "deploy/nas/deploy-loki-grafana.sh": {
@@ -6837,6 +6812,26 @@
   "openspec/changes/remove-stale-satellite-quadlets/tasks.md": {
     "mtime": 1788201527.0810728,
     "ast_hash": "68f55a385d4193d614fdeb6b21edad27",
+    "semantic_hash": ""
+  },
+  "openspec/changes/fix-content-resolution-service-spec-contradiction/.openspec.yaml": {
+    "mtime": 1789158451.3588037,
+    "ast_hash": "cc975a23d7ed7a52763fccaab2776010",
+    "semantic_hash": ""
+  },
+  "openspec/changes/fix-content-resolution-service-spec-contradiction/design.md": {
+    "mtime": 1789158573.9251645,
+    "ast_hash": "20a4225ced0e11941f62b5c17a493ed0",
+    "semantic_hash": ""
+  },
+  "openspec/changes/fix-content-resolution-service-spec-contradiction/proposal.md": {
+    "mtime": 1789158573.923299,
+    "ast_hash": "16cbb02cb5707111ee315ed5cca70cae",
+    "semantic_hash": ""
+  },
+  "openspec/changes/fix-content-resolution-service-spec-contradiction/tasks.md": {
+    "mtime": 1789158573.9268548,
+    "ast_hash": "bfa9054e96f271efcc819d57746d4140",
     "semantic_hash": ""
   }
 }
