@@ -1,8 +1,10 @@
-# Four high Dependabot alerts on `resolver/package-lock.json` — all transitive, all lockfile-only fixes
+# Dependabot alerts on `resolver/package-lock.json` — transitive/dev-only, lockfile-only fixes (round one closed, round two open)
 
-Status: code landed 2026-08-02 (scratch-loop, see Comments) — `make test-all`
-outstanding as the loop's final gate, and the four GitHub alerts close only
-once the commit is pushed to `main`
+Status: round two code done (2026-09-11, see Comments) — lockfile-only bump
+landed locally, `make test-all` green AND the VM e2e re-run against a resolver
+container actually carrying the bump (`fastify` 5.12.4 / `fast-uri` 3.1.7).
+The 8 open alerts (#22–#29) close once the commit is pushed to `main`.
+Round one (#15–#18) closed 2026-09-11 on verification.
 Reported: 2026-08-02
 Reporter: claude (surfaced by GitHub on the `main` push of 6d057aa9)
 
@@ -112,3 +114,102 @@ as the issue predicted and was left alone.
 matters) runs as the scratch-loop's final gate after the queue drains, and the
 four alerts stay open on GitHub until this commit is pushed — neither is
 something the loop does. Issue stays open until both land.
+
+### 2026-09-11 — round one is closed; a second round of 8 alerts is now open
+
+Prompted by GitHub's "8 vulnerabilities (4 high, 4 moderate)" banner on a `main`
+push. Checked the live list (`gh api … /dependabot/alerts`) rather than trusting
+the table above, as the issue's own notes instruct.
+
+**Round one is done.** Alerts #15–#18 (`postcss`, `find-my-way`, two `fast-uri`)
+are all closed — the 2026-08-02 `npm audit fix` commit reached `main` and GitHub
+auto-closed them. Nothing from the original table is outstanding. The
+`make test-all` gate named in "Done when" was never recorded as run for that
+commit; it has since been overtaken by a month of unrelated merges, so re-running
+it now would prove nothing about that bump specifically. Fold it into the round-two
+gate instead of chasing it separately.
+
+**Round two: 8 new alerts, none of them a repeat.** Raised 2026-09-02 → 09-11,
+i.e. after the round-one fix, against newly-published advisories rather than
+regressions:
+
+| Alert | Sev | Package | Installed | Fixed in | Advisory |
+|---|---|---|---|---|---|
+| #27 | high | `fast-uri` | 3.1.5 | 3.1.6 | [GHSA-jqff-g426-hqxp](https://github.com/advisories/GHSA-jqff-g426-hqxp) — host confusion via percent-encoded scheme normalization |
+| #26 | high | `fast-uri` | 3.1.5 | 3.1.6 | [GHSA-f65p-4m7j-42xc](https://github.com/advisories/GHSA-f65p-4m7j-42xc) — SSRF via malformed IPv6 |
+| #25 | high | `fast-uri` | 3.1.5 | 3.1.6 | [GHSA-fph4-wmhf-6fwf](https://github.com/advisories/GHSA-fph4-wmhf-6fwf) — SSRF via repeated hostname |
+| #24 | high | `fast-uri` | 3.1.5 | 3.1.6 | [GHSA-5jgf-p345-68v8](https://github.com/advisories/GHSA-5jgf-p345-68v8) — host confusion via skipped IDN canonicalization |
+| #23 | med | `fastify` | 5.8.5 | 5.12.1 | [GHSA-w2qp-rph6-63g4](https://github.com/advisories/GHSA-w2qp-rph6-63g4) — schema validation bypass via root primitive coercion |
+| #22 | med | `fastify` | 5.8.5 | 5.12.1 | [GHSA-3m5p-2c4r-xxw2](https://github.com/advisories/GHSA-3m5p-2c4r-xxw2) — X-Forwarded-* spoofing under `trustProxy` hop-count |
+| #29 | med | `vitest` | 4.1.8 | 4.1.11 | [GHSA-82fw-gwwq-j7x9](https://github.com/advisories/GHSA-82fw-gwwq-j7x9) — path traversal / arbitrary file read via `@vitest/mocker` redirect |
+| #28 | med | `@vitest/mocker` | 4.1.8 | 4.1.11 | same advisory as #29 |
+
+All three packages are patched inside the declared ranges — `fastify: ^5.3.2`
+admits 5.12.1, `vitest: ^4.1.8` admits 4.1.11, and `fast-uri` is transitive under
+`fastify`'s `@fastify/ajv-compiler` / `ajv` / `fast-json-stringify` on `^3.x`. So
+the round-one Fix procedure applies verbatim: plain `npm audit fix`, **no
+`--force`**, expect `package-lock.json` only. The same "stop and re-triage if
+`package.json` moves or a major is proposed" escape hatch stands.
+
+**Exposure, checked rather than assumed:**
+
+- **The four `fast-uri` highs are the ones that matter.** `fast-uri` ships in the
+  runtime image (it is under `fastify`'s ajv/serialiser path, not a devDependency),
+  and two of the four are SSRF rather than the host-confusion class round one saw.
+  Still bounded by the resolver not being internet-exposed — it listens inside the
+  Podman network and is reached by the orchestrator — so this is a routine bump,
+  not an incident.
+- **`fastify` #22 is not reachable.** It requires `trustProxy`, and
+  `resolver/src/index.ts:30` is `Fastify({ logger: true })` with `trustProxy`
+  unset — a fact the code already documents at `src/index.ts:265-266` ("req.ip
+  resolves to the socket peer and cannot be spoofed via X-Forwarded-For"). Bump
+  anyway; #23 rides the same version.
+- **`vitest` / `@vitest/mocker` never ship.** devDependencies only, and
+  `resolver/Containerfile:48` builds the runtime layer with `npm ci --omit=dev`.
+  Build/test-host concern, same standing as round one's `postcss`.
+
+**Gate for this round:** `npm audit` clean, `package.json` byte-identical,
+`make test-local`, then `make test-all` — the fastify 5.8 → 5.12 jump is four
+minor versions on the request path, which is a wider move than round one's
+`find-my-way` bump and is exactly what the VM e2e leg is for.
+
+### 2026-09-11 (later) — round two applied and gated end to end
+
+`npm audit fix` in `resolver/`, plain, no `--force`. `package.json` is
+byte-identical (diffed against a pre-run copy). `npm audit`: **0 vulnerabilities**.
+
+| Package | Was | Now | Required |
+|---|---|---|---|
+| `fast-uri` | 3.1.5 | **3.1.7** | ≥ 3.1.6 ✓ (covers all four highs) |
+| `fastify` | 5.8.5 | **5.12.4** | ≥ 5.12.1 ✓ (covers both mediums) |
+| `vitest` / `@vitest/mocker` | 4.1.8 | **4.1.11** | ≥ 4.1.11 ✓ |
+
+Lockfile churn is much larger than round one (249+/283− vs 13/13) but nearly all
+of it is dev-only: `vite` 8.0.16 → 8.3.0 dragged `rolldown` 1.0.3 → 1.2.8 and
+`lightningcss` 1.32 → 1.33, both of which are per-platform binary packages. The
+only runtime-image moves are `fastify`, `fast-uri` (plus the nested
+`fastify/fast-uri` and `fastify/fast-json-stringify` copies) and
+`process-warning` 5.0.0 → 5.1.0.
+
+**Gate — and a correction to what "gate" means for this issue.** `make test-local`
+green (resolver vitest 42 files / 595 tests) and `make test-all` green. But
+neither of those exercises the fastify bump: `Fastify(` is constructed only in
+`resolver/src/index.ts`, no test boots the HTTP layer, and `deploy/test-all.sh`'s
+VM stage verifies and drives the resolver image that is *already deployed* on the
+VM — it does not build or deploy. The first `test-all` run therefore passed
+against the pre-bump image (`debian-trixie-6f453ee`, fastify 5.8.5). Round one's
+"the VM e2e is the one that matters" reasoning was right, but the procedure as
+written never delivered it — for a runtime dependency bump the sequence has to be
+`make deploy-vm` **then** the VM leg. Done that way here: deployed
+`debian-trixie-7e5e182-dirty-*`, confirmed in-container `fastify 5.12.4` /
+`fast-uri 3.1.7`, then `make test-vm` green (wake round-trip, play/stop, live
+radio, both podcasts, follow-up clarify with real Gemma, Tier 1 RSS integration
+over the tunnel 9/9).
+
+Two unrelated breakages got in the way of that deploy and are filed separately:
+`.scratch/dev-vm-tmp-perms-regress-on-boot/` (guest `/tmp` came up `0755`, Ansible
+UNREACHABLE) and `.scratch/whatsapp-bridge-stability/05-upstream-pin-orphaned-by-history-rewrite.md`
+(pinned upstream commit no longer on any branch; fixed by fetching by SHA in
+`deploy/whatsapp/Containerfile`).
+
+**Not yet done:** push to `main` — the 8 alerts stay open on GitHub until then.
