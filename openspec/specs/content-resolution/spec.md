@@ -2,7 +2,9 @@
 
 ## Purpose
 Select the simplest content tier that can fulfil a playback request, falling back to more complex tiers on failure.
+
 ## Requirements
+
 ### Requirement: Single canonical candidate scorer
 
 The resolver SHALL own the single deterministic scorer used everywhere a
@@ -78,7 +80,7 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 - **THEN** the resolver matches the heard name against the in-memory YAML-warmed catalog (Tier 1 leg) and runs the Tier 3 ARIA browser search concurrently
 - **AND** the Tier 1 leg consults pre-warmed cached entries — it does not perform a name→PID lookup followed by a request-time RSS fetch
 - **AND** the resolver waits for both legs (subject to the deterministic-clear short-circuit below)
-- **AND** merges results into a single candidate list of `[{ programme_id, title, href, score }]`, deduped by `programme_id` and sorted by the canonical scorer
+- **AND** merges results into a single candidate list of `[{ programme_id, title, href, score, phonetic }]`, deduped by `programme_id` and sorted by the canonical scorer
 - **AND** when the same `programme_id` appears via both tiers, the Tier 1 candidate SHALL be the surviving entry
 - **AND** each candidate carries a server-side tier annotation (`tier1` or `tier3`) that is NOT serialised into the orchestrator's ranker prompt
 - **AND** does NOT use CSS selectors (e.g. `a[href*="/sounds/play/"]`) to pick a winner
@@ -121,11 +123,12 @@ The resolver SHALL distinguish between retriable and terminal failures and SHALL
 
 #### Scenario: Low-confidence on-demand match is treated as not-found
 
-- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice — specifically the candidate list is empty, OR the LLM ranking returns `{ "index": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`
+- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice — specifically the candidate list is empty, OR the LLM ranking returns `{ "index": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`, OR a confirmation was offered and the window closed without a resolved answer
 - **THEN** the orchestrator surfaces the result as HTTP 404 with `error.kind: "unknown_entity"`
 - **AND** does NOT play any candidate as a "best guess"
 - **AND** the deterministic token-overlap score alone SHALL NOT cause this outcome for a non-empty candidate set: a populated set in which nothing clears `MIN_PLAUSIBLE` is sent to the LLM ranker, not refused outright
-- **AND** the rank decision appears in orchestrator logs as one of `rank_path: "low_confidence"` (empty list), `"llm_none"` (LLM returned null), `"llm_invalid"` (malformed/out-of-range LLM response), or `"fallback_low_confidence"` (Ollama unreachable with nothing plausible)
+- **AND** the rank decision appears in orchestrator logs as one of `rank_path: "low_confidence"` (empty list), `"llm_none"` (LLM returned null), `"llm_invalid"` (malformed/out-of-range LLM response), `"fallback_low_confidence"` (Ollama unreachable with nothing plausible), or `"fallback_no_opinion"` (Ollama unreachable with something plausible — the rename of `"fallback_deterministic"`, which SHALL NOT appear)
+- **AND** a refusal caused by an unanswered confirmation keeps the `rank_path` of the path that selected the candidate — so an unanswered phonetic confirmation on an LLM pick still reads `rank_path: "llm_ranked"` — and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what failed on that turn
 
 #### Scenario: All tiers exhausted
 
@@ -195,11 +198,13 @@ The orchestrator SHALL delegate every content-resolution operation (live radio, 
 
 The on-demand path SHALL extract candidates from the merged Tier 1 (curated-catalog RSS lookup) and Tier 3 (BBC Sounds search ARIA snapshot) sources, and the orchestrator SHALL rank candidates against the heard query before any VPID resolution. The resolver MUST NOT trust the first audio result on the search page as authoritative when more than one candidate exists, and the curated catalog SHALL function as a fast-path optimisation rather than a hard membership gate.
 
-For Tier 3 on-demand **episode** results (`/sounds/play/…`, `/sounds/series/…`), the resolver SHALL populate each candidate's `title` with the episode-distinguishing text — the programme brand together with its season/sub-series and episode title — derived from the search result's child text nodes, NOT the programme brand name alone. Brand-level results (`/sounds/brand/…`) MAY carry the brand title alone. The candidate list shape is `[{ programme_id, title, href, score }]`; the `title` content is episode-aware and `score` is the canonical scorer's value for the candidate against the heard query.
+For Tier 3 on-demand **episode** results (`/sounds/play/…`, `/sounds/series/…`), the resolver SHALL populate each candidate's `title` with the episode-distinguishing text — the programme brand together with its season/sub-series and episode title — derived from the search result's child text nodes, NOT the programme brand name alone. Brand-level results (`/sounds/brand/…`) MAY carry the brand title alone. The candidate list shape is `[{ programme_id, title, href, score, phonetic }]`; the `title` content is episode-aware and `score` is the canonical scorer's value for the candidate against the heard query.
 
-Ranking is performed by the orchestrator (root netns, Rust) so the LLM call does not cross the `bbc` netns boundary. The resolver MUST NOT call Ollama. The resolver returns a typed candidate list `[{ programme_id, title, href, score }]`; the orchestrator applies its thresholds (`HIGH_CONFIDENCE`, `MIN_PLAUSIBLE`, `MARGIN` — current semantics and env overrides unchanged) to the resolver-provided scores, chooses one candidate (or none), and asks the resolver to play the chosen candidate. The orchestrator SHALL NOT recompute deterministic scores. The candidate's tier annotation flows through to playback (see "Tier ordering by content type").
+`phonetic` is a boolean the resolver SHALL set on **every** candidate the merged path returns, never leaving it absent. It is `true` exactly when the candidate was contributed by a phonetic (Double Metaphone) pass rather than by token overlap, on either lookup leg, and `false` otherwise. It records *how the match was made*, not which index it came from, and it is the only thing that lets a downstream consumer distinguish a sound-alike from a real title match. It SHALL NOT be serialised into the orchestrator's ranker prompt. The orchestrator SHALL treat an absent `phonetic` field as `false`, so that a resolver deployed without it degrades to today's behaviour rather than confirming on everything.
 
-The resolver-provided deterministic score SHALL NOT, on its own, cause a non-empty candidate set to be refused. The `MIN_PLAUSIBLE` threshold acts as a fast-path/subset signal, not a hard gate: when no candidate is a deterministic clear match, the orchestrator SHALL consult the LLM ranker over the candidates. The orchestrator SHALL refuse the resolution (`unknown_entity`) only when the candidate list is empty, or when the LLM returns no confident match, or (when the LLM is unreachable) when no candidate reaches `MIN_PLAUSIBLE`.
+Ranking is performed by the orchestrator (root netns, Rust) so the LLM call does not cross the `bbc` netns boundary. The resolver MUST NOT call Ollama. The resolver returns a typed candidate list `[{ programme_id, title, href, score, phonetic }]`; the orchestrator applies its thresholds (`HIGH_CONFIDENCE`, `MIN_PLAUSIBLE`, `MARGIN` — current semantics and env overrides unchanged) to the resolver-provided scores, chooses one candidate (or none, or a set to confirm), and asks the resolver to play the chosen candidate. The orchestrator SHALL NOT recompute deterministic scores. The candidate's tier annotation flows through to playback (see "Tier ordering by content type").
+
+The resolver-provided deterministic score SHALL NOT, on its own, cause a non-empty candidate set to be refused. The `MIN_PLAUSIBLE` threshold acts as a fast-path/subset signal, not a hard gate: when no candidate is a deterministic clear match, the orchestrator SHALL consult the LLM ranker over the candidates. The orchestrator SHALL refuse the resolution (`unknown_entity`) only when the candidate list is empty, or when the LLM returns no confident match, or (when the LLM is unreachable) when no candidate reaches `MIN_PLAUSIBLE`, or when a confirmation it offered went unanswered.
 
 #### Scenario: Episode results carry episode-aware titles
 
@@ -221,7 +226,7 @@ The resolver-provided deterministic score SHALL NOT, on its own, cause a non-emp
 - **AND** at least one candidate's resolver-provided score is above `MIN_PLAUSIBLE`
 - **THEN** the orchestrator sends a single constrained ranking prompt over the plausible candidates to the configured Ollama model (`gemma4:e4b-nvfp4` by default)
 - **AND** the prompt asks the model to return `{ "index": <int> | null, "reason": <string> }` over the candidate set
-- **AND** the prompt does NOT expose the per-candidate tier annotation to the model
+- **AND** the prompt does NOT expose the per-candidate tier annotation or the `phonetic` flag to the model
 - **AND** if the response is a valid in-range index, the orchestrator selects that candidate
 - **AND** logs `rank_path: "llm_ranked"` with the chosen index and the model's `reason`
 
@@ -246,13 +251,13 @@ The resolver-provided deterministic score SHALL NOT, on its own, cause a non-emp
 - **AND** logs `rank_path: "low_confidence"`
 - **AND** `rank_path: "low_confidence"` SHALL be reserved for the empty-list case so it is distinguishable from a populated set that the LLM declined
 
-#### Scenario: Ollama unreachable falls back to deterministic first-pick
+#### Scenario: Ollama unreachable does not fall back to a deterministic first-pick
 
 - **WHEN** the orchestrator's Ollama call errors (timeout, connection refused, transport error)
 - **AND** at least one candidate's resolver-provided score is above `MIN_PLAUSIBLE`
-- **THEN** the orchestrator selects the candidate with the highest resolver-provided score
-- **AND** proceeds to playback as if the deterministic match had been clear
-- **AND** logs `rank_path: "fallback_deterministic"` with the Ollama failure reason
+- **THEN** the orchestrator SHALL NOT select the highest-scoring candidate and proceed to playback as if the deterministic match had been clear
+- **AND** the resolution is `Ambiguous` and confirmation is sought (see "On-demand resolution produces one verdict, and confirms the no-opinion paths")
+- **AND** logs `rank_path: "fallback_no_opinion"` with the Ollama failure reason, replacing the former `"fallback_deterministic"` label
 
 #### Scenario: Ollama unreachable with nothing plausible is refused
 
@@ -261,6 +266,12 @@ The resolver-provided deterministic score SHALL NOT, on its own, cause a non-emp
 - **THEN** the orchestrator SHALL NOT blind-play a candidate
 - **AND** treats the resolution as `unknown_entity`
 - **AND** logs `rank_path: "fallback_low_confidence"` with the Ollama failure reason
+
+#### Scenario: A candidate echoed back to the resolver is accepted whole
+
+- **WHEN** the orchestrator posts a chosen candidate to `POST /resolve/chosen` or `POST /play/chosen`
+- **THEN** the resolver SHALL accept the full candidate object, including the `phonetic` field, without rejecting it as an unknown property
+- **AND** the resolver SHALL ignore `phonetic` when resolving or playing — it is an orchestrator-side decision input only
 
 ### Requirement: Resolver logs catalog short-circuit observability
 
@@ -452,6 +463,14 @@ in favour of a `brand` over a `series`, and below that in favour of the more
 recent first-broadcast date. An entry missing a PID or a title SHALL be skipped
 rather than fail the build, and the skip count SHALL be logged.
 
+This index's lookup leg MAY contribute at most one phonetic assist per query,
+under the same Double Metaphone distance and minimum-code-length rules as the
+directory catalog's. A candidate contributed by that phonetic pass SHALL carry
+`phonetic: true`, exactly as the directory catalog's does. The flag records how
+the match was made, not which index produced it, and this corpus is roughly five
+times the directory's — so if the flag were set on only one leg, the larger
+collision surface would be the unprotected one.
+
 This index SHALL be kept separate from the podcast directory catalog and SHALL
 NOT be merged into it. Membership of the directory catalog is itself the claim
 that an RSS feed exists; these entries have none, and the two sets are
@@ -501,3 +520,92 @@ does.
 - **AND** the count of skipped entries is logged
 - **AND** every well-formed entry on the page is indexed normally
 
+#### Scenario: An index-sourced phonetic hit is flagged as phonetic
+
+- **WHEN** the index leg's token pass finds no `HIGH_CONFIDENCE` winner and its phonetic pass contributes an entry
+- **THEN** that candidate carries `phonetic: true`
+- **AND** the index leg's token-matched candidate in the same result carries `phonetic: false`
+
+### Requirement: On-demand resolution produces one verdict, and confirms the no-opinion paths
+
+The orchestrator's on-demand path SHALL collapse to exactly one of three verdicts — `Confident(pick)`, `Ambiguous { pick, alternatives }`, or `Nothing` — and SHALL NOT play a candidate it has formed no positive opinion about.
+
+- `Confident(pick)` SHALL play immediately. This is today's fast path and is untouched: a deterministic-clear hit, and the LLM ranker's pick at any score, are both `Confident`.
+- `Ambiguous { pick, alternatives }` SHALL open a closed, candidate-backed `PickFrom` clarification over the shortlist already in hand at the decision point, and SHALL NOT play anything until the user answers.
+- `Nothing` SHALL refuse as `unknown_entity`, exactly as today.
+
+Confirmation SHALL fire on exactly two triggers, and on no others:
+
+1. **No opinion was ever formed** — the LLM ranker call errored (timeout, connection refused, transport error) and at least one candidate cleared `MIN_PLAUSIBLE`. Logged as `confirm_trigger: "no_opinion"`, with `rank_path: "fallback_no_opinion"` (the rename of `fallback_deterministic`).
+2. **The match was made by sound, not by tokens** — the candidate that would otherwise be played carries `phonetic: true`, on whichever path selected it. Logged as `confirm_trigger: "phonetic"`, leaving `rank_path` at whatever the selecting path produced.
+
+The confirmation trigger SHALL be logged as its own attribute and SHALL NOT be expressed as a `rank_path` value. `rank_path` answers "how did ranking go?", and the two questions come apart: the phonetic trigger fires on turns where the ranker was demonstrably alive and picked (`rank_path: "llm_ranked"`). Collapsing them would silently move such a turn out of the `llm_ranked` bucket that the `log-aggregation` ranker-health alert counts as a success, changing that rule's denominator as a side effect of a change that has nothing to do with ranker health.
+
+When both triggers apply to the same turn, `confirm_trigger` SHALL be `"no_opinion"`: it is the stronger statement, describing a turn in which nothing formed a judgement at all.
+
+The `confirm_trigger` attribute's **presence is conditional on which branch produced the log event**, and a consumer cannot infer this from the value set alone:
+
+- On an event recording a **selected candidate**, `confirm_trigger` SHALL always be present, taking the sentinel value `"none"` when neither trigger applies. It is emitted unconditionally rather than only on confirmed turns so that the event keeps a fixed field shape and the value set stays closed at `"no_opinion" | "phonetic" | "none"` — a query may therefore treat its absence on such an event as a defect, and MAY count `"none"` to obtain the unconfirmed-selection rate directly.
+- On an event recording a **refusal reached without any confirmation having been offered** — an empty candidate list, an LLM decline, a malformed LLM response, or Ollama unreachable with nothing plausible — `confirm_trigger` SHALL NOT be present. Such a turn selected nothing, so there is no candidate whose selection could be confirmed, and emitting `"none"` there would assert a decision that was never reached. (A refusal caused by an *unanswered* confirmation is a different event and does carry the attribute — see "Low-confidence on-demand match is treated as not-found".)
+- The `deterministic_clear` and `low_confidence` events SHALL NOT carry the attribute. Neither branch evaluates a confirmation trigger at all: the first is the fast path, which SHALL NOT confirm (see "The fast path never opens a window"), and the second selected nothing.
+
+#### Scenario: The confirmation trigger is logged as its own attribute with a closed value set
+
+- **WHEN** the orchestrator logs a selected candidate on the LLM branch
+- **THEN** the event carries a `confirm_trigger` attribute whose value is one of `"no_opinion"`, `"phonetic"` or `"none"`
+- **AND** no `confirm_trigger` value is also a `rank_path` value, so the two dimensions can be queried independently
+- **AND** `rank_path` on that event is unchanged by the presence or value of `confirm_trigger` — in particular a confirmed LLM pick still logs `rank_path: "llm_ranked"`
+- **WHEN** the orchestrator logs a refusal that was reached without offering a confirmation
+- **THEN** the event carries no `confirm_trigger` attribute
+
+The LLM ranker's pick SHALL NOT be subject to a score floor. The ranker is the best-judged component in this path: its prompt already refuses rather than picking the least-bad option, and flooring it would add a spoken round trip to turns that were going to be correct. There is deliberately no tunable band anywhere in this requirement — both triggers are categorical.
+
+An unanswered clarification SHALL play nothing. Treating silence as tacit assent would be blind play with added latency, and would break the guarantee that a sound-alike never plays without a human saying yes. At most one confirmation SHALL be offered per turn.
+
+#### Scenario: Ollama unreachable with a plausible candidate asks instead of playing
+
+- **WHEN** the orchestrator's Ollama call errors
+- **AND** at least one candidate's resolver-provided score is above `MIN_PLAUSIBLE`
+- **THEN** the orchestrator SHALL NOT play any candidate on the strength of the deterministic score alone
+- **AND** opens a `PickFrom` clarification over the plausible candidates, offering the highest-scoring one first
+- **AND** logs `rank_path: "fallback_no_opinion"` with the Ollama failure reason
+
+#### Scenario: A sound-alike is never played without a spoken yes
+
+- **WHEN** the candidate the orchestrator would play carries `phonetic: true`
+- **THEN** the orchestrator SHALL open a `PickFrom` clarification rather than proceed to playback
+- **AND** this SHALL hold whichever path selected it, including a pick made by the LLM ranker
+- **AND** logs `confirm_trigger: "phonetic"` alongside the `rank_path` the selecting path produced, which for an LLM pick remains `"llm_ranked"`
+
+#### Scenario: The ranker's pick plays at any score
+
+- **WHEN** the LLM ranker returns a valid in-range index and the chosen candidate does not carry `phonetic: true`
+- **THEN** the verdict is `Confident` and the candidate plays with no confirmation
+- **AND** no score floor is applied to the ranker's pick
+
+#### Scenario: The confirmation is closed and candidate-backed
+
+- **WHEN** the orchestrator opens a clarification for either trigger
+- **THEN** the clarification's kind is `PickFrom` and its `candidates` list is non-empty
+- **AND** each offered candidate carries the resolver candidate's `programme_id` as its id and its `title` as its label
+- **AND** the skill outcome carries no `confirmation` alongside it (the documented mutual exclusion)
+
+#### Scenario: An answer plays the named candidate and an out-of-set answer does not
+
+- **WHEN** the user answers with one of the offered candidates
+- **THEN** the orchestrator re-enters the originating skill on a new epoch and plays that candidate
+- **WHEN** the reply resolves to an id that was not offered
+- **THEN** it is discarded and nothing plays
+
+#### Scenario: Silence plays nothing
+
+- **WHEN** the clarification window closes on its deadline with no resolved reply
+- **THEN** nothing plays
+- **AND** the turn ends as an unfulfilled request, not as a played best guess
+
+#### Scenario: The fast path never opens a window
+
+- **WHEN** the resolution is a deterministic clear match or a resolver catalog short-circuit
+- **THEN** no clarification is opened and playback starts on the existing fast path
+- **AND** the added latency of this requirement on such a turn is zero
+- **AND** a candidate carrying `phonetic: true` SHALL NOT be eligible for deterministic-clear selection at all, whatever its score and however the `HIGH_CONFIDENCE` threshold is configured — the fast path is the one arm that plays without evaluating a confirmation trigger, so the D6 guarantee that a sound-alike never auto-plays SHALL be enforced by the selection itself and not by two independently configured thresholds happening to agree

@@ -46,11 +46,24 @@ Still open in that change: **3.4** (record the probe outcome in the activations
 buffer) and **group 4** (routing-corpus additions, `test-local`, `test-all`,
 issue-file update) — real, loop-able work.
 
-**Archive order is load-bearing:** `resolution-verdict-and-confirm` must archive
-**last** — its deltas contain the other changes' requirement text, so archiving it
-early would let them re-assert text that predates the phonetic-marking requirement.
-Order: `provider-routing-index-probe` → `ranker-liveness-probe` →
-`resolution-verdict-and-confirm`.
+**Archive order was load-bearing — resolved 2026-09-11.**
+`resolution-verdict-and-confirm` was archived **first**, out of the intended order
+(`provider-routing-index-probe` → `ranker-liveness-probe` →
+`resolution-verdict-and-confirm`), as
+`openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/`. The hazard
+this note warned about — the two remaining changes re-asserting requirement text
+that predates the phonetic-marking requirement — was real and was repaired at the
+same time: `ranker-liveness-probe/specs/log-aggregation/spec.md` and
+`provider-routing-index-probe/specs/podcasts/spec.md` were both rebased onto the
+newly-synced main spec text (in both cases main was already a strict superset of
+the delta, so nothing of either change's own contribution was lost). Both changes
+validate clean against current main, and archiving them in any order is now safe.
+
+Two things made the hazard visible rather than silent, and both are worth keeping
+in mind for the next multi-change stack: OpenSpec's archive refuses to drop a
+scenario a MODIFIED block omits, and it applies that check against *current* main,
+so a stale delta fails loudly at archive time. It does **not** guard prose inside a
+requirement — that half was caught only by diffing.
 
 ### 2. Two bugs found by shipping stages 2 and 4a
 

@@ -14,9 +14,9 @@ The live directory therefore holds exactly the un-promoted work.
 |---|---|---|
 | `01-verify-ranker-live-in-prod.md` | **Done** — stage-0 gate passed 2026-07-27, first `rank_path="llm_ranked"` ever seen in prod | closed; durable half became 10 |
 | `02-provider-routing-index-probe.md` | Promoted 2026-07-27 | `openspec/changes/provider-routing-index-probe/` — **8 open tasks, one open scope decision** (see the live README) |
-| `03-never-blind-play.md` | Promoted 2026-07-28, shipped as one change with 05 | `openspec/changes/resolution-verdict-and-confirm/` — 0 open tasks |
+| `03-never-blind-play.md` | Promoted 2026-07-28, shipped as one change with 05 | `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` — archived 2026-09-11 |
 | `04-spotify-match-confidence.md` | Consolidated 2026-07-29 | live `04-spotify-side.md`, section A |
-| `05-resolution-verdict-and-confirm.md` | Promoted 2026-07-28 | `openspec/changes/resolution-verdict-and-confirm/` — 0 open tasks; shipped to prod and human-verified 2026-07-28 |
+| `05-resolution-verdict-and-confirm.md` | Promoted 2026-07-28 | `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` — archived 2026-09-11; shipped to prod and human-verified 2026-07-28 |
 | `06-resolve-by-description.md` | Consolidated 2026-07-29 | live `04-spotify-side.md`, section B |
 | `07-sounds-exclusives-catalog.md` | **Done 2026-07-28** — 5,264-entry index live on the Pi, human check passed | archived as `openspec/changes/archive/2026-07-28-sounds-programmes-index/` |
 | `08-spotify-query-extraction-misfires.md` | Consolidated 2026-07-29 | live `04-spotify-side.md`, section C |

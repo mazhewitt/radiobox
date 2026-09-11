@@ -1,6 +1,6 @@
 # Stage 2: one resolution verdict, and turn on the dialogue that already exists
 
-Status: **promoted 2026-07-28** to `openspec/changes/resolution-verdict-and-confirm/`
+Status: **promoted 2026-07-28** to `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` (archived 2026-09-11, all 32 tasks complete; main specs synced)
 (jointly with [[03-never-blind-play]], as one change). Group 1 (the `phonetic` flag) is
 implemented; groups 2–5 are in that change's `tasks.md`. Promotion was forced by a spec
 conflict rather than chosen: `content-resolution`'s shipped scenario *"Ollama unreachable

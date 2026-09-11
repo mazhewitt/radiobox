@@ -1,6 +1,6 @@
 # Stage 2: never blind-play — the two paths that guess with no opinion
 
-Status: **promoted 2026-07-28** to `openspec/changes/resolution-verdict-and-confirm/`
+Status: **promoted 2026-07-28** to `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` (archived 2026-09-11, all 32 tasks complete; main specs synced)
 (jointly with [[05-resolution-verdict-and-confirm]], as one change). **Group 1 — the
 `phonetic` flag plumbing — is implemented and green**; groups 2–5 (the verdict type, the
 `Ambiguous` routing and relabel, the first production `PickFrom`, answer re-entry) are
