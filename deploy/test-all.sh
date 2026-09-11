@@ -191,6 +191,8 @@ run_vm() {
   # Gemma decider classifying real-ASR replies end-to-end through the
   # orchestrator's follow-up resolver (classes 3/1/4 + one-hop).
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/follow-up-clarify-e2e.sh"
+  # bbc-episode-navigation legs (b)/(c): heard latest → yes/no offer window.
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-offer-e2e.sh"
 
   section "Resolver Tier 1 RSS live integration against VM resolver"
   start_vm_resolver_tunnel "$vm_host" "$vm_port" "$vm_user"

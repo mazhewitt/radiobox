@@ -1042,6 +1042,7 @@ mod tests {
             original_query: "the archers omnibus".to_string(),
             prompt_spoken: "I didn't find that — which station?".to_string(),
             rounds_used: 0,
+            on_dismiss: None,
         }
     }
 
@@ -1088,6 +1089,27 @@ mod tests {
         let conv = make_window_awaiting_followup(test_clarification(), 2, expired).await;
         let dl = conv.deadline().await.expect("deadline set");
         assert!(dl < Instant::now(), "deadline is in the past");
+    }
+
+    #[tokio::test]
+    async fn expired_window_with_a_dismiss_fallback_is_not_live() {
+        // 4.6 / spec "Deadline expiry ignores the fallback": expiry is the
+        // window-timer path — `live_follow_up` is the ONLY gate into
+        // follow-up resolution, and it returns None on an expired deadline
+        // without ever consulting `on_dismiss`, so the fallback cannot run.
+        let mut c = test_clarification();
+        c.on_dismiss = Some(radiobox_voice::skill::DismissFallback::RunCandidate {
+            candidate: Candidate {
+                id: "latest".into(),
+                label: "Latest episode".into(),
+            },
+        });
+        let expired = Instant::now() - Duration::from_secs(1);
+        let conv = make_window_awaiting_followup(c, 2, expired).await;
+        assert!(
+            conv.live_follow_up().await.is_none(),
+            "an expired window is not live, fallback or not"
+        );
     }
 
     #[tokio::test]

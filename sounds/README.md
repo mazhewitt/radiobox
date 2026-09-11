@@ -60,3 +60,13 @@ each utterance's expected tool call and entity.
 
 See [`manifest.toml`](manifest.toml) for the machine-readable mapping used by
 the evaluation harness (generated once recordings exist).
+
+## Follow-up reply fixtures (`sounds/followup-*.wav`)
+
+Replies spoken INTO an open follow-up window (no wake word). Used by
+`deploy/satellite/tests/follow-up-clarify-e2e.sh` and
+`deploy/satellite/tests/episode-offer-e2e.sh`. `followup-yes.wav` was
+synthesised with the VM's Piper voice (`en_GB-northern_english_male-medium`)
+and resampled to 16 kHz mono, 250 ms lead-in / 300 ms tail, because no human
+recording of a bare "yes" existed; replace it with a real recording when one is
+made.

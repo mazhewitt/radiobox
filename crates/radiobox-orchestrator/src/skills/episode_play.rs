@@ -1,0 +1,469 @@
+//! Heard-aware episode selection — the pure core of the `episode-navigation`
+//! turn (`bbc-episode-navigation` tasks 4.2 / 4.4 / 4.5's encoding).
+//!
+//! Everything here is network-free and total: given a listing the resolver
+//! already produced (newest-first, edition-filtered when an anchor was passed,
+//! each item carrying the resolver's `heard` / `resume_from_s` memory flags),
+//! decide what a plain "play X" does, and phrase what is spoken about it.
+//!
+//! The one rule the decision table exists to guarantee, and the reason a
+//! "continue where you left off?" branch is nowhere in this file: **a newer
+//! episode always wins over an older part-heard one**, and a part-heard
+//! NEWEST episode resumes silently rather than asking.
+
+use crate::resolve::Episode;
+
+/// The resolver's own floor for a resume point (`resume_from_s` is absent
+/// below it). Re-asserted here so the orchestrator never seeks to — or speaks
+/// about — a trivial 90-second listen if an older resolver ever sends one.
+pub(crate) const RESUME_FLOOR_S: f64 = 120.0;
+
+/// What a plain "play <programme>" does, given the programme's listing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum EpisodePlayDecision {
+    /// Play `episode_pid` (the newest of the edition), seeking to
+    /// `resume_from_s` when it has one. No question.
+    PlayLatest {
+        episode_pid: String,
+        title: String,
+        resume_from_s: Option<u32>,
+    },
+    /// The newest episode has been heard: ask, offering `candidate` (the
+    /// newest unheard episode of the listing). `latest` is what a "no" plays.
+    Ask { candidate: Episode, latest: Episode },
+    /// Every episode in the (edition-filtered) listing has been heard:
+    /// announce that and play the latest anyway.
+    PlayLatestAnnounced {
+        episode_pid: String,
+        title: String,
+        resume_from_s: Option<u32>,
+        announcement: Announcement,
+    },
+}
+
+/// Which sentence a [`EpisodePlayDecision::PlayLatestAnnounced`] speaks.
+///
+/// Both play the heard latest episode; they differ in what is TRUE about why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Announcement {
+    /// Every same-edition episode has been heard — we know there is nothing
+    /// newer to offer.
+    EverythingHeard,
+    /// There may well be an unheard episode, but this turn cannot offer it:
+    /// the channel has no dialogue window, or the offer listing failed. Never
+    /// claim "you've heard everything" here — we do not know that.
+    HeardButCannotOffer,
+}
+
+impl Announcement {
+    pub(crate) fn sentence(self) -> &'static str {
+        match self {
+            Announcement::EverythingHeard => EVERYTHING_HEARD_SENTENCE,
+            Announcement::HeardButCannotOffer => HEARD_BUT_CANNOT_OFFER,
+        }
+    }
+}
+
+/// The resume point to honour for an episode: the resolver's `resume_from_s`,
+/// floored at [`RESUME_FLOOR_S`] and truncated to whole seconds.
+pub(crate) fn resume_point(episode: &Episode) -> Option<u32> {
+    episode
+        .resume_from_s
+        .filter(|s| *s >= RESUME_FLOOR_S)
+        .map(|s| s as u32)
+}
+
+/// The decision table. `None` for an empty listing — the caller then plays
+/// exactly as it would without this capability (fail open).
+///
+/// The listing is taken as given: ordering (newest-first) and edition
+/// filtering are the resolver's job, so "the offer skips other editions" is a
+/// property of the listing that was passed in, not of this function. The
+/// caller re-fetches with `edition_of=<latest pid>` before trusting an
+/// [`EpisodePlayDecision::Ask`].
+pub(crate) fn decide_episode_play(listing: &[Episode]) -> Option<EpisodePlayDecision> {
+    let latest = listing.first()?;
+
+    if !latest.heard {
+        // The whole "never ask about resuming" rule lives in this branch: an
+        // unheard newest episode plays, whatever older part-heard episodes sit
+        // below it in the listing, and they are not mentioned.
+        return Some(EpisodePlayDecision::PlayLatest {
+            episode_pid: latest.episode_pid.clone(),
+            title: latest.title.clone(),
+            resume_from_s: resume_point(latest),
+        });
+    }
+
+    match listing[1..].iter().find(|e| !e.heard) {
+        Some(candidate) => Some(EpisodePlayDecision::Ask {
+            candidate: candidate.clone(),
+            latest: latest.clone(),
+        }),
+        None => Some(EpisodePlayDecision::PlayLatestAnnounced {
+            episode_pid: latest.episode_pid.clone(),
+            title: latest.title.clone(),
+            resume_from_s: resume_point(latest),
+            announcement: Announcement::EverythingHeard,
+        }),
+    }
+}
+
+/// The spoken position suffix: "from 14 minutes in", "from 1 hour 5 minutes
+/// in", "from 1 hour in", "from 2 hours 3 minutes in".
+///
+/// Minutes are floored — a confirmation that rounds up would name a position
+/// the box is not about to play from. `None` below [`RESUME_FLOOR_S`]: the
+/// resolver already applies that floor, and this guards a stale one.
+pub(crate) fn resume_suffix(resume_from_s: u32) -> Option<String> {
+    if (resume_from_s as f64) < RESUME_FLOOR_S {
+        return None;
+    }
+    let total_minutes = resume_from_s / 60;
+    let hours = total_minutes / 60;
+    let minutes = total_minutes % 60;
+    let body = match (hours, minutes) {
+        (0, m) => format!("{m} minutes"),
+        (h, 0) => format!("{h} {}", plural(h, "hour")),
+        (h, m) => format!("{h} {} {m} {}", plural(h, "hour"), plural(m, "minute")),
+    };
+    Some(format!("from {body} in"))
+}
+
+fn plural(n: u32, word: &str) -> String {
+    if n == 1 {
+        word.to_string()
+    } else {
+        format!("{word}s")
+    }
+}
+
+/// The spoken confirmation for a heard-aware play.
+///
+/// - `programme_label` — what the user asked for ("More or Less").
+/// - `episode_title` — named ONLY when it is informative: when resuming, or
+///   when the episode was the one just offered and accepted. A plain latest
+///   play stays "Playing More or Less", byte-identical to today's
+///   confirmation (and so still a canned-WAV hit).
+/// - `announcement` — when `Some`, the sentence REPLACES "Playing <label>"
+///   (both announcements already say what is about to play); a resume suffix
+///   may still follow it, and the whole thing is closed with a full stop.
+pub(crate) fn episode_confirmation(
+    programme_label: &str,
+    episode_title: Option<&str>,
+    resume_from_s: Option<u32>,
+    announcement: Option<&str>,
+) -> String {
+    // The announcement already says what is about to play, so it replaces
+    // "Playing <label>" rather than preceding it (spec: speak the sentence and
+    // play the newest episode) — only a resume suffix is appended.
+    let mut s = String::new();
+    if let Some(sentence) = announcement {
+        s.push_str(sentence);
+    } else {
+        s.push_str("Playing ");
+        s.push_str(programme_label);
+        if let Some(title) = episode_title {
+            s.push_str(", ");
+            s.push_str(title);
+        }
+    }
+    if let Some(suffix) = resume_from_s.and_then(resume_suffix) {
+        s.push_str(", ");
+        s.push_str(&suffix);
+    }
+    if announcement.is_some() {
+        s.push('.');
+    }
+    s
+}
+
+/// Spoken when every same-edition episode in the listing has been heard.
+pub(crate) const EVERYTHING_HEARD_SENTENCE: &str =
+    "You've heard everything recent, playing the latest";
+
+/// Spoken when the latest episode has been heard but this turn cannot offer an
+/// alternative — no dialogue window, or the offer listing was unavailable. It
+/// deliberately does NOT claim everything has been heard: we do not know that.
+pub(crate) const HEARD_BUT_CANNOT_OFFER: &str =
+    "You've already listened to the latest episode, playing it anyway";
+
+/// The question asked when the latest episode has already been heard.
+pub(crate) const UNHEARD_OFFER_PROMPT: &str =
+    "You've already listened to the latest episode. Would you like me to find one you haven't listened to?";
+
+/// Encode an episode choice as a follow-up candidate id.
+///
+/// Charset matters: the production decider echoes the id back through
+/// `follow_up::parse_decision`, which LOWERCASES the reply and stops the id at
+/// the first character outside `[a-z0-9_-]`. So the separator is `-`, not `:`
+/// — a `:`-separated id would come back truncated to `"episode"`, fail the
+/// anti-hallucination check and discard every "yes". BBC programme ids and
+/// episode pids are already lowercase alphanumeric.
+pub(crate) fn encode_episode_candidate_id(programme_id: &str, episode_pid: &str) -> String {
+    format!("episode-{programme_id}-{episode_pid}")
+}
+
+/// Inverse of [`encode_episode_candidate_id`]: `(programme_id, episode_pid)`.
+pub(crate) fn parse_episode_candidate_id(id: &str) -> Option<(String, String)> {
+    let rest = id.strip_prefix("episode-")?;
+    let (programme_id, episode_pid) = rest.rsplit_once('-')?;
+    if programme_id.is_empty() || episode_pid.is_empty() {
+        return None;
+    }
+    Some((programme_id.to_string(), episode_pid.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn episode(pid: &str, title: &str, heard: bool, resume_from_s: Option<f64>) -> Episode {
+        Episode {
+            episode_pid: pid.to_string(),
+            title: title.to_string(),
+            subtitle: None,
+            published_at: None,
+            duration_s: Some(1680.0),
+            heard,
+            resume_from_s,
+        }
+    }
+
+    // ---- 4.2: the decision table, one test per spec scenario ----
+
+    #[test]
+    fn empty_listing_has_no_decision_so_the_caller_plays_as_today() {
+        assert_eq!(decide_episode_play(&[]), None);
+    }
+
+    #[test]
+    fn newest_unheard_plays_from_the_start() {
+        let listing = vec![episode("m001", "Bare minimum", false, None)];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::PlayLatest {
+                episode_pid: "m001".to_string(),
+                title: "Bare minimum".to_string(),
+                resume_from_s: None,
+            })
+        );
+    }
+
+    #[test]
+    fn newest_part_heard_over_the_floor_resumes() {
+        let listing = vec![episode("m001", "Bare minimum", false, Some(840.0))];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::PlayLatest {
+                episode_pid: "m001".to_string(),
+                title: "Bare minimum".to_string(),
+                resume_from_s: Some(840),
+            })
+        );
+    }
+
+    #[test]
+    fn a_resume_point_under_the_floor_plays_from_the_start() {
+        // Spec: "Resume position under the floor plays from the start".
+        let listing = vec![episode("m001", "Bare minimum", false, Some(90.0))];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::PlayLatest {
+                episode_pid: "m001".to_string(),
+                title: "Bare minimum".to_string(),
+                resume_from_s: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_newer_episode_wins_over_an_older_part_heard_one() {
+        // The regression pin. The older episode must not be selected and must
+        // not be carried anywhere the caller could mention it.
+        let listing = vec![
+            episode("m001", "Bare minimum", false, None),
+            episode("m000", "Is every card shuffle unique?", false, Some(600.0)),
+        ];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::PlayLatest {
+                episode_pid: "m001".to_string(),
+                title: "Bare minimum".to_string(),
+                resume_from_s: None,
+            })
+        );
+    }
+
+    #[test]
+    fn heard_latest_with_an_unheard_below_it_asks() {
+        let listing = vec![
+            episode("m001", "Bare minimum", true, None),
+            episode("m000", "Is every card shuffle unique?", false, None),
+        ];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::Ask {
+                candidate: episode("m000", "Is every card shuffle unique?", false, None),
+                latest: episode("m001", "Bare minimum", true, None),
+            })
+        );
+    }
+
+    #[test]
+    fn the_offer_skips_heard_items_and_other_editions() {
+        // Spec: "The offer skips heard items and other editions". The edition
+        // filter is the resolver's (the caller re-fetches with `edition_of`),
+        // so what this pins is the half that is ours: the first UNHEARD item
+        // below the latest wins, not merely the second item.
+        let listing = vec![
+            episode("m002", "Bare minimum", true, None),
+            episode("m001", "Second Radio 4", true, None),
+            episode("m000", "Is every card shuffle unique?", false, None),
+        ];
+        let EpisodePlayDecision::Ask { candidate, .. } =
+            decide_episode_play(&listing).expect("a decision")
+        else {
+            panic!("expected Ask");
+        };
+        assert_eq!(candidate.episode_pid, "m000");
+    }
+
+    #[test]
+    fn everything_heard_announces_and_plays_the_latest() {
+        let listing = vec![
+            episode("m001", "Bare minimum", true, None),
+            episode("m000", "Is every card shuffle unique?", true, None),
+        ];
+        assert_eq!(
+            decide_episode_play(&listing),
+            Some(EpisodePlayDecision::PlayLatestAnnounced {
+                episode_pid: "m001".to_string(),
+                title: "Bare minimum".to_string(),
+                resume_from_s: None,
+                announcement: Announcement::EverythingHeard,
+            })
+        );
+    }
+
+    // ---- 4.4: the phrasing table ----
+
+    #[test]
+    fn resume_suffix_phrasing_table() {
+        let rows = [
+            (120, Some("from 2 minutes in")),
+            (300, Some("from 5 minutes in")),
+            (840, Some("from 14 minutes in")),
+            // Floored, never rounded up: 899 s is 14 m 59 s.
+            (899, Some("from 14 minutes in")),
+            (3540, Some("from 59 minutes in")),
+            (3600, Some("from 1 hour in")),
+            (3900, Some("from 1 hour 5 minutes in")),
+            (3660, Some("from 1 hour 1 minute in")),
+            (7200, Some("from 2 hours in")),
+            (7380, Some("from 2 hours 3 minutes in")),
+            // Below the floor: no suffix at all.
+            (119, None),
+            (0, None),
+        ];
+        for (seconds, expected) in rows {
+            assert_eq!(
+                resume_suffix(seconds).as_deref(),
+                expected,
+                "resume_suffix({seconds})"
+            );
+        }
+    }
+
+    #[test]
+    fn confirmation_phrasing_table() {
+        // Plain latest play — byte-identical to today's confirmation.
+        assert_eq!(
+            episode_confirmation("More or Less", None, None, None),
+            "Playing More or Less"
+        );
+        // Resuming: name the episode and the position.
+        assert_eq!(
+            episode_confirmation("More or Less", Some("Bare minimum"), Some(840), None),
+            "Playing More or Less, Bare minimum, from 14 minutes in"
+        );
+        // An accepted offer names the episode but has no position.
+        assert_eq!(
+            episode_confirmation(
+                "More or Less",
+                Some("Is every card shuffle unique?"),
+                None,
+                None
+            ),
+            "Playing More or Less, Is every card shuffle unique?"
+        );
+        // An accepted offer that is itself part-heard.
+        assert_eq!(
+            episode_confirmation(
+                "More or Less",
+                Some("Is every card shuffle unique?"),
+                Some(300),
+                None
+            ),
+            "Playing More or Less, Is every card shuffle unique?, from 5 minutes in"
+        );
+        // Everything heard.
+        assert_eq!(
+            episode_confirmation("More or Less", None, None, Some(EVERYTHING_HEARD_SENTENCE)),
+            "You've heard everything recent, playing the latest."
+        );
+        // The latest is heard but this turn cannot offer an alternative: say
+        // so, never claim everything has been heard.
+        assert_eq!(
+            episode_confirmation("More or Less", None, None, Some(HEARD_BUT_CANNOT_OFFER)),
+            "You've already listened to the latest episode, playing it anyway."
+        );
+        // …and with a resume point of its own.
+        assert_eq!(
+            episode_confirmation(
+                "More or Less",
+                None,
+                Some(840),
+                Some(HEARD_BUT_CANNOT_OFFER)
+            ),
+            "You've already listened to the latest episode, playing it anyway, from 14 minutes in."
+        );
+        // A sub-floor position never reaches the spoken form.
+        assert_eq!(
+            episode_confirmation("More or Less", None, Some(90), None),
+            "Playing More or Less"
+        );
+    }
+
+    // ---- 4.5: the candidate id encoding ----
+
+    #[test]
+    fn episode_candidate_ids_round_trip() {
+        let id = encode_episode_candidate_id("b006qshd", "m0016abc");
+        assert_eq!(id, "episode-b006qshd-m0016abc");
+        assert_eq!(
+            parse_episode_candidate_id(&id),
+            Some(("b006qshd".to_string(), "m0016abc".to_string()))
+        );
+    }
+
+    #[test]
+    fn an_episode_candidate_id_survives_the_production_decider_parser() {
+        // The constraint this encoding exists for: `follow_up::parse_decision`
+        // lowercases the decider's reply and stops the id at the first
+        // character outside [a-z0-9_-]. A `:`-separated id would come back as
+        // "episode" and every "yes" would be discarded.
+        let id = encode_episode_candidate_id("b006qshd", "m0016abc");
+        let decision = crate::follow_up::parse_decision(&format!("answer:{id}"));
+        assert_eq!(
+            decision,
+            Some(crate::follow_up::FollowUpDecision::Answer { candidate_id: id })
+        );
+    }
+
+    #[test]
+    fn a_programme_id_is_not_an_episode_candidate_id() {
+        assert_eq!(parse_episode_candidate_id("b006qshd"), None);
+        assert_eq!(parse_episode_candidate_id("episode-b006qshd"), None);
+    }
+}

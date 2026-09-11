@@ -59,6 +59,7 @@ fn closed_clarification() -> Clarification {
         original_query: "the archers omnibus".to_string(),
         prompt_spoken: "I didn't find that — which station?".to_string(),
         rounds_used: 0,
+        on_dismiss: None,
     }
 }
 
@@ -360,6 +361,7 @@ fn pick_from_clarification() -> Clarification {
         original_query: "moral less".to_string(),
         prompt_spoken: "I'm not sure. Did you mean More or Less or Less Ordinary?".to_string(),
         rounds_used: 0,
+        on_dismiss: None,
     }
 }
 
@@ -470,7 +472,8 @@ async fn a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing() {
 
 /// The two catalogue entries the stubs know about. `p02nrss1` is the sound-alike
 /// the box was about to play; `b006qk11` is the one the user actually asks for.
-const STUB_CATALOG: &[(&str, &str)] = &[("p02nrss1", "More or Less"), ("b006qk11", "Less Ordinary")];
+const STUB_CATALOG: &[(&str, &str)] =
+    &[("p02nrss1", "More or Less"), ("b006qk11", "Less Ordinary")];
 
 /// What the resolver stub observed, so a test can assert on WHICH candidate was
 /// played rather than merely that the turn returned 200. A status code cannot
@@ -595,6 +598,20 @@ async fn spawn_answer_resolver_stub_marking(phonetic: bool) -> (TestServer, Reso
             }),
         )
         .route(
+            "/programmes/:programme_id/episodes",
+            // The heard-aware answer turn looks the chosen episode up for its
+            // resume point. Nothing is part-heard in this stub's world.
+            get(|| async {
+                Json(json!({
+                    "programme_id": "b006qk11",
+                    "episodes": [
+                        { "episode_pid": "m0001", "title": "Bare minimum", "heard": true },
+                        { "episode_pid": "m0002", "title": "Is every card shuffle unique?", "heard": false }
+                    ]
+                }))
+            }),
+        )
+        .route(
             "/play",
             post(move || {
                 let probe = legacy_probe.clone();
@@ -641,9 +658,7 @@ const DECIDER_PROMPT_MARKER: &str = "answer:<id>";
 /// direct evidence for task 5.2's cost note — answering costs a SECOND scoped-LLM
 /// call, because `dispatch_to_skill` re-enters with `Claim::empty()` and the BBC
 /// skill's only no-claim path is the scoped `ollama::chat`.
-async fn spawn_answer_ollama_stub(
-    decider_verdict: &'static str,
-) -> (TestServer, Arc<AtomicUsize>) {
+async fn spawn_answer_ollama_stub(decider_verdict: &'static str) -> (TestServer, Arc<AtomicUsize>) {
     let scoped_calls = Arc::new(AtomicUsize::new(0));
     let for_route = scoped_calls.clone();
 
@@ -724,7 +739,10 @@ impl Drop for EnvVars {
 /// Config for a turn that must really talk to the resolver: `dry_run` off (it
 /// short-circuits every resolver call, including `/play/chosen`, so the play
 /// assertions would be vacuous under it) and a live ASR stub.
-fn answering_config(resolver_url: String, asr_url: String) -> radiobox_orchestrator::config::Config {
+fn answering_config(
+    resolver_url: String,
+    asr_url: String,
+) -> radiobox_orchestrator::config::Config {
     let mut cfg = test_config();
     cfg.dry_run = false;
     cfg.resolver_url = resolver_url;
@@ -1125,4 +1143,92 @@ async fn confirming_a_sound_alike_refuses_if_the_re_search_still_reads_phonetic(
          turn) — that is exactly why the resolver's exact-title behaviour is \
          load-bearing: {body}"
     );
+}
+
+/// **Episode-navigation, task 4.5 — answering the unheard-episode offer plays
+/// THAT episode, by pid.**
+///
+/// The executor's contribution is the thing under test: the candidate the
+/// decider chose carries a machine handle (`episode-<programme>-<pid>`) that the
+/// spoken label cannot reconstruct, so the executor must hand it to the skill on
+/// the context. Without that, the re-entry falls through to a normal scoped
+/// extraction of the label and plays the LATEST episode again — the exact bug
+/// this window exists to fix. The assertion is therefore on the `episode_pid` on
+/// the wire, which is `None` in that failure mode.
+#[tokio::test]
+async fn answering_the_episode_offer_plays_that_episode_by_pid() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:episode-b006qk11-m0002").await;
+    let asr_url = spawn_asr_stub("yes").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            episode_offer_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-answer-episode",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+
+    let played = probe
+        .play_chosen
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    assert_eq!(played.len(), 1, "exactly one play: {played:?}");
+    assert_eq!(
+        played[0]["episode_pid"].as_str(),
+        Some("m0002"),
+        "the answer must play the OFFERED episode by pid: {played:?}"
+    );
+    assert_eq!(played[0]["programme_id"].as_str(), Some("b006qk11"));
+
+    // The episode answer is resolved from the candidate id alone — no second
+    // scoped extraction, and no re-search by the label.
+    assert_eq!(scoped_calls.load(Ordering::SeqCst), 0);
+    assert!(probe.queries().is_empty(), "queries: {:?}", probe.queries());
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "an answered window must close"
+    );
+}
+
+/// The unheard-episode window as `skills::bbc` mints it: one episode candidate
+/// whose id carries the programme and the pid.
+fn episode_offer_clarification() -> Clarification {
+    Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::PickFrom,
+        candidates: vec![Candidate {
+            id: "episode-b006qk11-m0002".to_string(),
+            label: "Less Ordinary, Is every card shuffle unique?".to_string(),
+        }],
+        original_query: "less ordinary".to_string(),
+        prompt_spoken: "You've already listened to the latest episode. Would you like me to find one you haven't listened to?".to_string(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
 }

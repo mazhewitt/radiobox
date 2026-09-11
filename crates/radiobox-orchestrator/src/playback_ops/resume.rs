@@ -15,6 +15,7 @@ use crate::server::{BbcContentKind, ServerState};
 use crate::spotify::{Provider, SpotifyError};
 
 use super::PlaybackOpsError;
+use crate::skills::episode_play::RESUME_FLOOR_S;
 
 /// Result of a provider-named resume. Carries exactly what the confirmation
 /// layer needs to speak the right phrase.
@@ -144,15 +145,44 @@ async fn resume_bbc(
                     title: last.station_or_title,
                 });
             }
-            crate::resolve::play(&state.config, ContentType::Audio, &last.station_or_title)
-                .await
-                .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
-            // Seek to the stored cursor so the resume lands where the user left
-            // off (skip when 0 / unknown — fresh content starts there).
-            if let Some(pos) = last.position_s {
-                if pos >= 1.0 {
-                    use crate::resolve::{seek, SeekMode};
-                    seek(&state.config, pos as u32, SeekMode::Absolute)
+            match (last.programme_id.as_deref(), last.episode_pid.as_deref()) {
+                // Cold replay of the exact episode we were playing. The resume
+                // point lives in the resolver's per-episode memory, so read the
+                // listing BEFORE replaying — starting playback overwrites that
+                // episode's position with 0.
+                (Some(programme_id), Some(episode_pid)) => {
+                    let resume_from_s =
+                        episode_resume_point(state, programme_id, episode_pid).await;
+
+                    let candidate = crate::ranking::Candidate {
+                        programme_id: programme_id.to_string(),
+                        title: last.station_or_title.clone(),
+                        href: format!("/sounds/brand/{programme_id}"),
+                        source: Some("tier1".to_string()),
+                        score: None,
+                        phonetic: false,
+                    };
+                    crate::resolve::play_chosen(&state.config, &candidate, Some(episode_pid))
+                        .await
+                        .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
+
+                    // Seek to the resolver's resume point when it has one (skip
+                    // 0 / unknown — the episode already starts there).
+                    if let Some(pos) = resume_from_s {
+                        if pos >= 1.0 {
+                            use crate::resolve::{seek, SeekMode};
+                            seek(&state.config, pos as u32, SeekMode::Absolute)
+                                .await
+                                .map_err(|err| {
+                                    PlaybackOpsError::ResolverSeekFailed(format!("{err}"))
+                                })?;
+                        }
+                    }
+                }
+                // Legacy / Tier 3: no episode identity recorded — fall back to
+                // the title re-resolve, from the start.
+                _ => {
+                    crate::resolve::play(&state.config, ContentType::Audio, &last.station_or_title)
                         .await
                         .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
                 }
@@ -160,6 +190,38 @@ async fn resume_bbc(
             Ok(ResumeProviderOutcome::BbcOnDemand {
                 title: last.station_or_title,
             })
+        }
+    }
+}
+
+/// The resolver's stored resume point for `episode_pid`, or `None` when the
+/// listing is unavailable or the episode has no memory. Fails open: a resume
+/// must still replay the episode (from the start) if the listing call fails.
+///
+/// The resolver already applies [`RESUME_FLOOR_S`], but so do the other two
+/// call sites (`episode_play::resume_point`, `bbc::dispatch_episode_answer`):
+/// a stale resolver must not make this one path seek to a trivial position.
+async fn episode_resume_point(
+    state: &Arc<ServerState>,
+    programme_id: &str,
+    episode_pid: &str,
+) -> Option<f64> {
+    match crate::resolve::programme_episodes(&state.config, programme_id, None).await {
+        Ok(listing) => listing
+            .episodes
+            .into_iter()
+            .find(|e| e.episode_pid == episode_pid)
+            .and_then(|e| e.resume_from_s)
+            .filter(|s| *s >= RESUME_FLOOR_S),
+        Err(err) => {
+            tracing::warn!(
+                target: "playback_control",
+                error = %err,
+                programme_id,
+                episode_pid,
+                "episode listing unavailable on cold bbc resume; replaying from the start"
+            );
+            None
         }
     }
 }
@@ -207,364 +269,5 @@ async fn resume_spotify(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use serde_json::json;
-    use tempfile::TempDir;
-    use tokio::sync::RwLock;
-    use wiremock::matchers::{method, path, path_regex, query_param};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    use crate::config::{AsrFallback, Config};
-    use crate::server::{BbcContentKind, LastBbc, LastSpotify, ServerState};
-    use crate::spotify::{ContextKind, Provider, SpotifyClient};
-
-    use super::{resume_provider, ResumeProviderOutcome, ResumeTarget};
-
-    fn test_config() -> Config {
-        Config {
-            http_listen: "127.0.0.1:0".to_string(),
-            resolver_url: "http://127.0.0.1:9".to_string(),
-            socks_proxy: None,
-            vm_ssh: None,
-            dry_run: false,
-            tts_url: "http://127.0.0.1:9".to_string(),
-            tts_enabled: false,
-            tts_timeout_secs: 1,
-            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
-            shopping_list_group_jid: String::new(),
-            control_group_jid: String::new(),
-            whatsapp_inbound_lru_size: 256,
-            timer_state_path: std::env::temp_dir().join(format!(
-                "radiobox-resume-test-{}.json",
-                uuid::Uuid::new_v4()
-            )),
-            satellite_url: "http://127.0.0.1:9".to_string(),
-            chime_file: "timer-fire.wav".to_string(),
-            timers_enabled: false,
-            asr_url: "http://127.0.0.1:9".to_string(),
-            asr_timeout_ms: 100,
-            asr_fallback: AsrFallback::GemmaText,
-            activations_enabled: false,
-            activations_dir: std::env::temp_dir()
-                .join(format!("radiobox-resume-test-act-{}", uuid::Uuid::new_v4())),
-            activations_cap: 10,
-            activations_max_wav_bytes: 1024,
-            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-            preferences_path: std::env::temp_dir().join(format!(
-                "radiobox-resume-test-prefs-{}.json",
-                uuid::Uuid::new_v4()
-            )),
-            skill_picker_enabled: false,
-            skill_picker_kind: crate::skills::PickerKind::Llm,
-            skill_picker_weights_path: std::path::PathBuf::from(
-                "/tmp/radiobox-test-picker-weights.json",
-            ),
-            skill_picker_confidence_threshold: 0.7,
-            no_route_wake_confidence: 0.80,
-            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-resume-test-no-token.json"),
-            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
-            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
-            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
-            listen_watchdog_ms: 20_000,
-            reclaim_enabled: false,
-            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
-            reclaim_timeout_ms: 12_000,
-            reclaim_poll_interval_ms: 750,
-            reclaim_cooldown_ms: 30_000,
-            forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from(
-                "/tmp/radiobox-test-forcestop.request",
-            ),
-            forcestop_cooldown_ms: 30_000,
-        }
-    }
-
-    fn state_with_resolver(resolver_url: String) -> Arc<ServerState> {
-        ServerState::new(Config {
-            resolver_url,
-            ..test_config()
-        })
-        .expect("state")
-    }
-
-    async fn spotify_state(
-        accounts: &MockServer,
-        api: &MockServer,
-        dir: &TempDir,
-    ) -> Arc<ServerState> {
-        let token_path = dir.path().join("spotify-token.json");
-        std::fs::write(
-            &token_path,
-            serde_json::to_string(&json!({
-                "refresh_token": "RT",
-                "client_id": "test_client_id",
-                "obtained_at": 0u64,
-                "scopes": "user-modify-playback-state",
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(accounts)
-            .await;
-        Mock::given(method("GET"))
-            .and(path_regex("/v1/me/player/devices"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "devices": [{"id": "dev-id", "name": "Radiobox", "is_active": true, "type": "Speaker"}]
-            })))
-            .mount(api)
-            .await;
-
-        let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
-        );
-        let base = ServerState::new(test_config()).expect("state");
-        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
-        inner.spotify_client = spotify_client;
-        // Start on BBC so we can assert the switch to Spotify on success.
-        inner.current_provider = Arc::new(RwLock::new(Provider::Bbc));
-        Arc::new(inner)
-    }
-
-    // ── BBC ────────────────────────────────────────────────────────────
-
-    /// Warm: /state paused → unpause in place, no /play (position preserved).
-    #[tokio::test]
-    async fn warm_bbc_unpause_keeps_position_and_switches() {
-        let resolver = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "paused", "title": "The Food Programme"
-            })))
-            .mount(&resolver)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/unpause"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "playing"})))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-        // A /play call here would be a bug (warm path must not re-resolve).
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&resolver)
-            .await;
-
-        let state = state_with_resolver(resolver.uri());
-        *state.current_provider.write().await = Provider::Spotify;
-        *state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::OnDemand,
-            station_or_title: "The Food Programme".to_string(),
-            position_s: Some(120.0),
-        });
-
-        let outcome = resume_provider(&state, ResumeTarget::Bbc)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::BbcOnDemand {
-                title: "The Food Programme".to_string()
-            }
-        );
-        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
-    }
-
-    /// Live: ALWAYS rejoin the live edge via a fresh /play — never warm-unpause
-    /// (a paused live HLS stream can't be unpaused → silence). No /unpause.
-    #[tokio::test]
-    async fn live_resume_rejoins_live_edge_never_unpauses() {
-        let resolver = MockServer::start().await;
-        // A warm probe / unpause here would be the old buggy behaviour.
-        Mock::given(method("POST"))
-            .and(path("/unpause"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&resolver)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "BBC Radio 4"
-            })))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-
-        let state = state_with_resolver(resolver.uri());
-        *state.current_provider.write().await = Provider::Spotify;
-        *state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::Live,
-            station_or_title: "bbc_radio_fourfm".to_string(),
-            position_s: None,
-        });
-
-        let outcome = resume_provider(&state, ResumeTarget::Bbc)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::BbcLive {
-                station_id: "bbc_radio_fourfm".to_string()
-            }
-        );
-        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
-    }
-
-    /// Cold: /state idle → re-resolve via /play then absolute /seek to cursor.
-    #[tokio::test]
-    async fn cold_bbc_on_demand_replays_and_seeks_to_cursor() {
-        let resolver = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
-            .mount(&resolver)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less"
-            })))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/seek"))
-            .and(wiremock::matchers::body_json(json!({"position_s": 300})))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-
-        let state = state_with_resolver(resolver.uri());
-        *state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::OnDemand,
-            station_or_title: "More or Less".to_string(),
-            position_s: Some(300.0),
-        });
-
-        let outcome = resume_provider(&state, ResumeTarget::Bbc)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::BbcOnDemand {
-                title: "More or Less".to_string()
-            }
-        );
-        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
-    }
-
-    /// last_bbc None → NothingPlaying, no resolver playback calls, no switch.
-    #[tokio::test]
-    async fn bbc_never_played_is_nothing_playing() {
-        let resolver = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&resolver)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/unpause"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&resolver)
-            .await;
-
-        let state = state_with_resolver(resolver.uri());
-        *state.current_provider.write().await = Provider::Spotify;
-
-        let outcome = resume_provider(&state, ResumeTarget::Bbc)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::NothingPlaying {
-                target: ResumeTarget::Bbc
-            }
-        );
-        // No switch on the nothing-playing branch.
-        assert_eq!(*state.current_provider.read().await, Provider::Spotify);
-    }
-
-    // ── Spotify ────────────────────────────────────────────────────────
-
-    /// Warm: resume() 204 → no replay; provider switches to Spotify.
-    #[tokio::test]
-    async fn warm_spotify_resume_switches_provider() {
-        let dir = TempDir::new().unwrap();
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-        // A transfer call would indicate a cold replay — must not happen.
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&api)
-            .await;
-
-        let state = spotify_state(&accounts, &api, &dir).await;
-        *state.last_spotify.write().await = Some(LastSpotify {
-            uri: "spotify:playlist:PL1".to_string(),
-            kind: ContextKind::Playlist,
-            name: "Daily Mix 1".to_string(),
-            position_ms: None,
-        });
-
-        let outcome = resume_provider(&state, ResumeTarget::Spotify)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::Spotify {
-                name: "Daily Mix 1".to_string()
-            }
-        );
-        assert_eq!(*state.current_provider.read().await, Provider::Spotify);
-    }
-
-    /// last_spotify None + no active session → NothingPlaying, no switch.
-    #[tokio::test]
-    async fn spotify_never_played_is_nothing_playing() {
-        let dir = TempDir::new().unwrap();
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-        // resume() → 404 → DeviceNotFound → cold path, but last_spotify is None.
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&api)
-            .await;
-
-        let state = spotify_state(&accounts, &api, &dir).await;
-        // last_spotify stays None.
-
-        let outcome = resume_provider(&state, ResumeTarget::Spotify)
-            .await
-            .expect("ok");
-        assert_eq!(
-            outcome,
-            ResumeProviderOutcome::NothingPlaying {
-                target: ResumeTarget::Spotify
-            }
-        );
-        assert_eq!(*state.current_provider.read().await, Provider::Bbc);
-    }
-}
+#[path = "resume_tests.rs"]
+mod tests;

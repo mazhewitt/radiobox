@@ -347,6 +347,30 @@
     group: root
     mode: "0640"
 
+# Episode-memory bind-mount seed (bbc-episode-navigation, design decision 2).
+# Same podman-creates-a-directory hazard as the snapshots above. Seeded as an
+# empty JSON object so a fresh install loads as "nothing heard yet" rather
+# than a parse warning; the resolver rewrites it atomically (tmp + rename)
+# on eof / pause / stop / next play. It is the ONLY record of which BBC
+# episodes have been heard and where each was left, so it must survive the
+# per-start `podman rm -f`. Group-writable mode is unnecessary: the resolver
+# runs as root inside the container.
+- name: Initialize resolver episode memory file if absent
+  ansible.builtin.copy:
+    dest: "{{ radiobox_lib_dir }}/episode-memory.json"
+    content: '{}'
+    owner: root
+    group: root
+    mode: "0640"
+    force: false
+
+- name: Ensure resolver episode memory file has correct permissions
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/episode-memory.json"
+    owner: root
+    group: root
+    mode: "0640"
+
 # Spotify state directory + token file. The orchestrator container
 # bind-mounts the DIRECTORY (not the single file) so SpotifyClient's
 # atomic-rename-write of rotated refresh_tokens works.

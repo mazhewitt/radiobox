@@ -50,6 +50,16 @@ export function setCatalogCache(cache: ReadonlyMap<string, CatalogEntry>): void 
 }
 
 /**
+ * Whether a programme id is in the podcast-directory catalog — i.e. whether
+ * the claim "an RSS feed exists at `<RSS_BASE_URL>/<pid>.rss`" holds. The same
+ * membership test `tier1Search` makes for a raw PID, exposed for the episode
+ * listing route (which is Tier-1-only and 404s outside the catalog).
+ */
+export function hasCatalogEntry(programmeId: string): boolean {
+  return catalogCache.has(programmeId)
+}
+
+/**
  * The supplementary `/programmes` A–Z player-slice index (see
  * `catalog/programmesIndex.ts`). Deliberately a SEPARATE module-level map, and
  * deliberately never merged into `catalogCache`: membership of the directory

@@ -19,6 +19,8 @@ pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
             position_s: None,
             duration_s: None,
             started_at: None,
+            programme_id: None,
+            episode_pid: None,
             error: None,
         });
     }
@@ -81,6 +83,8 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
             position_s: None,
             duration_s: None,
             started_at: None,
+            programme_id: None,
+            episode_pid: None,
             error: None,
         });
     }

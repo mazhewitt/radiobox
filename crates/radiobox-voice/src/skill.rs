@@ -132,6 +132,18 @@ pub struct Candidate {
     pub label: String,
 }
 
+/// What a class-1 dismissal ("no", "nothing", …) does for this window.
+/// Absent (`None`) ⇒ today's behaviour: the dismissal closes the window
+/// with a brief acknowledgement and runs nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum DismissFallback {
+    /// Re-enter the originating skill with this candidate (the same path as
+    /// an accepted answer), e.g. "no" to "find one you haven't heard?" →
+    /// play the latest episode.
+    RunCandidate { candidate: Candidate },
+}
+
 /// The outstanding question a follow-up window is opened around. Produced
 /// by a skill (which fills its own `skill` id and starts `rounds_used` at
 /// 0) and stored verbatim by the orchestrator's `Conversation` as its
@@ -155,6 +167,10 @@ pub struct Clarification {
     /// Follow-up rounds already consumed in this conversation. The first
     /// cut caps at 1 (one-hop); a resolved follow-up bumps this.
     pub rounds_used: u8,
+    /// What a class-1 dismissal does for THIS window. `None` (and absent
+    /// from the wire form) ⇒ unchanged dismissal behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_dismiss: Option<DismissFallback>,
 }
 
 /// A skill's request to open a no-wake follow-up window for this turn:
@@ -550,6 +566,59 @@ mod tests {
     fn utterance_text_constructs_with_text() {
         let utt = Utterance::text("hi");
         assert_eq!(utt.text, "hi");
+    }
+
+    fn clarification_fixture() -> Clarification {
+        Clarification {
+            skill: "bbc".to_string(),
+            kind: ClarificationKind::PickFrom,
+            candidates: vec![Candidate {
+                id: "ep1".to_string(),
+                label: "Episode 1".to_string(),
+            }],
+            original_query: "the archers".to_string(),
+            prompt_spoken: "find one you haven't heard?".to_string(),
+            rounds_used: 0,
+            on_dismiss: None,
+        }
+    }
+
+    #[test]
+    fn clarification_without_on_dismiss_omits_the_field_from_json() {
+        let json = serde_json::to_value(clarification_fixture()).unwrap();
+        assert!(
+            json.get("on_dismiss").is_none(),
+            "on_dismiss must be absent when None: {json}"
+        );
+        let back: Clarification = serde_json::from_value(json).unwrap();
+        assert_eq!(back.on_dismiss, None);
+    }
+
+    #[test]
+    fn clarification_with_on_dismiss_round_trips() {
+        let candidate = Candidate {
+            id: "latest".to_string(),
+            label: "Latest episode".to_string(),
+        };
+        let mut c = clarification_fixture();
+        c.on_dismiss = Some(DismissFallback::RunCandidate {
+            candidate: candidate.clone(),
+        });
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(json["on_dismiss"]["kind"], "run_candidate");
+        let back: Clarification = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            back.on_dismiss,
+            Some(DismissFallback::RunCandidate { candidate })
+        );
+    }
+
+    #[test]
+    fn clarification_deserialises_legacy_json_without_on_dismiss() {
+        let raw = r#"{"skill":"bbc","kind":"which_station","candidates":[],
+            "original_query":"q","prompt_spoken":"p","rounds_used":0}"#;
+        let c: Clarification = serde_json::from_str(raw).unwrap();
+        assert_eq!(c.on_dismiss, None);
     }
 
     #[test]

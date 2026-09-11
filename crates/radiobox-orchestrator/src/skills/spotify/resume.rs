@@ -115,6 +115,7 @@ pub(super) fn spotify_bare_play_clarify_outcome(via: IntentVia, heard_text: &str
         original_query: heard_text.to_string(),
         prompt_spoken: SPOTIFY_PROMPT_FOR_TARGET.to_string(),
         rounds_used: 0,
+        on_dismiss: None,
     };
     SkillOutcome {
         via,

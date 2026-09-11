@@ -15,7 +15,7 @@ import { searchAudio as runSearchAudio } from './searchAudio.js'
 export type ContentQuery =
   | { kind: 'live_radio'; name: string }
   | { kind: 'audio_search'; name: string }
-  | { kind: 'audio_candidate'; candidate: Candidate }
+  | { kind: 'audio_candidate'; candidate: Candidate; episodePid?: string }
 
 export interface ResolverLog {
   info: (fields: object, msg: string) => void
@@ -49,7 +49,7 @@ export function createResolver(deps: ResolverDeps): Resolver {
         case 'audio_search':
           return await resolveAudioBySearch(deps, query.name, tried)
         case 'audio_candidate':
-          return await resolveAudioByCandidate(deps, query.candidate, tried)
+          return await resolveAudioByCandidate(deps, query.candidate, tried, query.episodePid)
       }
     },
     async searchAudio(name: string): Promise<MergedResult> {

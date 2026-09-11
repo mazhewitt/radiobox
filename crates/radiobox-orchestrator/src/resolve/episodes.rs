@@ -1,0 +1,255 @@
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::config::Config;
+
+use super::errors::{map_resolver_error, ResolverError};
+use super::{resolver_base, vm_client, with_turn_id_header};
+
+/// Overall budget for the listing call. The heard-aware branch fails open, so a
+/// slow feed must never hold up the "play X" turn (design: the listing sits on
+/// the fast path and the worst case must be today's behaviour).
+const EPISODES_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// One episode of a programme as listed by the resolver, with the resolver's
+/// episode-memory flags joined in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Episode {
+    pub episode_pid: String,
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    #[serde(default)]
+    pub duration_s: Option<f64>,
+    #[serde(default)]
+    pub heard: bool,
+    #[serde(default)]
+    pub resume_from_s: Option<f64>,
+}
+
+/// `GET /programmes/:programme_id/episodes` response body.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct EpisodeListing {
+    pub programme_id: String,
+    pub episodes: Vec<Episode>,
+}
+
+/// GET `{resolver}/programmes/{programme_id}/episodes[?edition_of=<pid>]`
+///
+/// Newest-first, at most 50, each entry carrying the resolver's `heard` /
+/// `resume_from_s` memory flags. `edition_of` restricts the list to episodes of
+/// the same edition as that anchor pid.
+pub async fn programme_episodes(
+    cfg: &Config,
+    programme_id: &str,
+    edition_of: Option<&str>,
+) -> Result<EpisodeListing, ResolverError> {
+    if cfg.dry_run {
+        return Ok(EpisodeListing {
+            programme_id: programme_id.to_string(),
+            episodes: Vec::new(),
+        });
+    }
+
+    let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+    let url = format!(
+        "{}/programmes/{}/episodes",
+        resolver_base(cfg),
+        programme_id
+    );
+
+    let mut request = client.get(&url).timeout(EPISODES_TIMEOUT);
+    if let Some(pid) = edition_of {
+        request = request.query(&[("edition_of", pid)]);
+    }
+
+    let resp = with_turn_id_header(request)
+        .send()
+        .await
+        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        return Err(map_resolver_error(status, &body));
+    }
+
+    serde_json::from_str(&body).map_err(|e| {
+        ResolverError::UpstreamBad(format!("failed to parse episode listing response: {e}"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::super::testutil::test_config;
+    use super::*;
+
+    #[tokio::test]
+    async fn listing_deserialises_all_fields_and_absent_optionals() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .and(query_param_is_missing("edition_of"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "programme_id": "b006qshd",
+                "episodes": [
+                    {
+                        "episode_pid": "m0016abc",
+                        "title": "Is every card shuffle unique?",
+                        "subtitle": "Tim Harford investigates",
+                        "published_at": "2026-09-10T16:30:00Z",
+                        "duration_s": 1680.0,
+                        "heard": true,
+                        "resume_from_s": 840.0
+                    },
+                    {
+                        "episode_pid": "m0016def",
+                        "title": "Bare minimum"
+                    }
+                ]
+            })))
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let listing = programme_episodes(&cfg, "b006qshd", None)
+            .await
+            .expect("listing should succeed");
+
+        assert_eq!(
+            listing,
+            EpisodeListing {
+                programme_id: "b006qshd".to_string(),
+                episodes: vec![
+                    Episode {
+                        episode_pid: "m0016abc".to_string(),
+                        title: "Is every card shuffle unique?".to_string(),
+                        subtitle: Some("Tim Harford investigates".to_string()),
+                        published_at: Some("2026-09-10T16:30:00Z".to_string()),
+                        duration_s: Some(1680.0),
+                        heard: true,
+                        resume_from_s: Some(840.0),
+                    },
+                    // Absent optionals default rather than failing the parse.
+                    Episode {
+                        episode_pid: "m0016def".to_string(),
+                        title: "Bare minimum".to_string(),
+                        subtitle: None,
+                        published_at: None,
+                        duration_s: None,
+                        heard: false,
+                        resume_from_s: None,
+                    },
+                ],
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn edition_of_is_sent_as_a_query_param_when_some() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .and(query_param("edition_of", "m0016abc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "programme_id": "b006qshd",
+                "episodes": []
+            })))
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let listing = programme_episodes(&cfg, "b006qshd", Some("m0016abc"))
+            .await
+            .expect("listing with edition_of should succeed");
+
+        assert_eq!(listing.programme_id, "b006qshd");
+        assert!(listing.episodes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_programme_maps_to_unknown_entity() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b0000000/episodes"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "error": { "kind": "unknown_entity", "message": "no RSS feed for b0000000" }
+            })))
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let err = programme_episodes(&cfg, "b0000000", None)
+            .await
+            .expect_err("404 unknown_entity should be an error");
+
+        match err {
+            ResolverError::UnknownEntity(msg) => assert_eq!(msg, "no RSS feed for b0000000"),
+            other => panic!("expected UnknownEntity, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn slow_resolver_maps_to_unreachable() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(5))
+                    .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
+            )
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let started = std::time::Instant::now();
+        let err = programme_episodes(&cfg, "b006qshd", None)
+            .await
+            .expect_err("a 5s response must not be awaited");
+
+        assert!(
+            matches!(err, ResolverError::ResolverUnreachable(_)),
+            "expected ResolverUnreachable, got {err:?}"
+        );
+        // The 2s budget, not the client's 30s default, is what fired.
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "gave up after {:?}, expected ~2s",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn connection_refused_maps_to_unreachable() {
+        // Port 9 (discard) with nothing listening on loopback.
+        let cfg = test_config("http://127.0.0.1:9".to_string());
+        let err = programme_episodes(&cfg, "b006qshd", None)
+            .await
+            .expect_err("connection refused should be an error");
+
+        assert!(
+            matches!(err, ResolverError::ResolverUnreachable(_)),
+            "expected ResolverUnreachable, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn dry_run_returns_an_empty_listing() {
+        let mut cfg = test_config("http://127.0.0.1:9".to_string());
+        cfg.dry_run = true;
+
+        let listing = programme_episodes(&cfg, "b006qshd", None).await.unwrap();
+
+        assert_eq!(listing.programme_id, "b006qshd");
+        assert!(listing.episodes.is_empty());
+    }
+}

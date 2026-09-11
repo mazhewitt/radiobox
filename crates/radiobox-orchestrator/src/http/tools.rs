@@ -35,6 +35,8 @@ pub(super) async fn post_tool(
                 ContentType::LiveRadio,
                 &args.station,
                 Some(args.heard_text),
+                // The MCP surface has no dialogue window: never ask, play.
+                false,
             )
             .await?
             .played_or_refuse("play_live_radio", &args.station)?;
@@ -49,6 +51,8 @@ pub(super) async fn post_tool(
                 ContentType::Audio,
                 &args.name,
                 Some(args.heard_text),
+                // The MCP surface has no dialogue window: never ask, play.
+                false,
             )
             .await?
             // The MCP tool surface is a request to PLAY something; it has no

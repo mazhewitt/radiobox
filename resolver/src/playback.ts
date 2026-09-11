@@ -6,6 +6,7 @@ import { pausePlaybackBody, unpausePlaybackBody } from './pauseResume.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
 import { mpvProcess, killMpv } from './mpvProcess.js'
 import { startPlaybackBody } from './spawnPlayback.js'
+import { onStop } from './episodeMemoryHooks.js'
 import {
   duckPlaybackBody,
   restorePlaybackBody,
@@ -36,6 +37,12 @@ export interface PlaybackState {
    *  orchestrator's restart-for-live path to look up the BBC schedule
    *  and identify the currently-airing programme. */
   stationId?: string
+  /** BBC programme id for on-demand items (Tier 1, and Tier 3 candidates).
+   *  Absent for live radio. Exposed on /state as `programme_id`. */
+  programmeId?: string
+  /** BBC episode pid for on-demand items. Absent for live radio and for
+   *  Tier 3 resolutions that never learn it. Exposed as `episode_pid`. */
+  episodePid?: string
 }
 
 export interface ContentRef {
@@ -47,6 +54,10 @@ export interface ContentRef {
   /** Canonical BBC station PID — set by the live-radio resolver path
    *  only. Carried through to PlaybackState so /state can expose it. */
   stationId?: string
+  /** On-demand identity, carried through to PlaybackState so /state can
+   *  expose it and the episode memory can key on it. */
+  programmeId?: string
+  episodePid?: string
 }
 
 export interface PlaybackError extends Error {
@@ -208,6 +219,10 @@ export async function stopPlayback(): Promise<PlaybackState> {
 }
 
 async function stopPlaybackBody(): Promise<PlaybackState> {
+  // Before any teardown: the position at the moment of the stop is what the
+  // user will resume from. Fire-and-forget (synchronous, warn-never-throw).
+  onStop(currentState)
+
   if (nullAudioPlaybackActive) {
     setNullAudioPlaybackActive(false)
     transitionTo('idle')

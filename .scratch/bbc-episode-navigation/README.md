@@ -23,9 +23,9 @@ question.
 
 | # | Issue | Status |
 |---|---|---|
-| 01 | [Heard-aware play: resume part-heard, offer unheard](01-heard-aware-play.md) | ready-for-human — all decisions taken; prerequisite landed 2026-09-11 (`fix-content-resolution-service-spec-contradiction` archived), **promotable now** via `/opsx:propose` |
-| 02 | [Explicit stepping: "the one before", "last Saturday's"](02-stepping-selector.md) | ready-for-human — decisions taken; follow-on to 01 |
-| 03 | [Pick an episode by topic, or from a spoken list](03-topic-and-list.md) | ready-for-human — auto-play decided (D13); list size still open; follow-on to 01 |
+| 01 | Heard-aware play: resume part-heard, offer unheard | **PROMOTED 2026-09-12** → `openspec/changes/bbc-episode-navigation/` (implemented; issue file removed) |
+| 02 | [Explicit stepping: "the one before", "last Saturday's"](02-stepping-selector.md) | ready-for-human — decisions taken; builds on the shipped listing (`GET /programmes/:pid/episodes?edition_of=`), play-by-pid (`/play/chosen { episode_pid }`) and the `episode-<programme>-<pid>` follow-up candidate id from 01 |
+| 03 | [Pick an episode by topic, or from a spoken list](03-topic-and-list.md) | ready-for-human — auto-play decided (D13); list size still open; builds on 01's listing (title + subtitle already returned; description not yet) |
 
 ## What we established
 
@@ -152,3 +152,9 @@ decision, not code, and it unblocks the search bug too.
   the block while there per the standing rule.
 
 **Net:** 01 is promotable now — the debt-12 spec-only change `fix-content-resolution-service-spec-contradiction` was archived 2026-09-11 (both specs now name `/resolve/candidates` + `/resolve/chosen` + `/play` + `/play/chosen` as the surface the new listing endpoint extends). Residual carried into 01: the playback-API requirement's stale `kind` enum (`live_radio|podcast|on_demand` vs the resolver's `live_radio|audio`) — fix it in 01's `content-resolution-service` delta since 01 touches `/play/chosen` anyway.
+
+## 01 landed — what 02/03 inherit (2026-09-12)
+
+- Resolver: `GET /programmes/:programme_id/episodes[?edition_of=<pid>]` (newest-first, cap 50, `heard` / `resume_from_s` joined from the persisted episode memory; 60 s feed cache shared with Tier 1 resolve); `POST /play/chosen` + `POST /resolve/chosen` accept `episode_pid`; `/state` carries `programme_id` / `episode_pid`.
+- Orchestrator: `resolve::programme_episodes`, `resolve::play_chosen(.., Some(pid))`, pure `skills::episode_play::decide_episode_play`, the yes/no offer window (`PickFrom` + `on_dismiss`), deterministic "yes"/"no" pre-checks, `OrchestratorContext.follow_up_candidate_id` for re-entry by pid.
+- Findings on the way: single-file bind mounts need in-place writes (temp+rename detaches the mount); Fastify strips unknown body fields rather than rejecting them (the "400 on mixed deploy" comment was wrong); the live decider classes "go on then" as unrelated (now handled before the decider) and a real command like "what's the weather" inside the window as unrelated (still open, pinned in an ignored live test).

@@ -6,6 +6,7 @@
 
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { onPlayStart } from './episodeMemoryHooks.js'
 import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
@@ -127,6 +128,9 @@ export async function startPlaybackBody(
 ): Promise<PlaybackState> {
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
+  // The outgoing item's last position, written before it is replaced.
+  onPlayStart(currentState)
+
   const wasPlaying = mpvProcess !== null && mpvProcess.exitCode === null
   if (wasPlaying) {
     await killMpv('SIGTERM')
@@ -147,6 +151,8 @@ export async function startPlaybackBody(
       startedAt: new Date().toISOString(),
       duration: null,
       stationId: contentRef.stationId,
+      programmeId: contentRef.programmeId,
+      episodePid: contentRef.episodePid,
     })
     return getState()
   }
@@ -176,6 +182,8 @@ export async function startPlaybackBody(
     source: contentRef.source,
     startedAt: new Date().toISOString(),
     stationId: contentRef.stationId,
+    programmeId: contentRef.programmeId,
+    episodePid: contentRef.episodePid,
   })
 
   // Spawn mpv

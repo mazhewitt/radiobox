@@ -328,8 +328,9 @@ mod tests {
             .and(path("/catalog/match"))
             .and(query_param("q", "woman's hour"))
             .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({"pid": "b007qlvb", "title": "Woman's Hour", "score": 1.0})),
+                ResponseTemplate::new(200).set_body_json(
+                    json!({"pid": "b007qlvb", "title": "Woman's Hour", "score": 1.0}),
+                ),
             )
             .mount(&mock)
             .await;

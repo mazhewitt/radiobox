@@ -215,6 +215,136 @@ describe('POST /resolve/chosen', () => {
   })
 })
 
+describe('POST /resolve/chosen — episode_pid', () => {
+  it('threads episode_pid to the resolver and returns that item', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'More or Less — Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol-older.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'm001abcd',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.stream_url).toBe('https://podcasts.files.bbci.co.uk/mol-older.mp3')
+    expect(body.episode_pid).toBe('m001abcd')
+    // `episode_pid` is a query parameter, not part of the candidate identity:
+    // it must be stripped off the candidate before the cascade sees it.
+    expect(resolver.resolveContent).toHaveBeenCalledWith({
+      kind: 'audio_candidate',
+      candidate: {
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+      },
+      episodePid: 'm001abcd',
+    })
+    await server.close()
+  })
+
+  it('returns 404 unknown_entity when the pid is not in the feed', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => {
+        throw new ResolverError('unknown_entity', 404, 'RSS feed for b006qshd has no episode m00zzzzz')
+      },
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'm00zzzzz',
+      }),
+    })
+    expect(response.status).toBe(404)
+    expect((await response.json()).error.kind).toBe('unknown_entity')
+    await server.close()
+  })
+
+  // NB: Fastify's default ajv runs with `removeAdditional: true`, so
+  // `additionalProperties: false` STRIPS unknown fields instead of rejecting
+  // them. That is the shipped behaviour of both chosen-candidate routes and
+  // the fold must not change it. (See the report: the spec scenario
+  // "Chosen-candidate bodies reject unknown fields" describes a 400 that the
+  // service has never returned.)
+  it('silently strips an unknown extra field rather than forwarding it', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'More or Less',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+        programme_id: 'b006qshd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        nonsense: true,
+      }),
+    })
+    expect(response.status).toBe(200)
+    expect(resolver.resolveContent).toHaveBeenCalledWith({
+      kind: 'audio_candidate',
+      candidate: {
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+      },
+    })
+    await server.close()
+  })
+
+  it('rejects a malformed episode_pid with 400', async () => {
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'NOT A PID',
+      }),
+    })
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('FST_ERR_VALIDATION')
+    await server.close()
+  })
+})
+
 describe('POST /resolve/candidates', () => {
   it('returns the candidate list from resolver.searchAudio', async () => {
     const resolver = makeResolver({

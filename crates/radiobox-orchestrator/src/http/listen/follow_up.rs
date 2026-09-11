@@ -90,7 +90,7 @@ pub(super) async fn resolve_follow_up(
     turn_epoch: &mut u64,
     mut recv_span: SpanGuard,
 ) -> FollowUpFlow {
-    let pre = crate::follow_up::precheck(utterance_text);
+    let pre = crate::follow_up::precheck_in_window(&pending, utterance_text);
     let decider = crate::follow_up::GemmaDecider {
         voice_config: (*state.voice_config).clone(),
     };
@@ -143,6 +143,11 @@ pub(super) async fn resolve_follow_up(
             )
         }
         crate::follow_up::FollowUpAction::RunAnswer { skill, candidate } => {
+            // The chosen candidate's id, for a skill whose candidates carry a
+            // machine handle the spoken label cannot reconstruct (BBC's
+            // `episode-<programme_id>-<episode_pid>`). Skills that mint
+            // title-shaped ids ignore it and keep resolving the label.
+            ctx_fu.follow_up_candidate_id = Some(candidate.id.clone());
             // Class 3: re-enter the originating skill with the chosen
             // candidate as a new SAME-session turn (epoch++). Reassign
             // `turn_epoch` and record a `Resolving` echo so the shared

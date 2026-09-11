@@ -336,10 +336,13 @@ if grep -q "$expected_checked files checked" <<<"$out" && [[ "$expected_checked"
 else
   bad "expected '$expected_checked files checked' in output; out=$out"
 fi
-if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 25 ]]; then
-  ok "the gate reports $expected_grand grandfathered entries (baseline has 25)"
+# The literal is the committed baseline's entry count; it moves whenever a
+# grandfathered file is decomposed below the bound (bbc-episode-navigation
+# split the inline test modules out of follow_up.rs and on_demand.rs: 25 → 23).
+if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 23 ]]; then
+  ok "the gate reports $expected_grand grandfathered entries (baseline has 23)"
 else
-  bad "expected '$expected_grand grandfathered' and 25 baseline entries; out=$out"
+  bad "expected '$expected_grand grandfathered' and 23 baseline entries; out=$out"
 fi
 
 # ── 16. jj WORKSPACE — enumeration must not depend on .git ─────────────────

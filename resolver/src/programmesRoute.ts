@@ -1,0 +1,112 @@
+import type { FastifyInstance } from 'fastify'
+import { fetchProgrammeFeed, type FeedItem } from './tiers/tier1Rss.js'
+import { sameEdition, type EpisodeMemory } from './episodeMemory.js'
+import { hasCatalogEntry } from './mergedSearch.js'
+import { ResolverError } from './types.js'
+
+/**
+ * `GET /programmes/:programme_id/episodes` — the heard-aware episode listing
+ * (design Decision 4).
+ *
+ * Tier-1-ONLY by construction: membership of the podcast-directory catalog is
+ * the claim that an RSS feed exists, so an id outside it is a 404
+ * `unknown_entity` and the feed is never fetched — there is no Tier 3 fallback
+ * here.
+ *
+ * Feed items are cached for 60 s inside `fetchProgrammeFeed` itself, so this
+ * route and the play path share ONE fetch per programme. The cache covers the
+ * FEED ITEMS only: memory flags are joined fresh on every request, so an
+ * episode that finished playing a second ago shows `heard: true` on a listing
+ * served entirely from cache.
+ */
+
+const PROGRAMME_ID_RE = /^[bmpw][0-9a-z]{7}$/
+const MAX_EPISODES = 50
+
+export interface ProgrammeCatalog {
+  has(programmeId: string): boolean
+}
+
+export interface ProgrammesRouteDeps {
+  memory: EpisodeMemory
+  /** Catalog membership probe; defaults to the podcast-directory catalog. */
+  catalog?: ProgrammeCatalog
+}
+
+/** Newest first; unknown `published_at` sinks below every dated item, feed order kept within ties. */
+function byPublishedDesc(a: FeedItem, b: FeedItem): number {
+  if (a.published_at === b.published_at) return 0
+  if (a.published_at === null) return 1
+  if (b.published_at === null) return -1
+  return a.published_at < b.published_at ? 1 : -1
+}
+
+function errorPayload(err: ResolverError) {
+  return { error: { kind: err.kind, message: err.message } }
+}
+
+export function registerProgrammesRoute(app: FastifyInstance, deps: ProgrammesRouteDeps): void {
+  const { memory } = deps
+  const catalog = deps.catalog ?? { has: hasCatalogEntry }
+
+  app.get('/programmes/:programme_id/episodes', async (req, reply) => {
+    const { programme_id: programmeId } = req.params as { programme_id: string }
+    if (!PROGRAMME_ID_RE.test(programmeId)) {
+      return reply.status(400).send({
+        error: { kind: 'validation', message: `programme_id must match ${PROGRAMME_ID_RE.source}` },
+      })
+    }
+    if (!catalog.has(programmeId)) {
+      return reply.status(404).send({
+        error: { kind: 'unknown_entity', message: `Programme ${programmeId} is not in the RSS catalog` },
+      })
+    }
+
+    const { edition_of: editionOf } = req.query as { edition_of?: unknown }
+
+    let items: FeedItem[]
+    try {
+      items = (await fetchProgrammeFeed(programmeId)).items
+    } catch (err) {
+      const mapped =
+        err instanceof ResolverError
+          ? err
+          : new ResolverError('upstream_bad', 502, err instanceof Error ? err.message : String(err))
+      return reply.status(mapped.status).send(errorPayload(mapped))
+    }
+
+    // Items with no parseable pid can be neither played by pid nor remembered.
+    let listed = items.filter((item): item is FeedItem & { episode_pid: string } => item.episode_pid !== null)
+
+    if (typeof editionOf === 'string' && editionOf) {
+      // Anchor lookup runs over the UNCAPPED feed; an anchor that is not in
+      // the feed cannot define an edition, so the filter is simply dropped.
+      const anchor = listed.find((item) => item.episode_pid === editionOf)
+      if (anchor) {
+        listed = listed.filter((item) => sameEdition(anchor, item))
+      } else {
+        req.log.debug({ programme_id: programmeId, edition_of: editionOf }, 'edition_of anchor not in feed; ignoring filter')
+      }
+    }
+
+    // Cap AFTER the edition filter, so a filtered listing is 50 of ITS OWN
+    // edition rather than whatever survives the newest 50 of the whole feed.
+    const episodes = [...listed]
+      .sort(byPublishedDesc)
+      .slice(0, MAX_EPISODES)
+      .map((item) => {
+        const flags = memory.flags(item.episode_pid)
+        return {
+          episode_pid: item.episode_pid,
+          title: item.title,
+          subtitle: item.subtitle,
+          published_at: item.published_at,
+          duration_s: item.duration_s,
+          heard: flags.heard,
+          resume_from_s: flags.resume_from_s,
+        }
+      })
+
+    return reply.status(200).send({ programme_id: programmeId, episodes })
+  })
+}

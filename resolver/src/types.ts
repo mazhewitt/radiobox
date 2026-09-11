@@ -5,6 +5,9 @@ export interface Resolved {
   title: string
   stream_url: string
   programme_id?: string | null
+  /** BBC episode pid for on-demand items: the Tier 1 feed guid, or the Tier 3
+   *  brand→episode step's child pid. Absent when the tier cannot know it. */
+  episode_pid?: string | null
   vpid?: string | null
   expires_at?: string | null
 }

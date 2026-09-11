@@ -78,3 +78,12 @@ so a one-in-N 200 here matters more than the flake rate suggests.
 - [[archive/09-mergedsearch-test-flake]] — the precedent: apparent flake, real defect
 - [[12-tier1-rss-play-miss]] — same rule applied, same programme
 - [[README]] — the "treat a flake as real until measured" convention
+
+## Comments
+
+- 2026-09-12 (Claude, `bbc-episode-navigation` final `make test-vm`): recurred once
+  more — `POST /resolve {kind: audio, name: nonexistent-brand-12345-xyzzy}`
+  returned 200 during the VM leg; an immediate manual re-run of the same
+  request on the VM returned the expected 404 `unknown_entity`. Same
+  intermittent shape as the original report; not caused by that change (its
+  cascade edit touches only the `audio_candidate` Tier 1 branch).

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../../src/playRoute.js'
 import { startTestServer } from '../helpers/server.js'
 import type { Resolver, ContentQuery } from '../../src/resolver/index.js'
-import type { Resolved } from '../../src/types.js'
+import { ResolverError, type Resolved } from '../../src/types.js'
 
 // ── playback module mocks (the route still drives playback.startPlayback) ────
 
@@ -253,6 +253,132 @@ describe('POST /play/chosen', () => {
   })
 })
 
+describe('POST /play/chosen — episode_pid', () => {
+  it('threads episode_pid to the resolver and carries it into the ContentRef', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'More or Less — Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol-older.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'm001abcd',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(resolver.resolveContent).toHaveBeenCalledWith({
+      kind: 'audio_candidate',
+      candidate: {
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+      },
+      episodePid: 'm001abcd',
+    })
+    expect(startPlayback).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://podcasts.files.bbci.co.uk/mol-older.mp3',
+      programmeId: 'b006qshd',
+      episodePid: 'm001abcd',
+    }))
+    await server.close()
+  })
+
+  it('returns 404 unknown_entity when the pid is not in the feed, and nothing plays', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => {
+        throw new ResolverError('unknown_entity', 404, 'RSS feed for b006qshd has no episode m00zzzzz')
+      },
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'm00zzzzz',
+      }),
+    })
+    expect(response.status).toBe(404)
+    expect((await response.json()).error.kind).toBe('unknown_entity')
+    expect(startPlayback).not.toHaveBeenCalled()
+    await server.close()
+  })
+
+  // Same shipped quirk as `/resolve/chosen`: Fastify strips unknown fields.
+  it('silently strips an unknown extra field rather than forwarding it', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'More or Less',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+        programme_id: 'b006qshd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        nonsense: true,
+      }),
+    })
+    expect(response.status).toBe(200)
+    expect(resolver.resolveContent).toHaveBeenCalledWith({
+      kind: 'audio_candidate',
+      candidate: {
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+      },
+    })
+    await server.close()
+  })
+
+  it('rejects a malformed episode_pid with 400', async () => {
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'NOT A PID',
+      }),
+    })
+    expect(response.status).toBe(400)
+    expect((await response.json()).code).toBe('FST_ERR_VALIDATION')
+    await server.close()
+  })
+})
+
 describe('POST /pause', () => {
   it('returns 200 with state=paused', async () => {
     const server = await makeServer(makeResolver())
@@ -273,6 +399,41 @@ describe('POST /stop', () => {
   })
 })
 
+describe('on-demand identity carried into ContentRef', () => {
+  it('carries programme_id and episode_pid from Resolved into the ContentRef', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'More or Less — Is every card shuffle unique?',
+        stream_url: 'https://example.invalid/mol.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(startPlayback).toHaveBeenCalledWith(expect.objectContaining({
+      programmeId: 'b006qshd',
+      episodePid: 'm001abcd',
+    }))
+    await server.close()
+  })
+})
+
 describe('GET /state', () => {
   it('returns 200 with current state', async () => {
     vi.mocked(mockGetState).mockReturnValue({
@@ -289,6 +450,47 @@ describe('GET /state', () => {
     expect(body.state).toBe('playing')
     expect(body.title).toBe('Radio 4')
     expect(body).not.toHaveProperty('stream_url')
+    await server.close()
+  })
+
+  it('exposes programme_id and episode_pid for an on-demand item', async () => {
+    vi.mocked(mockGetState).mockReturnValue({
+      state: 'playing',
+      title: 'More or Less — Is every card shuffle unique?',
+      source: 'tier1',
+      mediaTime: 840,
+      duration: 1680,
+      programmeId: 'b006qshd',
+      episodePid: 'm001abcd',
+      startedAt: new Date().toISOString(),
+    } as any)
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/state`)
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.programme_id).toBe('b006qshd')
+    expect(body.episode_pid).toBe('m001abcd')
+    // Wire is snake_case; the internal camelCase names must not leak.
+    expect(body).not.toHaveProperty('programmeId')
+    expect(body).not.toHaveProperty('episodePid')
+    await server.close()
+  })
+
+  it('omits programme_id and episode_pid for live radio', async () => {
+    vi.mocked(mockGetState).mockReturnValue({
+      state: 'playing',
+      title: 'Radio 4',
+      source: 'tier2',
+      stationId: 'bbc_radio_fourfm',
+      duration: null,
+      startedAt: new Date().toISOString(),
+    } as any)
+    const server = await makeServer(makeResolver())
+    const response = await fetch(`${server.baseUrl}/state`)
+    const body = await response.json()
+    expect(body).not.toHaveProperty('programme_id')
+    expect(body).not.toHaveProperty('episode_pid')
+    expect(body.stationId).toBe('bbc_radio_fourfm')
     await server.close()
   })
 

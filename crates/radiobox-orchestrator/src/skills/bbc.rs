@@ -357,13 +357,35 @@ impl Skill<OrchestratorContext> for BbcSkill {
         utt: &Utterance,
         mut claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
+        // Class-3 re-entry carrying one of THIS skill's episode candidates
+        // ("yes" to the unheard-episode offer, or the "no" fallback). The
+        // spoken label cannot be re-resolved into an episode pid, so the pid
+        // travels as the candidate id and is read back here — before any
+        // regex/LLM extraction, which would only re-resolve the programme and
+        // play the latest again.
+        if let Some((programme_id, episode_pid)) = ctx
+            .follow_up_candidate_id
+            .as_deref()
+            .and_then(crate::skills::episode_play::parse_episode_candidate_id)
+        {
+            return dispatch_episode_answer(
+                ctx,
+                &programme_id,
+                &episode_pid,
+                &utt.text,
+                IntentVia::Regex,
+            )
+            .await;
+        }
         if let Some(resolved) = claim.stored_resolved.take() {
             // Station patterns resolve to `LiveStation`; the generic-BBC
             // vocabulary's "the news" resolves to `Audio(p002vsmz)` — route
             // by the resolved playable kind rather than assuming live-station
             // unconditionally.
             return match &resolved.playable {
-                ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, IntentVia::Regex).await,
+                ResolvedPlayable::Audio(_) => {
+                    dispatch_audio(ctx, &resolved, IntentVia::Regex).await
+                }
                 _ => dispatch_live_station(ctx, &resolved, IntentVia::Regex).await,
             };
         }
@@ -531,6 +553,7 @@ fn bbc_pick_from_outcome(via: IntentVia, ask: &crate::on_demand::AskUser) -> Ski
         original_query: ask.query.clone(),
         prompt_spoken: pick_from_prompt(&labels),
         rounds_used: 0,
+        on_dismiss: None,
     };
     SkillOutcome {
         via,
@@ -553,6 +576,182 @@ fn bbc_pick_from_outcome(via: IntentVia, ask: &crate::on_demand::AskUser) -> Ski
             clarification,
         }),
     }
+}
+
+/// How long the unheard-episode window stays open. Shorter than the "did you
+/// mean" window: the prompt names no titles, and the answer is yes or no.
+const BBC_EPISODE_OFFER_WINDOW_MS: u64 = 12_000;
+
+/// The unheard-episode offer (`episode-navigation`): a `PickFrom` window with
+/// exactly one candidate — the newest unheard episode of the latest episode's
+/// edition — and a dismissal fallback that plays the latest anyway.
+///
+/// Why `PickFrom` with one candidate rather than a new yes/no kind: the answer
+/// space genuinely IS one candidate ("find one you haven't listened to" has
+/// exactly one referent), and the shipped confirm-the-guess window is the same
+/// shape. What is new is not the kind but the DISMISSAL outcome, which is why
+/// the change landed as `on_dismiss` (design decision 6).
+///
+/// The candidate `id` is a machine handle
+/// (`episode-<programme_id>-<episode_pid>`) because the spoken label cannot
+/// name an episode pid; the `label` is the confirmation body the re-entry turn
+/// speaks, which is why it carries the programme as well as the episode title.
+fn bbc_episode_offer_outcome(via: IntentVia, ask: &crate::on_demand::EpisodeAsk) -> SkillOutcome {
+    let candidate = radiobox_voice::skill::Candidate {
+        id: ask.candidate_id(),
+        label: ask.candidate_label(),
+    };
+    let latest = radiobox_voice::skill::Candidate {
+        id: ask.latest_id(),
+        label: ask.latest_label(),
+    };
+    let clarification = Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::PickFrom,
+        candidates: vec![candidate.clone()],
+        original_query: ask.query.clone(),
+        prompt_spoken: crate::skills::episode_play::UNHEARD_OFFER_PROMPT.to_string(),
+        rounds_used: 0,
+        // "No" plays the latest anyway (spec: "No plays the latest anyway").
+        on_dismiss: Some(radiobox_voice::skill::DismissFallback::RunCandidate {
+            candidate: latest,
+        }),
+    };
+    SkillOutcome {
+        via,
+        tool: None,
+        result: json!({
+            "clarify": true,
+            "kind": "pick_from",
+            "programme": ask.query,
+            "episode_offer": true,
+            "candidates": [{ "id": candidate.id, "label": candidate.label }],
+        }),
+        confirmation: None,
+        activation_args: json!({ "name": ask.query }),
+        attributed_skill: Some("bbc"),
+        follow_up: Some(FollowUp {
+            window_ms: BBC_EPISODE_OFFER_WINDOW_MS,
+            clarification,
+        }),
+    }
+}
+
+/// Play a specific episode, chosen by a reply to the unheard-episode window.
+///
+/// Reached on BOTH answers: "yes" (the offered unheard episode) and "no" (the
+/// dismissal fallback's latest episode) re-enter through the same
+/// `FollowUpAction::RunAnswer` path, differing only in which candidate rides
+/// along. `spoken_label` is the candidate's label — the confirmation body —
+/// and the resume suffix is added here from the listing's memory flags.
+async fn dispatch_episode_answer(
+    ctx: &OrchestratorContext,
+    programme_id: &str,
+    episode_pid: &str,
+    spoken_label: &str,
+    via: IntentVia,
+) -> Result<SkillOutcome, SkillFailure> {
+    let cfg = ctx.state.config.as_ref();
+
+    // Best-effort: the listing supplies this episode's own resume point. A
+    // failure costs the seek and the suffix, never the play.
+    let mut resume_from_s = match resolve::programme_episodes(cfg, programme_id, None).await {
+        Ok(listing) => listing
+            .episodes
+            .iter()
+            .find(|e| e.episode_pid == episode_pid)
+            .and_then(|e| e.resume_from_s)
+            .filter(|s| *s >= 120.0)
+            .map(|s| s as u32),
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                programme_id,
+                "episode listing unavailable on the answer turn"
+            );
+            None
+        }
+    };
+
+    let candidate = crate::ranking::Candidate {
+        programme_id: programme_id.to_string(),
+        title: spoken_label.to_string(),
+        // The resolver's chosen-candidate schema requires a non-empty href
+        // (`minLength: 1`); found on the first VM run — an empty string was a
+        // 400 on every "yes". The brand href is what the cold-resume path sends.
+        href: format!("/sounds/brand/{programme_id}"),
+        source: Some("tier1".to_string()),
+        score: None,
+        phonetic: false,
+    };
+
+    let envelope = resolve::play_chosen(cfg, &candidate, Some(episode_pid))
+        .await
+        .map_err(|err| app_error_to_skill_failure(map_resolve_error("play_audio", err)))?;
+
+    if let Some(position_s) = resume_from_s {
+        if envelope.state == "playing" {
+            if let Err(err) = resolve::seek(cfg, position_s, resolve::SeekMode::Absolute).await {
+                tracing::warn!(
+                    ?err,
+                    position_s,
+                    episode.seek_failed = true,
+                    "episode resume seek failed; playing from the start"
+                );
+                // Playing from the start: neither the confirmation nor the
+                // envelope may claim a position we did not reach.
+                resume_from_s = None;
+            }
+        }
+    }
+
+    let mut result = json!({
+        "heard_text": spoken_label,
+        "title": envelope.title,
+        "tier": envelope.tier,
+        "source": envelope.source,
+        "state": envelope.state,
+        "programme": spoken_label,
+        "chosen_programme_id": programme_id,
+        "episode_pid": episode_pid,
+    });
+    if let Some(position_s) = resume_from_s {
+        result["resume_from_s"] = json!(position_s);
+    }
+
+    record_playback_envelope(&ctx.state, "play_audio", &envelope).await;
+    crate::http::record_last_bbc(&ctx.state, &ContentType::Audio, spoken_label, &envelope).await;
+    ctx.state
+        .apply_content_eq(crate::eq::classify_bbc(
+            spoken_label,
+            crate::server::BbcContentKind::OnDemand,
+        ))
+        .await;
+
+    let confirmation_text =
+        crate::skills::episode_play::episode_confirmation(spoken_label, None, resume_from_s, None);
+    // Recorded on the envelope as well as spoken: the HTTP surface (and the
+    // tests) can then see the exact string that went to TTS.
+    result["spoken_confirmation"] = json!(confirmation_text);
+    if let Some(tts) = dispatch_confirmation(&ctx.state, &confirmation_text).await {
+        attach_tts(&mut result, tts);
+    }
+
+    *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+    ctx.state
+        .conversation
+        .note_provider_playing(crate::spotify::Provider::Bbc)
+        .await;
+
+    Ok(SkillOutcome {
+        via,
+        tool: Some("play_audio".to_string()),
+        result,
+        confirmation: None,
+        activation_args: json!({ "name": spoken_label }),
+        attributed_skill: Some("bbc"),
+        follow_up: None,
+    })
 }
 
 /// Whether this turn may answer an ambiguous resolution with a QUESTION, rather
@@ -606,6 +805,7 @@ fn bbc_clarify_outcome(original_query: &str) -> SkillOutcome {
         original_query: original_query.to_string(),
         prompt_spoken: BBC_CLARIFY_PROMPT.to_string(),
         rounds_used: 0,
+        on_dismiss: None,
     };
     SkillOutcome {
         via: IntentVia::Llm,
@@ -642,6 +842,7 @@ pub(super) async fn dispatch_live_station(
             ContentType::LiveRadio,
             &id,
             Some(resolved.heard_text.clone()),
+            false,
         ),
         dispatch_confirmation(&ctx.state, &confirmation_text),
     );
@@ -701,12 +902,18 @@ pub(super) async fn dispatch_audio(
     // Deferred: resolve + play first, only speak the confirmation if play
     // succeeded. On failure, speak the kind-specific error (post_listen
     // does that via failure.speak_error_on_failure).
+    // Whether this turn is in a position to ask at all is decided BEFORE the
+    // resolution runs: a channel with no window (or a turn that already asked)
+    // must not have the heard-aware branch hold back a play it can never
+    // follow up on — it plays the latest, as before this capability.
+    let can_ask = may_open_window(ctx);
     let play_result = execute_resolve_and_play(
         &ctx.state,
         "play_audio",
         ContentType::Audio,
         &name,
         Some(resolved.heard_text.clone()),
+        can_ask,
     )
     .await;
 
@@ -717,7 +924,14 @@ pub(super) async fn dispatch_audio(
         //    never produce an `Ask`, so the ~1 s fast path opens no window and
         //    pays nothing for this change (task 4.5).
         Ok(crate::on_demand::PlayOutcome::Played(mut result)) => {
-            let confirmation_text = play_confirmation_text(&resolved.playable);
+            // The heard-aware branch may have rephrased the confirmation
+            // ("…, <episode title>, from 14 minutes in"). Absent ⇒ today's
+            // wording, byte-identical, canned-WAV hit intact.
+            let confirmation_text = result
+                .get("spoken_confirmation")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| play_confirmation_text(&resolved.playable));
             let tts = dispatch_confirmation(&ctx.state, &confirmation_text).await;
             if let Some(tts) = tts {
                 attach_tts(&mut result, tts);
@@ -754,12 +968,16 @@ pub(super) async fn dispatch_audio(
                 );
                 return Err(app_error_to_skill_failure(AppError::UnknownEntity {
                     tool: "play_audio".to_string(),
-                    message: format!(
-                        "Ambiguous on-demand query and this turn cannot ask: {name}"
-                    ),
+                    message: format!("Ambiguous on-demand query and this turn cannot ask: {name}"),
                 }));
             }
             Ok(bbc_pick_from_outcome(via, &ask))
+        }
+        // 2b. The programme resolved, but its latest episode has been heard:
+        //     offer the newest unheard one. `can_ask` was consulted before the
+        //     resolution ran, so reaching here means the window is openable.
+        Ok(crate::on_demand::PlayOutcome::AskEpisode(ask)) => {
+            Ok(bbc_episode_offer_outcome(via, &ask))
         }
         // 3. It failed.
         Err(source) => {
@@ -832,9 +1050,10 @@ pub(crate) async fn execute_resolve_and_play(
     content_type: ContentType,
     name: &str,
     heard_text: Option<String>,
+    can_ask: bool,
 ) -> Result<crate::on_demand::PlayOutcome, AppError> {
     if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
-        return crate::on_demand::execute(state, tool, name, heard_text).await;
+        return crate::on_demand::execute(state, tool, name, heard_text, can_ask).await;
     }
 
     let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
@@ -919,7 +1138,7 @@ fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
 /// `"BBC News — 02/08/2026 12:01 GMT"`. Reading a timestamp aloud would be a
 /// worse confirmation than the one it replaced, so the label is minted here
 /// from the PID we sent rather than taken from what came back.
-fn audio_label(name: &str) -> &str {
+pub(crate) fn audio_label(name: &str) -> &str {
     match name {
         NEWS_PROGRAMME_PID => "BBC News",
         other => other,
@@ -943,888 +1162,5 @@ pub(crate) fn station_label(id: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // ---- Index-probe play-command gate (provider-routing-index-probe §3.2) ----
-
-    #[test]
-    fn extract_play_subject_covers_the_four_leading_verbs() {
-        assert_eq!(
-            extract_play_subject("play more or less"),
-            Some("more or less".to_string())
-        );
-        assert_eq!(
-            extract_play_subject("put on the archers"),
-            Some("the archers".to_string())
-        );
-        assert_eq!(
-            extract_play_subject("stick on desert island discs"),
-            Some("desert island discs".to_string())
-        );
-        assert_eq!(
-            extract_play_subject("listen to woman's hour"),
-            Some("woman's hour".to_string())
-        );
-    }
-
-    #[test]
-    fn extract_play_subject_none_for_non_play_utterance() {
-        assert_eq!(extract_play_subject("what's the weather"), None);
-        assert_eq!(extract_play_subject("stop"), None);
-        assert_eq!(extract_play_subject("pause"), None);
-    }
-
-    #[test]
-    fn extract_play_subject_none_for_blank_subject() {
-        assert_eq!(extract_play_subject("play"), None);
-        assert_eq!(extract_play_subject("play   "), None);
-    }
-
-    #[test]
-    fn match_regex_recognises_live_station_phrase() {
-        let resolved =
-            BbcSkill::match_regex(&Utterance::text("play radio 4")).expect("regex should match");
-        assert!(matches!(
-            resolved.playable,
-            ResolvedPlayable::LiveStation(_)
-        ));
-    }
-
-    #[test]
-    fn match_regex_rejects_non_bbc_closed_vocab() {
-        assert!(BbcSkill::match_regex(&Utterance::text("set a five minute timer")).is_none());
-        assert!(BbcSkill::match_regex(&Utterance::text("pause")).is_none());
-        assert!(BbcSkill::match_regex(&Utterance::text("stop everything")).is_none());
-    }
-
-    #[test]
-    fn match_regex_returns_none_on_empty_text() {
-        assert!(BbcSkill::match_regex(&Utterance::default()).is_none());
-    }
-
-    #[test]
-    fn skill_id_is_bbc() {
-        assert_eq!(BbcSkill::new().id(), "bbc");
-    }
-
-    // ---- Closed generic-BBC vocabulary (provider-routing-index-probe §2.4/2.5) ----
-
-    fn assert_radio(text: &str) {
-        let resolved = BbcSkill::match_regex(&Utterance::text(text.to_string()))
-            .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
-        assert_eq!(
-            resolved.playable,
-            ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
-            "for utterance `{text}`"
-        );
-    }
-
-    fn assert_news(text: &str) {
-        let resolved = BbcSkill::match_regex(&Utterance::text(text.to_string()))
-            .unwrap_or_else(|| panic!("expected `{text}` to claim the generic vocabulary"));
-        assert_eq!(
-            resolved.playable,
-            // The BBC News BRAND, not a series: its children are the rolling
-            // five-minute World Service bulletins, so the brand is the only
-            // stable address — the newest bulletin's own PID changes hourly.
-            // The resolver turns the brand into today's bulletin at play time
-            // (`brandEpisode.ts`), which is why a brand is playable now and
-            // was not when this vocabulary first shipped.
-            ResolvedPlayable::Audio("p002vsmz".to_string()),
-            "for utterance `{text}`"
-        );
-    }
-
-    // ---- Explicit provider clues (provider-routing-index-probe §2.1/2.2) ----
-    //
-    // These were specified as work to DO. They are characterisation tests
-    // instead: the routing half already worked, by other means than the tasks
-    // proposed, and pinning it is worth more than adding a second mechanism.
-    // The subject half genuinely does not work, and is pinned as a known gap
-    // rather than quietly fixed — see `.scratch/search-improvements/14-…`.
-
-    /// "On the BBC" / "on Spotify" already route correctly, and NOT via added
-    /// clue patterns: `matches_bbc_keyword` (`\bbbc\b`) and `SPOTIFY_CLAIM_RE`
-    /// (`\b(spotify|album|track|artist|playlist|podcast)\b`) each fire on their
-    /// own provider's phrasing and neither fires on the other's, so registration
-    /// order never has to break a tie. That mutual exclusivity is the property
-    /// worth pinning: adding a word to either alternation could silently create
-    /// an overlap, and then the winner would depend on registration order.
-    #[test]
-    fn explicit_provider_clue_claims_the_named_provider_and_only_that_one() {
-        use crate::skills::spotify::intent::claim_regex_matches;
-
-        let bbc_clue = "play the archers on the bbc";
-        assert!(
-            BbcSkill::matches_bbc_keyword(&Utterance::text(bbc_clue.to_string())),
-            "BBC must claim `{bbc_clue}`"
-        );
-        assert!(
-            !claim_regex_matches(bbc_clue),
-            "Spotify must not also claim `{bbc_clue}` — an overlap would make \
-             the winner depend on registration order"
-        );
-
-        let spotify_clue = "play taylor swift on spotify";
-        assert!(
-            claim_regex_matches(spotify_clue),
-            "Spotify must claim `{spotify_clue}`"
-        );
-        assert!(
-            !BbcSkill::matches_bbc_keyword(&Utterance::text(spotify_clue.to_string())),
-            "BBC must not also claim `{spotify_clue}`"
-        );
-    }
-
-    /// **Known gap, pinned deliberately — this asserts a defect.**
-    ///
-    /// Task 2.1 asked for subject `"the archers"`. `extract_play_subject` uses
-    /// `PLAY_COMMAND_PATTERNS` (`^play (?P<subj>.+)$`), which is greedy to the
-    /// end of the utterance, so the provider clue rides along in the subject.
-    ///
-    /// Not user-visible as a wrong answer — the BBC skill still claims the turn
-    /// — but the subject feeds the index-probe gate, and `"the archers on the
-    /// bbc"` scores worse against the catalog than `"the archers"` would. So the
-    /// most explicit possible "this is BBC" phrasing is the one most likely to
-    /// miss the ≥0.9 short-circuit and pay for the picker LLM the probe exists
-    /// to skip.
-    ///
-    /// Change this assertion when that is fixed; do not delete it.
-    #[test]
-    fn explicit_provider_clue_is_left_in_the_play_subject_today() {
-        assert_eq!(
-            extract_play_subject("play the archers on the bbc"),
-            Some("the archers on the bbc".to_string()),
-            "if this now returns `the archers`, the gap is fixed — update the test"
-        );
-    }
-
-    /// Task 2.1's third case, and it does NOT hold as written: a station name
-    /// with a trailing provider clue is not a regex station match at all.
-    /// `STATION_PATTERNS` is anchored `^…$` by design (D7), so the trailing
-    /// "on the bbc" takes it out of the closed vocabulary and the turn falls
-    /// through to the BBC scoped LLM instead.
-    ///
-    /// Pinned because the anchoring is deliberate and load-bearing: relaxing it
-    /// to make this phrasing match would re-open the hijack that 2.5 closed.
-    #[test]
-    fn station_phrasing_with_a_trailing_provider_clue_is_not_a_regex_station_match() {
-        assert_eq!(
-            BbcSkill::match_regex(&Utterance::text("play radio 4 on the bbc".to_string())),
-            None,
-            "anchoring is deliberate — this falls through to the scoped LLM"
-        );
-        // The un-suffixed phrasing must still match, or the anchoring broke.
-        assert!(BbcSkill::match_regex(&Utterance::text("play radio 4".to_string())).is_some());
-    }
-
-    #[test]
-    fn generic_vocab_the_radio_all_four_phrase_shapes() {
-        assert_radio("play the radio");
-        assert_radio("play radio");
-        assert_radio("put on the radio");
-        assert_radio("put the radio on");
-        assert_radio("stick the radio on");
-        assert_radio("turn on the radio");
-        assert_radio("can you put on the radio please");
-        assert_radio("i want to listen to the radio");
-        assert_radio("i wanna listen to the radio");
-        assert_radio("i would like to listen to the radio");
-        assert_radio("the radio");
-    }
-
-    #[test]
-    fn generic_vocab_the_news_all_four_phrase_shapes() {
-        assert_news("play the news");
-        assert_news("play news");
-        assert_news("put on the news");
-        assert_news("put the news on");
-        assert_news("stick the news on");
-        assert_news("turn on the news");
-        assert_news("can you put on the news please");
-        assert_news("i want to listen to the news");
-        assert_news("i wanna listen to the news");
-        assert_news("i would like to listen to the news");
-        assert_news("the news");
-    }
-
-    /// The vocabulary resolves to a brand PID so the resolver gets an exact
-    /// target — but the PID must never reach the speaker. Without the
-    /// `audio_label` lookup this says "Playing p002vsmz".
-    ///
-    /// This lookup is also why retargeting "the news" at the brand costs
-    /// nothing in the spoken confirmation: the resolver's own title for the
-    /// resolved bulletin is `"BBC News — 02/08/2026 12:01 GMT"` (built from
-    /// `display_titles` in `brandEpisode.ts`), which would be a poor thing to
-    /// read aloud. It never reaches the speaker on this path — the
-    /// confirmation is minted here, from the PID we sent.
-    #[test]
-    fn generic_vocab_the_news_confirmation_speaks_a_human_label() {
-        let resolved = BbcSkill::match_regex(&Utterance::text("play the news".to_string()))
-            .expect("the news should match the generic vocabulary");
-
-        let spoken = play_confirmation_text(&resolved.playable);
-
-        assert_eq!(spoken, "Playing BBC News");
-        assert!(
-            !spoken.contains("p002vsmz"),
-            "the brand PID must not be spoken aloud, got: {spoken}"
-        );
-    }
-
-    /// An ordinary heard name still passes through untouched — the label
-    /// lookup is for the ids we mint, not a rewrite of every Audio payload.
-    #[test]
-    fn audio_confirmation_passes_through_a_heard_name() {
-        let spoken =
-            play_confirmation_text(&ResolvedPlayable::Audio("In Our Time".to_string()));
-        assert_eq!(spoken, "Playing In Our Time");
-    }
-
-    #[test]
-    fn generic_vocab_is_fully_anchored_titles_are_not_hijacked() {
-        for text in [
-            "play the news quiz",
-            "play the news agents",
-            "play the radio ballads",
-            "play the news at one",
-        ] {
-            assert!(
-                BbcSkill::match_regex(&Utterance::text(text.to_string())).is_none(),
-                "`{text}` must NOT claim the generic vocabulary — it names a title"
-            );
-        }
-    }
-
-    #[test]
-    fn station_patterns_still_win_over_generic_vocab() {
-        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4".to_string()))
-            .expect("play radio 4 should match");
-        assert_eq!(
-            resolved.playable,
-            ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string())
-        );
-    }
-
-    // A minimal wiremock-backed OrchestratorContext, self-contained in this
-    // module rather than reusing `playback_control::tests_common` (its
-    // helpers are `pub(super)` to that submodule; lifting this one small
-    // builder here is less invasive than widening that visibility).
-    // Mirrors `playback_control::tests_common::config_with_resolver` /
-    // `spotify_bare_play_tests::test_config` field-for-field.
-    fn dispatch_test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> OrchestratorContext {
-        let cfg = crate::config::Config {
-            http_listen: "127.0.0.1:0".to_string(),
-            resolver_url,
-            socks_proxy: None,
-            vm_ssh: None,
-            dry_run: false,
-            tts_url: "http://127.0.0.1:9".to_string(),
-            tts_enabled: false,
-            tts_timeout_secs: 1,
-            whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
-            shopping_list_group_jid: String::new(),
-            control_group_jid: String::new(),
-            whatsapp_inbound_lru_size: 256,
-            timer_state_path: dir.path().join("timers.json"),
-            satellite_url: "http://127.0.0.1:9".to_string(),
-            chime_file: "timer-fire.wav".to_string(),
-            timers_enabled: false,
-            asr_url: "http://127.0.0.1:9".to_string(),
-            asr_timeout_ms: 100,
-            asr_fallback: crate::config::AsrFallback::GemmaText,
-            activations_enabled: false,
-            activations_dir: dir.path().join("activations"),
-            activations_cap: 10,
-            activations_max_wav_bytes: 1024,
-            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-            preferences_path: dir.path().join("prefs.json"),
-            skill_picker_enabled: false,
-            skill_picker_kind: crate::skills::PickerKind::Llm,
-            skill_picker_weights_path: dir.path().join("picker-weights.json"),
-            skill_picker_confidence_threshold: 0.7,
-            no_route_wake_confidence: 0.80,
-            spotify_token_path: dir.path().join("spotify-token-unused.json"),
-            lights_config_path: dir.path().join("lights.yaml"),
-            hue_app_key_path: dir.path().join("hue-app-key.json"),
-            hue_groups_cache_path: dir.path().join("hue-groups.json"),
-            listen_watchdog_ms: 20_000,
-            reclaim_enabled: false,
-            reclaim_sentinel_path: dir.path().join("reclaim.request"),
-            reclaim_timeout_ms: 12_000,
-            reclaim_poll_interval_ms: 750,
-            reclaim_cooldown_ms: 30_000,
-            forcestop_enabled: false,
-            forcestop_sentinel_path: dir.path().join("forcestop.request"),
-            forcestop_cooldown_ms: 30_000,
-        };
-        let state = crate::server::ServerState::new(cfg).expect("state");
-        OrchestratorContext::new(state)
-    }
-
-    /// Real regression, not a stub: drives `BbcSkill::dispatch` (not just
-    /// `match_regex`) with a `Claim` carrying `stored_resolved =
-    /// ResolvedCommand { playable: Audio(NEWS_PROGRAMME_PID), .. }` and asserts the
-    /// resolver actually receives a `POST /play` for that PID — proving the
-    /// Audio branch reaches `dispatch_audio` (and its `play_audio` tool),
-    /// not `dispatch_live_station`. Verified red/green: reverting the
-    /// `dispatch` match back to the old unconditional
-    /// `dispatch_live_station(...)` call makes this test fail — not via the
-    /// mock (the resolver is never even reached): `dispatch_live_station`
-    /// destructures `resolved.playable` with `ResolvedPlayable::LiveStation(id)
-    /// => ..., _ => unreachable!()`, and an `Audio(_)` payload hits that
-    /// `unreachable!()` and panics before any HTTP call.
-    #[tokio::test]
-    async fn dispatch_routes_stored_resolved_audio_to_dispatch_audio_not_live_station() {
-        use wiremock::matchers::{body_partial_json, method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let resolver = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .and(body_partial_json(json!({ "kind": "audio", "name": NEWS_PROGRAMME_PID })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "BBC News",
-                "source": "tier1",
-            })))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
-        let resolved = ResolvedCommand {
-            playable: ResolvedPlayable::Audio(NEWS_PROGRAMME_PID.to_string()),
-            heard_text: "the news".to_string(),
-        };
-        let claim = Claim::empty()
-            .with_resolved(resolved)
-            .with_diagnostic("bbc-live");
-
-        let outcome = BbcSkill::new()
-            .dispatch(&ctx, &Utterance::text("the news".to_string()), claim)
-            .await
-            .expect("audio dispatch should succeed");
-        assert_eq!(outcome.tool.as_deref(), Some("play_audio"));
-    }
-
-    /// Same-shaped coverage for the `_` arm: a `LiveStation` stored_resolved
-    /// still reaches `dispatch_live_station` (POST /play, kind: live_radio).
-    #[tokio::test]
-    async fn dispatch_routes_stored_resolved_live_station_to_dispatch_live_station() {
-        use wiremock::matchers::{body_partial_json, method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let resolver = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/play"))
-            .and(body_partial_json(
-                json!({ "kind": "live_radio", "name": "bbc_radio_fourfm" }),
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "BBC Radio 4",
-                "source": "tier2",
-            })))
-            .expect(1)
-            .mount(&resolver)
-            .await;
-
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
-        let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4".to_string()))
-            .expect("play radio 4 should match");
-        let claim = Claim::empty()
-            .with_resolved(resolved)
-            .with_diagnostic("bbc-live");
-
-        let outcome = BbcSkill::new()
-            .dispatch(&ctx, &Utterance::text("play radio 4".to_string()), claim)
-            .await
-            .expect("live-station dispatch should succeed");
-        assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
-    }
-
-    // ---- Group 6: clarify-on-failure ----
-
-    #[test]
-    fn recoverable_clarify_covers_the_reaskable_voice_errors() {
-        use radiobox_voice::VoiceError;
-        // Recoverable: the user can fix these by saying something else.
-        let no_tool: anyhow::Error = VoiceError::NoToolCall {
-            reply: "i dunno".into(),
-        }
-        .into();
-        let unresolved: anyhow::Error = VoiceError::UnresolvedEntity {
-            kind: "station",
-            name: "radio 7".into(),
-            tool: "play_live_radio",
-        }
-        .into();
-        let bad_arg: anyhow::Error = VoiceError::BadArgument {
-            tool: "play_audio".into(),
-            arg: "title".into(),
-            got: "null".into(),
-        }
-        .into();
-        assert!(is_recoverable_clarify(&no_tool));
-        assert!(is_recoverable_clarify(&unresolved));
-        assert!(is_recoverable_clarify(&bad_arg));
-
-        // NOT recoverable: infra / bug — these stay terminal failures.
-        let unknown_tool: anyhow::Error = VoiceError::UnknownTool {
-            name: "frobnicate".into(),
-        }
-        .into();
-        assert!(!is_recoverable_clarify(&unknown_tool));
-        assert!(!is_recoverable_clarify(&anyhow::anyhow!(
-            "some other error"
-        )));
-    }
-
-    #[test]
-    fn clarify_outcome_opens_an_open_prompt_window() {
-        let outcome = bbc_clarify_outcome("the archers omnibus");
-        let fu = outcome.follow_up.expect("clarify opens a follow-up window");
-        assert_eq!(fu.window_ms, BBC_FOLLOWUP_WINDOW_MS);
-        assert_eq!(fu.clarification.skill, "bbc");
-        // OPEN prompt — any play intent is a valid reply; no candidate set.
-        assert_eq!(fu.clarification.kind, ClarificationKind::RepeatThat);
-        assert!(fu.clarification.candidates.is_empty());
-        assert_eq!(fu.clarification.original_query, "the archers omnibus");
-        // The executor speaks `prompt_spoken`; the skill stays silent.
-        assert!(outcome.confirmation.is_none());
-        assert_eq!(outcome.attributed_skill, Some("bbc"));
-    }
-
-    // ── the first production PickFrom (resolution-verdict-and-confirm, group 4) ─
-
-    /// Minimal config for building a `ServerState` in a pure context test — no
-    /// network, no files touched. Mirrors `playback_control::tests_common`.
-    fn pick_from_test_config() -> crate::config::Config {
-        crate::config::Config {
-            http_listen: "127.0.0.1:0".to_string(),
-            resolver_url: "http://127.0.0.1:9".to_string(),
-            socks_proxy: None,
-            vm_ssh: None,
-            dry_run: true,
-            tts_url: "http://127.0.0.1:9".to_string(),
-            tts_enabled: false,
-            tts_timeout_secs: 1,
-            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
-            shopping_list_group_jid: String::new(),
-            control_group_jid: String::new(),
-            whatsapp_inbound_lru_size: 16,
-            timer_state_path: std::env::temp_dir()
-                .join(format!("radiobox-pickfrom-{}.json", Uuid::new_v4())),
-            satellite_url: "http://127.0.0.1:9".to_string(),
-            chime_file: "timer-fire.wav".to_string(),
-            timers_enabled: false,
-            asr_url: "http://127.0.0.1:9".to_string(),
-            asr_timeout_ms: 100,
-            asr_fallback: crate::config::AsrFallback::GemmaText,
-            activations_enabled: false,
-            activations_dir: std::env::temp_dir()
-                .join(format!("radiobox-pickfrom-act-{}", Uuid::new_v4())),
-            activations_cap: 10,
-            activations_max_wav_bytes: 1024,
-            wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-            preferences_path: std::env::temp_dir()
-                .join(format!("radiobox-pickfrom-prefs-{}.json", Uuid::new_v4())),
-            skill_picker_enabled: false,
-            skill_picker_kind: crate::skills::PickerKind::Llm,
-            skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-w.json"),
-            skill_picker_confidence_threshold: 0.7,
-            no_route_wake_confidence: 0.80,
-            spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-no-token.json"),
-            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
-            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
-            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
-            listen_watchdog_ms: 20_000,
-            reclaim_enabled: false,
-            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-reclaim"),
-            reclaim_timeout_ms: 12_000,
-            reclaim_poll_interval_ms: 750,
-            reclaim_cooldown_ms: 30_000,
-            forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-forcestop"),
-            forcestop_cooldown_ms: 30_000,
-        }
-    }
-
-    fn ask(query: &str, options: &[(&str, &str)]) -> crate::on_demand::AskUser {
-        crate::on_demand::AskUser {
-            query: query.to_string(),
-            offered: options
-                .iter()
-                .map(|(id, title)| crate::ranking::Candidate {
-                    programme_id: (*id).to_string(),
-                    title: (*title).to_string(),
-                    href: format!("/sounds/brand/{id}"),
-                    source: None,
-                    score: Some(0.5),
-                    phonetic: false,
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn pick_from_outcome_opens_a_closed_candidate_backed_window() {
-        // Task 4.1. The first CLOSED clarification anyone has ever constructed in
-        // production: every closed-kind constructor before this one lived only in
-        // tests, and the shipped ones (`bbc_clarify_outcome`, Spotify's resume
-        // prompt) are all the OPEN `RepeatThat`.
-        let outcome = bbc_pick_from_outcome(
-            IntentVia::Llm,
-            &ask(
-                "moral less",
-                &[("p02nrss1", "More or Less"), ("b006qk11", "Less Ordinary")],
-            ),
-        );
-        let fu = outcome.follow_up.expect("an ambiguous turn opens a window");
-        assert_eq!(fu.window_ms, BBC_PICK_FROM_WINDOW_MS);
-        assert_eq!(fu.clarification.skill, "bbc");
-        assert_eq!(fu.clarification.kind, ClarificationKind::PickFrom);
-        assert!(!fu.clarification.kind.is_open());
-        assert!(!fu.clarification.candidates.is_empty());
-        // `programme_id` → `id`, `title` → `label`, in the offered order. The id
-        // side is load-bearing: the follow-up decider validates `answer:<id>`
-        // against exactly these, so anything other than the resolver's
-        // `programme_id` makes every answer un-runnable.
-        let ids: Vec<&str> = fu
-            .clarification
-            .candidates
-            .iter()
-            .map(|c| c.id.as_str())
-            .collect();
-        assert_eq!(ids, vec!["p02nrss1", "b006qk11"]);
-        let labels: Vec<&str> = fu
-            .clarification
-            .candidates
-            .iter()
-            .map(|c| c.label.as_str())
-            .collect();
-        assert_eq!(labels, vec!["More or Less", "Less Ordinary"]);
-        assert_eq!(fu.clarification.original_query, "moral less");
-        assert_eq!(fu.clarification.rounds_used, 0);
-        assert_eq!(outcome.attributed_skill, Some("bbc"));
-        // Nothing played, so no tool was invoked.
-        assert_eq!(outcome.tool, None);
-    }
-
-    #[test]
-    fn every_bbc_follow_up_outcome_honours_the_confirmation_mutual_exclusion() {
-        // The documented invariant `/listen` `debug_assert!`s: when `follow_up` is
-        // `Some`, `confirmation` MUST be `None`, because the router speaks
-        // `prompt_spoken` as the turn's utterance and silently DROPS
-        // `confirmation`. Asserted over both BBC constructors rather than only the
-        // new one — a rule with one checked instance is a coincidence.
-        let outcomes = [
-            bbc_pick_from_outcome(IntentVia::Llm, &ask("moral less", &[("p02nrss1", "More or Less")])),
-            bbc_clarify_outcome("the archers omnibus"),
-        ];
-        for outcome in outcomes {
-            assert!(outcome.follow_up.is_some());
-            assert!(
-                outcome.confirmation.is_none(),
-                "a follow-up outcome carried a confirmation the router would drop"
-            );
-        }
-    }
-
-    #[test]
-    fn only_a_first_hop_voice_turn_may_ask_and_every_other_turn_refuses() {
-        // The full matrix behind the degradation, as a pure predicate so it
-        // cannot be read wrong. Two things it pins:
-        //
-        // 1. `/say` and WhatsApp DROP `follow_up` — neither file mentions the
-        //    field — so a window returned there is silently unhonoured, and on
-        //    WhatsApp `dispatch_and_fanout` would additionally react ▶️ over it,
-        //    reporting a played turn that played nothing and asked nothing.
-        // 2. The refusal must NOT be reachable on a first-hop `/listen` turn.
-        //    `/listen` is the channel that HAS the window; it must ask, never
-        //    refuse, or this change would have removed the blind play and put
-        //    silence in its place on the one surface that can hold a dialogue.
-        use crate::skills::Channel;
-        let state = || {
-            crate::server::ServerState::new(pick_from_test_config()).expect("server state")
-        };
-        let cases = [
-            (Channel::Voice, false, true),
-            (Channel::Voice, true, false),
-            (Channel::Say, false, false),
-            (Channel::Say, true, false),
-            (Channel::Whatsapp, false, false),
-            (Channel::Whatsapp, true, false),
-        ];
-        for (channel, is_follow_up, expected) in cases {
-            let mut ctx = OrchestratorContext::with_channel(state(), channel);
-            ctx.is_follow_up = is_follow_up;
-            assert_eq!(
-                may_open_window(&ctx),
-                expected,
-                "channel={channel:?} is_follow_up={is_follow_up}"
-            );
-        }
-        // Stated separately because it is the one that must never regress: the
-        // channel predicate alone lets exactly `/listen` ask.
-        assert!(Channel::Voice.can_open_follow_up_window());
-        assert!(!Channel::Say.can_open_follow_up_window());
-        assert!(!Channel::Whatsapp.can_open_follow_up_window());
-    }
-
-    #[test]
-    fn the_pick_from_prompt_is_answerable_by_voice() {
-        // Task 4.4. Spoken aloud, so: names not numbers (the decider matches the
-        // reply against the labels, and "option two" is a worse handle than the
-        // title), a natural list, and short enough to be held in memory.
-        assert_eq!(
-            pick_from_prompt(&["More or Less"]),
-            "I'm not sure. Did you mean More or Less?"
-        );
-        assert_eq!(
-            pick_from_prompt(&["More or Less", "Less Ordinary"]),
-            "I'm not sure. Did you mean More or Less or Less Ordinary?"
-        );
-        assert_eq!(
-            pick_from_prompt(&["More or Less", "Less Ordinary", "Moral Maze"]),
-            "I'm not sure. Did you mean More or Less, Less Ordinary, or Moral Maze?"
-        );
-        // No ids leak into speech — `p02nrss1` read aloud is not a question.
-        let outcome =
-            bbc_pick_from_outcome(IntentVia::Llm, &ask("moral less", &[("p02nrss1", "More or Less")]));
-        let spoken = outcome.follow_up.unwrap().clarification.prompt_spoken;
-        assert!(!spoken.contains("p02nrss1"));
-    }
-
-    #[test]
-    fn a_no_closes_the_pick_from_window_and_plays_nothing() {
-        // Task 4.4's "a 'no' … refuses gracefully, never loops". It is handled
-        // before the decider is ever consulted: the ASR-first pre-check treats
-        // bare dismissals as `Dismiss`, which closes the window WITHOUT starting a
-        // turn — so nothing plays and nothing re-asks.
-        use crate::follow_up::{classify, precheck, window_effect, FollowUpAction, PreCheck};
-        let pending = bbc_pick_from_outcome(
-            IntentVia::Llm,
-            &ask("moral less", &[("p02nrss1", "More or Less")]),
-        )
-        .follow_up
-        .unwrap()
-        .clarification;
-
-        for reply in ["no", "nope", "not that", "never mind"] {
-            let pre = precheck(reply);
-            assert_eq!(pre, PreCheck::Dismissal, "reply {reply:?}");
-            let action = classify(&pending, reply, pre, Err(crate::follow_up::DeciderError("unused: the pre-check short-circuits".to_string())));
-            assert_eq!(action, FollowUpAction::Dismiss);
-            assert_eq!(
-                window_effect(&action),
-                crate::follow_up::WindowEffect::CloseNoTurn
-            );
-        }
-    }
-
-    #[test]
-    fn an_answer_outside_the_offered_set_is_discarded_and_plays_nothing() {
-        // The anti-hallucination guard, exercised against a real production
-        // `PickFrom` for the first time: the ids the decider is allowed to return
-        // are exactly the `programme_id`s this outcome offered.
-        use crate::follow_up::{classify, FollowUpAction, FollowUpDecision, PreCheck};
-        let pending = bbc_pick_from_outcome(
-            IntentVia::Llm,
-            &ask("moral less", &[("p02nrss1", "More or Less")]),
-        )
-        .follow_up
-        .unwrap()
-        .clarification;
-
-        let offered = classify(
-            &pending,
-            "more or less",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Answer {
-                candidate_id: "p02nrss1".to_string(),
-            }),
-        );
-        assert!(matches!(offered, FollowUpAction::RunAnswer { .. }));
-
-        let invented = classify(
-            &pending,
-            "the today programme",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Answer {
-                candidate_id: "b006qptc".to_string(),
-            }),
-        );
-        assert_eq!(invented, FollowUpAction::Discard);
-    }
-
-    #[test]
-    fn unresolved_entity_maps_to_unknown_entity_terminal_failure() {
-        use radiobox_voice::VoiceError;
-        let err: anyhow::Error = VoiceError::UnresolvedEntity {
-            kind: "station",
-            name: "radio 7".into(),
-            tool: "play_live_radio",
-        }
-        .into();
-        let failure = extraction_error_to_skill_failure(&err);
-        assert_eq!(failure.kind, SkillFailureKind::UnknownEntity);
-        assert_eq!(failure.tool.as_deref(), Some("play_live_radio"));
-    }
-
-    #[test]
-    fn ollama_unreachable_maps_to_terminal_not_clarify() {
-        use radiobox_voice::VoiceError;
-        // Build via the public surface: an OllamaUnreachable carries a
-        // reqwest error, so exercise the mapping through a real failed send.
-        let err: anyhow::Error = anyhow::anyhow!("placeholder");
-        // A non-VoiceError maps to Internal (terminal), never clarify.
-        assert!(!is_recoverable_clarify(&err));
-        let failure = extraction_error_to_skill_failure(&err);
-        assert_eq!(failure.kind, SkillFailureKind::Internal);
-    }
-
-    #[test]
-    fn bbc_scoped_tool_list_is_exactly_the_three_bbc_tools() {
-        let tools = bbc_tools();
-        let mut names: Vec<String> = tools
-            .iter()
-            .filter_map(|t| {
-                t.get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .map(|s| s.to_string())
-            })
-            .collect();
-        names.sort();
-        let mut expected = vec![
-            "play_audio".to_string(),
-            "play_live_radio".to_string(),
-            "search_bbc_sounds".to_string(),
-        ];
-        expected.sort();
-        assert_eq!(names, expected);
-        let serialised = serde_json::to_string(&tools).expect("serialise");
-        for forbidden in [
-            "playback_control",
-            "now_playing",
-            "add_to_shopping_list",
-            "weather_query",
-            "start_timer",
-            "cancel_timer",
-            "pause_timer",
-            "resume_timer",
-            "extend_timer",
-            "query_timer",
-            "stop_everything",
-        ] {
-            assert!(
-                !serialised.contains(forbidden),
-                "bbc scoped tool list leaked tool name `{forbidden}`"
-            );
-        }
-    }
-
-    #[test]
-    fn bbc_scoped_prompt_excludes_cross_skill_rules() {
-        let prompt = BBC_SCOPED_SYSTEM_PROMPT;
-        for forbidden in [
-            "playback_control",
-            "now_playing",
-            "add_to_shopping_list",
-            "weather_query",
-            "start_timer",
-            "cancel_timer",
-            "pause_timer",
-            "resume_timer",
-            "extend_timer",
-            "query_timer",
-            "stop_everything",
-            "bare 'stop'",
-            "bare 'pause'",
-            "NOT a timer command",
-        ] {
-            assert!(
-                !prompt.contains(forbidden),
-                "bbc scoped prompt leaked cross-skill rule `{forbidden}`"
-            );
-        }
-    }
-
-    #[test]
-    fn claim_stashes_resolved_command() {
-        // §1 of router-cleanup-and-classifier-picker: BbcSkill::claim must
-        // stash the matched ResolvedCommand on the Claim so dispatch can
-        // run the live-station path without re-running the regex.
-        let resolved =
-            BbcSkill::match_regex(&Utterance::text("play radio 4")).expect("regex should match");
-        let claim = Claim::empty()
-            .with_resolved(resolved.clone())
-            .with_diagnostic("bbc-live");
-        assert_eq!(claim.diagnostic.as_deref(), Some("bbc-live"));
-        let stashed = claim
-            .stored_resolved
-            .expect("with_resolved should populate stored_resolved");
-        assert_eq!(stashed, resolved);
-    }
-
-    #[test]
-    fn bbc_scoped_prompt_retains_play_audio_few_shots() {
-        let prompt = BBC_SCOPED_SYSTEM_PROMPT;
-        for anchor in [
-            "play More or Less",
-            "play PM",
-            "play In Our Time",
-            "play The Food Programme",
-            "play Today",
-            "play Start the Week",
-        ] {
-            assert!(
-                prompt.contains(anchor),
-                "bbc scoped prompt missing load-bearing few-shot anchor `{anchor}`"
-            );
-        }
-    }
-
-    /// The scoped BBC call runs with `think: false` for latency. On the
-    /// quantised dev/prod model (`gemma4:e4b-nvfp4`) that made "play the food
-    /// program." mis-extract to the most-famous BBC title ("Desert Island
-    /// Discs") instead of the literal title — so the resolver played the wrong
-    /// programme. The verbatim-copy rule in `BBC_SCOPED_SYSTEM_PROMPT` fixes it.
-    /// Hits live Ollama, so `#[ignore]`d:
-    ///   cargo test -p radiobox-orchestrator --lib bbc_scoped_does_not_hallucinate -- --ignored --nocapture
-    #[tokio::test]
-    #[ignore = "requires live Ollama with the configured gemma model"]
-    async fn bbc_scoped_does_not_hallucinate_a_famous_title() {
-        let cfg = VoiceConfig::for_intent();
-        let tools = bbc_tools();
-        let tc = ollama::chat(
-            &Input::text("play the food program."),
-            &cfg,
-            BBC_SCOPED_SYSTEM_PROMPT,
-            &tools,
-            false, // the production scoped setting
-        )
-        .await
-        .expect("ollama chat");
-        let name = tc
-            .arguments
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_lowercase();
-        assert!(
-            name.contains("food"),
-            "scoped BBC extraction hallucinated `{name}` for 'play the food program.' \
-             (expected the literal title containing 'food')"
-        );
-        assert!(
-            !name.contains("desert") && !name.contains("discs"),
-            "scoped BBC extraction substituted a famous title: `{name}`"
-        );
-    }
-}
+#[path = "bbc_tests.rs"]
+mod tests;

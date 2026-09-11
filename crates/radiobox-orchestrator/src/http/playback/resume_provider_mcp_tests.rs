@@ -79,7 +79,8 @@ async fn resume_bbc_defensively_pauses_spotify() {
     *state.last_bbc.write().await = Some(LastBbc {
         kind: BbcContentKind::OnDemand,
         station_or_title: "The Food Programme".to_string(),
-        position_s: Some(60.0),
+        programme_id: Some("b006qnmr".to_string()),
+        episode_pid: Some("m0016abc".to_string()),
     });
 
     let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Bbc))

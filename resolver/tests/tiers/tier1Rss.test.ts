@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { resolvePodcast } from '../../src/tiers/tier1Rss.js'
+import { resolvePodcast, resetFeedCacheForTests } from '../../src/tiers/tier1Rss.js'
 import { ResolverError } from '../../src/types.js'
 
 const RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
@@ -16,6 +16,7 @@ const RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
 describe('tier1Rss.resolvePodcast', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    resetFeedCacheForTests()
   })
 
   it('returns latest enclosure URL from RSS', async () => {

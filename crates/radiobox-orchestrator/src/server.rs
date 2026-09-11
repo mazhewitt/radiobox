@@ -335,12 +335,14 @@ pub enum BbcContentKind {
 pub struct LastBbc {
     pub kind: BbcContentKind,
     /// Live: the canonical station id (e.g. `bbc_radio_fourfm`). On-demand:
-    /// the programme title/name used to re-resolve.
+    /// the spoken programme title (for "Resuming <title>").
     pub station_or_title: String,
-    /// On-demand resume position in seconds, refreshed whenever BBC is
-    /// paused (listen-duck or explicit pause). `None` for live — a cold
-    /// live replay rejoins the live edge.
-    pub position_s: Option<f64>,
+    /// On-demand only: the programme id and the exact episode played, so a
+    /// cold resume replays that episode rather than re-resolving by title
+    /// (which could land on a newer one). The resume *position* lives in the
+    /// resolver's per-episode memory, never here.
+    pub programme_id: Option<String>,
+    pub episode_pid: Option<String>,
 }
 
 /// Per-provider memory of the most recent successful Spotify play. `None`

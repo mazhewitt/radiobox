@@ -34,7 +34,7 @@
 
 use async_trait::async_trait;
 
-use radiobox_voice::skill::{Candidate, Clarification};
+use radiobox_voice::skill::{Candidate, Clarification, DismissFallback};
 use radiobox_voice::VoiceConfig;
 
 /// The decider's constrained verdict. DECIDER, not extractor — there is no
@@ -64,6 +64,10 @@ pub enum PreCheck {
     Stop,
     /// A bare dismissal ("nothing" / "not that" / …).
     Dismissal,
+    /// A bare affirmative ("yes" / "go on then" / …) on a yes/no offer — a
+    /// window that names exactly one candidate AND declares a dismissal
+    /// fallback. Resolves to that one candidate without the decider.
+    Accept,
     /// Neither — hand the reply to the decider.
     Continue,
 }
@@ -143,6 +147,8 @@ const STOP_PHRASES: &[&str] = &[
 const DISMISSALS: &[&str] = &[
     "nothing",
     "no",
+    "no thanks",
+    "no thank you",
     "nope",
     "not that",
     "never mind",
@@ -166,6 +172,83 @@ pub fn precheck(reply: &str) -> PreCheck {
     PreCheck::Continue
 }
 
+/// Replies that are not bare rejections but mean "do the fallback thing
+/// instead of answering the question" — "play it anyway" / "the latest" to
+/// the unheard-episode offer (`episode-navigation`, task 4.7). EXACT
+/// (normalised) matches only.
+///
+/// These are honoured ONLY on a window that declares a
+/// [`DismissFallback`] (i.e. one where a dismissal RUNS something). A
+/// window without a fallback dismisses into "runs nothing", where treating
+/// "play it anyway" as a dismissal would throw the reply away, so there
+/// they still go to the decider unchanged.
+///
+/// Why here and not via the decider: the fallback candidate is deliberately
+/// NOT in `candidates` (the offer's spoken prompt names exactly one
+/// episode), so `classify`'s anti-hallucination membership guard discards an
+/// `answer:<fallback id>`. Widening the candidate set for the decider alone
+/// would desynchronise the offered set from the spoken prompt; this list
+/// keeps the prompt single-candidate and stays deterministic (no LLM).
+const DISMISS_FALLBACK_PHRASES: &[&str] = &[
+    "play it anyway",
+    "just play it",
+    "play it",
+    "the latest",
+    "play the latest",
+    "the latest one",
+];
+
+/// Bare affirmatives for a yes/no offer. EXACT (normalised) matches only.
+/// Honoured ONLY on a window that is a yes/no offer: exactly one candidate
+/// AND a declared dismissal fallback. On any other closed window "yes" is
+/// not an answer (which of three stations is "yes"?) and still goes to the
+/// decider.
+///
+/// Why deterministic: the live decider (gemma4 e4b nvfp4, 2026-09-12, temp 0)
+/// maps "yes" correctly but "go on then" to `unrelated`, so an idiomatic
+/// acceptance was discarded and the window sat open. Same rationale as the
+/// dismissal list: the two replies the whole feature turns on ("yes"/"no")
+/// must not depend on the model's mood.
+const AFFIRMATIVES: &[&str] = &[
+    "yes",
+    "yes please",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "ok",
+    "okay",
+    "go on",
+    "go on then",
+    "please",
+    "yes do",
+    "do that",
+];
+
+/// True for a window whose whole answer space is "yes" or "no": one offered
+/// candidate, and a declared fallback for the "no".
+fn is_yes_no_offer(pending: &Clarification) -> bool {
+    pending.candidates.len() == 1 && pending.on_dismiss.is_some()
+}
+
+/// [`precheck`] plus the window-aware fallback synonyms and affirmatives.
+/// This is what the executor calls; [`precheck`] remains the
+/// window-independent core.
+pub fn precheck_in_window(pending: &Clarification, reply: &str) -> PreCheck {
+    let pre = precheck(reply);
+    if pre != PreCheck::Continue || pending.on_dismiss.is_none() {
+        return pre;
+    }
+    let norm = normalize(reply);
+    if DISMISS_FALLBACK_PHRASES.contains(&norm.as_str()) {
+        return PreCheck::Dismissal;
+    }
+    if is_yes_no_offer(pending) && AFFIRMATIVES.contains(&norm.as_str()) {
+        return PreCheck::Accept;
+    }
+    PreCheck::Continue
+}
+
 /// Resolve the reply to a routing action, given the pre-check result and the
 /// decider's verdict (or error). Pure: the whole layered order + answer
 /// validation + open/closed answer-space rule + fail-safe lives here.
@@ -177,7 +260,31 @@ pub fn classify(
 ) -> FollowUpAction {
     match pre {
         PreCheck::Stop => return FollowUpAction::Stop,
-        PreCheck::Dismissal => return FollowUpAction::Dismiss,
+        PreCheck::Dismissal => {
+            // A window MAY declare what its dismissal does. With a fallback,
+            // "no" resolves into the originating skill with the declared
+            // candidate (same path as an accepted answer); without one, the
+            // dismissal closes the window and runs nothing, as before. Stop
+            // is tested above, so a bare "stop" never reaches the fallback.
+            return match pending.on_dismiss.as_ref() {
+                Some(DismissFallback::RunCandidate { candidate }) => FollowUpAction::RunAnswer {
+                    skill: pending.skill.clone(),
+                    candidate: candidate.clone(),
+                },
+                None => FollowUpAction::Dismiss,
+            };
+        }
+        PreCheck::Accept => {
+            // Only minted by `precheck_in_window` for a one-candidate offer;
+            // guard again so a stray `Accept` on a multi-candidate window can
+            // never pick a candidate the user did not name.
+            if let [candidate] = pending.candidates.as_slice() {
+                return FollowUpAction::RunAnswer {
+                    skill: pending.skill.clone(),
+                    candidate: candidate.clone(),
+                };
+            }
+        }
         PreCheck::Continue => {}
     }
 
@@ -375,7 +482,7 @@ fn build_decider_prompt(pending: &Clarification) -> String {
 /// sentence like "this is not a command" must NOT be read as `Command`.
 /// Anything that isn't a clean leading `answer:<id>` / `command` /
 /// `unrelated` returns `None` (→ `DeciderError` → fail-safe discard).
-fn parse_decision(raw: &str) -> Option<FollowUpDecision> {
+pub(crate) fn parse_decision(raw: &str) -> Option<FollowUpDecision> {
     let cleaned = raw
         .trim()
         .trim_start_matches("```json")
@@ -411,474 +518,5 @@ fn parse_decision(raw: &str) -> Option<FollowUpDecision> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use radiobox_voice::skill::ClarificationKind;
-
-    fn closed(candidates: &[(&str, &str)]) -> Clarification {
-        Clarification {
-            skill: "bbc".to_string(),
-            kind: ClarificationKind::WhichStation,
-            candidates: candidates
-                .iter()
-                .map(|(id, label)| Candidate {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                })
-                .collect(),
-            original_query: "the archers omnibus".to_string(),
-            prompt_spoken: "which station?".to_string(),
-            rounds_used: 0,
-        }
-    }
-
-    fn open() -> Clarification {
-        Clarification {
-            skill: "bbc".to_string(),
-            kind: ClarificationKind::RepeatThat,
-            candidates: vec![],
-            original_query: "the archers omnibus".to_string(),
-            prompt_spoken: "what would you like to play?".to_string(),
-            rounds_used: 0,
-        }
-    }
-
-    // ---- pre-check (3.1) ----
-
-    #[test]
-    fn precheck_stop_before_dismissal() {
-        assert_eq!(precheck("stop"), PreCheck::Stop);
-        assert_eq!(precheck("Stop."), PreCheck::Stop);
-        assert_eq!(precheck("cancel"), PreCheck::Stop);
-    }
-
-    #[test]
-    fn precheck_dismissals() {
-        assert_eq!(precheck("nothing"), PreCheck::Dismissal);
-        assert_eq!(precheck("not that"), PreCheck::Dismissal);
-        assert_eq!(precheck("never mind"), PreCheck::Dismissal);
-        // Contraction: interior apostrophe must normalise away so the
-        // anchored list matches ("don't worry" → "dont worry").
-        assert_eq!(precheck("don't worry"), PreCheck::Dismissal);
-        assert_eq!(precheck("Don't worry!"), PreCheck::Dismissal);
-    }
-
-    #[test]
-    fn precheck_passes_real_replies_through() {
-        assert_eq!(precheck("Radio 4"), PreCheck::Continue);
-        assert_eq!(
-            precheck("play billie eilish on spotify"),
-            PreCheck::Continue
-        );
-        // A command that merely CONTAINS "stop" is not a bare stop.
-        assert_eq!(precheck("stop the timer please"), PreCheck::Continue);
-    }
-
-    // ---- classify: stop / dismissal short-circuit ----
-
-    #[test]
-    fn classify_stop_short_circuits_before_decider() {
-        let a = classify(
-            &closed(&[("radio4", "Radio 4")]),
-            "stop",
-            PreCheck::Stop,
-            Err(DeciderError("decider should not be consulted".into())),
-        );
-        assert_eq!(a, FollowUpAction::Stop);
-    }
-
-    #[test]
-    fn classify_dismissal_short_circuits_before_decider() {
-        let a = classify(
-            &closed(&[("radio4", "Radio 4")]),
-            "nothing",
-            PreCheck::Dismissal,
-            Err(DeciderError("decider should not be consulted".into())),
-        );
-        assert_eq!(a, FollowUpAction::Dismiss);
-    }
-
-    // ---- classify: answer arm (9.1 / 9.2 / 9.3) ----
-
-    #[test]
-    fn classify_valid_answer_on_closed_prompt_runs_originating_skill() {
-        let pending = closed(&[("radio4", "Radio 4"), ("radio6", "Radio 6 Music")]);
-        let a = classify(
-            &pending,
-            "radio 4",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Answer {
-                candidate_id: "radio4".into(),
-            }),
-        );
-        assert_eq!(
-            a,
-            FollowUpAction::RunAnswer {
-                skill: "bbc".into(),
-                candidate: Candidate {
-                    id: "radio4".into(),
-                    label: "Radio 4".into()
-                },
-            }
-        );
-    }
-
-    #[test]
-    fn classify_answer_id_not_in_candidates_is_discarded() {
-        // 9.2 anti-hallucination: decider picked an id we never offered.
-        let pending = closed(&[("radio4", "Radio 4")]);
-        let a = classify(
-            &pending,
-            "radio 7",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Answer {
-                candidate_id: "radio7".into(),
-            }),
-        );
-        assert_eq!(a, FollowUpAction::Discard);
-    }
-
-    #[test]
-    fn classify_answer_on_open_prompt_is_discarded() {
-        // 9.3: an open prompt has no candidate set; answer is invalid.
-        let a = classify(
-            &open(),
-            "something",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Answer {
-                candidate_id: "whatever".into(),
-            }),
-        );
-        assert_eq!(a, FollowUpAction::Discard);
-    }
-
-    // ---- classify: command / unrelated / fail-safe ----
-
-    #[test]
-    fn classify_command_routes_raw_utterance() {
-        let a = classify(
-            &open(),
-            "play billie eilish on spotify",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Command),
-        );
-        assert_eq!(
-            a,
-            FollowUpAction::RunCommand {
-                utterance: "play billie eilish on spotify".into()
-            }
-        );
-    }
-
-    #[test]
-    fn classify_unrelated_is_discarded() {
-        let a = classify(
-            &closed(&[("radio4", "Radio 4")]),
-            "the weather is nice",
-            PreCheck::Continue,
-            Ok(FollowUpDecision::Unrelated),
-        );
-        assert_eq!(a, FollowUpAction::Discard);
-    }
-
-    #[test]
-    fn classify_decider_error_fails_safe_to_discard() {
-        // 10.5: decider LLM unreachable → discard, never crash, never guess.
-        let a = classify(
-            &closed(&[("radio4", "Radio 4")]),
-            "radio 4",
-            PreCheck::Continue,
-            Err(DeciderError("ollama unreachable".into())),
-        );
-        assert_eq!(a, FollowUpAction::Discard);
-    }
-
-    // ---- command arm guardrail (9.4 / 9.5 / 9.6) ----
-
-    #[test]
-    fn command_arm_runs_only_when_picked_and_tool_produced() {
-        assert_eq!(decide_command_arm(true, true), CommandArmAction::Run); // 9.4
-        assert_eq!(decide_command_arm(true, false), CommandArmAction::Discard); // 9.5
-        assert_eq!(decide_command_arm(false, false), CommandArmAction::Discard); // 9.6
-        assert_eq!(decide_command_arm(false, true), CommandArmAction::Discard);
-    }
-
-    // ---- window/round effect ----
-
-    #[test]
-    fn window_effect_per_action() {
-        assert_eq!(
-            window_effect(&FollowUpAction::Stop),
-            WindowEffect::CloseNoTurn
-        );
-        assert_eq!(
-            window_effect(&FollowUpAction::Dismiss),
-            WindowEffect::CloseNoTurn
-        );
-        assert_eq!(window_effect(&FollowUpAction::Discard), WindowEffect::Leave);
-        assert_eq!(
-            window_effect(&FollowUpAction::RunCommand {
-                utterance: "x".into()
-            }),
-            WindowEffect::ResolveNewTurn
-        );
-        assert_eq!(
-            window_effect(&FollowUpAction::RunAnswer {
-                skill: "bbc".into(),
-                candidate: Candidate {
-                    id: "radio4".into(),
-                    label: "Radio 4".into()
-                }
-            }),
-            WindowEffect::ResolveNewTurn
-        );
-    }
-
-    // ---- decider parsing (3.2) ----
-
-    #[test]
-    fn parse_decision_tokens() {
-        assert_eq!(
-            parse_decision("answer:radio4"),
-            Some(FollowUpDecision::Answer {
-                candidate_id: "radio4".into()
-            })
-        );
-        // nvfp4 padding: a space after the colon must still parse the id.
-        assert_eq!(
-            parse_decision("answer: radio4"),
-            Some(FollowUpDecision::Answer {
-                candidate_id: "radio4".into()
-            })
-        );
-        // hyphenated ids are preserved.
-        assert_eq!(
-            parse_decision("answer:radio-4"),
-            Some(FollowUpDecision::Answer {
-                candidate_id: "radio-4".into()
-            })
-        );
-        assert_eq!(parse_decision("command"), Some(FollowUpDecision::Command));
-        assert_eq!(
-            parse_decision("unrelated"),
-            Some(FollowUpDecision::Unrelated)
-        );
-        // nvfp4 fences output despite response_format (see memory).
-        assert_eq!(
-            parse_decision("```\ncommand\n```"),
-            Some(FollowUpDecision::Command)
-        );
-        // garbage → None → fail-safe discard upstream.
-        assert_eq!(parse_decision(""), None);
-        assert_eq!(parse_decision("I think you should..."), None);
-        assert_eq!(
-            parse_decision("answer:"),
-            None,
-            "answer with no id is unparseable"
-        );
-        assert_eq!(
-            parse_decision("answering your question"),
-            None,
-            "'answering' is not 'answer'"
-        );
-    }
-
-    #[test]
-    fn parse_decision_prose_does_not_false_match_command() {
-        // nvfp4 explanatory prose mentioning "command"/"unrelated" must NOT
-        // be promoted to a decision — anchored on the first token only.
-        assert_eq!(
-            parse_decision("This is not a command, just background noise."),
-            None
-        );
-        assert_eq!(
-            parse_decision("The reply seems unrelated to the question asked."),
-            None
-        );
-        assert_eq!(
-            parse_decision("I cannot tell if this is a command or unrelated."),
-            None
-        );
-    }
-
-    #[test]
-    fn command_arm_window_effect_overrides_provisional() {
-        assert_eq!(
-            command_arm_window_effect(CommandArmAction::Run),
-            WindowEffect::ResolveNewTurn
-        );
-        assert_eq!(
-            command_arm_window_effect(CommandArmAction::Discard),
-            WindowEffect::Leave,
-            "an unroutable command must NOT consume the round"
-        );
-    }
-
-    /// 9.8 decider-contract: the decision type cannot carry a tool name or
-    /// extracted arguments — `Answer` holds ONLY a candidate id. This is the
-    /// decider-not-extractor guarantee, enforced structurally.
-    #[test]
-    fn decider_decision_carries_no_tool_or_args() {
-        let d = FollowUpDecision::Answer {
-            candidate_id: "radio4".into(),
-        };
-        // The only data on the verdict is the candidate id; there is no
-        // field through which a tool call or arguments could flow.
-        match d {
-            FollowUpDecision::Answer { candidate_id } => assert_eq!(candidate_id, "radio4"),
-            _ => unreachable!(),
-        }
-    }
-
-    // ---- resolve_decision: deterministic station short-circuit ----
-
-    /// A fake decider that records how many times it was consulted, so
-    /// tests can assert the deterministic station short-circuit skips it
-    /// entirely rather than merely returning the right answer for the
-    /// wrong reason.
-    struct CountingFakeDecider {
-        calls: std::sync::atomic::AtomicUsize,
-        response: FollowUpDecision,
-    }
-
-    impl CountingFakeDecider {
-        fn new(response: FollowUpDecision) -> Self {
-            Self {
-                calls: std::sync::atomic::AtomicUsize::new(0),
-                response,
-            }
-        }
-
-        fn call_count(&self) -> usize {
-            self.calls.load(std::sync::atomic::Ordering::SeqCst)
-        }
-    }
-
-    #[async_trait]
-    impl FollowUpDecider for CountingFakeDecider {
-        async fn decide(
-            &self,
-            _pending: &Clarification,
-            _reply: &str,
-        ) -> Result<FollowUpDecision, DeciderError> {
-            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(self.response.clone())
-        }
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_lowercase_station_reply_skips_decider() {
-        // The exact medium.en transcript shape that triggered the
-        // regression: lowercase, no trailing period.
-        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
-        let decision = resolve_decision(&fake, &open(), "bbc radio 4", PreCheck::Continue)
-            .await
-            .expect("deterministic match must not error");
-        assert_eq!(decision, FollowUpDecision::Command);
-        assert_eq!(
-            fake.call_count(),
-            0,
-            "decider must not be consulted for a deterministic station claim"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_titlecase_punctuated_station_reply_skips_decider() {
-        // The base.en-shaped transcript that always worked — must keep
-        // working via the SAME deterministic path, not by luck of the LLM.
-        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
-        let decision = resolve_decision(&fake, &open(), "BBC Radio 4.", PreCheck::Continue)
-            .await
-            .expect("deterministic match must not error");
-        assert_eq!(decision, FollowUpDecision::Command);
-        assert_eq!(
-            fake.call_count(),
-            0,
-            "decider must not be consulted for a deterministic station claim"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_generic_bbc_vocab_reply_skips_decider() {
-        // provider-routing-index-probe: widening `BbcSkill::match_regex` to
-        // the closed generic-BBC vocabulary ("the radio" / "the news")
-        // widened `claims_live_station` too, since it's built on
-        // `match_regex`. That's a deliberate, kept side effect on this
-        // open-clarification path — a reply of "the news" (or "the radio")
-        // now takes the SAME deterministic short-circuit a station name
-        // does, rather than falling through to the Gemma decider. Pin it.
-        for reply in ["the news", "the radio"] {
-            let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
-            let decision = resolve_decision(&fake, &open(), reply, PreCheck::Continue)
-                .await
-                .expect("deterministic match must not error");
-            assert_eq!(decision, FollowUpDecision::Command, "for reply `{reply}`");
-            assert_eq!(
-                fake.call_count(),
-                0,
-                "decider must not be consulted for a deterministic generic-BBC-vocab claim (`{reply}`)"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_ambiguous_reply_still_consults_decider() {
-        let fake = CountingFakeDecider::new(FollowUpDecision::Unrelated);
-        let decision = resolve_decision(&fake, &open(), "the weather is nice", PreCheck::Continue)
-            .await
-            .expect("fake decider does not error");
-        assert_eq!(decision, FollowUpDecision::Unrelated);
-        assert_eq!(
-            fake.call_count(),
-            1,
-            "a non-station reply must still go through the decider"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_station_reply_on_closed_prompt_still_consults_decider() {
-        // The short-circuit is scoped to OPEN prompts (per the module doc);
-        // a closed prompt's decider still gets to run its answer:<id>
-        // classification even when the reply is a station name.
-        let fake = CountingFakeDecider::new(FollowUpDecision::Answer {
-            candidate_id: "radio4".into(),
-        });
-        let pending = closed(&[("radio4", "Radio 4")]);
-        let decision = resolve_decision(&fake, &pending, "radio 4", PreCheck::Continue)
-            .await
-            .expect("fake decider does not error");
-        assert_eq!(
-            decision,
-            FollowUpDecision::Answer {
-                candidate_id: "radio4".into()
-            }
-        );
-        assert_eq!(
-            fake.call_count(),
-            1,
-            "closed-prompt replies must still go through the decider"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_stop_precheck_short_circuits_before_decider() {
-        let fake = CountingFakeDecider::new(FollowUpDecision::Command);
-        let _ = resolve_decision(&fake, &open(), "stop", PreCheck::Stop).await;
-        assert_eq!(
-            fake.call_count(),
-            0,
-            "PreCheck::Stop must never reach the decider"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_decision_dismissal_precheck_short_circuits_before_decider() {
-        let fake = CountingFakeDecider::new(FollowUpDecision::Command);
-        let _ = resolve_decision(&fake, &open(), "nothing", PreCheck::Dismissal).await;
-        assert_eq!(
-            fake.call_count(),
-            0,
-            "PreCheck::Dismissal must never reach the decider"
-        );
-    }
-}
+#[path = "follow_up_tests.rs"]
+mod tests;

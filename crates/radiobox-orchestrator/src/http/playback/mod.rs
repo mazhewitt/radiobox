@@ -120,11 +120,6 @@ pub async fn execute_playback_control_with_delta(
     let mut current = state.last_playback.write().await;
     update_state_from_envelope(&mut current, &envelope);
     drop(current);
-    // Refresh the BBC cold-replay cursor on explicit pause so a later
-    // "resume the BBC" after the session dies lands where the user left off.
-    if matches!(action, PlaybackControlRequestAction::Pause) {
-        refresh_last_bbc_position(state, envelope.position_s).await;
-    }
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
@@ -477,9 +472,11 @@ pub async fn record_playback_envelope(
 
 /// Record per-provider BBC memory on a successful play. The sole basis for
 /// the provider-named-resume "nothing playing on the BBC" decision and the
-/// cold-replay target. Live plays store `None` position (cold replay rejoins
-/// live); on-demand stores the play-start position (0), refreshed on pause
-/// by [`refresh_last_bbc_position`]. See `provider-named-resume` design D1.
+/// cold-replay target. Live plays store no episode identity (a cold replay
+/// rejoins the live edge); on-demand stores the programme id and episode pid
+/// so a cold replay restores the exact episode. No position is stored here —
+/// the resolver's per-episode memory owns that. See `provider-named-resume`
+/// design D1 and `bbc-episode-navigation` decision 1.
 /// MCP dispatch for `ResumeProvider` (provider-named resume). Maps the
 /// common-crate `ResumeProviderTarget` onto the voice `ResumeTarget`, calls
 /// the shared `playback_ops::resume_provider` core (which defensively pauses
@@ -544,33 +541,29 @@ pub async fn record_last_bbc(
     name: &str,
     envelope: &PlaybackEnvelope,
 ) {
-    let (kind, station_or_title, position_s) = match content_type {
-        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None),
-        _ => (
-            BbcContentKind::OnDemand,
-            envelope.title.clone().unwrap_or_else(|| name.to_string()),
-            Some(envelope.position_s.unwrap_or(0.0)),
-        ),
+    let (kind, station_or_title, programme_id, episode_pid) = match content_type {
+        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None, None),
+        _ => {
+            // Episode identity is only replayable by pid on the Tier 1 (RSS)
+            // path: a cold "resume the BBC" posts `/play/chosen { episode_pid }`
+            // with `source: tier1`, and a Tier 3 brand has no feed item to
+            // select. A Tier 3 item that happened to record a pid therefore
+            // keeps the title-only memory and re-resolves by title as before.
+            let tier1 = envelope.source.as_deref() == Some("tier1");
+            (
+                BbcContentKind::OnDemand,
+                envelope.title.clone().unwrap_or_else(|| name.to_string()),
+                envelope.programme_id.clone().filter(|_| tier1),
+                envelope.episode_pid.clone().filter(|_| tier1),
+            )
+        }
     };
     *state.last_bbc.write().await = Some(LastBbc {
         kind,
         station_or_title,
-        position_s,
+        programme_id,
+        episode_pid,
     });
-}
-
-/// Refresh the stored on-demand BBC cursor when BBC is paused (listen-duck
-/// or explicit pause), so a later cold "resume the BBC" lands where the user
-/// left off. No-op for live memory (cold live replay rejoins live) or when
-/// the resolver did not report a position.
-pub async fn refresh_last_bbc_position(state: &Arc<ServerState>, position_s: Option<f64>) {
-    let Some(pos) = position_s else { return };
-    let mut guard = state.last_bbc.write().await;
-    if let Some(last) = guard.as_mut() {
-        if last.kind == BbcContentKind::OnDemand {
-            last.position_s = Some(pos);
-        }
-    }
 }
 
 fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &PlaybackEnvelope) {

@@ -39,6 +39,10 @@ Volume=/var/lib/radiobox/catalog-snapshot.json:/app/catalog-snapshot.json:Z
 # crawl, hammering the BBC from an IP already shared with the
 # podcast-directory fetch and the Tier 3 browser search.
 Volume=/var/lib/radiobox/programmes-index-snapshot.json:/app/programmes-index-snapshot.json:Z
+# Episode memory (heard / resume position per BBC episode pid) survives the
+# per-start `podman rm -f`; without this mount every deploy forgets what has
+# been heard and "play more or less" replays the episode you just finished.
+Volume=/var/lib/radiobox/episode-memory.json:/app/episode-memory.json:Z
 {% if pipewire_enabled | default(false) | bool %}
 # §2.5: shared PipeWire/Pulse socket from the engine. mpv (--ao=pipewire) and the
 # zone controller (pw-dump/pw-metadata) reach the graph here. PIPEWIRE_RUNTIME_DIR

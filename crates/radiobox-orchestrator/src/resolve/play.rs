@@ -26,6 +26,8 @@ pub async fn play(
             position_s: None,
             duration_s: None,
             started_at: Some(chrono::Utc::now().to_rfc3339()),
+            programme_id: None,
+            episode_pid: None,
             error: None,
         });
     }

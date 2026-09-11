@@ -104,6 +104,7 @@ export async function resolveAudioByCandidate(
   deps: ResolverDeps,
   candidate: Candidate,
   tried: TriedTier[],
+  episodePid?: string,
 ): Promise<Resolved> {
   if (candidate.source === 'tier1') {
     const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
@@ -111,7 +112,7 @@ export async function resolveAudioByCandidate(
     try {
       result = await withSpan('resolver.tier1', tier1Attrs, async () => {
         try {
-          const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title)
+          const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title, episodePid)
           tier1Attrs.outcome = 'win'
           return resolved
         } catch (error) {
@@ -130,11 +131,24 @@ export async function resolveAudioByCandidate(
       tried.push({ tier: 'tier1', reason: mapped.message })
       await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
       await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
+      // A definitive miss (an `episode_pid` the feed does not carry) is not a
+      // tier failure: the spec's "Unknown pid is a typed miss" wants the 404
+      // unknown_entity to reach the caller unchanged, and the content-resolution
+      // rule is that definitive not-found never collapses into tier_exhausted.
+      if (mapped.kind === 'unknown_entity') throw mapped
       throw new ResolverError('tier_exhausted', 422, `Tier 1 RSS resolution failed for '${candidate.title}'`, tried)
     }
     await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
     await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
     return result!
+  }
+
+  // Play-by-pid is a Tier 1 (RSS) affordance only: Tier 3 resolves a brand to
+  // whatever episode the Sounds page currently points at and has no feed to
+  // select from. An `episode_pid` here is ignored rather than failed — the
+  // caller still gets the programme, which is the better of the two outcomes.
+  if (episodePid) {
+    deps.log.info({ programme_id: candidate.programme_id, episode_pid: episodePid }, 'episode_pid ignored on tier3 candidate')
   }
 
   await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
@@ -148,7 +162,7 @@ export async function resolveAudioByCandidate(
   const brandMatch = candidate.href.match(BRAND_HREF_RE)
 
   const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
-  let metadata: { vpid: string; title: string; id: string }
+  let metadata: { vpid: string; title: string; id: string; episodePid?: string }
 
   // ONE span covers VPID acquisition however it is obtained. Both routes must
   // sit inside the callback: `withSpan` times what the callback does, so
@@ -165,7 +179,7 @@ export async function resolveAudioByCandidate(
         if (brand) {
           tier3Attrs.outcome = 'win'
           tier3Attrs.vpid_source = 'programmes_json'
-          return { vpid: brand.vpid, title: brand.title, id: candidate.programme_id }
+          return { vpid: brand.vpid, title: brand.title, id: candidate.programme_id, episodePid: brand.episodePid }
         }
         // Record that the cheap route was tried and missed, so the JSON path's
         // hit rate is derivable from the spans alone.
@@ -198,6 +212,10 @@ export async function resolveAudioByCandidate(
       return {
         ...resolved,
         programme_id: metadata.id,
+        // Best-effort: only the brand→episode JSON route knows the child pid;
+        // the browser extractor yields a vpid alone, so on-demand memory
+        // simply does not accrue for those.
+        episode_pid: metadata.episodePid ?? null,
       }
     })
   } catch (error) {

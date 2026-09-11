@@ -26,6 +26,7 @@ pub mod bbc;
 pub mod classifier;
 pub mod control_lights;
 pub mod duration;
+pub mod episode_play;
 pub mod help;
 pub mod llm_fallthrough;
 pub mod maths;
@@ -209,6 +210,14 @@ pub struct OrchestratorContext {
     /// returns the terminal error instead of re-prompting (one-hop). Default
     /// `false` for the ordinary wake path.
     pub is_follow_up: bool,
+    /// The `id` of the candidate a class-3 follow-up answer selected, when
+    /// this dispatch is that answer's re-entry. The executor re-enters a
+    /// skill with the candidate's spoken LABEL as the utterance, which is
+    /// all a title-shaped candidate needs; a candidate that stands for
+    /// something the skill cannot re-derive from words (the BBC skill's
+    /// `episode-<programme>-<pid>`) reads its machine handle from here.
+    /// `None` on every wake turn and for skills that don't mint such ids.
+    pub follow_up_candidate_id: Option<String>,
 }
 
 impl OrchestratorContext {
@@ -218,6 +227,7 @@ impl OrchestratorContext {
             channel: Channel::Voice,
             wa_reply_to: None,
             is_follow_up: false,
+            follow_up_candidate_id: None,
         }
     }
 
@@ -227,6 +237,7 @@ impl OrchestratorContext {
             channel,
             wa_reply_to: None,
             is_follow_up: false,
+            follow_up_candidate_id: None,
         }
     }
 
@@ -236,6 +247,7 @@ impl OrchestratorContext {
             channel: Channel::Whatsapp,
             wa_reply_to: Some(target),
             is_follow_up: false,
+            follow_up_candidate_id: None,
         }
     }
 }

@@ -556,6 +556,7 @@ fn follow_up_run_turn_shares_session_id_across_advancing_epoch() {
                     original_query: "the archers omnibus".to_string(),
                     prompt_spoken: "Which station?".to_string(),
                     rounds_used: 0,
+                    on_dismiss: None,
                 },
                 Instant::now() + Duration::from_secs(30),
                 1,

@@ -17,6 +17,10 @@ pub struct PlaybackEnvelope {
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
+    pub programme_id: Option<String>,
+    #[serde(default)]
+    pub episode_pid: Option<String>,
+    #[serde(default)]
     pub error: Option<PlaybackErrorDetails>,
 }
 

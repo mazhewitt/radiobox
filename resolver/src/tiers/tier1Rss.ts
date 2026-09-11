@@ -37,6 +37,7 @@ export type Tier1MissReason =
   | 'parse_failed'       // body arrived but is not parseable XML
   | 'empty_feed'         // parsed fine, zero <item> elements
   | 'no_enclosure'       // newest item carries no playable URL
+  | 'unknown_episode'     // an episode_pid was asked for that this feed lacks
 
 // One bounded retry for transient failures (network throw, 5xx, or a body
 // read that fails after headers arrive). The retried attempt now covers the
@@ -90,7 +91,117 @@ async function fetchFeedText(url: string, headers: Record<string, string>, progr
   throw last!
 }
 
-export async function resolvePodcast(programmeId: string, label: string): Promise<Resolved> {
+/**
+ * One parsed feed item. Shared by the play path (`resolvePodcast`) and the
+ * episode listing, so both see the same fields off the same parse.
+ */
+export interface FeedItem {
+  episode_pid: string | null
+  title: string
+  subtitle: string | null
+  published_at: string | null
+  duration_s: number | null
+  enclosure_url: string | null
+}
+
+function textOf(value: any): string | undefined {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number') return String(value)
+  if (value && typeof value === 'object' && '#text' in value) return textOf(value['#text'])
+  return undefined
+}
+
+// Lenient pid extraction: take the last `:` or `/` separated segment of the
+// guid (or `<ppg:canonical>`) and accept it only if it looks like a BBC pid —
+// alphanumeric, 6-12 characters. `urn:bbc:podcast:m001abcd` -> `m001abcd`.
+function episodePidOf(item: any): string | null {
+  for (const raw of [textOf(item?.guid), textOf(item?.['ppg:canonical'])]) {
+    if (!raw) continue
+    const segment = raw.trim().split(/[:/]/).filter(Boolean).pop()
+    if (segment && /^[a-z0-9]{6,12}$/i.test(segment)) return segment
+  }
+  return null
+}
+
+// `itunes:duration` arrives as "1234", "20:34" or "1:02:03" (and as a number
+// when the parser coerces the plain-seconds form).
+function durationOf(item: any): number | null {
+  const raw = textOf(item?.['itunes:duration'])
+  if (!raw) return null
+  const parts = raw.trim().split(':')
+  if (parts.length > 3) return null
+  let seconds = 0
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null
+    seconds = seconds * 60 + Number(part)
+  }
+  return seconds
+}
+
+function publishedAtOf(item: any): string | null {
+  const raw = textOf(item?.pubDate)
+  if (!raw) return null
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString()
+}
+
+function toFeedItem(item: any): FeedItem {
+  const enclosureUrl = item?.enclosure?.['@_url']
+    ?? (typeof item?.link === 'string' ? item.link : undefined)
+
+  return {
+    episode_pid: episodePidOf(item),
+    title: textOf(item?.title) ?? '',
+    subtitle: textOf(item?.['itunes:subtitle']) ?? null,
+    published_at: publishedAtOf(item),
+    duration_s: durationOf(item),
+    enclosure_url: typeof enclosureUrl === 'string' ? enclosureUrl : null,
+  }
+}
+
+/**
+ * The programme-feed cache. Keyed by programme id, TTL 60 s — the feeds carry
+ * `max-age=300` upstream, so a minute of staleness is well inside what the CDN
+ * already serves. It lives HERE rather than in the listing route so that the
+ * route and the play path (`resolvePodcast`) share one fetch: a cold listing of
+ * the 2.7 MB More or Less feed cost 1.37 s and the `POST /play/chosen` that
+ * followed it re-parsed the same bytes (tier1 span 1162 ms).
+ *
+ * Only successful parses are cached; a thrown `ResolverError` is never stored,
+ * so a blip does not pin a miss for a minute. Stale entries are evicted on
+ * read. Concurrent cold callers share the in-flight promise.
+ *
+ * The cache holds FEED ITEMS only — memory flags are joined per request by the
+ * listing route, so an episode that finished a second ago still shows
+ * `heard: true` on a listing served from cache.
+ */
+const FEED_CACHE_TTL_MS = 60_000
+
+interface FeedCacheEntry {
+  fetchedAt: number
+  items: FeedItem[]
+}
+
+const feedCache = new Map<string, FeedCacheEntry>()
+const feedInFlight = new Map<string, Promise<FeedItem[]>>()
+let feedCacheTtlMs = FEED_CACHE_TTL_MS
+let feedCacheNow: () => number = () => Date.now()
+
+/** Test seam: override the TTL and/or the clock used by the feed cache. */
+export function configureFeedCache(options: { ttlMs?: number; now?: () => number }): void {
+  if (options.ttlMs !== undefined) feedCacheTtlMs = options.ttlMs
+  if (options.now !== undefined) feedCacheNow = options.now
+}
+
+/** Test seam: drop every cached and in-flight feed and restore the defaults. */
+export function resetFeedCacheForTests(): void {
+  feedCache.clear()
+  feedInFlight.clear()
+  feedCacheTtlMs = FEED_CACHE_TTL_MS
+  feedCacheNow = () => Date.now()
+}
+
+async function fetchAndParseFeed(programmeId: string): Promise<FeedItem[]> {
   const url = rssUrl(programmeId)
   const turnId = currentTurnId()
   const fetchHeaders: Record<string, string> = {}
@@ -117,21 +228,58 @@ export async function resolvePodcast(programmeId: string, label: string): Promis
     throw tier1Error('empty_feed', 'upstream_bad', 502, `RSS feed for ${programmeId} had no items`)
   }
 
-  const latest = items[0]
-  const enclosureUrl = latest?.enclosure?.['@_url']
-    ?? (typeof latest?.link === 'string' ? latest.link : undefined)
+  return items.map(toFeedItem)
+}
 
-  if (!enclosureUrl || typeof enclosureUrl !== 'string') {
+/**
+ * Fetch and parse a programme's RSS feed into `FeedItem`s, in the feed's own
+ * (newest-first) order — deliberately NOT sorted here, so callers that want a
+ * different order say so. Served from the 60 s cache when warm.
+ */
+export async function fetchProgrammeFeed(programmeId: string): Promise<{ programmeId: string; items: FeedItem[] }> {
+  const cached = feedCache.get(programmeId)
+  if (cached) {
+    if (feedCacheNow() - cached.fetchedAt < feedCacheTtlMs) return { programmeId, items: cached.items }
+    feedCache.delete(programmeId)
+  }
+
+  const pending = feedInFlight.get(programmeId)
+  if (pending) return { programmeId, items: await pending }
+
+  const attempt = fetchAndParseFeed(programmeId)
+  feedInFlight.set(programmeId, attempt)
+  try {
+    const items = await attempt
+    feedCache.set(programmeId, { fetchedAt: feedCacheNow(), items })
+    return { programmeId, items }
+  } finally {
+    feedInFlight.delete(programmeId)
+  }
+}
+
+export async function resolvePodcast(programmeId: string, label: string, episodePid?: string): Promise<Resolved> {
+  const { items } = await fetchProgrammeFeed(programmeId)
+
+  let selected: FeedItem | undefined = items[0]
+  if (episodePid) {
+    selected = items.find((item) => item.episode_pid === episodePid)
+    if (!selected) {
+      throw tier1Error('unknown_episode', 'unknown_entity', 404, `RSS feed for ${programmeId} has no episode ${episodePid}`)
+    }
+  }
+
+  if (!selected.enclosure_url) {
     throw tier1Error('no_enclosure', 'upstream_bad', 502, `RSS feed for ${programmeId} had no playable enclosure URL`)
   }
 
-  const episodeTitle = typeof latest?.title === 'string' ? latest.title : label
+  const episodeTitle = selected.title || label
 
   return {
     tier: 'tier1',
     title: `${label} — ${episodeTitle}`,
-    stream_url: enclosureUrl,
+    stream_url: selected.enclosure_url,
     programme_id: programmeId,
+    episode_pid: selected.episode_pid,
     vpid: null,
     expires_at: null,
   }

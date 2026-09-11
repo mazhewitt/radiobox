@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
-import { type Candidate } from './resolver/vpidExtraction.js'
+import { CHOSEN_CANDIDATE_BODY_SCHEMA, resolveChosenCandidate, type ChosenCandidateBody } from './chosenCandidate.js'
 import { ResolverError, ResolveKind } from './types.js'
 import type { Resolver } from './resolver/index.js'
 
@@ -65,36 +65,17 @@ export function registerResolveRoute(app: FastifyInstance, deps: { resolver: Res
   // ── POST /resolve/chosen — resolve a pre-selected candidate to stream URL ──
   app.post('/resolve/chosen', {
     schema: {
-      body: {
-        type: 'object',
-        required: ['programme_id', 'title', 'href'],
-        additionalProperties: false,
-        properties: {
-          programme_id: { type: 'string', minLength: 1 },
-          title: { type: 'string', minLength: 1 },
-          href: { type: 'string', minLength: 1 },
-          source: { type: 'string', enum: ['tier1', 'tier3'] },
-          // Canonical score carried on the candidate payload; the orchestrator
-          // echoes the whole candidate back, so accept (and ignore) it here.
-          score: { type: 'number' },
-          // Same reason as `score`, and load-bearing for deploy ordering: both
-          // these bodies are `additionalProperties: false`, and the orchestrator
-          // posts the WHOLE candidate. An unlisted new field is a 400 on every
-          // ranked on-demand turn during a mixed deploy. Accepted and ignored —
-          // `phonetic` is an orchestrator-side decision input only.
-          phonetic: { type: 'boolean' },
-        },
-      },
+      body: CHOSEN_CANDIDATE_BODY_SCHEMA,
     },
   }, async (req, reply) => {
-    const candidate = req.body as Candidate
     try {
-      const resolved = await resolver.resolveContent({ kind: 'audio_candidate', candidate })
+      const resolved = await resolveChosenCandidate(resolver, req.body as ChosenCandidateBody)
       return reply.status(200).send({
         tier: resolved.tier,
         title: resolved.title,
         stream_url: resolved.stream_url,
         programme_id: resolved.programme_id ?? null,
+        episode_pid: resolved.episode_pid ?? null,
         vpid: resolved.vpid ?? null,
         expires_at: resolved.expires_at ?? null,
       })

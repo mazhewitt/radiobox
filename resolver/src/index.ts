@@ -15,12 +15,15 @@ import { createRefresher } from './catalog/refresher.js'
 import { ProgrammesIndexRefresher } from './catalog/programmesCrawler.js'
 import { setCatalogCache, setProgrammesIndex } from './mergedSearch.js'
 import { registerCatalogMatchRoute } from './catalogMatchRoute.js'
+import { registerProgrammesRoute } from './programmesRoute.js'
+import { EpisodeMemory } from './episodeMemory.js'
 import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { buildShimManifest } from './liveShim.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
+import { attachEpisodeMemory } from './episodeMemoryHooks.js'
 
 const PORT = parseInt(process.env.PORT ?? '3000', 10)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -185,6 +188,16 @@ registerPlayRoute(app, { resolver })
 // ── /catalog/match ────────────────────────────────────────────────────────────
 
 registerCatalogMatchRoute(app)
+
+// ── /programmes/:programme_id/episodes ────────────────────────────────────────
+
+const episodeMemory = EpisodeMemory.fromEnv(app.log)
+episodeMemory.load()
+registerProgrammesRoute(app, { memory: episodeMemory })
+// The same instance the listing reads from: the playback observers write it
+// back on eof/pause/stop/next play via episodeMemoryHooks. Two instances over
+// one file would clobber each other's records.
+attachEpisodeMemory(episodeMemory)
 
 app.get('/resolve/on-demand', {
   schema: {

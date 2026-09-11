@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { startPlayback, stopPlayback, pausePlayback, unpausePlayback, getState, initAudioOut, initPlaybackDevice, ContentRef } from './playback.js'
-import type { Candidate } from './resolver/vpidExtraction.js'
+import { CHOSEN_CANDIDATE_BODY_SCHEMA, resolveChosenCandidate, type ChosenCandidateBody } from './chosenCandidate.js'
 import { ResolverError, ResolveKind, type Resolved } from './types.js'
 import type { Resolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
@@ -32,6 +32,7 @@ function resolvedToContentRef(resolved: Resolved, kind: ResolveKind, name: strin
     tier: resolved.tier,
     cookieRequired: false,
     stationId: kind === 'live_radio' ? resolveStationId(name) ?? undefined : undefined,
+    ...onDemandIdentity(resolved, kind !== 'live_radio'),
   }
 }
 
@@ -42,6 +43,16 @@ function candidateResolvedToContentRef(resolved: Resolved): ContentRef {
     source: resolved.tier,
     tier: resolved.tier,
     cookieRequired: false,
+    ...onDemandIdentity(resolved, true),
+  }
+}
+
+/** Programme/episode identity for on-demand items only; live radio has none. */
+function onDemandIdentity(resolved: Resolved, onDemand: boolean): Pick<ContentRef, 'programmeId' | 'episodePid'> {
+  if (!onDemand) return {}
+  return {
+    programmeId: resolved.programme_id ?? undefined,
+    episodePid: resolved.episode_pid ?? undefined,
   }
 }
 
@@ -120,31 +131,11 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
   // POST /play/chosen — orchestrator-driven ranked flow: pre-selected candidate → resolve + play
   app.post('/play/chosen', {
     schema: {
-      body: {
-        type: 'object',
-        required: ['programme_id', 'title', 'href'],
-        additionalProperties: false,
-        properties: {
-          programme_id: { type: 'string', minLength: 1 },
-          title: { type: 'string', minLength: 1 },
-          href: { type: 'string', minLength: 1 },
-          source: { type: 'string', enum: ['tier1', 'tier3'] },
-          // Canonical score carried on the candidate payload; the orchestrator
-          // echoes the whole candidate back, so accept (and ignore) it here.
-          score: { type: 'number' },
-          // Same reason as `score`, and load-bearing for deploy ordering: both
-          // these bodies are `additionalProperties: false`, and the orchestrator
-          // posts the WHOLE candidate. An unlisted new field is a 400 on every
-          // ranked on-demand turn during a mixed deploy. Accepted and ignored —
-          // `phonetic` is an orchestrator-side decision input only.
-          phonetic: { type: 'boolean' },
-        },
-      },
+      body: CHOSEN_CANDIDATE_BODY_SCHEMA,
     },
   }, async (req, reply) => {
-    const candidate = req.body as Candidate
     try {
-      const resolved = await resolver.resolveContent({ kind: 'audio_candidate', candidate })
+      const resolved = await resolveChosenCandidate(resolver, req.body as ChosenCandidateBody)
       const contentRef = candidateResolvedToContentRef(resolved)
       await prepareZoneForPlayback()
       await startPlayback(contentRef)
@@ -194,8 +185,14 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
   // GET /state
   app.get('/state', async (_req, reply) => {
     try {
-      const state = getState()
-      return reply.status(200).send(state)
+      const { programmeId, episodePid, ...state } = getState()
+      // Wire contract: on-demand identity is snake_case (`programme_id`,
+      // `episode_pid`) and absent for live radio.
+      return reply.status(200).send({
+        ...state,
+        ...(programmeId ? { programme_id: programmeId } : {}),
+        ...(episodePid ? { episode_pid: episodePid } : {}),
+      })
     } catch (err) {
       return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
     }

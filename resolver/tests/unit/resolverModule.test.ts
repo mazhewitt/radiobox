@@ -279,6 +279,35 @@ describe('Resolver.resolveContent — audio_candidate (tier1 RSS)', () => {
     expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'tier1_path' })
   })
 
+  it('propagates a 404 unknown_entity untouched when the episode_pid is not in the feed (bbc-episode-navigation)', async () => {
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockRejectedValueOnce(
+      new ResolverError('unknown_entity', 404, "RSS feed for b006qshd has no episode 'm0zzzzzz'", undefined, 'unknown_episode'),
+    )
+
+    const { resolver } = await buildResolver()
+
+    const candidate: Candidate = {
+      programme_id: 'b006qshd',
+      title: 'More or Less',
+      href: '/sounds/brand/b006qshd',
+      source: 'tier1',
+    }
+
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_candidate', candidate, episodePid: 'm0zzzzzz' }))
+
+    // A definitive miss is not a tier failure: the spec ("Unknown pid is a
+    // typed miss") wants 404 unknown_entity out the far end, not 422 tier_exhausted.
+    const err = error as ResolverError
+    expect(err.kind).toBe('unknown_entity')
+    expect(err.status).toBe(404)
+    expect(err.reason).toBe('unknown_episode')
+    expect(vi.mocked(resolvePodcast)).toHaveBeenCalledWith('b006qshd', 'More or Less', 'm0zzzzzz')
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'unknown_episode' })
+  })
+
   it('throws tier_exhausted with tried=[tier1] when RSS fails', async () => {
     const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
     vi.mocked(resolvePodcast).mockRejectedValueOnce(new Error('feed 404'))

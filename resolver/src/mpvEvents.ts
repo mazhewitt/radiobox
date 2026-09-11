@@ -10,6 +10,7 @@ import {
   transitionTo,
 } from './playback.js'
 import { clearSpawnTimeout } from './spawnPlayback.js'
+import { onPlaybackTime, onEof, onPause } from './episodeMemoryHooks.js'
 import { REOPEN_THRESHOLD_S, isLiveShimUrl } from './liveShim.js'
 import {
   liveShimReopenInFlight,
@@ -107,6 +108,7 @@ function handlePropertyChange(event: MpvEvent): void {
 
 function handlePauseChange(value: boolean): void {
   if (value === true && currentState.state === 'playing') {
+    onPause(currentState)
     transitionTo('paused')
   } else if (value === false && currentState.state === 'paused') {
     transitionTo('playing')
@@ -140,6 +142,7 @@ function handlePlaybackTimeChange(value: number): void {
   if (typeof value === 'number' && isFinite(value)) {
     currentState.mediaTime = value
   }
+  onPlaybackTime(currentState)
   maybeTriggerLiveShimReopen()
 }
 
@@ -173,6 +176,7 @@ function handleEofReached(value: boolean): void {
     return
   }
 
+  onEof(currentState)
   transitionTo('stopped')
 }
 
