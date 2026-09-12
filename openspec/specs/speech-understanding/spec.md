@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change radiobox-voice-gemma4. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Intent recognition from utterances
 
 The system SHALL interpret a user utterance — supplied as either a text string, a WAV audio file uploaded by the CLI, or a WAV captured by the on-device wakeword service after a wake event — and emit a single structured command drawn from the supported BBC audio operations and timer/shopping/weather/Spotify tool set. The pipeline SHALL produce identical envelopes regardless of utterance source; the source is a diagnostic, not a behavioural switch.
@@ -173,7 +175,7 @@ The system SHALL provide an automated evaluation that runs a user-supplied corpu
 
 ### Requirement: Tool schema is the single source of truth
 
-The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. The two consumers SHALL produce byte-identical JSON (after deterministic field ordering). The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text)`.
+The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. The two consumers SHALL produce byte-identical JSON (after deterministic field ordering). The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text, episode?)`. The optional `episode` argument names WHICH episode of the programme to play and SHALL be extracted by the same rule as `play_spotify.episode`: the selector token verbatim, stripped of the filler words "the", "episode" and "one" ("play the previous More or Less" → `name = "More or Less", episode = "previous"`; "play last Saturday's More or Less" → `episode = "last saturday"`; "More or Less from yesterday" → `episode = "yesterday"`), and left unset for a plain programme request. The scoped BBC extraction and the aggregator path SHALL apply the same rule.
 
 #### Scenario: A test asserts schema parity between voice bridge and MCP surface
 
@@ -185,8 +187,14 @@ The same function definitions bound to Gemma SHALL be exposed verbatim by the MC
 #### Scenario: The voice-bridge tool list contains play_audio and not the legacy on-demand tools
 
 - **WHEN** the voice-bridge serialises tool definitions for Ollama
-- **THEN** the resulting list includes a tool named `play_audio` with parameters `{ name: string, heard_text: string }`
+- **THEN** the resulting list includes a tool named `play_audio` with parameters `{ name: string, heard_text: string, episode?: string }`
 - **AND** the list does NOT include a tool named `play_podcast` or `play_programme`
+
+#### Scenario: The episode selector is extracted verbatim and stripped of filler
+
+- **WHEN** the user says "play the previous More or Less" (or "play the one before More or Less", "play last Saturday's More or Less", "play More or Less from yesterday")
+- **THEN** the system produces a `play_audio` command whose `name` matches "More or Less" (case-insensitive) and whose `episode` is `previous` (respectively `before`, `last saturday`, `yesterday`)
+- **AND** "play More or Less" alone produces `play_audio` with `episode` unset
 
 #### Scenario: Adding a tool surfaces in both places automatically
 
@@ -948,4 +956,3 @@ A transcript that resolves to none of these (and is not a dismissal) SHALL be tr
 - **AND** a `source=follow_up` request arrives transcribing to something that is neither a complete command, a candidate, nor a dismissal
 - **THEN** the system treats it as unresolved in context
 - **AND** does not route it into the general intent pipeline
-

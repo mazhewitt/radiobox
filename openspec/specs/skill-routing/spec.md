@@ -1,7 +1,9 @@
 ## Purpose
 
 Skill routing distributes voice intents to the correct tool via regex claims, preventing overlap and ensuring the picker surfaces only user-known commands while fallback pathways capture new tool actions.
+
 ## Requirements
+
 ### Requirement: Spotify claims regex-exhaustively and is NOT in the picker-advertised set
 
 The `SpotifySkill` SHALL implement `claim` as a case-insensitive, word-bounded regex match on `\b(spotify|album|track|artist|playlist)\b` over the utterance text. The skill SHALL NOT appear in the picker prompt's option set. This pairing is deliberate: the regex is exhaustive over the set of utterances the skill is intended to handle, so the picker has no remaining work to do for this skill, and including it in the picker would risk routing generic music utterances ("play some music") to Spotify against the documented routing rule (`project_spotify_disambiguation`).
@@ -549,3 +551,30 @@ The help skill SHALL contribute its `system_prompt_fragment()` and the `help` to
 - **WHEN** an utterance matches an existing regex claim (e.g. "back to live", "play the Beatles on Spotify")
 - **THEN** the claiming skill dispatches exactly as before
 - **AND** the aggregator (and therefore the help tool) is never consulted
+
+### Requirement: BbcSkill claims bare episode-stepping phrasings via regex when BBC on-demand is current
+
+The `BbcSkill` SHALL claim, by a deterministic regex over the normalised utterance and without a language-model call, the bare episode-stepping phrasings that name no programme: an optional play verb ("play", "put on") followed by "the one before", "the previous one", "the one after", "the next one", "an older one", "a newer one", "the earlier one", "the later one" (and the same with "episode" for "one"). The claim SHALL be taken only when the current provider is BBC and the last BBC item is on-demand; otherwise the claim SHALL return nothing and routing proceeds as before. The claimed turn SHALL dispatch as a relative-ordinal episode selector on the current item's programme (see the `episode-navigation` capability). `PlaybackControlSkill` claims (`next`, `previous`, `stop`, volume, back-to-live) keep their precedence: the bare verb "next" is a playback-control turn, not a stepping turn.
+
+#### Scenario: Bare stepping phrase claims BBC while a BBC programme is current
+
+- **WHEN** More or Less is the current BBC on-demand item and the user utters "play the one before"
+- **THEN** `BbcSkill::claim` returns a non-empty claim with a pre-resolved `play_audio` carrying `episode = "before"` for that programme
+- **AND** `route_path` is recorded as `claimed` and no LLM call is issued
+- **AND** the activations record has `skill = bbc`
+
+#### Scenario: Bare stepping phrase is not claimed while Spotify is current
+
+- **WHEN** the current provider is Spotify and the user utters "play the previous one"
+- **THEN** `BbcSkill::claim` returns no claim
+- **AND** routing proceeds exactly as before this requirement
+
+#### Scenario: Bare stepping phrase is not claimed while BBC live radio is current
+
+- **WHEN** Radio 4 live is the current BBC item and the user utters "play the one before"
+- **THEN** `BbcSkill::claim` returns no claim
+
+#### Scenario: The bare verb "next" is still a playback-control turn
+
+- **WHEN** More or Less is current and the user utters "next"
+- **THEN** `PlaybackControlSkill` claims the turn and BBC returns the existing "there's nothing to skip on the radio" refusal

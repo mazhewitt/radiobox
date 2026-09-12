@@ -150,6 +150,12 @@ The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schem
 - **AND** independently calls the in-process voice-bridge code path that serialises tool definitions for Ollama
 - **THEN** the two JSON arrays compare equal (after deterministic field ordering)
 
+#### Scenario: play_audio schema declares name, heard_text and an optional episode
+
+- **WHEN** the canonical tool-schema array contains the `play_audio` entry
+- **THEN** its `function.parameters` declares `name: string` (required), `heard_text: string` (required) and `episode: string` (optional)
+- **AND** the `episode` description states the verbatim-token rule (stripped of "the" / "episode" / "one") and that it is left unset for a plain programme request
+
 #### Scenario: play_spotify schema declares query and heard_text
 
 - **WHEN** the canonical tool-schema array contains the `play_spotify` entry
