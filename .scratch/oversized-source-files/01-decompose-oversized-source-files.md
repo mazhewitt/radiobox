@@ -322,7 +322,7 @@ An audit found **94 files over 400 lines**, ~60 of them production source. Every
 one of those is a file the scratch-loop currently **cannot** route to qwen for a
 bug-fix or tweak — it must fall back to a paid model or fail mid-edit. Shrinking
 the worst offenders below ~400 lines widens the set of issues the free agent can
-land unattended, and improves navigability for humans and graphify alike.
+land unattended, and improves navigability for humans.
 
 Note the bound is about *surgical edits into existing files*, not total LOC, so
 the goal is **seam-based extraction** (move cohesive concerns into new modules),
@@ -426,15 +426,14 @@ individually — don't churn files that a dependency extraction will fix anyway.
    moves, fix every `import` / `use` / test reference to the new path so no shim
    cruft is left behind and the original file's line count actually drops.
    Because this makes the diffs multi-file, use `grep` / `rust-analyzer` to find
-   every reference — **do not trust `graphify affected`** for blast radius here
-   (per `CLAUDE.md`, it's unreliable for types/methods and blind across the
-   satellite↔orchestrator↔resolver boundaries).
+   every reference (nothing tool-assisted sees across the
+   satellite↔orchestrator↔resolver HTTP boundaries).
 4. **Landing gate: `make test-local` green.** The agent lands each diff on a
    green `make test-local`; `make test-all` (local + Fusion VM) runs later in a
    batched human/CI pass, not per-diff — keeps the loop autonomous without a VM
    dependency. Flag any diff that touches VM-only behaviour so the batched
    `test-all` pass knows to scrutinise it.
-5. **Re-run the audit + `graphify update .`** after each priority tier; measure
+5. **Re-run the audit** after each priority tier; measure
    how many production files dropped below 300 (the real success metric).
 
 ### Agent-routing caveat

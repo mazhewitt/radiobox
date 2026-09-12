@@ -69,3 +69,6 @@ radiobox-activations/
 .scratch/_logs/
 # Rust build output from scratch-dir spikes (116M of it once landed here untracked)
 .scratch/**/target/
+
+# graphify was removed 2026-09-12; ignore any locally rebuilt graph
+graphify-out/

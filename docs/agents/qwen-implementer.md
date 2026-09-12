@@ -191,7 +191,7 @@ over 60s (where the wall clock actually went).
    `oversized-source-files` programme's stated rationale —
    "shrinking files widens what qwen can service" — rests on a bound that the
    evidence does not support. The decomposition may still be worth doing for
-   human/graphify navigability, but it should be re-justified on those grounds,
+   human navigability, but it should be re-justified on those grounds,
    and `.claude/skills/scratch-loop/SKILL.md:44` still states the retired bound
    verbatim and needs correcting.
 2. ~~Widen the allowlist to cover edit recovery.~~ **Applied 2026-07-28.**

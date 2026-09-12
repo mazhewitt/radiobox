@@ -1,6 +1,0 @@
-# Regenerable extraction cache (rebuilt by `graphify extract/update`) — don't version
-cache/
-# Timestamped backups graphify writes on each rebuild — git is the history now
-20??-??-??/
-# Stray manifest backups
-*.bak.json

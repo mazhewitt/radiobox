@@ -55,15 +55,3 @@ Canonical defaults (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Multi-context. `CONTEXT-MAP.md` at the root explains the relationship between `design/DESIGN.md` (architecture), `CONTEXT.md` (lazy cross-cutting glossary), and `openspec/specs/` (capability-specific terms). See `docs/agents/domain.md`.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Graphify is good at **orientation** and unreliable at **blast radius** — use it accordingly (full evaluation: `.scratch/graphify-eval/REPORT.md`).
-
-Rules:
-- **Orientation ("where do I start?") — use it.** Run `graphify explain "<symbol>"` for a uniquely-named free function, or `graphify query "<question>"` for a subsystem; these return a scoped subgraph, usually smaller than raw grep. Prefer exact symbol names — NLP queries tend to drift to docs.
-- **Blast radius ("what else changes?") — verify, don't trust.** `graphify affected "<unique-symbol>"` lists dependents, but it is reliable ONLY for uniquely-named free functions. It is unreliable for types/structs (fragmented into per-file nodes), unreliable for methods (`.foo()` calls detach from the definition), and blind across the satellite↔orchestrator↔resolver HTTP boundaries. Treat an empty or narrow `affected` result as "unknown — fall back to `grep` / `rust-analyzer`," never as "nothing is affected."
-- `graphify path "<A>" "<B>"` for relationships; read `graphify-out/GRAPH_REPORT.md` only for broad architecture review when query/explain don't surface enough.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).

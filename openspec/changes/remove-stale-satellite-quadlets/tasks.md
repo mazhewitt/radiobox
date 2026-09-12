@@ -74,7 +74,6 @@ Decision 4. Group is independently droppable if it proves noisy.
       Quadlet `.container`/`.network`/`.volume` unit is added, removed or
       renamed here — only an unread duplicate source file is deleted. Record
       this reasoning rather than silently skipping it.
-- [ ] 4.4 `graphify update .`
 
 ## 5. Close out
 

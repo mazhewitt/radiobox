@@ -1,12 +1,12 @@
 ---
 name: jj-workspaces
-description: Run parallel Claude Code sessions with jj (Jujutsu) workspaces instead of git worktrees. Use when the user wants to start a second/parallel session, asks about jj, workspaces, or "worktree-free" parallel work, or when isolating concurrent work on this repo. jj is colocated (.jj next to .git) — all git tooling (Ansible, make test-*, graphify, Claude Code) keeps working.
+description: Run parallel Claude Code sessions with jj (Jujutsu) workspaces instead of git worktrees. Use when the user wants to start a second/parallel session, asks about jj, workspaces, or "worktree-free" parallel work, or when isolating concurrent work on this repo. jj is colocated (.jj next to .git) — all git tooling (Ansible, make test-*, Claude Code) keeps working.
 ---
 
 # jj workspaces — parallel sessions without git worktrees
 
 The **primary** checkout is colocated: `.jj/` sits next to `.git/`, so every
-`git`-based tool (`make test-*`, `graphify update`, Claude Code itself) sees a normal
+`git`-based tool (`make test-*`, Claude Code itself) sees a normal
 git repo there. jj just gives a lighter model for running **parallel sessions**.
 
 Note the asymmetry: only the primary checkout is colocated. A `jj workspace add`
