@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { resolvePodcast, resetFeedCacheForTests } from '../../src/tiers/tier1Rss.js'
+import { resolvePodcast, fetchProgrammeFeed, resetFeedCacheForTests } from '../../src/tiers/tier1Rss.js'
 import { ResolverError } from '../../src/types.js'
 
 const RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
@@ -217,5 +217,71 @@ describe('tier1Rss.resolvePodcast', () => {
       status: 502,
       reason: 'no_enclosure',
     })
+  })
+})
+
+describe('tier1Rss FeedItem.description', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    resetFeedCacheForTests()
+  })
+
+  const DESC_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <item>
+      <title>With description</title>
+      <guid>urn:bbc:podcast:m000aaa1</guid>
+      <description><![CDATA[<p>Tim &amp; the <b>card shuffles</b>.</p>
+<p>Presenter: Tim Harford &#8211; ok</p>]]></description>
+    </item>
+    <item>
+      <title>Summary only</title>
+      <guid>urn:bbc:podcast:m000aaa2</guid>
+      <itunes:summary>Plain &amp; simple</itunes:summary>
+    </item>
+    <item>
+      <title>Encoded only</title>
+      <guid>urn:bbc:podcast:m000aaa3</guid>
+      <content:encoded><![CDATA[<div>Only encoded</div>]]></content:encoded>
+    </item>
+    <item>
+      <title>Blank description</title>
+      <guid>urn:bbc:podcast:m000aaa4</guid>
+      <description><![CDATA[<p> </p>]]></description>
+    </item>
+    <item>
+      <title>No description</title>
+      <guid>urn:bbc:podcast:m000aaa5</guid>
+    </item>
+    <item>
+      <title>Both description and summary (the live feed's shape)</title>
+      <guid>urn:bbc:podcast:m000aaa6</guid>
+      <itunes:summary>SUMMARY must lose</itunes:summary>
+      <description><![CDATA[<p>DESCRIPTION wins</p>]]></description>
+      <content:encoded><![CDATA[<p>ENCODED must lose</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Literal angle brackets in prose</title>
+      <guid>urn:bbc:podcast:m000aaa7</guid>
+      <description><![CDATA[<p>Is 18 < 24 and 3 > 2? <em>Yes</em>.</p>]]></description>
+    </item>
+  </channel>
+</rss>`
+
+  it('strips markup, decodes entities, falls back and nulls the empty cases', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(DESC_FIXTURE, { status: 200 })))
+
+    const { items } = await fetchProgrammeFeed('b006qshd')
+
+    expect(items.map((i) => i.description)).toEqual([
+      'Tim & the card shuffles. Presenter: Tim Harford – ok',
+      'Plain & simple',
+      'Only encoded',
+      null,
+      null,
+      'DESCRIPTION wins',
+      'Is 18 < 24 and 3 > 2? Yes.',
+    ])
   })
 })

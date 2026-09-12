@@ -1,10 +1,10 @@
 # Contract fixtures across the orchestrator ↔ resolver boundary
 
-Status: ready-for-agent — framework chosen 2026-09-12 (provider-generated
-snapshot fixtures, no new tooling; see "Framework decision" below). Location
-decided in `openspec/changes/bbc-episode-topic-and-list/design.md` (repo-root
-`contracts/resolver/`); implementation is that change's task group 1. The
-workflow, hooks and CLAUDE.md wiring are in `02-workflow-and-hooks.md`.
+Status: done-via-`openspec/changes/bbc-episode-topic-and-list` (task group 1,
+2026-09-12). Location decision: repo-root `contracts/resolver/<route>/<case>.json`
+(owned by neither service; outside the resolver image build context; cargo
+reads it via `include_str!`). Framework: provider-generated snapshot fixtures
+(see "Framework decision"). Workflow/hooks/CLAUDE.md wiring: `02-workflow-and-hooks.md`.
 Reported: 2026-09-12
 Reporter: mazda ("do we need to shift left the testing to make the cycle time
 quicker?") — captured from the `bbc-episode-stepping` retrospective.

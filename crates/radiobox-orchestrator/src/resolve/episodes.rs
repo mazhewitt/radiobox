@@ -12,6 +12,13 @@ use super::{resolver_base, vm_client, with_turn_id_header};
 /// the fast path and the worst case must be today's behaviour).
 const EPISODES_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Budget for a `limit`-raised listing. The topic search asks for the whole
+/// feed: ~900 KB and 1.05 s cold inside the VM on 2026-09-13 (task 2.4), which
+/// leaves almost nothing under the 2 s default, so the raised-cap call gets its
+/// own slightly larger budget. It still fails open, so the worst case is the
+/// no-selector play.
+const EPISODES_LIMIT_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// One episode of a programme as listed by the resolver, with the resolver's
 /// episode-memory flags joined in.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -20,6 +27,10 @@ pub struct Episode {
     pub title: String,
     #[serde(default)]
     pub subtitle: Option<String>,
+    /// The feed item's description with markup stripped (`bbc-episode-topic-
+    /// and-list`); `None` when the feed has none or the resolver predates it.
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub published_at: Option<String>,
     #[serde(default)]
@@ -52,6 +63,19 @@ pub async fn programme_episodes(
     programme_id: &str,
     edition_of: Option<&str>,
 ) -> Result<EpisodeListing, ResolverError> {
+    programme_episodes_with_limit(cfg, programme_id, edition_of, None).await
+}
+
+/// As [`programme_episodes`], with the resolver's default cap of 50 replaced by
+/// `limit` when given (1..2000, `bbc-episode-topic-and-list` D15: a topic
+/// search spans the whole feed). `None` sends no `limit` at all, so a resolver
+/// that predates the parameter sees a byte-identical request.
+pub async fn programme_episodes_with_limit(
+    cfg: &Config,
+    programme_id: &str,
+    edition_of: Option<&str>,
+    limit: Option<u32>,
+) -> Result<EpisodeListing, ResolverError> {
     if cfg.dry_run {
         return Ok(EpisodeListing {
             programme_id: programme_id.to_string(),
@@ -66,9 +90,16 @@ pub async fn programme_episodes(
         programme_id
     );
 
-    let mut request = client.get(&url).timeout(EPISODES_TIMEOUT);
+    let timeout = match limit {
+        Some(_) => EPISODES_LIMIT_TIMEOUT,
+        None => EPISODES_TIMEOUT,
+    };
+    let mut request = client.get(&url).timeout(timeout);
     if let Some(pid) = edition_of {
         request = request.query(&[("edition_of", pid)]);
+    }
+    if let Some(limit) = limit {
+        request = request.query(&[("limit", limit.to_string())]);
     }
 
     let resp = with_turn_id_header(request)
@@ -139,6 +170,7 @@ mod tests {
                         episode_pid: "m0016abc".to_string(),
                         title: "Is every card shuffle unique?".to_string(),
                         subtitle: Some("Tim Harford investigates".to_string()),
+                        description: None,
                         published_at: Some("2026-09-10T16:30:00Z".to_string()),
                         duration_s: Some(1680.0),
                         heard: true,
@@ -150,6 +182,7 @@ mod tests {
                         episode_pid: "m0016def".to_string(),
                         title: "Bare minimum".to_string(),
                         subtitle: None,
+                        description: None,
                         published_at: None,
                         duration_s: None,
                         heard: false,

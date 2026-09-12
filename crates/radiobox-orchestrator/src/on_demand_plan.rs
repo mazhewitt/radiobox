@@ -14,8 +14,13 @@ use crate::skills::episode_play::{
     decide_episode_play, resume_point, Announcement, EpisodePlayDecision,
 };
 use crate::skills::episode_step::{cursor_for, select_for, MissReason, Selected};
+use crate::skills::episode_topic;
 
 use super::{EpisodeAsk, EpisodeAskKind};
+
+/// The resolver's maximum `limit` — the whole feed, so a topic phrase can
+/// reach the years-old episode people remember (design D15).
+const TOPIC_LISTING_LIMIT: u32 = 2000;
 
 /// What the heard-aware branch concluded for a Tier 1 pick.
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +104,14 @@ pub(crate) async fn plan_selected_episode(
         }
     };
     let cursor = cursor_for(&chosen.programme_id, snapshot.as_ref(), &listing.episodes);
+
+    // A topic phrase is scored over the WHOLE feed (design D15), not stepped
+    // through, so it takes its own listing call and never needs an anchor: with
+    // a cursor the search stays in that cursor's edition, without one it spans
+    // the unfiltered feed.
+    if let EpisodeSelector::Topic(phrase) = selector {
+        return plan_topic(cfg, chosen, phrase, name, can_ask, cursor.as_deref()).await;
+    }
 
     // The edition anchor: the cursor's edition, or — for a date, which needs no
     // cursor — the newest entry's (design D8). A relative ordinal without a
@@ -201,6 +214,232 @@ pub(crate) async fn plan_selected_episode(
             Some(EpisodePlan::Miss(reason))
         }
     }
+}
+
+/// The whole-feed topic search (`bbc-episode-topic-and-list` D15).
+///
+/// One listing call at `limit=2000` — in addition to the caller's cursor
+/// lookup (the default-cap listing plus `/state`) — restricted to `cursor`'s
+/// edition when there is a cursor. `None` back means "fall open onto the
+/// no-selector path", which covers a listing failure and a phrase with
+/// nothing topical left once filler, the programme's own name and the word
+/// "episode" are removed.
+///
+/// Journal contract: `episode.decision = "topic"` with
+/// `episode.topic_outcome = "play" | "ask" | "miss"`.
+async fn plan_topic(
+    cfg: &crate::config::Config,
+    chosen: &Candidate,
+    phrase: &str,
+    name: &str,
+    can_ask: bool,
+    cursor: Option<&str>,
+) -> Option<EpisodePlan> {
+    // "play the More or Less about the", "more or less", "the episode": nothing
+    // topical is left once filler, the programme's own name and "episode" are
+    // removed. That is not a miss — it is the same turn as one with no
+    // selector at all (task 3.1's note), so fall open before spending a
+    // 900 KB listing call on it. Scoring the raw phrase instead would match
+    // every entry carrying the brand and ask a spurious three-way question.
+    let topic = match episode_topic::searchable_topic(phrase, &chosen.title) {
+        Some(topic) => topic,
+        None => {
+            tracing::info!(
+                programme_id = %chosen.programme_id,
+                episode.decision = "topic",
+                episode.topic_outcome = "empty_phrase",
+                "topic phrase has nothing topical left; playing as a request with no selector"
+            );
+            return None;
+        }
+    };
+    let phrase = topic.as_str();
+
+    let listing = match resolve::programme_episodes_with_limit(
+        cfg,
+        &chosen.programme_id,
+        cursor,
+        Some(TOPIC_LISTING_LIMIT),
+    )
+    .await
+    {
+        Ok(listing) => listing,
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                programme_id = %chosen.programme_id,
+                episode.decision = "listing_unavailable",
+                "topic listing unavailable; playing the newest episode as before"
+            );
+            return None;
+        }
+    };
+
+    match episode_topic::decide(phrase, &listing.episodes) {
+        episode_topic::TopicDecision::Play(episode) => {
+            let resume_from_s = resume_point(&episode);
+            tracing::info!(
+                programme_id = %chosen.programme_id,
+                episode.decision = "topic",
+                episode.topic_outcome = "play",
+                episode.resume_from_s = resume_from_s,
+                episode_pid = %episode.episode_pid,
+                "topic phrase matched one episode"
+            );
+            Some(EpisodePlan::Play {
+                episode_pid: episode.episode_pid,
+                title: episode.title,
+                resume_from_s,
+                announcement: None,
+                named: true,
+            })
+        }
+        episode_topic::TopicDecision::Ask(candidates) => {
+            // A surface with no dialogue cannot offer a choice. Playing the
+            // top guess would be the silent-substitution the spec forbids, so
+            // it degrades to the miss — task 3.6 makes it name the titles.
+            if !can_ask {
+                let titles: Vec<String> =
+                    candidates.iter().take(3).map(|e| e.title.clone()).collect();
+                tracing::info!(
+                    programme_id = %chosen.programme_id,
+                    episode.decision = "topic",
+                    episode.topic_outcome = "miss",
+                    episode.ask_suppressed = true,
+                    episode.miss_reason = "ambiguous_topic",
+                    episode.candidates = titles.len(),
+                    "ambiguous topic phrase, and this turn cannot ask"
+                );
+                // The titles ride along so the MCP refusal can name them: a
+                // caller that cannot be asked still gets what it needs to pick.
+                return Some(EpisodePlan::Miss(MissReason::AmbiguousTopic {
+                    phrase: phrase.to_string(),
+                    titles,
+                }));
+            }
+            let first = candidates.first().cloned()?;
+            tracing::info!(
+                programme_id = %chosen.programme_id,
+                episode.decision = "topic",
+                episode.topic_outcome = "ask",
+                episode.candidates = candidates.len(),
+                "topic phrase matched several episodes"
+            );
+            Some(EpisodePlan::Ask(EpisodeAsk {
+                kind: EpisodeAskKind::Choose { candidates },
+                query: name.to_string(),
+                programme_id: chosen.programme_id.clone(),
+                // Meaningless for a multi-candidate ask; see `Choose`.
+                candidate: first.clone(),
+                latest: first,
+            }))
+        }
+        episode_topic::TopicDecision::Miss => {
+            tracing::info!(
+                programme_id = %chosen.programme_id,
+                episode.decision = "topic",
+                episode.topic_outcome = "miss",
+                episode.miss_reason = MissReason::NoTopicMatch.as_str(),
+                "topic phrase matched no episode"
+            );
+            Some(EpisodePlan::Miss(MissReason::NoTopicMatch))
+        }
+    }
+}
+
+/// The spoken list is capped at three titles and is not paged (design D14).
+pub(crate) const LIST_MAX: usize = 3;
+
+/// The newest unheard episodes of a resolved programme, for `list_episodes`
+/// (`bbc-episode-topic-and-list`, task 4.3).
+///
+/// `None` means "this programme cannot be listed" — a Tier 3 pick, which has
+/// no RSS listing at all, or a listing the resolver could not supply. Both are
+/// the spec's "I can't list that programme's episodes." `Some(vec![])` is the
+/// different answer "everything recent has been heard".
+///
+/// The selection runs over the CURSOR'S edition, the same anchor the stepping
+/// path uses: the unfiltered listing plus `/state` supply the cursor, and the
+/// `edition_of=<cursor>` listing is what the three are drawn from. Without a
+/// cursor there is no edition to stay inside, so the unfiltered listing (which
+/// has already been fetched) is the list — no second call.
+pub(crate) async fn plan_episode_list(
+    cfg: &crate::config::Config,
+    chosen: &Candidate,
+) -> Option<Vec<resolve::Episode>> {
+    if chosen.source.as_deref() != Some("tier1") {
+        tracing::info!(
+            programme_id = %chosen.programme_id,
+            source = ?chosen.source,
+            episode.decision = "list",
+            episode.miss_reason = MissReason::Tier3.as_str(),
+            "cannot list the episodes of a non-Tier-1 pick"
+        );
+        return None;
+    }
+
+    let listing = match resolve::programme_episodes(cfg, &chosen.programme_id, None).await {
+        Ok(listing) => listing,
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                programme_id = %chosen.programme_id,
+                episode.decision = "list",
+                episode.listing_unavailable = true,
+                "episode listing unavailable for a list question"
+            );
+            return None;
+        }
+    };
+
+    // A failed `/state` read costs the cursor, not the turn (design D2 rule 2).
+    let snapshot = match resolve::playback_state(cfg).await {
+        Ok(envelope) => Some(resolve::PlaybackSnapshot::from_envelope(&envelope)),
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                "playback state unavailable; cursor falls back to last_played_at"
+            );
+            None
+        }
+    };
+    let cursor = cursor_for(&chosen.programme_id, snapshot.as_ref(), &listing.episodes);
+
+    let episodes = match &cursor {
+        Some(anchor) => {
+            match resolve::programme_episodes(cfg, &chosen.programme_id, Some(anchor)).await {
+                Ok(edition) => edition.episodes,
+                Err(err) => {
+                    // Accepted: the whole turn degrades to the refusal rather
+                    // than falling back to the unfiltered listing that just
+                    // succeeded — the resolver caches the feed for 60s, so a
+                    // failing SECOND call means the resolver itself is unwell.
+                    tracing::warn!(
+                        ?err,
+                        programme_id = %chosen.programme_id,
+                        episode.decision = "list",
+                        episode.listing_unavailable = true,
+                        "edition listing unavailable for a list question"
+                    );
+                    return None;
+                }
+            }
+        }
+        None => listing.episodes,
+    };
+
+    let unheard: Vec<resolve::Episode> = episodes
+        .into_iter()
+        .filter(|e| !e.heard)
+        .take(LIST_MAX)
+        .collect();
+    tracing::info!(
+        programme_id = %chosen.programme_id,
+        episode.decision = "list",
+        episode.list_count = unheard.len(),
+        "listed the newest unheard episodes"
+    );
+    Some(unheard)
 }
 
 /// Consult the episode listing for a Tier 1 pick and turn it into a plan.

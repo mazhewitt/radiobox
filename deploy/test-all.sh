@@ -108,6 +108,15 @@ run_local() {
     npm test
   )
   (
+    # Resolver <-> orchestrator contract fixtures, orchestrator side: the
+    # conformance test over contracts/resolver/**. The resolver side ran
+    # inside `npm test` above (`test:contract`, which sets CI=1 so a missing
+    # snapshot is a failure, never a silent write).
+    # See .scratch/resolver-contract-fixtures/02-workflow-and-hooks.md.
+    cd "$REPO_ROOT"
+    cargo test -p radiobox-orchestrator --lib contracts
+  )
+  (
     cd "$REPO_ROOT"
     python3 -m unittest discover -s deploy/_lib/tests -t .
   )
@@ -196,6 +205,9 @@ run_vm() {
   # bbc-episode-stepping legs (a)/(b)/(c): previous/one-before stepping and
   # the "that's the newest one" ask.
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-stepping-e2e.sh"
+  # Topic phrase + spoken list (bbc-episode-topic-and-list): confident topic
+  # auto-play, ambiguous topic ask + "the second one", spoken list + "the first one".
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-topic-e2e.sh"
 
   section "Resolver Tier 1 RSS live integration against VM resolver"
   start_vm_resolver_tunnel "$vm_host" "$vm_port" "$vm_user"

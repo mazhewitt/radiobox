@@ -6,8 +6,8 @@ For every orchestrator-facing route — `GET /programmes/:programme_id/episodes`
 
 #### Scenario: A resolver shape change fails the resolver's tests first
 
-- **WHEN** a developer changes the `POST /play` handler so the body no longer carries `episode_pid`
-- **THEN** the resolver's contract test fails on the mismatch against the `play/tier1-by-pid` contract file
+- **WHEN** a developer changes the `POST /play/chosen` handler so the body no longer carries `episode_pid`
+- **THEN** the resolver's contract test fails on the mismatch against the `play-chosen/tier1-by-pid` contract file
 - **AND** the failure is visible before any orchestrator test or deploy runs
 
 #### Scenario: The orchestrator's stubs replay the resolver's own bodies

@@ -5,17 +5,46 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use tempfile::TempDir;
 use tokio::sync::RwLock;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::config::{AsrFallback, Config};
+use crate::resolve::contracts::{contract, ContractExt};
 use crate::server::{BbcContentKind, LastBbc, LastSpotify, ServerState};
 use crate::spotify::{ContextKind, Provider, SpotifyClient};
 
 use super::{resume_provider, ResumeProviderOutcome, ResumeTarget};
+
+/// One `GET /programmes/:pid/episodes` entry with the resolver's exact field
+/// set (`subtitle`, `published_at`, `last_played_at` included), taken from the
+/// generated contract fixture (`contracts/resolver/**`) so a wire change is a
+/// red test here rather than a stale hand-typed subset. The test says only
+/// what its case varies.
+fn episode_entry(pid: &str, title: &str, heard: bool, resume_from_s: Option<f64>) -> Value {
+    let mut entry = contract("programmes-episodes/plain")["episodes"][0].clone();
+    entry = entry
+        .with_field("episode_pid", json!(pid))
+        .with_field("title", json!(title))
+        .with_field("heard", json!(heard))
+        .with_field("resume_from_s", json!(resume_from_s))
+        .with_field("last_played_at", Value::Null);
+    entry
+}
+
+/// The listing body over those entries.
+fn listing(episodes: Vec<Value>) -> Value {
+    contract("programmes-episodes/plain").with_field("episodes", Value::Array(episodes))
+}
+
+/// The `POST /play/chosen` reply for the stored episode.
+fn play_chosen(title: &str, episode_pid: &str) -> Value {
+    contract("play-chosen/tier1-by-pid")
+        .with_field("title", json!(title))
+        .with_field("episode_pid", json!(episode_pid))
+}
 
 fn test_config() -> Config {
     Config {
@@ -130,9 +159,7 @@ async fn warm_bbc_unpause_keeps_position_and_switches() {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "paused", "title": "The Food Programme"
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/paused")))
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
@@ -185,9 +212,7 @@ async fn live_resume_rejoins_live_edge_never_unpauses() {
         .await;
     Mock::given(method("POST"))
         .and(path("/play"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "BBC Radio 4"
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("play/live-radio")))
         .expect(1)
         .mount(&resolver)
         .await;
@@ -222,18 +247,15 @@ async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point()
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("GET"))
         .and(path("/programmes/b006qshd/episodes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "programme_id": "b006qshd",
-            "episodes": [
-                {"episode_pid": "m0099999", "title": "A newer one", "resume_from_s": 12.0},
-                {"episode_pid": "m0016abc", "title": "Ours", "heard": true, "resume_from_s": 300.0}
-            ]
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+            episode_entry("m0099999", "A newer one", false, Some(12.0)),
+            episode_entry("m0016abc", "Ours", true, Some(300.0)),
+        ])))
         .expect(1)
         .mount(&resolver)
         .await;
@@ -250,9 +272,9 @@ async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point()
             "programme_id": "b006qshd",
             "episode_pid": "m0016abc"
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less"
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", "m0016abc")),
+        )
         .expect(1)
         .mount(&resolver)
         .await;
@@ -314,24 +336,26 @@ async fn cold_bbc_on_demand_ignores_a_sub_floor_resume_point() {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("GET"))
         .and(path("/programmes/b006qshd/episodes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "programme_id": "b006qshd",
-            "episodes": [
-                {"episode_pid": "m0016abc", "title": "Ours", "heard": true, "resume_from_s": 30.0}
-            ]
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(listing(vec![episode_entry(
+                "m0016abc",
+                "Ours",
+                true,
+                Some(30.0),
+            )])),
+        )
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
         .and(path("/play/chosen"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less"
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", "m0016abc")),
+        )
         .expect(1)
         .mount(&resolver)
         .await;
@@ -363,23 +387,24 @@ async fn cold_bbc_on_demand_without_resume_point_does_not_seek() {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("GET"))
         .and(path("/programmes/b006qshd/episodes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "programme_id": "b006qshd",
-            "episodes": [{"episode_pid": "m0016abc", "title": "Ours"}]
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(listing(vec![episode_entry(
+                "m0016abc", "Ours", false, None,
+            )])),
+        )
         .expect(1)
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
         .and(path("/play/chosen"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less"
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", "m0016abc")),
+        )
         .expect(1)
         .mount(&resolver)
         .await;
@@ -417,7 +442,7 @@ async fn cold_bbc_on_demand_listing_failure_replays_from_start() {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("GET"))
@@ -430,9 +455,9 @@ async fn cold_bbc_on_demand_listing_failure_replays_from_start() {
         .and(wiremock::matchers::body_partial_json(
             json!({"episode_pid": "m0016abc"}),
         ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less"
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", "m0016abc")),
+        )
         .expect(1)
         .mount(&resolver)
         .await;
@@ -465,14 +490,12 @@ async fn cold_bbc_on_demand_without_episode_pid_re_resolves_by_title() {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
         .and(path("/play"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less"
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("play/tier1")))
         .expect(1)
         .mount(&resolver)
         .await;
@@ -663,15 +686,19 @@ async fn cold_resume_with_memory(memory: LastBbc) -> ResumeProviderOutcome {
     let resolver = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/state"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
         .mount(&resolver)
         .await;
     Mock::given(method("GET"))
         .and(path("/programmes/b006qshd/episodes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "programme_id": "b006qshd",
-            "episodes": [{"episode_pid": "m0016abc", "title": "Bare minimum"}]
-        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(listing(vec![episode_entry(
+                "m0016abc",
+                "Bare minimum",
+                false,
+                None,
+            )])),
+        )
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
@@ -680,16 +707,19 @@ async fn cold_resume_with_memory(memory: LastBbc) -> ResumeProviderOutcome {
             "title": "More or Less",
             "episode_pid": "m0016abc"
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "state": "playing", "title": "More or Less \u{2014} Bare minimum"
-        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(play_chosen(
+            "More or Less \u{2014} Bare minimum",
+            "m0016abc",
+        )))
         .expect(1)
         .mount(&resolver)
         .await;
 
     let state = state_with_resolver(resolver.uri());
     *state.last_bbc.write().await = Some(memory);
-    resume_provider(&state, ResumeTarget::Bbc).await.expect("ok")
+    resume_provider(&state, ResumeTarget::Bbc)
+        .await
+        .expect("ok")
 }
 
 /// A pre-upgrade memory has no `programme_title`, so the label falls back to
@@ -708,7 +738,10 @@ fn programme_label_falls_back_to_the_left_half_of_a_compound_title() {
         memory("More or Less \u{2014} Bare minimum", None).programme_label(),
         "More or Less"
     );
-    assert_eq!(memory("Bare minimum", None).programme_label(), "Bare minimum");
+    assert_eq!(
+        memory("Bare minimum", None).programme_label(),
+        "Bare minimum"
+    );
     assert_eq!(
         memory("More or Less \u{2014} Bare minimum", Some("More or Less")).programme_label(),
         "More or Less",

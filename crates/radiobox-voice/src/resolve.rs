@@ -60,6 +60,10 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         // On-demand audio: pass name through unchanged to the resolver's merged
         // Tier 1 + Tier 3 path; no local catalog gate here.
         Command::PlayAudio { name, episode, .. } => ResolvedPlayable::Audio { name, episode },
+        // A listing question: no entity resolution here either — the
+        // orchestrator's BBC skill runs the same candidate ranking the play
+        // path does.
+        Command::ListEpisodes { name, .. } => ResolvedPlayable::ListEpisodes { name },
         Command::Search { query, .. } => ResolvedPlayable::Search(query),
         Command::PlaybackControl { action, .. } => ResolvedPlayable::Playback(action),
         Command::NowPlaying { .. } => ResolvedPlayable::NowPlaying,

@@ -1,7 +1,9 @@
+pub mod bbc_tool_schemas;
 pub mod help_topics;
 pub mod skill_prompts;
 pub mod span;
 pub mod stations;
+pub mod timer_tool_schemas;
 pub mod tool_schemas;
 pub mod types;
 

@@ -140,8 +140,14 @@ pub(crate) async fn resolve_show_episode_pick(
     };
 
     let selector = classify_episode_selector(token, Numerals::Accept);
-    if matches!(selector, EpisodeSelector::Unrecognised) {
+    if matches!(
+        selector,
+        EpisodeSelector::Unrecognised | EpisodeSelector::Topic(_)
+    ) {
         // Unclassifiable token → "no selector" → default latest (spec).
+        // `Topic` is the BBC path's class (`bbc-episode-topic-and-list`);
+        // Spotify's spec is unchanged, so it joins the unrecognised path
+        // here and never reaches `select_episode`.
         return Ok(expand_show_to_latest_episode(spotify, search).await);
     }
 
@@ -201,9 +207,12 @@ pub(crate) async fn resolve_show_episode_pick(
             kind: ContextKind::Episode,
         }),
         Err(SelectErr::CoarsePrecision) => Err(SelectorMiss::CoarsePrecision),
+        // `TopicNotPositional` is unreachable here — a `Topic` token took
+        // the default-latest path above — but the miss wording is the same.
         Err(SelectErr::OutOfRange)
         | Err(SelectErr::NothingPlaying)
-        | Err(SelectErr::NoEpisodeOnOrBeforeDate) => Err(SelectorMiss::NotFound),
+        | Err(SelectErr::NoEpisodeOnOrBeforeDate)
+        | Err(SelectErr::TopicNotPositional) => Err(SelectorMiss::NotFound),
     }
 }
 

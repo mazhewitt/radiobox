@@ -1,0 +1,21 @@
+{
+  "query": "more or less",
+  "candidates": [
+    {
+      "programme_id": "b006qshd",
+      "title": "More or Less",
+      "href": "https://www.bbc.co.uk/programmes/b006qshd",
+      "source": "tier1",
+      "score": 0.9375,
+      "phonetic": false
+    },
+    {
+      "programme_id": "b00snr0w",
+      "title": "More or Less: Behind the Stats",
+      "href": "https://www.bbc.co.uk/programmes/b00snr0w",
+      "source": "tier3",
+      "score": 0.61,
+      "phonetic": false
+    }
+  ]
+}

@@ -134,7 +134,7 @@ For `playback_control`, the `result` shape varies by action:
 
 The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schema array. The JSON returned SHALL be byte-identical (after deterministic field ordering) to the schemas shipped to the Gemma function-calling adapter in the voice bridge.
 
-#### Scenario: GET /mcp/tools returns all six schemas
+#### Scenario: GET /mcp/tools returns all seven schemas
 
 - **WHEN** an MCP client GETs `/mcp/tools`
 - **THEN** the response is HTTP 200 with a JSON array of seven tool-definition objects

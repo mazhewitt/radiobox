@@ -1,0 +1,6 @@
+{
+  "error": {
+    "kind": "upstream_bad",
+    "message": "tier1 feed fetch failed: 503"
+  }
+}

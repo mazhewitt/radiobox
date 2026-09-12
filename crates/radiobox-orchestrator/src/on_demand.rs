@@ -239,9 +239,13 @@ pub(crate) enum PlayOutcome {
     EpisodeMiss(MissReason),
 }
 
-/// Which question an [`EpisodeAsk`] is (design D3). The two prompts differ,
-/// and only the unheard offer has a dismissal fallback.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which question an [`EpisodeAsk`] is (design D3, extended by
+/// `bbc-episode-topic-and-list`). The prompts differ, and only the unheard
+/// offer has a dismissal fallback.
+///
+/// Neither `Copy` nor `Eq` any more: [`EpisodeAskKind::Choose`] carries its own
+/// candidate list, and an [`crate::resolve::Episode`] holds `f64` durations.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum EpisodeAskKind {
     /// "You've already listened to the latest episode…" — a "no" plays the
     /// latest (`on_dismiss`).
@@ -249,6 +253,25 @@ pub(crate) enum EpisodeAskKind {
     /// "That's the newest one. The one before is <title>, shall I play it?"
     /// — a "no" plays nothing.
     BeforeNewest,
+    /// "I found a few. A, B, or C. Which one?" — an ambiguous topic match
+    /// (and, from task 4.3, the spoken list), at most three candidates in the
+    /// order they should be named. A "no" plays nothing.
+    ///
+    /// The enclosing [`EpisodeAsk`]'s `candidate` and `latest` fields are
+    /// meaningless for a multi-candidate ask; both are set to the FIRST
+    /// candidate so the one-candidate accessors (`candidate_id`,
+    /// `candidate_label`) stay total. Read the candidates from here.
+    Choose {
+        candidates: Vec<crate::resolve::Episode>,
+    },
+    /// "The newest ones you haven't heard are A, B, and C. Which one?" — the
+    /// spoken list (`list_episodes`, task 4.3). Structurally the same window
+    /// as [`EpisodeAskKind::Choose`] (up to three candidates, no dismissal
+    /// fallback); only the prompt differs, and at one candidate it becomes the
+    /// yes/no "Shall I play it?" the existing pre-check answers.
+    ListOffer {
+        candidates: Vec<crate::resolve::Episode>,
+    },
 }
 
 /// The unheard-episode offer, carried from the resolution decision up to the
@@ -315,6 +338,15 @@ impl PlayOutcome {
             // A selector that resolved nothing is a 404, never a play of the
             // newest episode — that silent substitution is what this outcome
             // exists to prevent.
+            // An ambiguous topic phrase names its tied candidates: this
+            // surface cannot be asked which one, so the titles go back in the
+            // refusal for the caller to choose from.
+            PlayOutcome::EpisodeMiss(MissReason::AmbiguousTopic { phrase, titles }) => {
+                Err(AppError::UnknownEntity {
+                    tool: tool.to_string(),
+                    message: format!("Several episodes match \"{phrase}\": {}", titles.join("; ")),
+                })
+            }
             PlayOutcome::EpisodeMiss(reason) => Err(AppError::UnknownEntity {
                 tool: tool.to_string(),
                 message: format!(
@@ -384,26 +416,32 @@ impl Drop for RankingEnv {
     }
 }
 
-pub(crate) async fn execute(
+/// What resolving a programme NAME concluded, before any episode is chosen.
+///
+/// Split out of [`execute`] so the listing surface
+/// (`bbc-episode-topic-and-list`'s `list_episodes`) resolves the programme
+/// through exactly the same candidate fetch, ranking and journal lines the
+/// play path uses — a list must never name episodes of a different
+/// programme from the one "play <name>" would have started.
+#[derive(Debug)]
+pub(crate) enum ProgrammeResolution {
+    /// One programme, confidently. Play it, or list it.
+    Chosen(Candidate),
+    /// Several plausible programmes: ask which one before doing anything.
+    Ask(AskUser),
+}
+
+/// Resolve an on-demand programme name to a single candidate.
+///
+/// Byte-identical to the block that used to open [`execute`], including the
+/// "Searching" interstitial and every `rank_path` journal line (a Loki
+/// contract).
+pub(crate) async fn resolve_programme(
     state: &Arc<ServerState>,
     tool: &str,
     name: &str,
-    heard_text: Option<String>,
-    can_ask: bool,
-    selector: Option<EpisodeSelector>,
-) -> Result<PlayOutcome, AppError> {
+) -> Result<ProgrammeResolution, AppError> {
     let cfg = state.config.as_ref();
-
-    // "latest" and an unrecognised token are NOT selectors: they take the
-    // plain heard-aware path, byte-identically to a turn with no `episode`
-    // argument at all (design D3, and the spec's "a number is not a selector
-    // on BBC" row once the classifier has rejected it).
-    let selector = selector.filter(|sel| {
-        !matches!(
-            sel,
-            EpisodeSelector::Unrecognised | EpisodeSelector::AbsoluteOrdinal(1)
-        )
-    });
 
     // Race the resolver fetch against a short timer. Catalog short-circuit lands in
     // ~1s; the merged Tier 1 + Tier 3 path takes 5–15s. If the timer fires first,
@@ -553,24 +591,49 @@ pub(crate) async fn execute(
     // (task 3.4). Whether the selection was played unconfirmed is carried by
     // `confirm_trigger`, which is why that attribute is emitted on every one of
     // these lines.
-    let chosen = match verdict {
-        ResolutionVerdict::Confident(pick) => pick,
+    match verdict {
+        ResolutionVerdict::Confident(pick) => Ok(ProgrammeResolution::Chosen(pick)),
         ResolutionVerdict::Ambiguous { pick, alternatives } => {
             let offered = offered_shortlist(&pick, &alternatives);
-            return Ok(PlayOutcome::Ask(AskUser {
+            Ok(ProgrammeResolution::Ask(AskUser {
                 query: name.to_string(),
                 offered,
-            }));
+            }))
         }
         // The single refusal site: both arms that used to `return Err` here
         // produced the identical `UnknownEntity` message, so collapsing them
         // changed no response body.
-        ResolutionVerdict::Nothing => {
-            return Err(AppError::UnknownEntity {
-                tool: tool.to_string(),
-                message: format!("No confident match for on-demand query: {name}"),
-            })
-        }
+        ResolutionVerdict::Nothing => Err(AppError::UnknownEntity {
+            tool: tool.to_string(),
+            message: format!("No confident match for on-demand query: {name}"),
+        }),
+    }
+}
+
+pub(crate) async fn execute(
+    state: &Arc<ServerState>,
+    tool: &str,
+    name: &str,
+    heard_text: Option<String>,
+    can_ask: bool,
+    selector: Option<EpisodeSelector>,
+) -> Result<PlayOutcome, AppError> {
+    let cfg = state.config.as_ref();
+
+    // "latest" and an unrecognised token are NOT selectors: they take the
+    // plain heard-aware path, byte-identically to a turn with no `episode`
+    // argument at all (design D3, and the spec's "a number is not a selector
+    // on BBC" row once the classifier has rejected it).
+    let selector = selector.filter(|sel| {
+        !matches!(
+            sel,
+            EpisodeSelector::Unrecognised | EpisodeSelector::AbsoluteOrdinal(1)
+        )
+    });
+
+    let chosen = match resolve_programme(state, tool, name).await? {
+        ProgrammeResolution::Chosen(pick) => pick,
+        ProgrammeResolution::Ask(ask) => return Ok(PlayOutcome::Ask(ask)),
     };
 
     // Heard-aware episode selection (`episode-navigation`). Tier 1 only — a

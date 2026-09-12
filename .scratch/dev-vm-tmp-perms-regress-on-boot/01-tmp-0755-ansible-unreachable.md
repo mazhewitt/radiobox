@@ -48,3 +48,5 @@ one-off.
 ## Workaround (applied, does not survive reboot)
 
 `sudo chmod 1777 /tmp` on the guest. After it, the same play ran `unreachable=0`.
+
+- 2026-09-13 (Claude): recurred WITHOUT a reboot: guest uptime since 2026-09-11 21:07 but `/tmp` was 0755 root with mtime 2026-09-13 00:58, so the mode is reset at runtime too (a timer? `systemd-tmpfiles-clean`? a container mount?), not only at boot — the title's boot hypothesis is incomplete; re-applied `chmod 1777 /tmp` by hand before `make deploy-vm` for bbc-episode-topic-and-list 2.4. Third occurrence — worth a `tmpfiles.d`/unit fix in Ansible.

@@ -21,8 +21,8 @@ The resolver SHALL expose `GET /programmes/:programme_id/episodes` for programme
 
 #### Scenario: A limit raises the cap for a whole-feed search
 
-- **WHEN** the More or Less feed holds 1,139 items and the orchestrator requests the listing with `limit=2000`
-- **THEN** the response carries all 1,139 entries, newest-first
+- **WHEN** the More or Less feed holds more than 50 items (1,140 via the VM's UK exit on 2026-09-13) and the orchestrator requests the listing with `limit=2000`
+- **THEN** the response carries every entry, newest-first
 - **AND** `limit=0` or `limit=5000` is HTTP 400 with `error.kind: "validation"`
 
 #### Scenario: Unknown programme

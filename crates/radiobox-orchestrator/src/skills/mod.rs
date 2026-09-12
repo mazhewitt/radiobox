@@ -23,12 +23,15 @@ use uuid::Uuid;
 use crate::server::ServerState;
 
 pub mod bbc;
+pub mod bbc_list;
 pub mod bbc_step;
+pub mod bbc_window;
 pub mod classifier;
 pub mod control_lights;
 pub mod duration;
 pub mod episode_play;
 pub mod episode_step;
+pub mod episode_topic;
 pub mod help;
 pub mod llm_fallthrough;
 pub mod maths;

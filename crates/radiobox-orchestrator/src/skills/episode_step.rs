@@ -63,7 +63,7 @@ pub(crate) enum Selected {
 
 /// Why a selector resolved nothing. The strings are the `episode.miss_reason`
 /// span attribute values (design D3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MissReason {
     /// A relative ordinal with no cursor for this programme (nothing ever
     /// played, or the cursor is not in this edition's listing).
@@ -76,15 +76,34 @@ pub(crate) enum MissReason {
     /// The programme resolved only via the Tier 3 brand path, which has no
     /// episode listing to step through (design D3).
     Tier3,
+    /// No listing entry matched the topic phrase (`bbc-episode-topic-and-list`).
+    NoTopicMatch,
+    /// Several listing entries matched the topic phrase equally well on a turn
+    /// that cannot ask which one (`bbc-episode-topic-and-list` task 3.6). Only
+    /// reachable with `can_ask == false` — a turn that CAN ask offers the
+    /// choice instead — so no voice surface with a dialogue window produces it;
+    /// a windowless voice turn that does speaks the same
+    /// [`EPISODE_NOT_FOUND`](crate::skills::episode_play::EPISODE_NOT_FOUND)
+    /// wording as any other miss. The titles are only ever read by the MCP
+    /// refusal message, which names them so a caller that cannot be asked can
+    /// still pick.
+    AmbiguousTopic {
+        /// The topic phrase as the caller said it.
+        phrase: String,
+        /// The tied candidate titles, in decide order (at most three).
+        titles: Vec<String>,
+    },
 }
 
 impl MissReason {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(&self) -> &'static str {
         match self {
             MissReason::NothingPlaying => "nothing_playing",
             MissReason::OutOfRange => "out_of_range",
             MissReason::NoEpisodeOnOrBeforeDate => "no_episode_on_or_before_date",
             MissReason::Tier3 => "tier3",
+            MissReason::NoTopicMatch => "no_topic_match",
+            MissReason::AmbiguousTopic { .. } => "ambiguous_topic",
         }
     }
 }
@@ -101,6 +120,10 @@ impl From<SelectErr> for MissReason {
             SelectErr::CoarsePrecision | SelectErr::NoEpisodeOnOrBeforeDate => {
                 MissReason::NoEpisodeOnOrBeforeDate
             }
+            // A topic phrase is scored by `on_demand_plan::plan_topic` before
+            // `select_for` is reached, so this arm is unreachable today; it
+            // keeps the mapping total.
+            SelectErr::TopicNotPositional => MissReason::NoTopicMatch,
         }
     }
 }
@@ -152,6 +175,7 @@ mod tests {
             episode_pid: pid.to_string(),
             title: title.to_string(),
             subtitle: None,
+            description: None,
             published_at: None,
             duration_s: Some(1680.0),
             heard,
@@ -471,6 +495,15 @@ mod tests {
         assert_eq!(
             MissReason::NoEpisodeOnOrBeforeDate.as_str(),
             "no_episode_on_or_before_date"
+        );
+        assert_eq!(MissReason::NoTopicMatch.as_str(), "no_topic_match");
+        assert_eq!(
+            MissReason::AmbiguousTopic {
+                phrase: "brexit".to_string(),
+                titles: vec!["Brexit borders".to_string()],
+            }
+            .as_str(),
+            "ambiguous_topic"
         );
     }
 }

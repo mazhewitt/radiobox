@@ -68,6 +68,10 @@ pub enum PreCheck {
     /// window that names exactly one candidate AND declares a dismissal
     /// fallback. Resolves to that one candidate without the decider.
     Accept,
+    /// A positional reply ("the first one" / "the second" / "the last one")
+    /// on a closed window with ≥2 candidates. Carries the 1-BASED position
+    /// of the chosen candidate. Resolves without the decider.
+    Ordinal(usize),
     /// Neither — hand the reply to the decider.
     Continue,
 }
@@ -227,6 +231,61 @@ const AFFIRMATIVES: &[&str] = &[
     "do that",
 ];
 
+/// Parse a positional reply into a 1-BASED candidate position, given the
+/// number of offered candidates. Deterministic, case/punctuation-insensitive
+/// (via [`normalize`]), tolerating an optional leading "play" and/or "the"
+/// and a trailing "one" ("play the second one" → 2).
+///
+/// Why deterministic: the ambiguous-topic window offers THREE candidates and
+/// "the second one" is the commonest reply to it; sending the whole feature's
+/// central reply through the LLM decider repeats the "go on then" failure
+/// (see [`AFFIRMATIVES`]) on a bigger surface.
+///
+/// A BARE cardinal ("one", "two") is deliberately NOT an ordinal — "one" is a
+/// plausible bare answer to other questions. It is accepted only after an
+/// explicit "number" ("number two"). A position beyond `count` is NOT claimed
+/// (returns `None`) and falls through to the decider unchanged; "last" is the
+/// final candidate whatever the count.
+fn parse_ordinal(reply: &str, count: usize) -> Option<usize> {
+    let norm = normalize(reply);
+    let mut words: Vec<&str> = norm.split_whitespace().collect();
+    if words.first() == Some(&"play") {
+        words.remove(0);
+    }
+    if words.first() == Some(&"the") {
+        words.remove(0);
+    }
+    // "number two" — the only place a bare cardinal counts.
+    if words.first() == Some(&"number") {
+        let n = match words.get(1) {
+            Some(&"one") | Some(&"1") => 1,
+            Some(&"two") | Some(&"2") => 2,
+            Some(&"three") | Some(&"3") => 3,
+            _ => return None,
+        };
+        if words.len() != 2 {
+            return None;
+        }
+        return (n <= count).then_some(n);
+    }
+    // Trailing "one" is a filler ("the second one"), but only where a word
+    // precedes it — a bare "one" is not an ordinal.
+    if words.len() >= 2 && words.last() == Some(&"one") {
+        words.pop();
+    }
+    if words.len() != 1 {
+        return None;
+    }
+    let n = match words[0] {
+        "first" | "1st" => 1,
+        "second" | "2nd" => 2,
+        "third" | "3rd" => 3,
+        "last" => count,
+        _ => return None,
+    };
+    (n <= count).then_some(n)
+}
+
 /// True for a window whose whole answer space is "yes" or "no": exactly one
 /// offered candidate. What the "no" does (a declared fallback, or nothing) is
 /// a separate question — see [`DISMISS_FALLBACK_PHRASES`].
@@ -251,6 +310,14 @@ pub fn precheck_in_window(pending: &Clarification, reply: &str) -> PreCheck {
     }
     if is_yes_no_offer(pending) && AFFIRMATIVES.contains(&norm.as_str()) {
         return PreCheck::Accept;
+    }
+    // Ordinals need a closed window with a position to choose BETWEEN: a
+    // one-candidate window is the yes/no offer above (where "the second one"
+    // names nothing), and an open prompt has no candidate set at all.
+    if !pending.kind.is_open() && pending.candidates.len() >= 2 {
+        if let Some(pos) = parse_ordinal(reply, pending.candidates.len()) {
+            return PreCheck::Ordinal(pos);
+        }
     }
     PreCheck::Continue
 }
@@ -285,6 +352,16 @@ pub fn classify(
             // guard again so a stray `Accept` on a multi-candidate window can
             // never pick a candidate the user did not name.
             if let [candidate] = pending.candidates.as_slice() {
+                return FollowUpAction::RunAnswer {
+                    skill: pending.skill.clone(),
+                    candidate: candidate.clone(),
+                };
+            }
+        }
+        PreCheck::Ordinal(pos) => {
+            // Guard again (as for `Accept`) so a stray out-of-range ordinal
+            // can never index past the offered set.
+            if let Some(candidate) = pos.checked_sub(1).and_then(|i| pending.candidates.get(i)) {
                 return FollowUpAction::RunAnswer {
                     skill: pending.skill.clone(),
                     candidate: candidate.clone(),

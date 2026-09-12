@@ -41,6 +41,10 @@ async fn get_tool_schemas_returns_contract_names() {
         vec![
             "play_live_radio",
             "play_audio",
+            // list_episodes is the spoken-list tool added by
+            // `bbc-episode-topic-and-list` — part of the BBC subset, and so
+            // of the aggregator union this endpoint serves.
+            "list_episodes",
             "search_bbc_sounds",
             "playback_control",
             "now_playing",
@@ -267,4 +271,48 @@ async fn play_audio_schema_carries_optional_episode_with_verbatim_rule() {
         !required.iter().any(|v| v == "episode"),
         "episode must NOT be required; got required: {required:?}"
     );
+}
+
+/// Spec `speech-understanding` / "Adding a tool surfaces in both places
+/// automatically": the contract tests fail until a corresponding
+/// `POST /mcp/tools/<name>` handler is implemented. Posting an empty body may
+/// be rejected as a VALIDATION error (missing arguments), but never as
+/// "unknown MCP tool".
+///
+/// Scoped to the BBC subset deliberately. The aggregator union `GET
+/// /mcp/tools` serves is WIDER than the set `post_tool` routes — the timer,
+/// weather, maths, waste-collection, lights and help tools are advertised for
+/// the ASR-degraded LLM path and have never had an MCP handler — so asserting
+/// the spec's rule over every advertised tool fails on shipped behaviour that
+/// is out of this change's scope. It holds over the tools this capability
+/// owns, which is what forces `list_episodes`'s handler to be wired.
+#[tokio::test]
+async fn every_bbc_tool_has_a_post_handler() {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+    let tools = radiobox_common::skill_prompts::bbc_tools();
+    assert_eq!(tools.len(), 4, "the BBC subset is four tools");
+
+    for tool in tools {
+        let name = tool["function"]["name"].as_str().expect("tool name");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/mcp/tools/{name}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let text = String::from_utf8_lossy(&body);
+        assert!(
+            !text.contains("unknown MCP tool"),
+            "tool `{name}` is advertised by GET /mcp/tools but has no POST handler: {text}"
+        );
+    }
 }

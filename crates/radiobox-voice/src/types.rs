@@ -135,6 +135,14 @@ pub enum Command {
         episode: Option<String>,
         heard_text: String,
     },
+    /// "What other More or Less episodes are there?" — a listing
+    /// question. Never plays: the orchestrator speaks the newest unheard
+    /// titles and opens a follow-up window over them
+    /// (`bbc-episode-topic-and-list`).
+    ListEpisodes {
+        name: String,
+        heard_text: String,
+    },
     Search {
         query: String,
         heard_text: String,
@@ -263,6 +271,7 @@ impl Command {
         match self {
             Command::PlayLiveRadio { .. } => "play_live_radio",
             Command::PlayAudio { .. } => "play_audio",
+            Command::ListEpisodes { .. } => "list_episodes",
             Command::Search { .. } => "search_bbc_sounds",
             Command::PlaybackControl { .. } => "playback_control",
             Command::NowPlaying { .. } => "now_playing",
@@ -288,6 +297,7 @@ impl Command {
         match self {
             Command::PlayLiveRadio { heard_text, .. }
             | Command::PlayAudio { heard_text, .. }
+            | Command::ListEpisodes { heard_text, .. }
             | Command::Search { heard_text, .. }
             | Command::PlaybackControl { heard_text, .. }
             | Command::NowPlaying { heard_text }
@@ -320,6 +330,11 @@ pub enum ResolvedPlayable {
         name: String,
         /// Verbatim episode-selector token, when the utterance carried one.
         episode: Option<String>,
+    },
+    /// A listing question about a named programme — the orchestrator
+    /// resolves the programme and speaks its newest unheard episodes.
+    ListEpisodes {
+        name: String,
     },
     /// Free-text search query.
     Search(String),

@@ -6,6 +6,9 @@ use crate::config::Config;
 
 mod candidates;
 mod catalog_probe;
+/// Resolver response fixtures shared with the resolver's own contract test.
+#[cfg(any(test, feature = "contract-fixtures"))]
+pub mod contracts;
 mod envelopes;
 mod episodes;
 mod errors;
@@ -20,8 +23,10 @@ mod zone;
 
 pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
 pub use catalog_probe::{catalog_match, CatalogMatch};
+#[cfg(any(test, feature = "contract-fixtures"))]
+pub use contracts::{contract, ContractExt};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};
-pub use episodes::{programme_episodes, Episode, EpisodeListing};
+pub use episodes::{programme_episodes, programme_episodes_with_limit, Episode, EpisodeListing};
 pub use errors::ResolverError;
 pub use host_volume::{host_volume, host_volume_absolute, HostVolumeResult};
 pub use play::play;

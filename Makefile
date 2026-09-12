@@ -15,6 +15,10 @@ test-all: ## Run the full laptop regression: local unit/mocked tests, then VM fu
 test-local: ## Run local isolated unit and mocked component tests only.
 	@./deploy/test-all.sh local
 
+test-contracts: ## Resolver-generated contract fixtures: snapshot check on the resolver side (CI=1 so a missing file fails), conformance + consumers on the orchestrator side.
+	@cd resolver && npm run test:contract
+	@cargo test -p radiobox-orchestrator --lib contracts
+
 test-vm: ## Run developer-managed VM full audio/wake-word e2e only. Defaults VM_HOST=radiobox-vm, VM_USER=mazhewitt; override for a different guest.
 	@VM_HOST="$${VM_HOST:-radiobox-vm}" \
 	 VM_USER="$${VM_USER:-mazhewitt}" \

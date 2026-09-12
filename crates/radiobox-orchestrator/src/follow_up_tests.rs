@@ -661,3 +661,145 @@ async fn resolve_decision_dismissal_precheck_short_circuits_before_decider() {
         "PreCheck::Dismissal must never reach the decider"
     );
 }
+
+// ---- ordinal pre-check (3.5) ----
+
+/// A three-candidate ambiguous-topic window ("I found a few. A, B, or C.
+/// Which one?"). Mirrors `yes_no_offer` but with the multi-candidate shape
+/// the ordinal replies are for.
+fn three_candidate_pick() -> Clarification {
+    let mut c = closed(&[
+        ("episode-b006qshd-m001", "Is every card shuffle unique?"),
+        ("episode-b006qshd-m002", "How many shuffles?"),
+        ("episode-b006qshd-m003", "Shuffling the deck"),
+    ]);
+    c.kind = ClarificationKind::PickFrom;
+    c.prompt_spoken = "I found a few. Which one?".to_string();
+    c
+}
+
+#[test]
+fn ordinal_reply_picks_that_position_without_the_decider() {
+    let pending = three_candidate_pick();
+    for (reply, idx) in [
+        ("the first one", 0usize),
+        ("First", 0),
+        ("the first", 0),
+        ("number one", 0),
+        ("1st", 0),
+        ("the second", 1),
+        ("second", 1),
+        ("2nd", 1),
+        ("number two", 1),
+        ("the second one.", 1),
+        ("the third one", 2),
+        ("third", 2),
+        ("3rd", 2),
+        ("the last one", 2),
+        ("last", 2),
+        ("the last", 2),
+    ] {
+        let pre = precheck_in_window(&pending, reply);
+        assert_eq!(pre, PreCheck::Ordinal(idx + 1), "{reply:?}");
+        assert_eq!(
+            classify(
+                &pending,
+                reply,
+                pre,
+                Err(DeciderError("must not be consulted".into())),
+            ),
+            FollowUpAction::RunAnswer {
+                skill: "bbc".to_string(),
+                candidate: pending.candidates[idx].clone(),
+            },
+            "{reply:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ordinal_precheck_short_circuits_before_decider() {
+    let fake = CountingFakeDecider::new(FollowUpDecision::Command);
+    let pending = three_candidate_pick();
+    let pre = precheck_in_window(&pending, "the second one");
+    let _ = resolve_decision(&fake, &pending, "the second one", pre).await;
+    assert_eq!(
+        fake.call_count(),
+        0,
+        "an ordinal must never reach the decider"
+    );
+}
+
+#[test]
+fn ordinal_beyond_the_candidate_count_is_not_claimed() {
+    let mut pending = three_candidate_pick();
+    pending.candidates.pop();
+    assert_eq!(pending.candidates.len(), 2);
+    assert_eq!(
+        precheck_in_window(&pending, "the third one"),
+        PreCheck::Continue
+    );
+    // "the last one" still resolves on a two-candidate window.
+    assert_eq!(
+        precheck_in_window(&pending, "the last one"),
+        PreCheck::Ordinal(2)
+    );
+}
+
+/// A one-candidate window belongs to the "yes" pre-check: there is no
+/// position to choose, so "the second one" must fall through to the decider
+/// and "yes" must keep accepting.
+#[test]
+fn ordinal_is_not_claimed_on_a_one_candidate_window() {
+    let pending = yes_no_offer();
+    assert_eq!(
+        precheck_in_window(&pending, "the second one"),
+        PreCheck::Continue
+    );
+    assert_eq!(
+        precheck_in_window(&pending, "the first one"),
+        PreCheck::Continue
+    );
+    assert_eq!(precheck_in_window(&pending, "yes"), PreCheck::Accept);
+}
+
+#[test]
+fn ordinal_is_not_claimed_on_an_open_prompt() {
+    let mut pending = open();
+    // Even if an open window somehow carried candidates, there is no closed
+    // answer space to index into.
+    pending.candidates = three_candidate_pick().candidates;
+    assert_eq!(
+        precheck_in_window(&pending, "the second one"),
+        PreCheck::Continue
+    );
+}
+
+/// "one" alone is a plausible bare answer to other questions, not an
+/// ordinal — it must still reach the decider.
+#[test]
+fn bare_one_is_not_an_ordinal() {
+    let pending = three_candidate_pick();
+    for reply in ["one", "two", "three", "the one"] {
+        assert_eq!(
+            precheck_in_window(&pending, reply),
+            PreCheck::Continue,
+            "{reply:?}"
+        );
+    }
+}
+
+/// A stray `Ordinal` can never index outside the offered set.
+#[test]
+fn classify_guards_a_stray_ordinal_against_the_candidate_count() {
+    let pending = three_candidate_pick();
+    assert_eq!(
+        classify(
+            &pending,
+            "the fourth one",
+            PreCheck::Ordinal(4),
+            Ok(FollowUpDecision::Unrelated)
+        ),
+        FollowUpAction::Discard
+    );
+}

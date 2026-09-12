@@ -202,6 +202,71 @@ pub(crate) fn before_newest_prompt(title: &str) -> String {
     format!("That's the newest one. The one before is {title}, shall I play it?")
 }
 
+/// The question asked when a topic phrase matched several episodes (and,
+/// from task 4.3, the spoken list). Read aloud, so the titles are joined as a
+/// natural spoken list: "A, B, or C" for three, a bare "A or B" for two.
+///
+/// Unlike the one-candidate offers, this question has no yes/no reading — the
+/// answer is one of the named titles (or an ordinal), which is why it ends
+/// "Which one?" and why a dismissal plays nothing.
+pub(crate) fn choose_prompt(titles: &[&str]) -> String {
+    let list = match titles {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [a, b] => format!("{a} or {b}"),
+        [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+    };
+    format!("I found a few. {list}. Which one?")
+}
+
+/// The spoken list (`bbc-episode-topic-and-list`, task 4.3).
+///
+/// Three wordings, one per arity, because the spec words them differently:
+/// three or two are a CHOICE ("Which one?"), one is a yes/no OFFER ("Shall I
+/// play it?") answered by the existing "yes" pre-check. The three-title form
+/// keeps the Oxford comma the spec writes ("A, B, and C") — unlike
+/// [`choose_prompt`], which joins with "or" because its candidates are
+/// competing interpretations rather than a list.
+pub(crate) fn list_prompt(titles: &[&str]) -> String {
+    match titles {
+        [one] => format!("The newest one you haven't heard is {one}. Shall I play it?"),
+        _ => format!(
+            "The newest ones you haven't heard are {}. Which one?",
+            spoken_list(titles)
+        ),
+    }
+}
+
+/// The same titles as a STATEMENT, for a voice surface that cannot open a
+/// window: naming them is still useful, asking "Which one?" with nowhere to
+/// answer is not.
+pub(crate) fn list_statement(titles: &[&str]) -> String {
+    match titles {
+        [one] => format!("The newest one you haven't heard is {one}."),
+        _ => format!(
+            "The newest ones you haven't heard are {}.",
+            spoken_list(titles)
+        ),
+    }
+}
+
+fn spoken_list(titles: &[&str]) -> String {
+    match titles {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// Spoken when every recent episode of the programme has been heard. No
+/// window follows it: there is nothing to choose from.
+pub(crate) const EVERYTHING_HEARD_PROMPT: &str = "You've heard everything recent.";
+
+/// Spoken when the programme has no listing to draw from — a Tier 3 brand
+/// resolution, or a listing the resolver could not supply.
+pub(crate) const CANNOT_LIST_PROMPT: &str = "I can't list that programme's episodes.";
+
 /// The question asked when the latest episode has already been heard.
 pub(crate) const UNHEARD_OFFER_PROMPT: &str =
     "You've already listened to the latest episode. Would you like me to find one you haven't listened to?";
@@ -237,6 +302,7 @@ mod tests {
             episode_pid: pid.to_string(),
             title: title.to_string(),
             subtitle: None,
+            description: None,
             published_at: None,
             duration_s: Some(1680.0),
             heard,

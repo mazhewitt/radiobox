@@ -13,6 +13,11 @@
 
 use serde_json::{json, Value};
 
+// Re-exported so every `skill_prompts::…` call site keeps resolving after the
+// shrink-on-touch split of the schema builders into their own modules.
+pub use crate::bbc_tool_schemas::bbc_tools;
+pub use crate::timer_tool_schemas::timer_tools;
+
 /// Preamble + cross-skill opener. Lives in the aggregator (not owned by
 /// any single skill).
 pub const SHARED_HEADER: &str = "\
@@ -53,6 +58,11 @@ the filler words 'the', 'episode' and 'one', and leave those selector words OUT 
 Examples: 'play the previous More or Less' → name='More or Less', episode='previous'; \
 'play last Saturday's More or Less' → name='More or Less', episode='last saturday'; \
 'play More or Less from yesterday' → name='More or Less', episode='yesterday'. \
+A topic phrase is a selector too: 'play the More or Less about card shuffles' → \
+name='More or Less', episode='about card shuffles'; 'play the More or Less episode with \
+the seagulls' → name='More or Less', episode='with the seagulls'. \
+Leave the programme name out of `episode`; copy the topic words verbatim, \
+do not paraphrase or expand them. \
 Leave `episode` UNSET for a plain programme request ('play More or Less')."
     };
 }
@@ -64,6 +74,11 @@ pub const BBC_PROMPT_FRAGMENT: &str = concat!(
 - `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
 - `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+- `list_episodes` — when the user ASKS WHICH episodes of a named programme exist, or which they have not heard, rather than asking to play one. A listing question is never `play_audio`.
+
+Listing examples:
+- 'what other More or Less episodes are there' → list_episodes(name='More or Less')
+- 'what More or Less episodes haven't I heard' → list_episodes(name='More or Less')
 
 Hard examples (these are real BBC programme titles — always treat as `play_audio`):
 - 'play More or Less' → play_audio(name='More or Less')
@@ -88,11 +103,16 @@ Hard examples (these are real BBC programme titles — always treat as `play_aud
 /// disambiguate against.
 pub const BBC_SCOPED_SYSTEM_PROMPT: &str = concat!(
     "\
-You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`.
+You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`, `list_episodes`.
 
 - `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
 - `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+- `list_episodes` — when the user ASKS WHICH episodes of a named programme exist, or which they have not heard, rather than asking to play one. A listing question is never `play_audio`.
+
+Listing examples:
+- 'what other More or Less episodes are there' → list_episodes(name='More or Less')
+- 'what More or Less episodes haven't I heard' → list_episodes(name='More or Less')
 
 CRITICAL — copy the title verbatim: set `name` to the user's exact words after 'play' or 'put on', transcribed as heard. Never replace them with a different, better-known, or 'corrected' programme title. If the words resemble a famous programme but are not identical, still copy what was actually said — do NOT substitute the famous one.
 
@@ -112,109 +132,6 @@ Other rules:
 ",
     bbc_episode_rule!()
 );
-
-pub fn bbc_tools() -> Vec<Value> {
-    vec![
-        play_live_radio_schema(),
-        play_audio_schema(),
-        search_bbc_sounds_schema(),
-    ]
-}
-
-fn play_live_radio_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "play_live_radio",
-            "description": "Start playing a live BBC radio station such as Radio 1, 2, 3, 4, \
-                            4 Extra, 5 Live, 6 Music, BBC World Service, or BBC Asian Network.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "station": {
-                        "type": "string",
-                        "description": "Human-readable station name as the user said it \
-                                        (e.g. 'Radio 4', 'Radio Four', '6 Music'). The downstream \
-                                        resolver maps this to a canonical station ID."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["station", "heard_text"]
-            }
-        }
-    })
-}
-
-fn play_audio_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "play_audio",
-            "description": "Play any named BBC radio series, podcast, or on-demand programme \
-                            the user asks for by name. Use this for any 'play X' or 'put on X' \
-                            request where X is a BBC show, series, or episode — whether it is a \
-                            well-known curated series or an obscure one. The name is whatever \
-                            the user said; do not correct or normalise it.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string",
-                        "description": "The name of the show, series, or episode as the user said it."
-                    },
-                    "episode": {
-                        "type": "string",
-                        "description": "Which episode of the programme to play, when the \
-                                        user names a position or a date alongside it. Set \
-                                        the selector token VERBATIM, stripped of the filler \
-                                        words 'the', 'episode' and 'one'. Examples: 'play \
-                                        the previous More or Less' → name='More or Less', \
-                                        episode='previous'; 'play last Saturday\'s More or \
-                                        Less' → name='More or Less', episode='last \
-                                        saturday'; 'play More or Less from yesterday' → \
-                                        name='More or Less', episode='yesterday'. Leave \
-                                        UNSET for a plain programme request ('play More or \
-                                        Less')."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["name", "heard_text"]
-            }
-        }
-    })
-}
-
-fn search_bbc_sounds_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "search_bbc_sounds",
-            "description": "Search the BBC Sounds catalogue for programmes matching a free-text \
-                            query. Use this when the user asks to find something rather than to \
-                            play a specific named station or podcast.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "Free-text search query."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["query", "heard_text"]
-            }
-        }
-    })
-}
 
 // ── PlaybackControl ─────────────────────────────────────────────────────
 
@@ -381,164 +298,6 @@ Timer examples (always emit a tool call — NEVER refuse):
 - 'how much time left' → query_timer()
 - 'stop everything' → stop_everything()
 - 'shut up' → stop_everything()";
-
-pub fn timer_tools() -> Vec<Value> {
-    vec![
-        start_timer_schema(),
-        cancel_timer_schema(),
-        pause_timer_schema(),
-        resume_timer_schema(),
-        extend_timer_schema(),
-        query_timer_schema(),
-    ]
-}
-
-fn start_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "start_timer",
-            "description": "Start a kitchen-style countdown timer. Use whenever the user says \
-                            'set a timer', 'set a N-minute timer', 'start a timer for N minutes', \
-                            or close variants. Convert the duration phrase to total seconds — \
-                            'one minute' → 60, 'ten minutes' → 600, 'twenty-five minutes' → 1500, \
-                            'an hour and a half' → 5400, 'thirty seconds' → 30. ALWAYS produce a \
-                            tool call for any timer-set request, even if the duration sounds odd.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "duration_secs": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "Total duration in seconds, converted from the user's natural \
-                                        language phrase."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["duration_secs", "heard_text"]
-            }
-        }
-    })
-}
-
-fn cancel_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "cancel_timer",
-            "description": "Cancel a running timer. Use for 'cancel the timer', 'cancel timer', \
-                            and close variants. ALWAYS requires the explicit object 'timer' from \
-                            the user — bare 'cancel' or bare 'stop' are NOT timer commands.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["heard_text"]
-            }
-        }
-    })
-}
-
-fn pause_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "pause_timer",
-            "description": "Pause a running timer (countdown freezes; resume_timer continues from \
-                            where it stopped). Use for 'pause the timer' and close variants. \
-                            ALWAYS requires the explicit object 'timer' — bare 'pause' is a radio \
-                            playback command, NOT a timer command.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["heard_text"]
-            }
-        }
-    })
-}
-
-fn resume_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "resume_timer",
-            "description": "Resume a previously-paused timer. Use for 'resume the timer' and close \
-                            variants. ALWAYS requires the explicit object 'timer' — bare 'resume' \
-                            is a radio playback command.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["heard_text"]
-            }
-        }
-    })
-}
-
-fn extend_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "extend_timer",
-            "description": "Add time to a running timer. Use for 'add N minutes' / 'add N minutes \
-                            to the timer' / 'give it another N minutes' and close variants. Convert \
-                            the delta phrase to total seconds (same rules as start_timer).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "delta_secs": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "Seconds to add to the running timer."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["delta_secs", "heard_text"]
-            }
-        }
-    })
-}
-
-fn query_timer_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "query_timer",
-            "description": "Report how much time is left on a running timer. Use for 'how long \
-                            left', 'how much time is left', 'how much time on the timer', and \
-                            close variants.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["heard_text"]
-            }
-        }
-    })
-}
 
 // ── StopEverything ──────────────────────────────────────────────────────
 
@@ -1487,6 +1246,71 @@ mod bbc_episode_rule_tests {
         assert!(
             BBC_SCOPED_SYSTEM_PROMPT.contains("CRITICAL — copy the title verbatim"),
             "the verbatim-copy rule for `name` must stay intact"
+        );
+    }
+
+    /// bbc-episode-topic-and-list D: a topic phrase is a selector too, and
+    /// the programme name must not be repeated inside `episode`. The
+    /// design's risk is that nvfp4 pads or paraphrases the topic words, so
+    /// the rule carries both spec examples verbatim.
+    #[test]
+    fn episode_rule_states_the_topic_phrase_examples() {
+        for anchor in [
+            "play the More or Less about card shuffles",
+            "episode='about card shuffles'",
+            "play the More or Less episode with the seagulls",
+            "episode='with the seagulls'",
+            "Leave the programme name out of `episode`; copy the topic words verbatim, \
+do not paraphrase or expand them.",
+        ] {
+            assert!(
+                BBC_EPISODE_RULE.contains(anchor),
+                "BBC_EPISODE_RULE missing `{anchor}`"
+            );
+        }
+    }
+
+    /// bbc-episode-topic-and-list: a listing question routes to
+    /// `list_episodes`, never `play_audio`. Both the scoped BBC prompt and
+    /// the aggregator fragment must name the tool and carry the two
+    /// examples, since `bbc_tools()` is shared by both call paths.
+    #[test]
+    fn both_bbc_prompts_name_list_episodes_with_two_examples() {
+        for (label, prompt) in [
+            ("BBC_SCOPED_SYSTEM_PROMPT", BBC_SCOPED_SYSTEM_PROMPT),
+            ("BBC_PROMPT_FRAGMENT", BBC_PROMPT_FRAGMENT),
+        ] {
+            for anchor in [
+                "`list_episodes`",
+                "what other More or Less episodes are there",
+                "what More or Less episodes haven't I heard",
+                "list_episodes(name='More or Less')",
+            ] {
+                assert!(prompt.contains(anchor), "{label} missing `{anchor}`");
+            }
+        }
+    }
+
+    /// The `play_audio` schema description is the other half of the
+    /// contract (MCP `GET /mcp/tools` serves it verbatim): it must admit a
+    /// topic phrase, not only a position or a date.
+    #[test]
+    fn play_audio_episode_description_mentions_topic_phrases() {
+        let tools = bbc_tools();
+        let play_audio = tools
+            .iter()
+            .find(|t| t["function"]["name"] == "play_audio")
+            .expect("bbc_tools() must contain play_audio");
+        let desc = play_audio["function"]["parameters"]["properties"]["episode"]["description"]
+            .as_str()
+            .expect("episode description must be a string");
+        assert!(
+            desc.contains("topic phrase"),
+            "play_audio.episode description must admit a topic phrase, got: {desc}"
+        );
+        assert!(
+            desc.contains("about card shuffles"),
+            "play_audio.episode description must carry the topic example, got: {desc}"
         );
     }
 }

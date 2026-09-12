@@ -74,3 +74,13 @@ Two surfaces over the same data:
   (`attrs.wake_confidence`, etc.) — plain SQL group-by, no LogQL/regex. It is exported
   *from Loki on the NAS*, not forked in Alloy, because Alloy's Loki pipeline has no
   local-file sink; this keeps the Pi side journal→Loki only.
+
+## BBC on-demand — episode selection
+
+- **Episode selector** — the optional `episode` argument on `play_audio`: a relative ordinal ("previous"), a date ("last saturday"), or a **topic phrase**. Classified deterministically by `episode_selector::classify_episode_selector`; no LLM in selection.
+- **Topic phrase** — any selector token that is none of the positional/date classes ("about card shuffles", "with the seagulls"). Scored by `skills::episode_topic` over the whole feed in the cursor's edition with asymmetric query coverage (title 1.0 / subtitle 0.8 / description 0.5); `CONFIDENT` 0.6 and `MARGIN` 0.15 decide play / ask (≤3) / miss. The programme's own name and the word "episode" are never a topic.
+- **Cursor** — the programme entry with the greatest `last_played_at` in the resolver's listing; relative stepping and the topic/list searches stay in its **edition** (same pid prefix, similar duration).
+
+## Testing — resolver contract fixtures
+
+- **Contract fixture** — `contracts/resolver/<route>/<case>.json`: the body the resolver's real Fastify handler emitted for a fixed input, written by `resolver/tests/contract/` (`vitest -u` is the only way it changes) and loaded by orchestrator tests through `resolve::contracts::contract("<route>/<case>")`. Never hand-typed, never hand-edited (a hook refuses). `with_field` overrides an existing key only; `adding_field` adds a deliberate one. Operating manual: `.scratch/resolver-contract-fixtures/02-workflow-and-hooks.md`.

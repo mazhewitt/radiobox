@@ -22,6 +22,7 @@ import { ResolverError } from './types.js'
 
 const PROGRAMME_ID_RE = /^[bmpw][0-9a-z]{7}$/
 const MAX_EPISODES = 50
+const MAX_LIMIT = 2000
 
 export interface ProgrammeCatalog {
   has(programmeId: string): boolean
@@ -62,7 +63,27 @@ export function registerProgrammesRoute(app: FastifyInstance, deps: ProgrammesRo
       })
     }
 
-    const { edition_of: editionOf } = req.query as { edition_of?: unknown }
+    const { edition_of: editionOf, limit: limitParam } = req.query as {
+      edition_of?: unknown
+      limit?: unknown
+    }
+
+    // `?limit=` replaces the default cap so a topic search can span the whole
+    // feed (design D15). Validated here rather than by a Fastify schema so the
+    // failure carries this route's own `errorPayload` shape.
+    let limit = MAX_EPISODES
+    if (limitParam !== undefined) {
+      const raw = typeof limitParam === 'string' ? limitParam.trim() : ''
+      const parsed = /^\d+$/.test(raw) ? Number(raw) : NaN
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_LIMIT) {
+        return reply.status(400).send(
+          errorPayload(
+            new ResolverError('validation', 400, `limit must be an integer between 1 and ${MAX_LIMIT}`),
+          ),
+        )
+      }
+      limit = parsed
+    }
 
     let items: FeedItem[]
     try {
@@ -89,17 +110,19 @@ export function registerProgrammesRoute(app: FastifyInstance, deps: ProgrammesRo
       }
     }
 
-    // Cap AFTER the edition filter, so a filtered listing is 50 of ITS OWN
-    // edition rather than whatever survives the newest 50 of the whole feed.
+    // Cap AFTER the edition filter, so a filtered listing is `limit` of ITS
+    // OWN edition rather than whatever survives the newest `limit` of the
+    // whole feed.
     const episodes = [...listed]
       .sort(byPublishedDesc)
-      .slice(0, MAX_EPISODES)
+      .slice(0, limit)
       .map((item) => {
         const flags = memory.flags(item.episode_pid)
         return {
           episode_pid: item.episode_pid,
           title: item.title,
           subtitle: item.subtitle,
+          description: item.description,
           published_at: item.published_at,
           duration_s: item.duration_s,
           heard: flags.heard,

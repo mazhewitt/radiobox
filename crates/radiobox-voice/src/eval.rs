@@ -364,6 +364,7 @@ fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
     match p {
         ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
         ResolvedPlayable::Audio { name, .. } => ("play_audio".into(), Some(name.clone())),
+        ResolvedPlayable::ListEpisodes { name } => ("list_episodes".into(), Some(name.clone())),
         ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),

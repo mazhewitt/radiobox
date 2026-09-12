@@ -772,7 +772,7 @@ fn ollama_unreachable_maps_to_terminal_not_clarify() {
 }
 
 #[test]
-fn bbc_scoped_tool_list_is_exactly_the_three_bbc_tools() {
+fn bbc_scoped_tool_list_is_exactly_the_four_bbc_tools() {
     let tools = bbc_tools();
     let mut names: Vec<String> = tools
         .iter()
@@ -786,6 +786,9 @@ fn bbc_scoped_tool_list_is_exactly_the_three_bbc_tools() {
     names.sort();
     let mut expected = vec![
         "play_audio".to_string(),
+        // The spoken-list tool (`bbc-episode-topic-and-list`): scoped to the
+        // BBC subset, because it lists BBC programmes and nothing else.
+        "list_episodes".to_string(),
         "play_live_radio".to_string(),
         "search_bbc_sounds".to_string(),
     ];
@@ -911,6 +914,108 @@ async fn bbc_scoped_does_not_hallucinate_a_famous_title() {
     );
 }
 
+// ---- resolver bodies for the episode tests ----
+//
+// Every resolver body the modules below serve comes from the generated
+// contract fixtures (`contracts/resolver/**`, written by
+// `resolver/tests/contract/routes.contract.test.ts` from the real Fastify
+// handlers) rather than from hand-typed JSON, so a wire change lands as a red
+// test here instead of a stub that still matches a shape the resolver no
+// longer sends. Variations say only how the case differs.
+mod contract_stubs {
+    use crate::resolve::contracts::{contract, ContractExt};
+    use serde_json::{json, Value};
+
+    /// One listing entry with the resolver's exact field set — `subtitle`,
+    /// `published_at` and `last_played_at` included — reset to "unheard, never
+    /// played, no resume point". Tests override what they care about with
+    /// [`with`].
+    pub fn episode_entry(pid: &str, title: &str) -> Value {
+        contract("programmes-episodes/plain")["episodes"][0]
+            .clone()
+            .with_field("episode_pid", json!(pid))
+            .with_field("title", json!(title))
+            .with_field("heard", json!(false))
+            .with_field("resume_from_s", Value::Null)
+            .with_field("last_played_at", Value::Null)
+    }
+
+    /// One overridden field on a listing entry (`heard`, `resume_from_s`,
+    /// `published_at`, `last_played_at`).
+    pub fn with(entry: Value, key: &str, value: Value) -> Value {
+        entry.with_field(key, value)
+    }
+
+    /// A `GET /programmes/:pid/episodes` body over `episodes`.
+    pub fn listing(episodes: Vec<Value>) -> Value {
+        contract("programmes-episodes/plain").with_field("episodes", Value::Array(episodes))
+    }
+
+    /// The single More or Less candidate these tests resolve to, on `source`.
+    ///
+    /// One deliberate departure from the fixture, forced by the EXACT-body
+    /// matchers (`body_json(candidate_entry(..))`) that assert what the
+    /// orchestrator echoes back to `/play/chosen`: `phonetic` is dropped,
+    /// because `Candidate` skips it when false, so the echoed body never
+    /// carries it. (The fixture's `score` is f32-exact for the same reason.)
+    pub fn candidate_entry(source: &str) -> Value {
+        let mut candidate = contract("resolve-candidates/basic")["candidates"][0].clone();
+        candidate["source"] = json!(source);
+        candidate
+            .as_object_mut()
+            .expect("a candidate is an object")
+            .remove("phonetic");
+        candidate
+    }
+
+    /// A `POST /resolve/candidates` body carrying that one candidate.
+    pub fn candidates(source: &str) -> Value {
+        contract("resolve-candidates/basic")
+            .with_field("candidates", json!([candidate_entry(source)]))
+    }
+
+    /// The Tier 1 `POST /play/chosen` reply, titled `title`. `episode_pid` is
+    /// what the resolver reports it started; `None` keeps the fixture's own
+    /// pid, for stubs whose identity no assertion reads.
+    pub fn play_chosen(title: &str, episode_pid: Option<&str>) -> Value {
+        let body = contract("play-chosen/tier1-by-pid").with_field("title", json!(title));
+        match episode_pid {
+            Some(pid) => body.with_field("episode_pid", json!(pid)),
+            None => body,
+        }
+    }
+
+    /// The Tier 3 `POST /play/chosen` reply — no `episode_pid`, because
+    /// play-by-pid exists only on the Tier 1 feed path.
+    pub fn play_chosen_tier3(title: &str) -> Value {
+        contract("play-chosen/tier3").with_field("title", json!(title))
+    }
+
+    /// A resolver older than the play-response identity contract:
+    /// `{state,title,source,started_at}` and nothing else.
+    pub fn play_chosen_old_resolver(title: &str) -> Value {
+        contract("play-chosen/tier1-by-pid")
+            .with_field("title", json!(title))
+            .without_field("programme_id")
+            .without_field("episode_pid")
+    }
+
+    /// `GET /state` with `pid` playing on demand.
+    pub fn state_playing(pid: &str) -> Value {
+        contract("state/playing-on-demand").with_field("episode_pid", json!(pid))
+    }
+
+    /// `GET /state` with nothing loaded.
+    pub fn state_idle() -> Value {
+        contract("state/idle")
+    }
+
+    /// `GET /state` after playback ended.
+    pub fn state_stopped() -> Value {
+        contract("state/stopped")
+    }
+}
+
 // ---- episode-navigation: the heard-aware Tier 1 turn (tasks 4.3 / 4.5) ----
 //
 // These drive `crate::on_demand::execute` directly rather than through
@@ -918,8 +1023,12 @@ async fn bbc_scoped_does_not_hallucinate_a_famous_title() {
 // `RADIOBOX_ON_DEMAND_RANKING` env var (process-global, and so racy across
 // the test binary's threads). The code under test is the same.
 mod episode_navigation {
+    use super::contract_stubs::{
+        candidate_entry, candidates, episode_entry, listing, play_chosen, play_chosen_tier3, with,
+    };
     use super::dispatch_test_ctx;
     use crate::on_demand::{execute, PlayOutcome};
+    use crate::resolve::contracts::contract;
     use serde_json::{json, Value};
     use wiremock::matchers::{
         body_json, body_partial_json, method, path, query_param, query_param_is_missing,
@@ -928,58 +1037,35 @@ mod episode_navigation {
 
     const PROGRAMME: &str = "b006qshd";
 
-    fn candidate_json(source: &str) -> Value {
-        json!({
-            "programme_id": PROGRAMME,
-            "title": "More or Less",
-            "href": "/sounds/play/b006qshd",
-            "source": source,
-            // Exactly representable as f32, so the candidate round-trips
-            // byte-identically for the exact-body mock matchers below.
-            "score": 0.9375,
-        })
-    }
-
     async fn mock_candidates(resolver: &MockServer, source: &str) {
         Mock::given(method("POST"))
             .and(path("/resolve/candidates"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "candidates": [candidate_json(source)],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates(source)))
             .mount(resolver)
             .await;
     }
 
     fn episode(pid: &str, title: &str, heard: bool, resume: Option<f64>) -> Value {
-        json!({
-            "episode_pid": pid,
-            "title": title,
-            "duration_s": 1680.0,
-            "heard": heard,
-            "resume_from_s": resume,
-        })
+        let entry = with(episode_entry(pid, title), "heard", json!(heard));
+        with(entry, "resume_from_s", json!(resume))
     }
 
     async fn mock_listing(resolver: &MockServer, episodes: Vec<Value>) {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": episodes,
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(episodes)))
             .mount(resolver)
             .await;
     }
 
-    async fn mock_play(resolver: &MockServer) {
+    async fn mock_play(resolver: &MockServer, pid: &str) {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "More or Less — Bare minimum",
-                "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(play_chosen("More or Less \u{2014} Bare minimum", Some(pid))),
+            )
             .mount(resolver)
             .await;
     }
@@ -1004,9 +1090,9 @@ mod episode_navigation {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1041,7 +1127,7 @@ mod episode_navigation {
             vec![episode("m002", "Bare minimum", false, Some(840.0))],
         )
         .await;
-        mock_play(&resolver).await;
+        mock_play(&resolver, "m002").await;
         Mock::given(method("POST"))
             .and(path("/seek"))
             .and(body_json(json!({ "position_s": 840 })))
@@ -1082,9 +1168,9 @@ mod episode_navigation {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1112,9 +1198,7 @@ mod episode_navigation {
         mock_candidates(&resolver, "tier1").await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
-                "error": { "kind": "upstream_bad", "message": "feed fetch failed" }
-            })))
+            .respond_with(ResponseTemplate::new(500).set_body_json(contract("errors/upstream_bad")))
             .mount(&resolver)
             .await;
         // Byte-identical to the pre-capability body: the candidate verbatim,
@@ -1122,10 +1206,10 @@ mod episode_navigation {
         // pid were added, nothing would match and the play would fail.
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .and(body_json(candidate_json("tier1")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .and(body_json(candidate_entry("tier1")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1147,18 +1231,16 @@ mod episode_navigation {
         mock_candidates(&resolver, "tier3").await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME, "episodes": [],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![])))
             .expect(0)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .and(body_json(candidate_json("tier3")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier3",
-            })))
+            .and(body_json(candidate_entry("tier3")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_tier3("More or Less")),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1190,19 +1272,23 @@ mod episode_navigation {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m002"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [episode("m002", "Bare minimum", true, None)],
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(listing(vec![episode(
+                    "m002",
+                    "Bare minimum",
+                    true,
+                    None,
+                )])),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1235,13 +1321,10 @@ mod episode_navigation {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m002"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    episode("m002", "Bare minimum", true, None),
-                    episode("m001", "Is every card shuffle unique?", false, None),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                episode("m002", "Bare minimum", true, None),
+                episode("m001", "Is every card shuffle unique?", false, None),
+            ])))
             .expect(1)
             .mount(resolver)
             .await;
@@ -1255,9 +1338,9 @@ mod episode_navigation {
         mock_heard_latest_with_an_unheard_offer(&resolver).await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(0)
             .mount(&resolver)
             .await;
@@ -1288,9 +1371,9 @@ mod episode_navigation {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1330,18 +1413,16 @@ mod episode_navigation {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m002"))
-            .respond_with(ResponseTemplate::new(503).set_body_json(json!({
-                "error": { "kind": "upstream_bad", "message": "feed fetch failed" }
-            })))
+            .respond_with(ResponseTemplate::new(503).set_body_json(contract("errors/upstream_bad")))
             .expect(1)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1378,7 +1459,7 @@ mod episode_navigation {
             .respond_with(ResponseTemplate::new(503))
             .mount(&resolver)
             .await;
-        mock_play(&resolver).await;
+        mock_play(&resolver, "m002").await;
         Mock::given(method("POST"))
             .and(path("/seek"))
             .and(body_json(json!({ "position_s": 840 })))
@@ -1413,7 +1494,7 @@ mod episode_navigation {
             vec![episode("m002", "Bare minimum", false, Some(840.0))],
         )
         .await;
-        mock_play(&resolver).await;
+        mock_play(&resolver, "m002").await;
         Mock::given(method("POST"))
             .and(path("/seek"))
             .respond_with(ResponseTemplate::new(500))
@@ -1443,6 +1524,7 @@ mod episode_navigation {
 
 // ---- episode-navigation: the question and its two answers (task 4.5) ----
 mod episode_offer_window {
+    use super::contract_stubs::{episode_entry, listing, play_chosen, with};
     use super::dispatch_test_ctx;
     use crate::follow_up::{
         classify, precheck, resolve_decision, DeciderError, FollowUpAction, FollowUpDecider,
@@ -1483,6 +1565,7 @@ mod episode_offer_window {
             episode_pid: pid.to_string(),
             title: title.to_string(),
             subtitle: None,
+            description: None,
             published_at: None,
             duration_s: Some(1680.0),
             heard,
@@ -1569,22 +1652,14 @@ mod episode_offer_window {
     async fn mock_listing(resolver: &MockServer, episodes: Vec<serde_json::Value>) {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": episodes,
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(episodes)))
             .mount(resolver)
             .await;
     }
 
     fn episode_json(pid: &str, title: &str, heard: bool, resume: Option<f64>) -> serde_json::Value {
-        json!({
-            "episode_pid": pid,
-            "title": title,
-            "duration_s": 1680.0,
-            "heard": heard,
-            "resume_from_s": resume,
-        })
+        let entry = with(episode_entry(pid, title), "heard", json!(heard));
+        with(entry, "resume_from_s", json!(resume))
     }
 
     #[tokio::test]
@@ -1609,9 +1684,9 @@ mod episode_offer_window {
                 "href": format!("/sounds/brand/{PROGRAMME}"),
                 "source": "tier1",
             })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m001"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1668,9 +1743,9 @@ mod episode_offer_window {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m001" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m001"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1708,9 +1783,9 @@ mod episode_offer_window {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m001" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m001"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -1750,9 +1825,9 @@ mod episode_offer_window {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m002" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m002"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2013,9 +2088,14 @@ mod episode_offer_window {
 // Same reason as `episode_navigation` above for driving `crate::on_demand::execute`
 // directly: the ranked-path gate is a process-global env var.
 mod episode_stepping {
+    use super::contract_stubs::{
+        candidate_entry, candidates, episode_entry, listing, play_chosen, play_chosen_old_resolver,
+        play_chosen_tier3, state_idle, state_playing, with,
+    };
     use super::dispatch_test_ctx;
     use crate::episode_selector::{Direction, EpisodeSelector};
     use crate::on_demand::{execute, PlayOutcome};
+    use crate::resolve::contracts::{contract, ContractExt};
     use crate::skills::episode_step::MissReason;
     use serde_json::{json, Value};
     use wiremock::matchers::{
@@ -2025,42 +2105,26 @@ mod episode_stepping {
 
     const PROGRAMME: &str = "b006qshd";
 
-    fn candidate_json(source: &str) -> Value {
-        json!({
-            "programme_id": PROGRAMME,
-            "title": "More or Less",
-            "href": "/sounds/play/b006qshd",
-            "source": source,
-            "score": 0.9375,
-        })
-    }
-
     async fn mock_candidates(resolver: &MockServer, source: &str) {
         Mock::given(method("POST"))
             .and(path("/resolve/candidates"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "candidates": [candidate_json(source)],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates(source)))
             .mount(resolver)
             .await;
     }
 
     fn ep(pid: &str, title: &str, last_played_at: Option<&str>) -> Value {
-        json!({
-            "episode_pid": pid,
-            "title": title,
-            "published_at": "2026-09-12T17:00:00Z",
-            "duration_s": 1680.0,
-            "heard": false,
-            "resume_from_s": null,
-            "last_played_at": last_played_at,
-        })
+        with(
+            episode_entry(pid, title),
+            "last_played_at",
+            json!(last_played_at),
+        )
     }
 
     /// Both the unfiltered listing and the `edition_of=<anchor>` one, with the
     /// same episodes (one edition).
     async fn mock_listings(resolver: &MockServer, episodes: Vec<Value>) {
-        let body = json!({ "programme_id": PROGRAMME, "episodes": episodes });
+        let body = listing(episodes);
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
@@ -2092,52 +2156,37 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m004")).await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep("m005", "Newest", None),
-                    ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
-                    ep("m003", "Older", None),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
+                ep("m003", "Older", None),
+            ])))
             .mount(&resolver)
             .await;
         // The edition listing is drawn from the cursor's edition, not unfiltered.
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m004"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep("m005", "Newest", None),
-                    ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
-                    ep("m003", "Older", None),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
+                ep("m003", "Older", None),
+            ])))
             .expect(1..)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .and(body_json(json!({
-                "programme_id": PROGRAMME,
-                "title": "More or Less",
-                "href": "/sounds/play/b006qshd",
-                "source": "tier1",
-                "score": 0.9375,
-                "episode_pid": "m003",
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .and(body_json(
+                candidate_entry("tier1").adding_field("episode_pid", json!("m003")),
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2160,15 +2209,11 @@ mod episode_stepping {
     /// `chrono::Local::now()`).
     fn ep_on(pid: &str, title: &str, days: i64) -> Value {
         let day = chrono::Local::now().date_naive() - chrono::Duration::days(days);
-        json!({
-            "episode_pid": pid,
-            "title": title,
-            "published_at": format!("{day}T17:00:00Z"),
-            "duration_s": 1680.0,
-            "heard": false,
-            "resume_from_s": null,
-            "last_played_at": null,
-        })
+        with(
+            episode_entry(pid, title),
+            "published_at",
+            json!(format!("{day}T17:00:00Z")),
+        )
     }
 
     /// Spec: "Stepping skips other editions". The step is taken over the
@@ -2182,50 +2227,35 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m005" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m005")).await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep("m005", "Radio 4 newest", None),
-                    ep("w3ct01", "World Service cut", None),
-                    ep("m004", "Radio 4 previous", None),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Radio 4 newest", None),
+                ep("w3ct01", "World Service cut", None),
+                ep("m004", "Radio 4 previous", None),
+            ])))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m005"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep("m005", "Radio 4 newest", None),
-                    ep("m004", "Radio 4 previous", None),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Radio 4 newest", None),
+                ep("m004", "Radio 4 previous", None),
+            ])))
             .expect(1..)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .and(body_json(json!({
-                "programme_id": PROGRAMME,
-                "title": "More or Less",
-                "href": "/sounds/play/b006qshd",
-                "source": "tier1",
-                "score": 0.9375,
-                "episode_pid": "m004",
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .and(body_json(
+                candidate_entry("tier1").adding_field("episode_pid", json!("m004")),
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m004"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2253,39 +2283,33 @@ mod episode_stepping {
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
         // Nothing playing and nothing ever played: no cursor at all.
-        mock_state(&resolver, json!({ "state": "idle" })).await;
+        mock_state(&resolver, state_idle()).await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep_on("m005", "Radio 4 newest", 1),
-                    ep_on("w3ct01", "World Service cut", 7),
-                    ep_on("m004", "Radio 4 previous", 8),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep_on("m005", "Radio 4 newest", 1),
+                ep_on("w3ct01", "World Service cut", 7),
+                ep_on("m004", "Radio 4 previous", 8),
+            ])))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param("edition_of", "m005"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    ep_on("m005", "Radio 4 newest", 1),
-                    ep_on("m004", "Radio 4 previous", 8),
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep_on("m005", "Radio 4 newest", 1),
+                ep_on("m004", "Radio 4 previous", 8),
+            ])))
             .expect(1..)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m004" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m004"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2318,7 +2342,7 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(&resolver, json!({ "state": "idle" })).await;
+        mock_state(&resolver, state_idle()).await;
         mock_listings(
             &resolver,
             vec![
@@ -2329,9 +2353,9 @@ mod episode_stepping {
         .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(0)
             .mount(&resolver)
             .await;
@@ -2361,11 +2385,7 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m003" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m003")).await;
         mock_listings(
             &resolver,
             vec![ep("m005", "Newest", None), ep("m003", "Oldest", None)],
@@ -2373,9 +2393,9 @@ mod episode_stepping {
         .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(0)
             .mount(&resolver)
             .await;
@@ -2397,17 +2417,15 @@ mod episode_stepping {
         mock_candidates(&resolver, "tier3").await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME, "episodes": [],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![])))
             .expect(0)
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier3",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_tier3("More or Less")),
+            )
             .expect(0)
             .mount(&resolver)
             .await;
@@ -2429,18 +2447,16 @@ mod episode_stepping {
         mock_candidates(&resolver, "tier1").await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
-                "error": { "kind": "upstream_bad", "message": "feed fetch failed" }
-            })))
+            .respond_with(ResponseTemplate::new(500).set_body_json(contract("errors/upstream_bad")))
             .mount(&resolver)
             .await;
         // Byte-identical to a no-selector turn: the candidate verbatim, NO pid.
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .and(body_json(candidate_json("tier1")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .and(body_json(candidate_entry("tier1")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2466,17 +2482,16 @@ mod episode_stepping {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [ep("m005", "Newest", None)],
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(listing(vec![ep("m005", "Newest", None)])),
+            )
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m005"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2525,37 +2540,24 @@ mod episode_stepping {
         .await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m005" }),
-            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m005")))
             .up_to_n_times(1)
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004" }),
-            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m004")))
             .mount(&resolver)
             .await;
         for (pid, title) in [("m004", "Middle"), ("m003", "Older")] {
             Mock::given(method("POST"))
                 .and(path("/play/chosen"))
-                .and(body_json(json!({
-                    "programme_id": PROGRAMME,
-                    "title": "More or Less",
-                    "href": "/sounds/play/b006qshd",
-                    "source": "tier1",
-                    "score": 0.9375,
-                    "episode_pid": pid,
-                })))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "state": "playing",
-                    "title": title,
-                    "source": "tier1",
-                    "programme_id": PROGRAMME,
-                    "episode_pid": pid,
-                })))
+                .and(body_json(
+                    candidate_entry("tier1").adding_field("episode_pid", json!(pid)),
+                ))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(play_chosen(title, Some(pid))),
+                )
                 .expect(1)
                 .mount(&resolver)
                 .await;
@@ -2601,9 +2603,7 @@ mod episode_stepping {
 
     /// Like [`ep`], but the episode carries a resume point (seconds).
     fn ep_resuming(pid: &str, title: &str, resume_from_s: f64) -> Value {
-        let mut episode = ep(pid, title, None);
-        episode["resume_from_s"] = json!(resume_from_s);
-        episode
+        with(ep(pid, title, None), "resume_from_s", json!(resume_from_s))
     }
 
     /// Spec: "Stepping back to a half-heard episode resumes it" — the stepped-to
@@ -2614,11 +2614,7 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m004")).await;
         mock_listings(
             &resolver,
             vec![
@@ -2631,9 +2627,9 @@ mod episode_stepping {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m003" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -2680,9 +2676,9 @@ mod episode_stepping {
         // plays nothing and asks.
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(0)
             .mount(&resolver)
             .await;
@@ -2718,11 +2714,7 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m004")).await;
         mock_listings(
             &resolver,
             vec![
@@ -2734,26 +2726,16 @@ mod episode_stepping {
         .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "Older",
-                "source": "tier1",
-                "started_at": "2026-09-12T18:30:00Z",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_old_resolver("Older")),
+            )
             .mount(&resolver)
             .await;
 
         let ctx = dispatch_test_ctx(&dir, resolver.uri());
-        let outcome = execute(
-            &ctx.state,
-            "play_audio",
-            "more or less",
-            None,
-            true,
-            prev(),
-        )
-        .await
-        .expect("outcome");
+        let outcome = execute(&ctx.state, "play_audio", "more or less", None, true, prev())
+            .await
+            .expect("outcome");
         let _ = played(outcome);
 
         let last = ctx.state.last_bbc.read().await.clone().expect("recorded");
@@ -2789,11 +2771,7 @@ mod episode_stepping {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
-        mock_state(
-            &resolver,
-            json!({ "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004" }),
-        )
-        .await;
+        mock_state(&resolver, state_playing("m004")).await;
         mock_listings(
             &resolver,
             vec![
@@ -2808,28 +2786,20 @@ mod episode_stepping {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m003" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "Substituted",
-                "source": "tier1",
-                "programme_id": "b00substitute",
-                "episode_pid": "m002",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    play_chosen("Substituted", Some("m002"))
+                        .with_field("programme_id", json!("b00substitute")),
+                ),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
 
         let ctx = dispatch_test_ctx(&dir, resolver.uri());
-        let outcome = execute(
-            &ctx.state,
-            "play_audio",
-            "more or less",
-            None,
-            true,
-            prev(),
-        )
-        .await
-        .expect("outcome");
+        let outcome = execute(&ctx.state, "play_audio", "more or less", None, true, prev())
+            .await
+            .expect("outcome");
         let _ = played(outcome);
 
         let last = ctx.state.last_bbc.read().await.clone().expect("recorded");
@@ -2853,6 +2823,9 @@ mod episode_stepping {
 // miss becomes a spoken refusal, and the "next on the newest" question becomes
 // a window with no dismissal fallback.
 mod episode_stepping_dispatch {
+    use super::contract_stubs::{
+        candidates, episode_entry, listing, play_chosen, state_playing, with,
+    };
     use super::dispatch_test_ctx;
     use crate::follow_up::{classify, resolve_decision, FollowUpAction, FollowUpDecider};
     use crate::on_demand::{EpisodeAsk, EpisodeAskKind};
@@ -2875,29 +2848,17 @@ mod episode_stepping_dispatch {
     async fn mock_candidates(resolver: &MockServer) {
         Mock::given(method("POST"))
             .and(path("/resolve/candidates"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "candidates": [{
-                    "programme_id": PROGRAMME,
-                    "title": "More or Less",
-                    "href": "/sounds/play/b006qshd",
-                    "source": "tier1",
-                    "score": 0.9375,
-                }],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates("tier1")))
             .mount(resolver)
             .await;
     }
 
     fn ep(pid: &str, title: &str, last_played_at: Option<&str>) -> Value {
-        json!({
-            "episode_pid": pid,
-            "title": title,
-            "published_at": "2026-09-12T17:00:00Z",
-            "duration_s": 1680.0,
-            "heard": false,
-            "resume_from_s": null,
-            "last_played_at": last_played_at,
-        })
+        with(
+            episode_entry(pid, title),
+            "last_played_at",
+            json!(last_played_at),
+        )
     }
 
     /// What the scoped BBC extraction and the aggregator both hand to
@@ -2916,9 +2877,7 @@ mod episode_stepping_dispatch {
     async fn mock_listings(resolver: &MockServer, episodes: Vec<Value>) {
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME, "episodes": episodes,
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(episodes)))
             .mount(resolver)
             .await;
     }
@@ -2926,9 +2885,7 @@ mod episode_stepping_dispatch {
     async fn mock_state(resolver: &MockServer, episode_pid: &str) {
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": episode_pid,
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing(episode_pid)))
             .mount(resolver)
             .await;
     }
@@ -2938,9 +2895,9 @@ mod episode_stepping_dispatch {
     async fn forbid_play(resolver: &MockServer) {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
             .expect(0)
             .mount(resolver)
             .await;
@@ -3026,9 +2983,9 @@ mod episode_stepping_dispatch {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m003" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3160,6 +3117,7 @@ mod episode_stepping_dispatch {
             episode_pid: pid.to_string(),
             title: title.to_string(),
             subtitle: None,
+            description: None,
             published_at: None,
             duration_s: Some(1680.0),
             heard: false,
@@ -3213,9 +3171,9 @@ mod episode_stepping_dispatch {
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m004" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m004"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3318,7 +3276,12 @@ mod episode_stepping_dispatch {
 // on-demand item, and it carries the direction word — never a title — into a
 // dispatch that skips candidate resolution entirely.
 mod episode_step_claim {
+    use super::contract_stubs::{
+        episode_entry, listing, play_chosen, play_chosen_old_resolver, state_playing,
+        state_stopped, with,
+    };
     use super::dispatch_test_ctx;
+    use crate::resolve::contracts::{contract, ContractExt};
     use crate::server::{BbcContentKind, LastBbc};
     use crate::skills::bbc::BbcSkill;
     use crate::spotify::Provider;
@@ -3501,21 +3464,16 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m004")))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    { "episode_pid": "m005", "title": "Newest", "heard": false },
-                    { "episode_pid": "m004", "title": "Bare minimum", "heard": false },
-                    { "episode_pid": "m003", "title": "Older", "heard": false },
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                episode_entry("m005", "Newest"),
+                episode_entry("m004", "Bare minimum"),
+                episode_entry("m003", "Older"),
+            ])))
             .mount(&resolver)
             .await;
         // The candidate title sent to the resolver is the programme, not the
@@ -3526,10 +3484,9 @@ mod episode_step_claim {
             .and(body_partial_json(
                 json!({ "episode_pid": "m003", "title": "More or Less" }),
             ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "Older", "source": "tier1",
-                "programme_id": PROGRAMME, "episode_pid": "m003",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("Older", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3572,30 +3529,24 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m004")))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    { "episode_pid": "m005", "title": "Newest", "heard": false },
-                    { "episode_pid": "m004", "title": "Bare minimum", "heard": false },
-                    { "episode_pid": "m003", "title": "Older", "heard": false },
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                episode_entry("m005", "Newest"),
+                episode_entry("m004", "Bare minimum"),
+                episode_entry("m003", "Older"),
+            ])))
             .mount(&resolver)
             .await;
         // The OLD resolver contract: state/title/source/started_at only.
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "Older", "source": "tier1",
-                "started_at": "2026-09-12T18:30:00Z",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_old_resolver("Older")),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3632,9 +3583,7 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "stopped",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_stopped()))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
@@ -3651,10 +3600,10 @@ mod episode_step_claim {
                     .and_then(|b| b.as_object().map(|o| !o.contains_key("episode_pid")))
                     .unwrap_or(false)
             })
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less — Newest", "source": "tier1",
-                "programme_id": PROGRAMME, "episode_pid": "m005",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(play_chosen("More or Less \u{2014} Newest", Some("m005"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3693,37 +3642,32 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/resolve/candidates"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "candidates": [],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                contract("resolve-candidates/basic").with_field("candidates", json!([])),
+            ))
             .expect(0)
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m004")))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    { "episode_pid": "m005", "title": "Newest", "heard": false },
-                    { "episode_pid": "m004", "title": "Middle", "heard": false },
-                    { "episode_pid": "m003", "title": "Older", "heard": false },
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                episode_entry("m005", "Newest"),
+                episode_entry("m004", "Middle"),
+                episode_entry("m003", "Older"),
+            ])))
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
             .and(body_partial_json(json!({ "episode_pid": "m003" })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3760,21 +3704,16 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m004",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m004")))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [
-                    { "episode_pid": "m005", "title": "Newest", "heard": false },
-                    { "episode_pid": "m004", "title": "Middle", "heard": false },
-                    { "episode_pid": "m003", "title": "Older", "heard": false },
-                ],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                episode_entry("m005", "Newest"),
+                episode_entry("m004", "Middle"),
+                episode_entry("m003", "Older"),
+            ])))
             .mount(&resolver)
             .await;
         Mock::given(method("POST"))
@@ -3782,9 +3721,9 @@ mod episode_step_claim {
             .and(body_partial_json(
                 json!({ "episode_pid": "m003", "title": "More or Less" }),
             ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "Older", "source": "tier1",
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("Older", Some("m003"))),
+            )
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3824,23 +3763,17 @@ mod episode_step_claim {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": "m005",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing("m005")))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/programmes/{PROGRAMME}/episodes")))
             .and(query_param_is_missing("edition_of"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "programme_id": PROGRAMME,
-                "episodes": [{
-                    "episode_pid": "m005",
-                    "title": "Bare minimum",
-                    "heard": false,
-                    "resume_from_s": 840.0,
-                }],
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![with(
+                episode_entry("m005", "Bare minimum"),
+                "resume_from_s",
+                json!(840.0),
+            )])))
             .mount(&resolver)
             .await;
         // The stepping planner cannot finish: it falls open to the
@@ -3853,10 +3786,10 @@ mod episode_step_claim {
             .await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "title": "More or Less — Bare minimum", "source": "tier1",
-                "programme_id": PROGRAMME, "episode_pid": "m005",
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(play_chosen(
+                "More or Less \u{2014} Bare minimum",
+                Some("m005"),
+            )))
             .expect(1)
             .mount(&resolver)
             .await;
@@ -3899,10 +3832,10 @@ mod episode_step_claim {
 // a scoped `tracing` subscriber, the same pattern
 // `skills::spotify::failure`'s journal tests use.
 mod episode_decision_span {
+    use super::contract_stubs::{candidate_entry, episode_entry, listing, state_playing};
     use super::dispatch_test_ctx;
     use crate::episode_selector::{Direction, EpisodeSelector};
     use crate::ranking::Candidate;
-    use serde_json::json;
     use std::sync::{Arc, Mutex};
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -3933,24 +3866,15 @@ mod episode_decision_span {
     }
 
     fn candidate() -> Candidate {
-        Candidate {
-            programme_id: PROGRAMME.to_string(),
-            title: "More or Less".to_string(),
-            href: "/sounds/play/b006qshd".to_string(),
-            source: Some("tier1".to_string()),
-            score: Some(0.9375),
-            phonetic: false,
-        }
+        serde_json::from_value(candidate_entry("tier1"))
+            .expect("the contract candidate deserialises as a Candidate")
     }
 
     fn episodes() -> serde_json::Value {
-        json!({
-            "programme_id": PROGRAMME,
-            "episodes": [
-                { "episode_pid": "m005", "title": "Newest", "heard": false },
-                { "episode_pid": "m004", "title": "Older", "heard": false },
-            ],
-        })
+        listing(vec![
+            episode_entry("m005", "Newest"),
+            episode_entry("m004", "Older"),
+        ])
     }
 
     /// Run the stepping planner with `/state` reporting `cursor` as playing,
@@ -3963,9 +3887,7 @@ mod episode_decision_span {
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/state"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing", "programme_id": PROGRAMME, "episode_pid": cursor,
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_playing(cursor)))
             .mount(&resolver)
             .await;
         Mock::given(method("GET"))
@@ -4016,6 +3938,1525 @@ mod episode_decision_span {
         assert!(
             logged.contains(r#"episode.miss_reason="out_of_range""#),
             "a miss must carry episode.miss_reason; got: {logged}"
+        );
+    }
+}
+// ---- episode-topic (task 3.3): the topic branch of `plan_selected_episode` ----
+//
+// The planner is driven directly (no skill layer) so these assert the PLAN,
+// not the spoken turn: which listing request went out, and which
+// `EpisodePlan` came back. Every resolver body comes from the generated
+// contract fixtures — the topic listing from `programmes-episodes/limit-2000`,
+// which is the shape the raised cap really returns.
+mod plan_selected_episode_topic {
+    use super::contract_stubs::{candidate_entry, state_idle, state_playing};
+    use super::dispatch_test_ctx;
+    use crate::episode_selector::EpisodeSelector;
+    use crate::on_demand::plan::EpisodePlan;
+    use crate::on_demand::EpisodeAskKind;
+    use crate::ranking::Candidate;
+    use crate::resolve::contracts::{contract, ContractExt};
+    use crate::skills::episode_step::MissReason;
+    use serde_json::{json, Value};
+    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    fn candidate() -> Candidate {
+        serde_json::from_value(candidate_entry("tier1"))
+            .expect("the contract candidate deserialises as a Candidate")
+    }
+
+    /// One entry of the raised-cap listing, with the fields the scorer reads
+    /// spelled out so a row's outcome is readable from the test.
+    fn entry(pid: &str, title: &str, description: &str) -> Value {
+        contract("programmes-episodes/limit-2000")["episodes"][0]
+            .clone()
+            .with_field("episode_pid", json!(pid))
+            .with_field("title", json!(title))
+            .with_field("subtitle", Value::Null)
+            .with_field("description", json!(description))
+            .with_field("heard", json!(false))
+            .with_field("resume_from_s", Value::Null)
+            .with_field("last_played_at", Value::Null)
+    }
+
+    fn listing(episodes: Vec<Value>) -> Value {
+        contract("programmes-episodes/limit-2000").with_field("episodes", Value::Array(episodes))
+    }
+
+    /// Three entries: one about card shuffles, two unrelated.
+    fn feed() -> Vec<Value> {
+        vec![
+            entry("m005", "Bare minimum", "Wages and the minimum wage."),
+            entry(
+                "m004",
+                "Is every card shuffle unique?",
+                "Tim Harford counts.",
+            ),
+            entry("m003", "Counting sheep", "Livestock statistics."),
+        ]
+    }
+
+    /// Mount the cursor lookup (unfiltered, uncapped listing + `/state`) and
+    /// the topic listing (`limit=2000`), and run the planner.
+    ///
+    /// `state` is the `/state` body; `topic_listing` answers only a request
+    /// that carries `limit=2000`, so a planner that forgot the cap gets no
+    /// match at all and fails the turn.
+    async fn plan(
+        state: Value,
+        cursor_feed: Vec<Value>,
+        edition_of: Option<&str>,
+        topic_episodes: Vec<Value>,
+        phrase: &str,
+    ) -> Option<EpisodePlan> {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state))
+            .mount(&resolver)
+            .await;
+        // The cursor lookup: no `limit`, no `edition_of`.
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("limit"))
+            .and(query_param_is_missing("edition_of"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(cursor_feed)))
+            .mount(&resolver)
+            .await;
+        let topic = Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("limit", "2000"));
+        let topic = match edition_of {
+            Some(pid) => topic.and(query_param("edition_of", pid)),
+            None => topic.and(query_param_is_missing("edition_of")),
+        };
+        topic
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(topic_episodes)))
+            .mount(&resolver)
+            .await;
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+
+        crate::on_demand::plan::plan_selected_episode(
+            ctx.state.config.as_ref(),
+            &candidate(),
+            &EpisodeSelector::Topic(phrase.to_string()),
+            "more or less",
+            true,
+        )
+        .await
+    }
+
+    /// The cursor case: `limit=2000` AND `edition_of=<cursor pid>`.
+    #[tokio::test]
+    async fn a_topic_with_a_cursor_asks_for_the_whole_feed_in_the_cursors_edition() {
+        let plan = plan(
+            state_playing("m005"),
+            feed(),
+            Some("m005"),
+            feed(),
+            "about card shuffles",
+        )
+        .await;
+
+        assert_eq!(
+            plan,
+            Some(EpisodePlan::Play {
+                episode_pid: "m004".to_string(),
+                title: "Is every card shuffle unique?".to_string(),
+                resume_from_s: None,
+                announcement: None,
+                named: true,
+            })
+        );
+    }
+
+    /// No cursor: the whole feed, unfiltered — `edition_of` must be absent.
+    #[tokio::test]
+    async fn a_topic_without_a_cursor_asks_for_the_whole_feed_unfiltered() {
+        let plan = plan(state_idle(), feed(), None, feed(), "card shuffles").await;
+
+        assert!(
+            matches!(&plan, Some(EpisodePlan::Play { episode_pid, .. }) if episode_pid == "m004"),
+            "expected the card-shuffle episode, got {plan:?}"
+        );
+    }
+
+    /// A confident match resumes from its saved position.
+    #[tokio::test]
+    async fn a_confident_topic_match_carries_its_resume_point() {
+        let topic = vec![
+            entry("m005", "Bare minimum", "Wages."),
+            entry(
+                "m004",
+                "Is every card shuffle unique?",
+                "Tim Harford counts.",
+            )
+            .with_field("resume_from_s", json!(840.0)),
+        ];
+        let plan = plan(state_idle(), feed(), None, topic, "card shuffles").await;
+
+        assert_eq!(
+            plan,
+            Some(EpisodePlan::Play {
+                episode_pid: "m004".to_string(),
+                title: "Is every card shuffle unique?".to_string(),
+                resume_from_s: Some(840),
+                announcement: None,
+                named: true,
+            })
+        );
+    }
+
+    /// End to end through the skill: the confident match's saved position is
+    /// seeked to and SPOKEN ("…, from 14 minutes in"), not just carried on
+    /// the plan (critic finding, 2026-09-13).
+    #[tokio::test]
+    async fn a_confident_topic_match_speaks_its_resume_suffix() {
+        use super::contract_stubs::{candidates, play_chosen};
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/resolve/candidates"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates("tier1")))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_idle()))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("limit"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        let topic = vec![
+            entry("m005", "Bare minimum", "Wages."),
+            entry(
+                "m004",
+                "Is every card shuffle unique?",
+                "Tim Harford counts.",
+            )
+            .with_field("resume_from_s", json!(840.0)),
+        ];
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("limit", "2000"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(topic)))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(play_chosen("Is every card shuffle unique?", Some("m004"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .and(wiremock::matchers::body_json(json!({ "position_s": 840 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = crate::on_demand::execute(
+            &ctx.state,
+            "play_audio",
+            "more or less",
+            None,
+            true,
+            Some(EpisodeSelector::Topic("about card shuffles".to_string())),
+        )
+        .await
+        .expect("play");
+        let result = match outcome {
+            crate::on_demand::PlayOutcome::Played(v) => v,
+            other => panic!("expected Played, got {other:?}"),
+        };
+        assert_eq!(result["episode_pid"], "m004");
+        assert_eq!(result["resume_from_s"], 840);
+        assert_eq!(
+            result["spoken_confirmation"],
+            "Playing more or less, Is every card shuffle unique?, from 14 minutes in"
+        );
+    }
+
+    /// The programme's own name echoed into `episode` is not a topic: the
+    /// planner falls open (plain play) rather than asking a spurious question
+    /// (critic finding, 2026-09-13). No `limit=2000` listing is fetched.
+    #[tokio::test]
+    async fn the_programme_name_as_a_topic_falls_open_without_a_whole_feed_call() {
+        for phrase in ["more or less", "the more or less episode", "episode"] {
+            let plan = plan(state_idle(), feed(), None, vec![], phrase).await;
+            assert_eq!(plan, None, "{phrase:?} must fall open");
+        }
+    }
+
+    /// Three equally good matches ask, in the scorer's order, capped at three.
+    #[tokio::test]
+    async fn an_ambiguous_topic_asks_with_at_most_three_candidates() {
+        let topic = vec![
+            entry("m009", "Seagulls and statistics", "One."),
+            entry("m008", "The seagulls return", "Two."),
+            entry("m007", "Counting seagulls", "Three."),
+            entry("m006", "Seagulls again", "Four."),
+            entry("m005", "Bare minimum", "Wages."),
+        ];
+        let plan = plan(state_idle(), feed(), None, topic, "with the seagulls").await;
+
+        let ask = match plan {
+            Some(EpisodePlan::Ask(ask)) => ask,
+            other => panic!("expected an Ask, got {other:?}"),
+        };
+        let candidates = match &ask.kind {
+            EpisodeAskKind::Choose { candidates } => candidates.clone(),
+            other => panic!("expected a Choose ask, got {other:?}"),
+        };
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|e| e.episode_pid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["m009", "m008", "m007"],
+            "at most three, in the scorer's order"
+        );
+    }
+
+    /// Nothing scores: a miss, and NOT the newest episode.
+    #[tokio::test]
+    async fn a_topic_that_matches_nothing_is_a_miss_not_the_newest() {
+        let plan = plan(state_idle(), feed(), None, feed(), "about the Moon landing").await;
+
+        assert_eq!(plan, Some(EpisodePlan::Miss(MissReason::NoTopicMatch)));
+    }
+
+    /// The topic listing failing falls open onto the no-selector path.
+    #[tokio::test]
+    async fn a_failed_topic_listing_falls_open() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_idle()))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("limit"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("limit", "2000"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(contract("errors/upstream_bad")))
+            .mount(&resolver)
+            .await;
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+
+        let plan = crate::on_demand::plan::plan_selected_episode(
+            ctx.state.config.as_ref(),
+            &candidate(),
+            &EpisodeSelector::Topic("card shuffles".to_string()),
+            "more or less",
+            true,
+        )
+        .await;
+
+        assert_eq!(plan, None, "a failed listing falls open, it does not miss");
+    }
+
+    /// A phrase that is nothing but filler is not a topic at all: fall open to
+    /// the plain heard-aware play (task 3.1's note), never a spoken miss.
+    #[tokio::test]
+    async fn an_all_filler_topic_phrase_falls_open() {
+        let plan = plan(state_idle(), feed(), None, feed(), "the").await;
+
+        assert_eq!(plan, None, "an empty phrase must not produce a miss");
+    }
+}
+
+// ---- topic: the three-candidate ambiguous-topic window (task 3.4) ----
+//
+// An ambiguous topic match is a `PickFrom` over up to three episodes of ONE
+// programme. It differs from the one-candidate offer windows in three places:
+// the prompt names the titles, there are several candidates, and a "no" has
+// nowhere to go (`on_dismiss: None`) — so a dismissal plays nothing.
+mod topic_window {
+    use super::contract_stubs::{
+        candidate_entry, candidates, episode_entry, listing, play_chosen, state_idle, with,
+    };
+    use super::dispatch_test_ctx;
+    use crate::follow_up::{
+        classify, precheck_in_window, resolve_decision, DeciderError, FollowUpAction,
+        FollowUpDecider, FollowUpDecision,
+    };
+    use crate::on_demand::{EpisodeAsk, EpisodeAskKind};
+    use crate::resolve::contracts::ContractExt;
+    use crate::resolve::Episode;
+    use crate::skills::bbc::{bbc_episode_offer_outcome, BbcSkill};
+    use radiobox_voice::skill::{
+        Claim, Clarification, ClarificationKind, IntentVia, Skill, Utterance,
+    };
+    use serde_json::{json, Value};
+    use wiremock::matchers::{body_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    /// A decider that must never be consulted: every reply these tests send is
+    /// a deterministic pre-check (an ordinal or a dismissal).
+    struct NeverDecider;
+
+    #[async_trait::async_trait]
+    impl FollowUpDecider for NeverDecider {
+        async fn decide(
+            &self,
+            _pending: &Clarification,
+            _reply: &str,
+        ) -> Result<FollowUpDecision, DeciderError> {
+            panic!("the decider must not be consulted for an ordinal or a dismissal");
+        }
+    }
+
+    /// A listing entry with the scored fields blanked, so a row's outcome is
+    /// decided by its title alone.
+    fn entry(pid: &str, title: &str) -> Value {
+        let e = with(episode_entry(pid, title), "subtitle", Value::Null);
+        with(e, "description", Value::Null)
+    }
+
+    /// Four equally good "seagulls" titles (the ask is capped at three) plus
+    /// one unrelated entry.
+    fn feed() -> Vec<Value> {
+        vec![
+            entry("m009", "Seagulls and statistics"),
+            entry("m008", "The seagulls return"),
+            entry("m007", "Counting seagulls"),
+            entry("m006", "Seagulls again"),
+            entry("m005", "Bare minimum"),
+        ]
+    }
+
+    fn episode(pid: &str, title: &str) -> Episode {
+        Episode {
+            episode_pid: pid.to_string(),
+            title: title.to_string(),
+            subtitle: None,
+            description: None,
+            published_at: None,
+            duration_s: Some(1680.0),
+            heard: false,
+            resume_from_s: None,
+            last_played_at: None,
+        }
+    }
+
+    fn choose_ask(candidates: Vec<Episode>) -> EpisodeAsk {
+        let first = candidates.first().cloned().expect("at least one candidate");
+        EpisodeAsk {
+            kind: EpisodeAskKind::Choose { candidates },
+            query: "more or less".to_string(),
+            programme_id: PROGRAMME.to_string(),
+            candidate: first.clone(),
+            latest: first,
+        }
+    }
+
+    fn window(candidates: Vec<Episode>) -> Clarification {
+        bbc_episode_offer_outcome(IntentVia::Llm, &choose_ask(candidates))
+            .follow_up
+            .expect("a window")
+            .clarification
+    }
+
+    fn three() -> Vec<Episode> {
+        vec![
+            episode("m009", "Seagulls and statistics"),
+            episode("m008", "The seagulls return"),
+            episode("m007", "Counting seagulls"),
+        ]
+    }
+
+    /// What the scoped BBC extraction hands `BbcSkill::dispatch`: a
+    /// `play_audio` carrying the topic phrase as the `episode` token.
+    fn audio_command(episode: &str) -> radiobox_voice::ResolvedCommand {
+        radiobox_voice::ResolvedCommand {
+            playable: radiobox_voice::ResolvedPlayable::Audio {
+                name: "more or less".to_string(),
+                episode: Some(episode.to_string()),
+            },
+            heard_text: "play the more or less with the seagulls".to_string(),
+        }
+    }
+
+    /// (1) The end-to-end ask: an ambiguous topic opens a three-candidate
+    /// window and plays nothing.
+    #[tokio::test]
+    async fn an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/resolve/candidates"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates("tier1")))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_idle()))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &ctx,
+                &Utterance::text("play the more or less with the seagulls".to_string()),
+                Claim::empty().with_resolved(audio_command("with the seagulls")),
+            )
+            .await
+            .expect("an ambiguous topic asks rather than failing");
+
+        assert_eq!(outcome.result["clarify"], json!(true));
+        assert_eq!(outcome.result["topic_ask"], json!(true));
+        let follow_up = outcome
+            .follow_up
+            .expect("an ambiguous topic opens a window");
+        let c = follow_up.clarification;
+        assert_eq!(c.kind, ClarificationKind::PickFrom);
+        assert_eq!(c.skill, "bbc");
+        assert_eq!(c.original_query, "more or less");
+        assert_eq!(
+            c.prompt_spoken,
+            "I found a few. Seagulls and statistics, The seagulls return, or Counting seagulls. Which one?"
+        );
+        assert_eq!(
+            c.candidates
+                .iter()
+                .map(|cand| cand.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "episode-b006qshd-m009",
+                "episode-b006qshd-m008",
+                "episode-b006qshd-m007",
+            ],
+            "up to three candidates, in the order `decide` returned"
+        );
+        assert_eq!(
+            c.candidates[1].label, "more or less, The seagulls return",
+            "the label is what the re-entry turn speaks after \"Playing \""
+        );
+        assert_eq!(
+            c.on_dismiss, None,
+            "a \"no\" to this question has nowhere to go"
+        );
+        // The `.expect(0)` on /play/chosen is checked on drop.
+        drop(resolver);
+    }
+
+    /// (2) Two candidates are joined by a bare "or" — no Oxford comma.
+    #[test]
+    fn two_candidates_are_named_without_the_oxford_comma() {
+        let c = window(vec![
+            episode("m009", "Seagulls and statistics"),
+            episode("m008", "The seagulls return"),
+        ]);
+        assert_eq!(
+            c.prompt_spoken,
+            "I found a few. Seagulls and statistics or The seagulls return. Which one?"
+        );
+    }
+
+    /// The pure formatter behind that prompt, at every arity it can be built
+    /// with (`decide` returns one to three).
+    #[test]
+    fn the_choose_prompt_formats_one_two_and_three_titles() {
+        use crate::skills::episode_play::choose_prompt;
+        assert_eq!(choose_prompt(&["A"]), "I found a few. A. Which one?");
+        assert_eq!(
+            choose_prompt(&["A", "B"]),
+            "I found a few. A or B. Which one?"
+        );
+        assert_eq!(
+            choose_prompt(&["A", "B", "C"]),
+            "I found a few. A, B, or C. Which one?"
+        );
+    }
+
+    /// (3) "The second one" re-enters and plays THAT pid, naming the episode.
+    #[tokio::test]
+    async fn the_second_one_plays_the_second_candidates_pid_and_names_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        // The exact body the resolver receives, derived from the contract
+        // candidate: the chosen pid and nothing else changed.
+        let chosen = candidate_entry("tier1")
+            .without_field("score")
+            .with_field("title", json!("more or less, The seagulls return"))
+            .with_field("href", json!(format!("/sounds/brand/{PROGRAMME}")))
+            .adding_field("episode_pid", json!("m008"));
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(chosen))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m008"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let c = window(three());
+        let reply = "the second one";
+        let pre = precheck_in_window(&c, reply);
+        let decision = resolve_decision(&NeverDecider, &c, reply, pre).await;
+        let action = classify(&c, reply, pre, decision);
+        let FollowUpAction::RunAnswer { skill, candidate } = action else {
+            panic!("expected RunAnswer, got {action:?}");
+        };
+        assert_eq!(skill, "bbc");
+        assert_eq!(candidate.id, "episode-b006qshd-m008");
+
+        let mut ctx = dispatch_test_ctx(&dir, resolver.uri());
+        ctx.is_follow_up = true;
+        ctx.follow_up_candidate_id = Some(candidate.id.clone());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &ctx,
+                &Utterance::text(candidate.label.clone()),
+                Claim::empty(),
+            )
+            .await
+            .expect("the answer turn plays");
+        assert_eq!(outcome.result["episode_pid"], "m008");
+        assert_eq!(
+            outcome.result["spoken_confirmation"], "Playing more or less, The seagulls return",
+            "the chosen episode is named: {}",
+            outcome.result
+        );
+        drop(resolver);
+    }
+
+    /// A decider that records the candidate LABELS it was shown and answers
+    /// with a fixed candidate id — standing in for Gemma matching a bare
+    /// spoken title against the labels production actually sends it.
+    /// Modelled on `CountingFakeDecider` in `follow_up_tests.rs`.
+    struct TitleDecider {
+        answer_id: &'static str,
+        seen_labels: std::sync::Mutex<Vec<String>>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl TitleDecider {
+        fn new(answer_id: &'static str) -> Self {
+            Self {
+                answer_id,
+                seen_labels: std::sync::Mutex::new(Vec::new()),
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn labels(&self) -> Vec<String> {
+            self.seen_labels.lock().expect("not poisoned").clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FollowUpDecider for TitleDecider {
+        async fn decide(
+            &self,
+            pending: &Clarification,
+            _reply: &str,
+        ) -> Result<FollowUpDecision, DeciderError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *self.seen_labels.lock().expect("not poisoned") =
+                pending.candidates.iter().map(|c| c.label.clone()).collect();
+            Ok(FollowUpDecision::Answer {
+                candidate_id: self.answer_id.to_string(),
+            })
+        }
+    }
+
+    /// (3b) The spec's layered order includes "a spoken title": a reply that
+    /// is the BARE episode title (not the candidate label) is claimed by no
+    /// pre-check, goes to the decider, and its `answer:<id>` verdict plays
+    /// that candidate's pid.
+    ///
+    /// The test also pins what the decider is GIVEN: the labels are the
+    /// `"<programme>, <title>"` form built by `EpisodeAsk::candidate_label`
+    /// (`on_demand.rs`), so production relies on the decider matching a bare
+    /// title against a programme-prefixed label. There is no label-prefix
+    /// tolerance test on the decider prompt itself today (grepped: the only
+    /// answer-validation tests are `follow_up_tests::
+    /// classify_answer_id_not_in_candidates_is_discarded` and friends, which
+    /// check the id, never the label wording) — which is precisely why this
+    /// test documents the coupling.
+    #[tokio::test]
+    async fn a_bare_spoken_title_is_decided_and_plays_that_candidates_pid() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        let chosen = candidate_entry("tier1")
+            .without_field("score")
+            .with_field("title", json!("more or less, The seagulls return"))
+            .with_field("href", json!(format!("/sounds/brand/{PROGRAMME}")))
+            .adding_field("episode_pid", json!("m008"));
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(chosen))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m008"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let c = window(three());
+        // The bare title, exactly as it would be transcribed — NOT the
+        // candidate label "more or less, The seagulls return".
+        let reply = "the seagulls return";
+        let pre = precheck_in_window(&c, reply);
+        assert_eq!(
+            pre,
+            crate::follow_up::PreCheck::Continue,
+            "a bare title is claimed by no deterministic pre-check"
+        );
+        let decider = TitleDecider::new("episode-b006qshd-m008");
+        let decision = resolve_decision(&decider, &c, reply, pre).await;
+        assert_eq!(decider.calls(), 1, "the title reply must reach the decider");
+        assert_eq!(
+            decider.labels(),
+            vec![
+                "more or less, Seagulls and statistics".to_string(),
+                "more or less, The seagulls return".to_string(),
+                "more or less, Counting seagulls".to_string(),
+            ],
+            "the decider is shown `<programme>, <title>` labels, so matching a \
+             BARE title against them is what production depends on"
+        );
+        let action = classify(&c, reply, pre, decision);
+        let FollowUpAction::RunAnswer { skill, candidate } = action else {
+            panic!("expected RunAnswer, got {action:?}");
+        };
+        assert_eq!(skill, "bbc");
+        assert_eq!(candidate.id, "episode-b006qshd-m008");
+
+        let mut ctx = dispatch_test_ctx(&dir, resolver.uri());
+        ctx.is_follow_up = true;
+        ctx.follow_up_candidate_id = Some(candidate.id.clone());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &ctx,
+                &Utterance::text(candidate.label.clone()),
+                Claim::empty(),
+            )
+            .await
+            .expect("the answer turn plays");
+        assert_eq!(outcome.result["episode_pid"], "m008");
+        assert_eq!(
+            outcome.result["spoken_confirmation"],
+            "Playing more or less, The seagulls return"
+        );
+        drop(resolver);
+    }
+
+    /// (4) A dismissal closes the window and runs nothing.
+    #[tokio::test]
+    async fn no_to_the_topic_window_plays_nothing() {
+        let c = window(three());
+        let pre = precheck_in_window(&c, "no");
+        let decision = resolve_decision(&NeverDecider, &c, "no", pre).await;
+        let action = classify(&c, "no", pre, decision);
+        assert!(
+            !matches!(action, FollowUpAction::RunAnswer { .. }),
+            "a dismissal with no fallback must play nothing, got {action:?}"
+        );
+    }
+}
+
+/// Task 4.3 — the spoken list (`list_episodes`).
+///
+/// Spec `episode-navigation` / "A spoken list offers the newest unheard
+/// episodes": the three newest `heard: false` entries of the CURSOR'S
+/// edition, spoken and offered as a window whose reply plays by pid.
+#[cfg(test)]
+mod list_episodes {
+    use super::contract_stubs::{
+        candidate_entry, candidates, episode_entry, listing, play_chosen, play_chosen_tier3,
+        state_idle, state_playing, with,
+    };
+    use super::dispatch_test_ctx;
+    use crate::follow_up::{
+        classify, precheck_in_window, resolve_decision, DeciderError, FollowUpAction,
+        FollowUpDecider, FollowUpDecision,
+    };
+    use crate::resolve::contracts::ContractExt;
+    use crate::skills::bbc::BbcSkill;
+    use radiobox_voice::skill::{
+        Claim, Clarification, ClarificationKind, Skill, SkillOutcome, Utterance,
+    };
+    use serde_json::{json, Value};
+    use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    struct NeverDecider;
+
+    #[async_trait::async_trait]
+    impl FollowUpDecider for NeverDecider {
+        async fn decide(
+            &self,
+            _pending: &Clarification,
+            _reply: &str,
+        ) -> Result<FollowUpDecision, DeciderError> {
+            panic!("the decider must not be consulted for an ordinal");
+        }
+    }
+
+    /// A listing entry, `heard` set explicitly.
+    fn ep(pid: &str, title: &str, heard: bool) -> Value {
+        with(episode_entry(pid, title), "heard", json!(heard))
+    }
+
+    /// The spec's listing: `[E5 heard, E4, E3, E2 heard, E1]`.
+    fn feed() -> Vec<Value> {
+        vec![
+            ep("m005", "Five", true),
+            ep("m004", "Four", false),
+            ep("m003", "Three", false),
+            ep("m002", "Two", true),
+            ep("m001", "One", false),
+        ]
+    }
+
+    /// What the scoped BBC extraction hands `BbcSkill::dispatch` for
+    /// "what other more or less episodes are there".
+    fn list_command() -> radiobox_voice::ResolvedCommand {
+        radiobox_voice::ResolvedCommand {
+            playable: radiobox_voice::ResolvedPlayable::ListEpisodes {
+                name: "more or less".to_string(),
+            },
+            heard_text: "what other more or less episodes are there".to_string(),
+        }
+    }
+
+    async fn mock_candidates(resolver: &MockServer, source: &str) {
+        Mock::given(method("POST"))
+            .and(path("/resolve/candidates"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates(source)))
+            .mount(resolver)
+            .await;
+    }
+
+    async fn mock_state(resolver: &MockServer, body: Value) {
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(resolver)
+            .await;
+    }
+
+    async fn mock_listing(resolver: &MockServer, episodes: Vec<Value>) {
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(episodes)))
+            .mount(resolver)
+            .await;
+    }
+
+    /// Nothing may play on a list turn, on any of these paths.
+    async fn refuse_play(resolver: &MockServer) {
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
+            .expect(0)
+            .mount(resolver)
+            .await;
+    }
+
+    async fn dispatch(ctx: &crate::skills::OrchestratorContext) -> SkillOutcome {
+        BbcSkill::new()
+            .dispatch(
+                ctx,
+                &Utterance::text("what other more or less episodes are there".to_string()),
+                Claim::empty().with_resolved(list_command()),
+            )
+            .await
+            .expect("a list question answers rather than failing")
+    }
+
+    fn candidate_ids(c: &Clarification) -> Vec<&str> {
+        c.candidates.iter().map(|cand| cand.id.as_str()).collect()
+    }
+
+    /// Spec: "The three newest unheard titles are spoken and offered".
+    #[tokio::test]
+    async fn the_three_newest_unheard_are_spoken_and_offered() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(&resolver, feed()).await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = dispatch(&ctx).await;
+
+        let c = outcome
+            .follow_up
+            .expect("a list with unheard episodes opens a window")
+            .clarification;
+        assert_eq!(c.kind, ClarificationKind::PickFrom);
+        assert_eq!(c.skill, "bbc");
+        assert_eq!(
+            c.prompt_spoken,
+            "The newest ones you haven't heard are Four, Three, and One. Which one?"
+        );
+        assert_eq!(
+            candidate_ids(&c),
+            vec![
+                "episode-b006qshd-m004",
+                "episode-b006qshd-m003",
+                "episode-b006qshd-m001",
+            ],
+            "the three newest UNHEARD entries, newest first"
+        );
+        assert_eq!(c.on_dismiss, None, "a \"no\" to a list plays nothing");
+        assert!(
+            outcome.confirmation.is_none(),
+            "the window's prompt is the spoken text; a confirmation would double-speak"
+        );
+        drop(resolver);
+    }
+
+    /// Spec: "when fewer than three are unheard it SHALL name those it has".
+    #[tokio::test]
+    async fn two_unheard_are_named_with_and() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(
+            &resolver,
+            vec![
+                ep("m005", "Five", true),
+                ep("m004", "Four", false),
+                ep("m003", "Three", false),
+            ],
+        )
+        .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+        assert_eq!(
+            c.prompt_spoken,
+            "The newest ones you haven't heard are Four and Three. Which one?"
+        );
+        assert_eq!(
+            candidate_ids(&c),
+            vec!["episode-b006qshd-m004", "episode-b006qshd-m003"]
+        );
+        drop(resolver);
+    }
+
+    /// Spec scenario "Fewer than three unheard": exactly one becomes a
+    /// yes/no offer over a one-candidate window.
+    #[tokio::test]
+    async fn one_unheard_is_offered_as_a_yes_no_question() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(
+            &resolver,
+            vec![ep("m005", "Five", true), ep("m003", "Three", false)],
+        )
+        .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+        assert_eq!(
+            c.prompt_spoken,
+            "The newest one you haven't heard is Three. Shall I play it?"
+        );
+        assert_eq!(candidate_ids(&c), vec!["episode-b006qshd-m003"]);
+        drop(resolver);
+    }
+
+    /// Spec scenario "Everything recent heard": no window at all.
+    #[tokio::test]
+    async fn everything_heard_speaks_and_opens_no_window() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(
+            &resolver,
+            vec![ep("m005", "Five", true), ep("m004", "Four", true)],
+        )
+        .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = dispatch(&ctx).await;
+        assert!(
+            outcome.follow_up.is_none(),
+            "nothing to offer means no window"
+        );
+        assert_eq!(
+            outcome.confirmation.map(|c| c.text),
+            Some("You've heard everything recent.".to_string())
+        );
+        drop(resolver);
+    }
+
+    /// Spec scenario "A Tier 3 programme cannot be listed".
+    #[tokio::test]
+    async fn a_tier3_programme_cannot_be_listed() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier3").await;
+        mock_state(&resolver, state_idle()).await;
+        // A perfectly healthy listing is mounted: the refusal must come from
+        // the TIER, not from a listing that happens to be unavailable.
+        mock_listing(&resolver, feed()).await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_tier3("More or Less")),
+            )
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = dispatch(&ctx).await;
+        assert!(outcome.follow_up.is_none(), "no window on a Tier 3 refusal");
+        assert_eq!(
+            outcome.confirmation.map(|c| c.text),
+            Some("I can't list that programme's episodes.".to_string())
+        );
+        drop(resolver);
+    }
+
+    /// Spec: "when the listing cannot be obtained" — same refusal.
+    #[tokio::test]
+    async fn a_listing_failure_cannot_be_listed() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&resolver)
+            .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = dispatch(&ctx).await;
+        assert!(outcome.follow_up.is_none());
+        assert_eq!(
+            outcome.confirmation.map(|c| c.text),
+            Some("I can't list that programme's episodes.".to_string())
+        );
+        drop(resolver);
+    }
+
+    /// Spec: the list is drawn from the CURSOR'S edition. The unfiltered feed
+    /// interleaves a World Service cut; only the `edition_of=` listing
+    /// excludes it, so an implementation that listed the unfiltered feed
+    /// would name `w3ct01` second.
+    #[tokio::test]
+    async fn the_list_is_drawn_from_the_cursors_edition() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_playing("m005")).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("edition_of"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Five", true),
+                ep("w3ct01", "World Service cut", false),
+                ep("m004", "Four", false),
+            ])))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("edition_of", "m005"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Five", true),
+                ep("m004", "Four", false),
+            ])))
+            .expect(1..)
+            .mount(&resolver)
+            .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+        assert_eq!(candidate_ids(&c), vec!["episode-b006qshd-m004"]);
+        drop(resolver);
+    }
+
+    /// Spec: "replying 'the last one' … plays E1 by pid and names it".
+    #[tokio::test]
+    async fn the_last_one_plays_the_third_candidate_by_pid_and_names_it() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(&resolver, feed()).await;
+        let chosen = candidate_entry("tier1")
+            .without_field("score")
+            .with_field("title", json!("more or less, One"))
+            .with_field("href", json!(format!("/sounds/brand/{PROGRAMME}")))
+            .adding_field("episode_pid", json!("m001"));
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(chosen))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m001"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+
+        let reply = "the last one";
+        let pre = precheck_in_window(&c, reply);
+        let decision = resolve_decision(&NeverDecider, &c, reply, pre).await;
+        let action = classify(&c, reply, pre, decision);
+        let FollowUpAction::RunAnswer { skill, candidate } = action else {
+            panic!("expected RunAnswer, got {action:?}");
+        };
+        assert_eq!(skill, "bbc");
+        assert_eq!(candidate.id, "episode-b006qshd-m001");
+
+        let mut answer_ctx = dispatch_test_ctx(&dir, resolver.uri());
+        answer_ctx.is_follow_up = true;
+        answer_ctx.follow_up_candidate_id = Some(candidate.id.clone());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &answer_ctx,
+                &Utterance::text(candidate.label.clone()),
+                Claim::empty(),
+            )
+            .await
+            .expect("the answer turn plays");
+        assert_eq!(outcome.result["episode_pid"], "m001");
+        assert_eq!(
+            outcome.result["spoken_confirmation"],
+            "Playing more or less, One"
+        );
+        drop(resolver);
+    }
+
+    /// Spec: "The same request on a surface that cannot ask SHALL return the
+    /// titles and pids in the result without opening a window."
+    #[tokio::test]
+    async fn a_turn_that_cannot_ask_names_the_titles_and_opens_no_window() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(&resolver, feed()).await;
+        refuse_play(&resolver).await;
+
+        // Already inside a follow-up window: one question per turn.
+        let mut ctx = dispatch_test_ctx(&dir, resolver.uri());
+        ctx.is_follow_up = true;
+        let outcome = dispatch(&ctx).await;
+
+        assert!(outcome.follow_up.is_none(), "this turn cannot ask");
+        assert_eq!(
+            outcome.confirmation.map(|c| c.text),
+            Some("The newest ones you haven't heard are Four, Three, and One.".to_string())
+        );
+        assert_eq!(
+            outcome.result["episodes"],
+            json!([
+                { "episode_pid": "m004", "title": "Four" },
+                { "episode_pid": "m003", "title": "Three" },
+                { "episode_pid": "m001", "title": "One" },
+            ]),
+            "the titles and pids still come back"
+        );
+        drop(resolver);
+    }
+
+    /// A decider that records the candidate LABELS it was shown and answers
+    /// with a fixed candidate id — the stand-in for Gemma matching a bare
+    /// spoken title. Modelled on `CountingFakeDecider` in
+    /// `follow_up_tests.rs`.
+    struct TitleDecider {
+        answer_id: &'static str,
+        seen_labels: std::sync::Mutex<Vec<String>>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl TitleDecider {
+        fn new(answer_id: &'static str) -> Self {
+            Self {
+                answer_id,
+                seen_labels: std::sync::Mutex::new(Vec::new()),
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn labels(&self) -> Vec<String> {
+            self.seen_labels.lock().expect("not poisoned").clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FollowUpDecider for TitleDecider {
+        async fn decide(
+            &self,
+            pending: &Clarification,
+            _reply: &str,
+        ) -> Result<FollowUpDecision, DeciderError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *self.seen_labels.lock().expect("not poisoned") =
+                pending.candidates.iter().map(|c| c.label.clone()).collect();
+            Ok(FollowUpDecision::Answer {
+                candidate_id: self.answer_id.to_string(),
+            })
+        }
+    }
+
+    /// A listing whose titles are distinctive phrases (not "One"/"Three",
+    /// which brush against the ordinal pre-check), so a spoken-title reply is
+    /// unambiguously a decider case.
+    fn titled_feed() -> Vec<Value> {
+        vec![
+            ep("m005", "Bare minimum", true),
+            ep("m004", "Seagulls and statistics", false),
+            ep("m003", "The seagulls return", false),
+            ep("m001", "Counting seagulls", false),
+        ]
+    }
+
+    /// Spec: the reply "resolves by the existing layered order (a spoken
+    /// title, 'the first one', …)". A BARE episode title — not the candidate
+    /// label — is claimed by no pre-check, reaches the decider, and its
+    /// `answer:<id>` verdict plays that pid.
+    ///
+    /// The labels the decider is handed are the `"<programme>, <title>"` form
+    /// built by `EpisodeAsk::candidate_label` (`on_demand.rs`), asserted
+    /// below: production relies on the decider matching a bare title against
+    /// a programme-prefixed label. No decider-prompt test proves that
+    /// tolerance today (the follow-up tests validate the returned ID, never
+    /// the label wording), so this test is where the coupling is recorded.
+    #[tokio::test]
+    async fn a_bare_spoken_title_is_decided_and_plays_that_candidates_pid() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(&resolver, titled_feed()).await;
+        let chosen = candidate_entry("tier1")
+            .without_field("score")
+            .with_field("title", json!("more or less, The seagulls return"))
+            .with_field("href", json!(format!("/sounds/brand/{PROGRAMME}")))
+            .adding_field("episode_pid", json!("m003"));
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(chosen))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+
+        let reply = "the seagulls return";
+        let pre = precheck_in_window(&c, reply);
+        assert_eq!(
+            pre,
+            crate::follow_up::PreCheck::Continue,
+            "a bare title is claimed by no deterministic pre-check"
+        );
+        let decider = TitleDecider::new("episode-b006qshd-m003");
+        let decision = resolve_decision(&decider, &c, reply, pre).await;
+        assert_eq!(decider.calls(), 1, "the title reply must reach the decider");
+        assert_eq!(
+            decider.labels(),
+            vec![
+                "more or less, Seagulls and statistics".to_string(),
+                "more or less, The seagulls return".to_string(),
+                "more or less, Counting seagulls".to_string(),
+            ],
+            "the decider is shown `<programme>, <title>` labels, so matching a \
+             BARE title against them is what production depends on"
+        );
+        let action = classify(&c, reply, pre, decision);
+        let FollowUpAction::RunAnswer { skill, candidate } = action else {
+            panic!("expected RunAnswer, got {action:?}");
+        };
+        assert_eq!(skill, "bbc");
+        assert_eq!(candidate.id, "episode-b006qshd-m003");
+
+        let mut answer_ctx = dispatch_test_ctx(&dir, resolver.uri());
+        answer_ctx.is_follow_up = true;
+        answer_ctx.follow_up_candidate_id = Some(candidate.id.clone());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &answer_ctx,
+                &Utterance::text(candidate.label.clone()),
+                Claim::empty(),
+            )
+            .await
+            .expect("the answer turn plays");
+        assert_eq!(outcome.result["episode_pid"], "m003");
+        assert_eq!(
+            outcome.result["spoken_confirmation"],
+            "Playing more or less, The seagulls return"
+        );
+        drop(resolver);
+    }
+
+    /// Spec scenario "Fewer than three unheard", the round trip: "yes" to the
+    /// one-candidate offer plays THAT pid and names it.
+    #[tokio::test]
+    async fn yes_to_the_one_unheard_offer_plays_it_by_pid_and_names_it() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(
+            &resolver,
+            vec![ep("m005", "Five", true), ep("m003", "Three", false)],
+        )
+        .await;
+        let chosen = candidate_entry("tier1")
+            .without_field("score")
+            .with_field("title", json!("more or less, Three"))
+            .with_field("href", json!(format!("/sounds/brand/{PROGRAMME}")))
+            .adding_field("episode_pid", json!("m003"));
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(chosen))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m003"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+
+        let reply = "yes";
+        let pre = precheck_in_window(&c, reply);
+        let decision = resolve_decision(&NeverDecider, &c, reply, pre).await;
+        let action = classify(&c, reply, pre, decision);
+        let FollowUpAction::RunAnswer { skill, candidate } = action else {
+            panic!("expected RunAnswer, got {action:?}");
+        };
+        assert_eq!(skill, "bbc");
+        assert_eq!(candidate.id, "episode-b006qshd-m003");
+
+        let mut answer_ctx = dispatch_test_ctx(&dir, resolver.uri());
+        answer_ctx.is_follow_up = true;
+        answer_ctx.follow_up_candidate_id = Some(candidate.id.clone());
+        let outcome = BbcSkill::new()
+            .dispatch(
+                &answer_ctx,
+                &Utterance::text(candidate.label.clone()),
+                Claim::empty(),
+            )
+            .await
+            .expect("the answer turn plays");
+        assert_eq!(outcome.result["episode_pid"], "m003");
+        assert_eq!(
+            outcome.result["spoken_confirmation"],
+            "Playing more or less, Three"
+        );
+        drop(resolver);
+    }
+
+    /// The other half of that round trip: "no" to the one-candidate offer
+    /// runs nothing — the list window declares no dismissal fallback.
+    #[tokio::test]
+    async fn no_to_the_one_unheard_offer_plays_nothing() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listing(
+            &resolver,
+            vec![ep("m005", "Five", true), ep("m003", "Three", false)],
+        )
+        .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let c = dispatch(&ctx)
+            .await
+            .follow_up
+            .expect("window")
+            .clarification;
+        assert_eq!(c.on_dismiss, None);
+
+        let reply = "no";
+        let pre = precheck_in_window(&c, reply);
+        let decision = resolve_decision(&NeverDecider, &c, reply, pre).await;
+        let action = classify(&c, reply, pre, decision);
+        assert_eq!(
+            action,
+            FollowUpAction::Dismiss,
+            "a \"no\" with no fallback closes the window and plays nothing"
+        );
+        // The `.expect(0)` on /play/chosen is checked on drop.
+        drop(resolver);
+    }
+
+    /// The SECOND listing call — the `edition_of=<cursor>` one — failing is
+    /// pinned behaviour, not an oversight: the whole list turn degrades to
+    /// the refusal rather than falling back to the unfiltered listing that
+    /// already succeeded. See the comment on that branch in
+    /// `on_demand_plan::plan_episode_list`.
+    #[tokio::test]
+    async fn an_edition_listing_failure_cannot_be_listed() {
+        let _ranking = crate::on_demand::RankingEnv::on();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_playing("m005")).await;
+        // The unfiltered listing succeeds, so the cursor IS found …
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("edition_of"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(feed())))
+            .mount(&resolver)
+            .await;
+        // … and only the edition-filtered follow-up call fails.
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("edition_of", "m005"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(1..)
+            .mount(&resolver)
+            .await;
+        refuse_play(&resolver).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = dispatch(&ctx).await;
+        assert!(
+            outcome.follow_up.is_none(),
+            "no window when the edition listing fails"
+        );
+        assert_eq!(
+            outcome.confirmation.map(|c| c.text),
+            Some("I can't list that programme's episodes.".to_string()),
+            "the turn does NOT fall back to the unfiltered listing that succeeded"
+        );
+        drop(resolver);
+    }
+
+    /// The pure formatter, at each arity the list can reach.
+    #[test]
+    fn the_list_prompt_formats_one_two_and_three_titles() {
+        use crate::skills::episode_play::list_prompt;
+        assert_eq!(
+            list_prompt(&["A"]),
+            "The newest one you haven't heard is A. Shall I play it?"
+        );
+        assert_eq!(
+            list_prompt(&["A", "B"]),
+            "The newest ones you haven't heard are A and B. Which one?"
+        );
+        assert_eq!(
+            list_prompt(&["A", "B", "C"]),
+            "The newest ones you haven't heard are A, B, and C. Which one?"
         );
     }
 }

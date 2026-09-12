@@ -236,6 +236,9 @@ pub(super) async fn dispatch_resolved(
             super::bbc::dispatch_live_station(ctx, &resolved, via).await
         }
         ResolvedPlayable::Audio { .. } => super::bbc::dispatch_audio(ctx, &resolved, via).await,
+        ResolvedPlayable::ListEpisodes { .. } => {
+            super::bbc::dispatch_list_episodes(ctx, &resolved, via).await
+        }
         ResolvedPlayable::Search(_) => super::bbc::dispatch_search(ctx, &resolved, via).await,
         ResolvedPlayable::Playback(_) => {
             super::playback_control::dispatch_playback(ctx, &resolved, via).await

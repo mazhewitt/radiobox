@@ -85,3 +85,18 @@ programme carry the expected `episode` selector token; the bare
 the voice path (the only path the eval harness runs) that is what the model
 produces — in production the phrase never reaches the model at all, it is
 claimed by `BbcSkill`'s regex.
+
+## Topic-and-list fixtures (`sounds/play-the-more-or-less-about-card-shuffles.wav` &c.)
+The four utterances added by openspec change `bbc-episode-topic-and-list`
+(`play-the-more-or-less-about-card-shuffles`,
+`play-the-one-with-the-seagulls-on-more-or-less`,
+`what-other-more-or-less-episodes-are-there`,
+`what-more-or-less-episodes-havent-i-heard`) and the two follow-up replies
+`followup-the-first-one.wav` / `followup-the-second-one.wav` (spoken into the
+three-candidate window by `deploy/satellite/tests/episode-topic-e2e.sh`) were
+Piper-synthesised exactly like the stepping fixtures: the
+`radiobox-canned-bake` image (`en_GB-northern_english_male-medium`,
+`--noise_scale 0 --noise_w 0 --length_scale 1.0`), then
+`ffmpeg -af "adelay=250|250,apad=pad_dur=0.3" -ar 16000 -ac 1 -sample_fmt s16`.
+The two `play_audio` rows pin the verbatim topic selector (`about card
+shuffles`, `with the seagulls`); the two questions expect `list_episodes`.

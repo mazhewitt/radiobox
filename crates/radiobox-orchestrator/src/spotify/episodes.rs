@@ -573,6 +573,37 @@ mod tests {
         assert_eq!(got.kind, ContextKind::Episode);
     }
 
+    /// The shared classifier grew `Topic(String)` for the BBC path
+    /// (topic-and-list task 3.1). Spotify's spec is unchanged, so a
+    /// topic-shaped token must still take the "no selector" default-latest
+    /// path exactly as an unclassifiable token did before. Only the
+    /// `limit=1` latest lookup is mounted: a selector path would request
+    /// `limit=50` (unmocked → show-context fallback) and the assertion
+    /// below would fail.
+    #[tokio::test]
+    async fn pick_topic_phrase_is_not_a_spotify_selector_and_plays_latest() {
+        let (_dir, token_path, accounts, api) = standard_search_setup().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/shows/HARDFORK/episodes"))
+            .and(query_param("limit", "1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": [
+                {"uri": "spotify:episode:E5", "name": "Ep 5", "release_date": "2026-05-30", "release_date_precision": "day"}
+            ]})))
+            .mount(&api)
+            .await;
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let got = crate::skills::spotify::episodes::resolve_show_episode_pick(
+            &client,
+            show_pick(),
+            Some("about card shuffles"),
+            TestDate::from_ymd_opt(2026, 5, 31).unwrap(),
+        )
+        .await
+        .expect("should resolve");
+        assert_eq!(got.uri, "spotify:episode:E5");
+        assert_eq!(got.kind, ContextKind::Episode);
+    }
+
     #[tokio::test]
     async fn pick_second_indexes_one_based_newest_first() {
         let (_dir, token_path, accounts, api) = standard_search_setup().await;

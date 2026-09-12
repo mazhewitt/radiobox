@@ -53,8 +53,16 @@ pub(crate) enum EpisodeSelector {
     /// A relative-date token ("yesterday", "Monday", "last week") to be
     /// resolved via [`parse_relative_date`](date::parse_relative_date).
     RelativeDate(String),
-    /// Not a selector we understand — caller treats as "no selector"
-    /// (default latest).
+    /// A free-text topic phrase ("about card shuffles", "card shuffles")
+    /// naming an episode by what it is about. Carried trimmed but
+    /// otherwise verbatim — stripping the leading filler is the scorer's
+    /// job (`bbc-episode-topic-and-list` design, "Scoring lives in the
+    /// orchestrator"). Resolved by scoring against the listing, never by
+    /// the positional arithmetic in [`select_episode`].
+    Topic(String),
+    /// Not a selector we understand — an empty/whitespace-only token, or a
+    /// numeral on a vocabulary that rejects numerals. Caller treats as "no
+    /// selector" (default latest).
     Unrecognised,
 }
 
@@ -73,6 +81,11 @@ pub(crate) enum SelectErr {
     CoarsePrecision,
     /// No episode released on or before the target date.
     NoEpisodeOnOrBeforeDate,
+    /// A [`EpisodeSelector::Topic`] reached the positional selector.
+    /// Topic selection is decided by the scorer over the listing's text,
+    /// not by position, so [`select_episode`] refuses rather than handing
+    /// back the newest episode.
+    TopicNotPositional,
 }
 
 /// Which provider's selector vocabulary to classify against. Named for
@@ -154,7 +167,13 @@ pub(crate) fn classify_episode_selector(token: &str, numerals: Numerals) -> Epis
     if date::is_relative_date_token(&t) {
         return EpisodeSelector::RelativeDate(t);
     }
-    EpisodeSelector::Unrecognised
+    // Anything else non-empty names an episode by what it is about. Empty
+    // after trimming is "no selector", never a topic.
+    let phrase = token.trim();
+    if phrase.is_empty() {
+        return EpisodeSelector::Unrecognised;
+    }
+    EpisodeSelector::Topic(phrase.to_string())
 }
 
 /// True iff `precision` is coarser than day precision (month/year). `None`
@@ -253,6 +272,10 @@ pub(crate) fn select_episode<'a, E: SelectableEpisode>(
                 })
                 .ok_or(SelectErr::NoEpisodeOnOrBeforeDate)
         }
+        // A topic phrase is decided elsewhere — by the scorer over the
+        // listing's title/subtitle/description — so refuse here rather
+        // than silently picking the newest.
+        EpisodeSelector::Topic(_) => Err(SelectErr::TopicNotPositional),
         // Unrecognised never reaches here in production (the caller treats
         // it as "no selector" → default latest); fall back to the newest
         // episode rather than erroring, keeping the function total.
@@ -379,14 +402,17 @@ mod tests {
     /// live spec enumerates "previous"/"before"/"next"/"after"
     /// exhaustively, and this change's proposal lists "any change to what
     /// Spotify plays for any utterance" as a Non-Goal. Under
-    /// `Numerals::Accept` these tokens stay `Unrecognised`, which the
-    /// Spotify skill treats as "no selector" → latest episode.
+    /// `Numerals::Accept` these tokens are no direction word; since
+    /// `bbc-episode-topic-and-list` they classify as `Topic`, which the
+    /// Spotify skill maps onto its existing unrecognised path → "no
+    /// selector" → latest episode (asserted end-to-end by
+    /// `spotify::episodes` `pick_older_is_not_a_spotify_selector_and_plays_latest`).
     #[test]
     fn classify_radio_direction_words_are_not_spotify_selectors() {
         for token in ["older", "earlier", "Older", "newer"] {
             assert_eq!(
                 classify_episode_selector(token, Numerals::Accept),
-                EpisodeSelector::Unrecognised,
+                EpisodeSelector::Topic(token.to_string()),
                 "{token}"
             );
         }
@@ -419,14 +445,17 @@ mod tests {
     }
 
     #[test]
-    fn classify_zero_and_filler_are_unrecognised() {
+    fn classify_zero_is_unrecognised_and_filler_is_a_topic() {
         assert_eq!(
             classify_episode_selector("0", Numerals::Accept),
             EpisodeSelector::Unrecognised
         );
+        // A non-numeric leftover is a topic phrase since
+        // `bbc-episode-topic-and-list`; Spotify's caller still treats it
+        // as "no selector".
         assert_eq!(
             classify_episode_selector("the", Numerals::Accept),
-            EpisodeSelector::Unrecognised
+            EpisodeSelector::Topic("the".to_string())
         );
     }
 
@@ -598,6 +627,7 @@ mod tests {
             episode_pid: pid.into(),
             title: pid.into(),
             subtitle: None,
+            description: None,
             published_at: published_at.map(str::to_string),
             duration_s: None,
             heard: false,
@@ -673,5 +703,64 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err, SelectErr::CoarsePrecision);
+    }
+
+    // ── Topic(String) classification (topic-and-list task 3.1) ──────────
+
+    /// A non-empty token that matches no other class is a topic phrase,
+    /// carried trimmed but otherwise verbatim — filler stripping is the
+    /// scorer's job (task 3.2), so "about card shuffles" stays whole.
+    #[test]
+    fn classify_topic_phrase_on_the_bbc_vocabulary() {
+        assert_eq!(
+            classify_episode_selector("about card shuffles", Numerals::Reject),
+            EpisodeSelector::Topic("about card shuffles".to_string())
+        );
+        assert_eq!(
+            classify_episode_selector("  the one with the seagulls  ", Numerals::Reject),
+            EpisodeSelector::Topic("the one with the seagulls".to_string())
+        );
+    }
+
+    /// Numerals stay rejected on the BBC vocabulary: a bare number or a
+    /// word ordinal must NOT be swept up as a topic phrase.
+    #[test]
+    fn classify_rejected_numerals_are_not_topics() {
+        for token in ["3", "second", "first", "10"] {
+            assert_eq!(
+                classify_episode_selector(token, Numerals::Reject),
+                EpisodeSelector::Unrecognised,
+                "{token} must stay a non-selector under Numerals::Reject"
+            );
+        }
+    }
+
+    /// An empty / whitespace-only token is "no selector", never a topic.
+    #[test]
+    fn classify_blank_token_is_not_a_topic() {
+        for numerals in [Numerals::Accept, Numerals::Reject] {
+            for token in ["", "   ", "\t\n"] {
+                assert_eq!(
+                    classify_episode_selector(token, numerals),
+                    EpisodeSelector::Unrecognised,
+                    "{token:?}"
+                );
+            }
+        }
+    }
+
+    /// Topic selection is decided by the scorer, not the positional
+    /// arithmetic: `select_episode` must refuse rather than silently hand
+    /// back the newest episode.
+    #[test]
+    fn select_topic_is_not_resolved_positionally() {
+        let err = select_episode(
+            &page(),
+            &EpisodeSelector::Topic("card shuffles".into()),
+            None,
+            day(2026, 5, 31),
+        )
+        .unwrap_err();
+        assert_eq!(err, SelectErr::TopicNotPositional);
     }
 }

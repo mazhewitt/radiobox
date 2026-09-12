@@ -72,6 +72,38 @@ pub(super) async fn post_tool(
             .played_or_refuse("play_audio", &args.name)?;
             Ok(ok(Some("play_audio"), result))
         }
+        "list_episodes" => {
+            #[derive(serde::Deserialize)]
+            struct ListEpisodesArgs {
+                name: String,
+                #[serde(default)]
+                #[allow(dead_code)]
+                heard_text: String,
+            }
+            let args: ListEpisodesArgs = serde_json::from_value(body)
+                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
+            // Never plays, never opens a window: the same selection the voice
+            // path speaks, returned as data. A programme that cannot be listed
+            // (Tier 3, or a listing the resolver could not supply) is the
+            // `unknown_entity` 404 the spec specifies.
+            let list =
+                crate::skills::bbc::execute_list_episodes(&state, "list_episodes", &args.name)
+                    .await?;
+            Ok(ok(
+                Some("list_episodes"),
+                serde_json::json!({
+                    "programme_id": list.programme_id,
+                    "episodes": list
+                        .episodes
+                        .iter()
+                        .map(|e| serde_json::json!({
+                            "episode_pid": e.episode_pid,
+                            "title": e.title,
+                        }))
+                        .collect::<Vec<_>>(),
+                }),
+            ))
+        }
         "search_bbc_sounds" => {
             let args: SearchBbcSoundsArgs = serde_json::from_value(body)
                 .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;

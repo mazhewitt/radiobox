@@ -10,6 +10,9 @@ export interface FixtureItem {
   subtitle: string
   pubDate: string
   duration: string
+  /** Raw `<description>` markup; omitted on the odd-indexed items so the
+   *  listing's `description: null` case has a fixture. */
+  description?: string
 }
 
 const STRANDS: Array<{ prefix: string; duration: string; label: string }> = [
@@ -34,6 +37,10 @@ export function fixtureItems(count = 60): FixtureItem[] {
       subtitle: `Subtitle ${i}`,
       pubDate: day.toUTCString(),
       duration: strand.duration,
+      description:
+        i % 2 === 0
+          ? `<p>Episode ${i} looks at  card shuffles &amp; <b>statistics</b>.</p>`
+          : undefined,
     })
   }
   return items
@@ -45,6 +52,7 @@ export function fixtureRss(items: FixtureItem[] = fixtureItems()): string {
       (it) => `    <item>
       <title>${it.title}</title>
       <itunes:subtitle>${it.subtitle}</itunes:subtitle>
+${it.description === undefined ? '' : `      <description><![CDATA[${it.description}]]></description>\n`}\
       <guid>urn:bbc:podcast:${it.pid}</guid>
       <pubDate>${it.pubDate}</pubDate>
       <itunes:duration>${it.duration}</itunes:duration>

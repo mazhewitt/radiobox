@@ -46,6 +46,11 @@ pub async fn fetch_candidates(
 
     #[derive(Deserialize)]
     struct CandidatesResponse {
+        /// The resolver echoes the query; unused here, declared so the
+        /// contract conformance test keeps this type and the wire in step.
+        #[serde(default)]
+        #[allow(dead_code)]
+        query: Option<String>,
         candidates: Vec<crate::ranking::Candidate>,
     }
 

@@ -26,6 +26,8 @@ use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
 
+pub(super) use super::bbc_list::dispatch_list_episodes;
+use super::bbc_window::dispatch_episode_answer;
 use super::scoped_extract::scoped_extract;
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
@@ -36,6 +38,12 @@ use crate::http::{
 };
 use crate::resolve;
 use crate::server::ServerState;
+
+// Re-exported so the historic `crate::skills::bbc::…` paths (call sites and
+// the test module included below) keep resolving after the shrink-on-touch
+// split into `bbc_list` and `bbc_window`.
+pub(crate) use super::bbc_list::execute_list_episodes;
+pub(super) use super::bbc_window::bbc_episode_offer_outcome;
 
 /// Inner alternation for any station phrase. The `resolve_station` step
 /// in `match_regex` canonicalises whatever the regex captures (handling
@@ -400,6 +408,9 @@ impl Skill<OrchestratorContext> for BbcSkill {
                 ResolvedPlayable::Audio { .. } => {
                     dispatch_audio(ctx, &resolved, IntentVia::Regex).await
                 }
+                ResolvedPlayable::ListEpisodes { .. } => {
+                    dispatch_list_episodes(ctx, &resolved, IntentVia::Regex).await
+                }
                 _ => dispatch_live_station(ctx, &resolved, IntentVia::Regex).await,
             };
         }
@@ -431,6 +442,9 @@ impl Skill<OrchestratorContext> for BbcSkill {
                 dispatch_live_station(ctx, &resolved, IntentVia::Llm).await
             }
             ResolvedPlayable::Audio { .. } => dispatch_audio(ctx, &resolved, IntentVia::Llm).await,
+            ResolvedPlayable::ListEpisodes { .. } => {
+                dispatch_list_episodes(ctx, &resolved, IntentVia::Llm).await
+            }
             ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, IntentVia::Llm).await,
             other => Err(SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -566,130 +580,6 @@ fn bbc_pick_from_outcome(via: IntentVia, ask: &crate::on_demand::AskUser) -> Ski
             clarification,
         }),
     }
-}
-
-/// How long the unheard-episode window stays open. Shorter than the "did you
-/// mean" window: the prompt names no titles, and the answer is yes or no.
-const BBC_EPISODE_OFFER_WINDOW_MS: u64 = 12_000;
-
-/// The unheard-episode offer (`episode-navigation`): a `PickFrom` window with
-/// exactly one candidate — the newest unheard episode of the latest episode's
-/// edition — and a dismissal fallback that plays the latest anyway.
-///
-/// Why `PickFrom` with one candidate rather than a new yes/no kind: the answer
-/// space genuinely IS one candidate ("find one you haven't listened to" has
-/// exactly one referent), and the shipped confirm-the-guess window is the same
-/// shape. What is new is not the kind but the DISMISSAL outcome, which is why
-/// the change landed as `on_dismiss` (design decision 6).
-///
-/// The candidate `id` is a machine handle
-/// (`episode-<programme_id>-<episode_pid>`) because the spoken label cannot
-/// name an episode pid; the `label` is the confirmation body the re-entry turn
-/// speaks, which is why it carries the programme as well as the episode title.
-pub(super) fn bbc_episode_offer_outcome(
-    via: IntentVia,
-    ask: &crate::on_demand::EpisodeAsk,
-) -> SkillOutcome {
-    let candidate = radiobox_voice::skill::Candidate {
-        id: ask.candidate_id(),
-        label: ask.candidate_label(),
-    };
-    let latest = radiobox_voice::skill::Candidate {
-        id: ask.latest_id(),
-        label: ask.latest_label(),
-    };
-    // The two questions differ in exactly two places: the wording, and whether
-    // a dismissal has anywhere to go. "Shall I play the one before?" is a
-    // question the user can decline outright, so a "no" plays NOTHING (D3);
-    // only the unheard offer falls back to the latest.
-    let (prompt_spoken, on_dismiss) = match ask.kind {
-        crate::on_demand::EpisodeAskKind::UnheardOffer => (
-            crate::skills::episode_play::UNHEARD_OFFER_PROMPT.to_string(),
-            // "No" plays the latest anyway (spec: "No plays the latest anyway").
-            Some(radiobox_voice::skill::DismissFallback::RunCandidate { candidate: latest }),
-        ),
-        crate::on_demand::EpisodeAskKind::BeforeNewest => (
-            crate::skills::episode_play::before_newest_prompt(&ask.candidate.title),
-            None,
-        ),
-    };
-    let clarification = Clarification {
-        skill: "bbc".to_string(),
-        kind: ClarificationKind::PickFrom,
-        candidates: vec![candidate.clone()],
-        original_query: ask.query.clone(),
-        prompt_spoken,
-        rounds_used: 0,
-        on_dismiss,
-    };
-    SkillOutcome {
-        via,
-        tool: None,
-        result: json!({
-            "clarify": true,
-            "kind": "pick_from",
-            "programme": ask.query,
-            "episode_offer": true,
-            "candidates": [{ "id": candidate.id, "label": candidate.label }],
-        }),
-        confirmation: None,
-        activation_args: json!({ "name": ask.query }),
-        attributed_skill: Some("bbc"),
-        follow_up: Some(FollowUp {
-            window_ms: BBC_EPISODE_OFFER_WINDOW_MS,
-            clarification,
-        }),
-    }
-}
-
-/// Play a specific episode, chosen by a reply to the unheard-episode window.
-///
-/// Reached on BOTH answers: "yes" (the offered unheard episode) and "no" (the
-/// dismissal fallback's latest episode) re-enter through the same
-/// `FollowUpAction::RunAnswer` path, differing only in which candidate rides
-/// along. `spoken_label` is the candidate's label — the confirmation body —
-/// and the resume suffix is added here from the listing's memory flags.
-async fn dispatch_episode_answer(
-    ctx: &OrchestratorContext,
-    programme_id: &str,
-    episode_pid: &str,
-    spoken_label: &str,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let cfg = ctx.state.config.as_ref();
-
-    // Best-effort: the listing supplies this episode's own resume point. A
-    // failure costs the seek and the suffix, never the play.
-    let resume_from_s = match resolve::programme_episodes(cfg, programme_id, None).await {
-        Ok(listing) => listing
-            .episodes
-            .iter()
-            .find(|e| e.episode_pid == episode_pid)
-            .and_then(|e| e.resume_from_s)
-            .filter(|s| *s >= 120.0)
-            .map(|s| s as u32),
-        Err(err) => {
-            tracing::warn!(
-                ?err,
-                programme_id,
-                "episode listing unavailable on the answer turn"
-            );
-            None
-        }
-    };
-
-    super::bbc_step::play_known_episode(
-        ctx,
-        programme_id,
-        spoken_label,
-        Some(episode_pid),
-        None,
-        false,
-        resume_from_s,
-        None,
-        via,
-    )
-    .await
 }
 
 /// Whether this turn may answer an ambiguous resolution with a QUESTION, rather
@@ -989,7 +879,6 @@ pub(super) async fn dispatch_audio(
         }
     }
 }
-
 pub(super) async fn dispatch_search(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,

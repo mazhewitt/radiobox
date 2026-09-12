@@ -23,6 +23,11 @@ path = "src/bin/hue_list_zones.rs"
 name = "mock-spotify"
 path = "src/bin/mock_spotify.rs"
 
+[features]
+# Exposes `resolve::contracts` (repo-root `contracts/resolver/**` fixtures) to
+# `tests/*.rs`. The crate enables it on itself as a dev-dependency below.
+contract-fixtures = []
+
 [dependencies]
 sha2 = "0.10"
 base64 = "0.22"
@@ -52,6 +57,7 @@ csscolorparser = "0.8"
 percent-encoding = "2"
 
 [dev-dependencies]
+radiobox-orchestrator = { path = ".", features = ["contract-fixtures"] }
 radiobox-common = { path = "../radiobox-common", features = ["test-support"] }
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }

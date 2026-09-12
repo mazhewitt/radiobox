@@ -69,6 +69,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 .map(str::to_string),
             heard_text,
         },
+        "list_episodes" => Command::ListEpisodes {
+            name: str_arg(&call.name, args, "name")?.to_string(),
+            heard_text,
+        },
         "search_bbc_sounds" => Command::Search {
             query: str_arg(&call.name, args, "query")?.to_string(),
             heard_text,
@@ -405,6 +409,29 @@ mod tests {
     }
 
     #[test]
+    fn list_episodes_parses() {
+        let c = tool_call_to_command(&call(
+            "list_episodes",
+            json!({
+                "name": "More or Less",
+                "heard_text": "what other more or less episodes are there"
+            }),
+        ))
+        .unwrap();
+        match c {
+            Command::ListEpisodes {
+                ref name,
+                ref heard_text,
+            } => {
+                assert_eq!(name, "More or Less");
+                assert_eq!(heard_text, "what other more or less episodes are there");
+            }
+            other => panic!("expected ListEpisodes, got {other:?}"),
+        }
+        assert_eq!(c.tool_name(), "list_episodes");
+    }
+
+    #[test]
     fn play_audio_without_episode_is_none() {
         for args in [
             json!({"name": "More or Less", "heard_text": "play More or Less"}),
@@ -516,9 +543,12 @@ mod tests {
         // the regex claim misses.
         // `help` was added by `voice-help` — the retrieval-only help
         // selector (spoken text stays human-authored).
+        // `list_episodes` was added by `bbc-episode-topic-and-list` —
+        // the spoken-list tool, part of the BBC subset and so of the
+        // aggregator union.
         assert_eq!(
             radiobox_common::skill_prompts::default_intent_tools().len(),
-            20
+            21
         );
     }
 

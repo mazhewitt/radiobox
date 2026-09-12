@@ -1,0 +1,6 @@
+{
+  "error": {
+    "kind": "validation",
+    "message": "programme_id must match ^[bmpw][0-9a-z]{7}$"
+  }
+}

@@ -36,7 +36,7 @@ crates/radiobox-orchestrator/src/resolve/contracts.rs
 2. If intended: `cd resolver && CI= npx vitest run tests/contract -u`,
    then read the diff of `contracts/resolver/**` in the commit. That diff is
    the review surface for the boundary.
-3. `cargo test -p radiobox-orchestrator contracts` now goes red on the
+3. `cargo test -p radiobox-orchestrator --lib contracts` now goes red on the
    conformance test if a field was added the orchestrator does not model.
    Add the field to the `resolve::*` type (with `#[serde(default)]` if a
    mixed deploy must tolerate an older resolver), update the mirror, green.
@@ -46,8 +46,12 @@ crates/radiobox-orchestrator/src/resolve/contracts.rs
 ### Loop B — the orchestrator needs a resolver body in a test
 
 1. Never hand-type it. `contract("<route>/<case>")` gives the resolver's
-   shape; `.with_field("episode_pid", json!("m000abcd"))` (or `.without`)
-   derives the variation. The base is always what the resolver emits.
+   shape; `.with_field("episode_pid", json!("m000abcd"))` overrides a field
+   the fixture carries, `.adding_field(...)` adds one it deliberately lacks,
+   `.without_field(...)` removes one. `with_field` panics on an absent key:
+   otherwise a stub swapping in its own pid would put back a field the
+   resolver had stopped emitting and hide exactly the drift this is for
+   (critic finding, 2026-09-13). The base is always what the resolver emits.
 2. If no case exists for the situation (e.g. `state/paused-live`), add the
    case to the resolver's contract test *first* (Loop A step 2), so the
    fixture is generated, not imagined. This is the step that would have
@@ -73,17 +77,24 @@ Add to `Makefile`, and call it from `deploy/test-all.sh run_local` right
 after the resolver `npm test` (it is the cheapest gate, ~5 s):
 
 ```make
-test-contracts: ## Resolver-generated contract fixtures: regenerate-check on the resolver side, conformance + consumers on the orchestrator side.
-	@cd resolver && CI=1 npx vitest run tests/contract
-	@cargo test -p radiobox-orchestrator contracts
+test-contracts: ## Resolver-generated contract fixtures: snapshot check on the resolver side, conformance on the orchestrator side.
+	@cd resolver && npm run test:contract
+	@cargo test -p radiobox-orchestrator --lib contracts
 ```
 
-`CI=1` makes a *missing* snapshot a failure instead of a silent write, so a
-new case name in the test that nobody regenerated cannot pass by accident.
+`CI=1` lives inside the npm script `test:contract` (`CI=1 vitest run
+tests/contract`), and `test:offline` (= `npm test`) calls that script rather
+than globbing `tests/contract` itself. That placement matters: a plain
+`vitest run` *writes* a missing snapshot and passes, so if any path in the
+gate ran the contract tests without `CI=1` first, a deleted or never-generated
+fixture would be silently recreated before the guarded run saw it (critic
+finding, 2026-09-13, reproduced). With `CI=1` a missing snapshot is a
+failure; `-u` is the only way a file appears or changes. A missing fixture
+also fails the Rust build outright (`include_str!`).
 
 ## Hooks (installed in `.claude/settings.json`, script `.claude/hooks/contract-fixtures-guard.sh`)
 
-One script, two modes (`pre` / `post`), both on `Edit|Write|MultiEdit`. It
+One script, three modes (`pre` / `pre-bash` / `post`). It
 exits 0 silently while `contracts/resolver/` does not exist, so installing it
 ahead of group 1 costs nothing. Hook matchers only filter by tool name, so
 the script reads the call from stdin JSON and filters on
@@ -91,6 +102,7 @@ the script reads the call from stdin JSON and filters on
 
 | Mode | Trigger | Effect |
 |---|---|---|
+| `pre-bash` (matcher `Bash`) | a write operator (`>`, `>>`, `tee`, `sed -i`, `mv`, `cp`, `rm`) followed on the same simple command by the fixture path | **Deny** with the same reason. Mentioning the path (cat, diff, docs) is allowed. A deliberate mutation check addresses the file without the literal path (e.g. `cd contracts && python3 -c "os.remove('resolver/state/idle.json')"`): the intended escape hatch, not a loophole to close. |
 | `pre` | `file_path` under `contracts/resolver/` | **Deny** (`hookSpecificOutput.permissionDecision: "deny"` with reason): fixtures are generated; change the route or the resolver test and run `vitest -u`. Hand-editing a fixture is the one action that silently breaks the whole scheme. |
 | `post` | `file_path` is a resolver file that shapes an orchestrator-facing body (`src/*Route*.ts`, `playback.ts`, `chosenCandidate.ts`, `mergedSearch.ts`, `types.ts`, `navigation.ts`, `tiers/**`) | **Advisory**, edit kept: "run `make test-contracts`, regenerate deliberately, then update the Rust type if the conformance test goes red". |
 | `post` | `file_path` under `crates/radiobox-orchestrator/` and the new content has `set_body_json(json!(` together with a resolver response key (`state`, `episode_pid`, `programme_id`, `candidates`, `episodes`, `stream_url`, `tier`) | **Advisory**, edit kept: "resolver bodies come from `resolve::contracts::contract(...)`; hand-typed JSON here is how the `episode_pid` gap hid for five hours". Not a deny: variations and non-resolver bodies are legitimate. |
@@ -123,7 +135,7 @@ with `resolve::contracts::contract("<route>/<case>")` and derive variations
 with `.with_field(...)`. A missing case is added on the resolver side first
 (`cd resolver && npx vitest run tests/contract -u`), then consumed. Changing
 a resolver response = regenerate + read the `contracts/` diff + fix the
-`resolve::*` type when `cargo test -p radiobox-orchestrator contracts` goes
+`resolve::*` type when `cargo test -p radiobox-orchestrator --lib contracts` goes
 red. `make test-contracts` runs both sides; it is part of `make test-local`.
 ```
 

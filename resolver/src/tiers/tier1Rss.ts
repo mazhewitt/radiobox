@@ -99,6 +99,8 @@ export interface FeedItem {
   episode_pid: string | null
   title: string
   subtitle: string | null
+  /** The item's description text, markup stripped, `null` when absent/empty. */
+  description: string | null
   published_at: string | null
   duration_s: number | null
   enclosure_url: string | null
@@ -138,6 +140,49 @@ function durationOf(item: any): number | null {
   return seconds
 }
 
+// The BBC podcast feeds carry the blurb in `<description>` as CDATA'd HTML;
+// some feeds only carry `<itunes:summary>` or `<content:encoded>`. The parser
+// leaves CDATA bytes untouched, so tags AND entities have to be undone here.
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+}
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, body: string) => {
+    if (body[0] === '#') {
+      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : Number(body.slice(1))
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : whole
+    }
+    const named = NAMED_ENTITIES[body.toLowerCase()]
+    return named ?? whole
+  })
+}
+
+function descriptionOf(item: any): string | null {
+  const raw =
+    textOf(item?.description) ?? textOf(item?.['itunes:summary']) ?? textOf(item?.['content:encoded'])
+  if (raw === undefined) return null
+  // Block ends and `<br>` become spaces so sentences do not run together;
+  // inline tags are dropped without a space so "<b>stats</b>." keeps its full
+  // stop attached. Only TAG-SHAPED runs are stripped (`<` followed by a tag
+  // name, `/` or `!`): CDATA may carry a literal "18 < 24" in prose, which a
+  // bare `<[^>]*>` would swallow up to the next `>`. Entities are then
+  // decoded and whitespace collapsed.
+  const stripped = decodeEntities(
+    raw
+      .replace(/<\s*(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/gi, ' ')
+      .replace(/<[A-Za-z/!][^>]*>/g, ''),
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
+  return stripped === '' ? null : stripped
+}
+
 function publishedAtOf(item: any): string | null {
   const raw = textOf(item?.pubDate)
   if (!raw) return null
@@ -153,6 +198,7 @@ function toFeedItem(item: any): FeedItem {
     episode_pid: episodePidOf(item),
     title: textOf(item?.title) ?? '',
     subtitle: textOf(item?.['itunes:subtitle']) ?? null,
+    description: descriptionOf(item),
     published_at: publishedAtOf(item),
     duration_s: durationOf(item),
     enclosure_url: typeof enclosureUrl === 'string' ? enclosureUrl : null,

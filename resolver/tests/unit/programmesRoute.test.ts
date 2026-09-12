@@ -81,6 +81,81 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.close()
   })
 
+  it('carries a markup-stripped description, null when the item has none', async () => {
+    const items = fixtureItems()
+    const app = await buildApp()
+    const eps = (await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes` })).json().episodes
+    // items[0] carries `<description><![CDATA[<p>… &amp; <b>statistics</b>.</p>]]></description>`
+    expect(eps[0]).toMatchObject({
+      episode_pid: items[0].pid,
+      description: 'Episode 0 looks at card shuffles & statistics.',
+    })
+    // items[1] carries no <description> at all.
+    expect(eps[1].episode_pid).toBe(items[1].pid)
+    expect(eps[1].description).toBeNull()
+    expect('description' in eps[1]).toBe(true)
+    await app.close()
+  })
+
+  describe('?limit=', () => {
+    it('limit=2000 returns every entry with a pid, newest-first', async () => {
+      const app = await buildApp()
+      const res = await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?limit=2000` })
+      expect(res.statusCode).toBe(200)
+      const eps = res.json().episodes
+      expect(eps).toHaveLength(fixtureItems().length)
+      const published = eps.map((e: any) => e.published_at)
+      expect([...published].sort().reverse()).toEqual(published)
+      expect(eps[0].episode_pid).toBe(fixtureItems()[0].pid)
+      await app.close()
+    })
+
+    it('an absent limit still caps at 50', async () => {
+      const app = await buildApp()
+      const eps = (await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes` })).json().episodes
+      expect(eps).toHaveLength(50)
+      await app.close()
+    })
+
+    it('limit=5 caps at 5', async () => {
+      const app = await buildApp()
+      const eps = (
+        await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?limit=5` })
+      ).json().episodes
+      expect(eps).toHaveLength(5)
+      await app.close()
+    })
+
+    it.each(['0', '5000', '-1', '2.5', 'lots', ''])('limit=%s is 400 validation', async (value) => {
+      const app = await buildApp()
+      const res = await app.inject({
+        method: 'GET',
+        url: `/programmes/${PROGRAMME}/episodes?limit=${value}`,
+      })
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.kind).toBe('validation')
+      await app.close()
+    })
+
+    it('edition_of and limit compose: the limit applies after the edition filter', async () => {
+      fetchStub.mockImplementation(async () => new Response(fixtureRss(fixtureItems(120)), { status: 200 }))
+      const app = await buildApp()
+      const all = (
+        await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?edition_of=m000zz00&limit=2000` })
+      ).json().episodes
+      expect(all).toHaveLength(60) // 120 items, half are m0…
+      expect(all.every((e: any) => e.episode_pid.startsWith('m0'))).toBe(true)
+
+      const capped = (
+        await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?edition_of=m000zz00&limit=3` })
+      ).json().episodes
+      expect(capped.map((e: any) => e.episode_pid)).toEqual(
+        all.slice(0, 3).map((e: any) => e.episode_pid),
+      )
+      await app.close()
+    })
+  })
+
   it('carries last_played_at on played entries and null elsewhere, through edition_of', async () => {
     const items = fixtureItems()
     const at = '2026-09-11T18:04:05.000Z'

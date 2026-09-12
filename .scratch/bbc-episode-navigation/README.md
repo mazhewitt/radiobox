@@ -25,7 +25,7 @@ question.
 |---|---|---|
 | 01 | Heard-aware play: resume part-heard, offer unheard | **SHIPPED 2026-09-12** → archived as `openspec/changes/archive/2026-09-12-bbc-episode-navigation/`; capability spec `openspec/specs/episode-navigation/` (issue file removed) |
 | 02 | Explicit stepping: "the one before", "last Saturday's" | **SHIPPED 2026-09-12** → `openspec/changes/bbc-episode-stepping/` (archive pending; issue file removed); `episode` selector on `play_audio`, shared `episode_selector/` module, cursor = listing `last_played_at`, bare phrases as a regex claim, misses spoken, "next" on the newest asks |
-| 03 | [Pick an episode by topic, or from a spoken list](03-topic-and-list.md) | ready-for-human — auto-play decided (D13); list size still open; builds on 01's listing (title + subtitle already returned; description not yet); inherits from 02: the shared `episode_selector/` module (`SelectableEpisode`, `Numerals`), `last_played_at` on the listing, the named confirmation "Playing <programme>, <title>[, from N minutes in]", `PlayOutcome::EpisodeMiss` and the `BeforeNewest` one-candidate window |
+| 03 | Pick an episode by topic, or from a spoken list | **SHIPPED 2026-09-13** → `openspec/changes/bbc-episode-topic-and-list/` (archive pending; issue file removed); `Topic` selector class + pure `skills::episode_topic` scorer (asymmetric query coverage, `CONFIDENT` 0.6 / `MARGIN` 0.15), listing `description` + `?limit=`, three-candidate `Choose` window with ordinal pre-check, seventh tool `list_episodes`, and the resolver-generated contract fixtures under `contracts/resolver/` |
 
 ## What we established
 
@@ -88,11 +88,13 @@ same week.
 | D11 | **All 50 recent heard → "You've heard everything recent, playing the latest."** No question, no deeper search. | mazda 2026-09-11 |
 | D12 | **"Next" on the newest episode asks about the one before** via the same one-candidate window. | mazda 2026-09-11 (issue 02) |
 | D13 | **Topic picks auto-play a confident match and name it;** only ambiguous matches ask. | mazda 2026-09-11 (issue 03) |
+| D14 | **Three titles, no paging.** The list turn speaks the three newest unheard entries of the cursor's edition and opens one three-candidate window; "more" would need a second window, which `continued-conversation` forbids. | mazda 2026-09-12 (issue 03) |
+| D15 | **Topic search spans the whole feed, in the cursor's edition.** Resolver `?limit=` (1..2000); the orchestrator asks `limit=2000&edition_of=<cursor>`; without a cursor the whole feed. | mazda 2026-09-12 (issue 03) |
 | D6 | **Silence refuses, "no" plays the latest anyway.** The user asked for the programme; a spoken "no" means "play it regardless". Silence/timeout plays nothing (matches search-improvements D2). | Consistency with the confirm-the-guess window |
 
 ## Open decisions
 
-None — all settled 2026-09-11 (D5, D7–D13).
+None — all settled (D5, D7–D13 on 2026-09-11; D14–D15 on 2026-09-12).
 
 ## Architecture-debt cross-check (2026-09-11)
 
@@ -165,3 +167,10 @@ decision, not code, and it unblocks the search bug too.
 - Resolver: listing entries carry `last_played_at`; `POST /play` and `POST /play/chosen` responses now carry `programme_id` / `episode_pid` (the shipped 01 spec required it but only `/state` did — so 01's cold resume-by-pid had never fired in production; found by the stepping e2e).
 - Voice: `Command::PlayAudio { episode }` / `ResolvedPlayable::Audio { name, episode }`; `play_audio` schema + `BBC_EPISODE_RULE` in `radiobox-common`; corpus rows for the four named phrasings (the bare form is expected as `playback_control/previous` because production never shows it to the model).
 - Findings on the way: the follow-up pre-check now accepts a bare "yes" deterministically on ANY one-candidate window (it used to require a dismissal fallback); the live model classifies "play the one before" as a playback verb, which is why the bare phrase must be a regex claim; the `make test-local` deploy-lib WhatsApp tests time out under CPU load from a concurrent `deploy-vm` (they pass alone).
+
+## 03 landed — the programme is complete (2026-09-13)
+
+- Orchestrator: `EpisodeSelector::Topic(String)` (any leftover token on the BBC path — a mis-extracted phrase is now a spoken miss, not a silent newest-episode play), pure `skills::episode_topic::{strip_filler, searchable_topic, score, decide}` — **not** the resolver's symmetric scorer: driven over the real feed it topped out at 0.20 for "card shuffles", so the topic path uses asymmetric query coverage (design.md amended on the record); `on_demand_plan::plan_topic` / `plan_episode_list`, `EpisodeAskKind::{Choose, ListOffer}`, `follow_up::PreCheck::Ordinal`, MCP `AmbiguousTopic` 404 naming the titles, `POST /mcp/tools/list_episodes`.
+- Resolver: listing entries carry `description` (markup stripped; `<description>` wins over `<itunes:summary>` — the live feed carries both on 1,140/1,141 items); `?limit=` up to 2000 (900 KB, 1.05 s cold / 4 ms warm on the VM).
+- Test seam: `contracts/resolver/<route>/<case>.json` generated by `resolver/tests/contract/` and consumed by `resolve::contracts::contract(...)`; `with_field` is override-only so a stub cannot put back a field the resolver stopped emitting; `make test-contracts` in the local gate; guard hook denies hand-edits. It caught two divergences on day one (`ResolveResponse.episode_pid`, `CandidatesResponse.query`).
+- Findings on the way: the programme's own name echoed into `episode` ("more or less") scored against every branded entry and would have asked a spurious three-way question — `searchable_topic` strips name tokens and "episode(s)" (critic); the feed served to a non-UK laptop has 463 items vs 1,140 via the VM's UK exit, so capture fixtures from the VM; `GET /mcp/tools` advertises 21 tools but only the BBC/playback/shopping/spotify ones have POST handlers (`.scratch/mcp-tool-handler-parity/`); the dev VM's `/tmp` mode resets to 0755 at runtime, not only at boot (`.scratch/dev-vm-tmp-perms-regress-on-boot/`).

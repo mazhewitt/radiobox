@@ -227,6 +227,39 @@ episode = "next"
 transcript = "Play the next More or Less"
 expected_tier = "tier3"
 
+# ---------- On-demand — topic phrase + spoken list (openspec `bbc-episode-topic-and-list`) ----------
+# A topic phrase is passed through as the `episode` selector verbatim with the
+# programme name left out; a listing question is `list_episodes`, never
+# `play_audio`. Piper-synthesised like the stepping rows (see README).
+
+[[entry]]
+file = "play-the-more-or-less-about-card-shuffles.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "about card shuffles"
+transcript = "Play the More or Less about card shuffles"
+expected_tier = "tier3"
+
+[[entry]]
+file = "play-the-one-with-the-seagulls-on-more-or-less.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "with the seagulls"
+transcript = "Play the one with the seagulls on More or Less"
+expected_tier = "tier3"
+
+[[entry]]
+file = "what-other-more-or-less-episodes-are-there.wav"
+tool = "list_episodes"
+entity = "More or Less"
+transcript = "What other More or Less episodes are there"
+
+[[entry]]
+file = "what-more-or-less-episodes-havent-i-heard.wav"
+tool = "list_episodes"
+entity = "More or Less"
+transcript = "What More or Less episodes haven't I heard"
+
 # Bare stepping phrase: names no programme. In production this never reaches
 # the model — `BbcSkill::claim` takes it by regex while a BBC on-demand item is
 # current (openspec `bbc-episode-stepping` design D6, skill-routing), and the
