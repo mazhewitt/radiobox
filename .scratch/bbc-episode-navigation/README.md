@@ -23,7 +23,7 @@ question.
 
 | # | Issue | Status |
 |---|---|---|
-| 01 | Heard-aware play: resume part-heard, offer unheard | **PROMOTED 2026-09-12** → `openspec/changes/bbc-episode-navigation/` (implemented; issue file removed) |
+| 01 | Heard-aware play: resume part-heard, offer unheard | **SHIPPED 2026-09-12** → archived as `openspec/changes/archive/2026-09-12-bbc-episode-navigation/`; capability spec `openspec/specs/episode-navigation/` (issue file removed) |
 | 02 | [Explicit stepping: "the one before", "last Saturday's"](02-stepping-selector.md) | ready-for-human — decisions taken; builds on the shipped listing (`GET /programmes/:pid/episodes?edition_of=`), play-by-pid (`/play/chosen { episode_pid }`) and the `episode-<programme>-<pid>` follow-up candidate id from 01 |
 | 03 | [Pick an episode by topic, or from a spoken list](03-topic-and-list.md) | ready-for-human — auto-play decided (D13); list size still open; builds on 01's listing (title + subtitle already returned; description not yet) |
 
