@@ -57,6 +57,12 @@ pub struct Entry {
     /// the harness exercises voice intent only, not the resolver call chain.
     #[serde(default)]
     pub expected_tier: Option<String>,
+    /// Expected verbatim episode-selector token for `play_audio` entries
+    /// ("previous", "yesterday", "last saturday", …). When absent the
+    /// harness ignores whatever the model produced for `episode`, so rows
+    /// that predate the selector keep passing.
+    #[serde(default)]
+    pub episode: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +84,7 @@ pub enum Outcome {
     ToolMismatch,
     EntityMismatch,
     ExpectedUnresolvedButResolved,
+    EpisodeMismatch,
     Error(String),
 }
 
@@ -253,30 +260,12 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
                 };
             }
 
-            let tool_ok = actual_tool == entry.tool;
-            let entity_ok = if entry.tool == "playback_control" {
-                entry
-                    .action
-                    .as_deref()
-                    .zip(actual_entity.as_deref())
-                    .map(|(a, b)| a == b)
-                    .unwrap_or(false)
-            } else {
-                match (&entry.entity, &actual_entity) {
-                    (Some(expected), Some(actual)) => {
-                        expected.eq_ignore_ascii_case(actual)
-                            || actual.eq_ignore_ascii_case(expected)
-                    }
-                    (None, None) => true, // e.g. now_playing
-                    _ => false,
-                }
-            };
-
-            let outcome = match (tool_ok, entity_ok) {
-                (true, true) => Outcome::Pass,
-                (false, _) => Outcome::ToolMismatch,
-                (true, false) => Outcome::EntityMismatch,
-            };
+            let outcome = outcome_for(
+                entry,
+                &actual_tool,
+                actual_entity.as_deref(),
+                episode_of(&resolved.playable).as_deref(),
+            );
 
             FileResult {
                 file: file.to_path_buf(),
@@ -321,10 +310,60 @@ async fn run_one(file: &Path, entry: &Entry, cfg: &VoiceConfig) -> FileResult {
     }
 }
 
+/// Pure comparison of one entry against what the pipeline produced.
+fn outcome_for(
+    entry: &Entry,
+    actual_tool: &str,
+    actual_entity: Option<&str>,
+    actual_episode: Option<&str>,
+) -> Outcome {
+    let tool_ok = actual_tool == entry.tool;
+    let entity_ok = if entry.tool == "playback_control" {
+        entry
+            .action
+            .as_deref()
+            .zip(actual_entity)
+            .map(|(a, b)| a == b)
+            .unwrap_or(false)
+    } else {
+        match (entry.entity.as_deref(), actual_entity) {
+            (Some(expected), Some(actual)) => {
+                expected.eq_ignore_ascii_case(actual) || actual.eq_ignore_ascii_case(expected)
+            }
+            (None, None) => true, // e.g. now_playing
+            _ => false,
+        }
+    };
+    // An entry without `episode` says nothing about the field; only rows that
+    // declare one are checked.
+    let episode_ok = match entry.episode.as_deref() {
+        None => true,
+        Some(expected) => actual_episode
+            .map(|actual| normalise(expected) == normalise(actual))
+            .unwrap_or(false),
+    };
+
+    match (tool_ok, entity_ok, episode_ok) {
+        (true, true, true) => Outcome::Pass,
+        (false, _, _) => Outcome::ToolMismatch,
+        (true, false, _) => Outcome::EntityMismatch,
+        (true, true, false) => Outcome::EpisodeMismatch,
+    }
+}
+
+/// The episode selector the pipeline extracted, if any.
+fn episode_of(p: &ResolvedPlayable) -> Option<String> {
+    match p {
+        ResolvedPlayable::Audio { episode, .. } => episode.clone(),
+        ResolvedPlayable::PlaySpotify { episode, .. } => episode.clone(),
+        _ => None,
+    }
+}
+
 fn describe(p: &ResolvedPlayable) -> (String, Option<String>) {
     match p {
         ResolvedPlayable::LiveStation(id) => ("play_live_radio".into(), Some(id.clone())),
-        ResolvedPlayable::Audio(name) => ("play_audio".into(), Some(name.clone())),
+        ResolvedPlayable::Audio { name, .. } => ("play_audio".into(), Some(name.clone())),
         ResolvedPlayable::Search(q) => ("search_bbc_sounds".into(), Some(q.clone())),
         ResolvedPlayable::Playback(a) => ("playback_control".into(), Some(action_str(*a).into())),
         ResolvedPlayable::NowPlaying => ("now_playing".into(), None),
@@ -461,6 +500,92 @@ fn normalise(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn audio_entry(episode: Option<&str>) -> Entry {
+        Entry {
+            file: "play-the-previous-more-or-less.wav".into(),
+            tool: "play_audio".into(),
+            entity: Some("More or Less".into()),
+            action: None,
+            transcript: None,
+            expect_unresolved: false,
+            expected_tier: None,
+            episode: episode.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn episode_row_passes_when_the_selector_matches() {
+        let entry = audio_entry(Some("previous"));
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("More or Less"), Some("previous")),
+            Outcome::Pass
+        );
+    }
+
+    #[test]
+    fn episode_row_fails_when_the_selector_differs() {
+        let entry = audio_entry(Some("previous"));
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("More or Less"), Some("next")),
+            Outcome::EpisodeMismatch
+        );
+        // Missing entirely is also a mismatch for a row that declares one.
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("More or Less"), None),
+            Outcome::EpisodeMismatch
+        );
+    }
+
+    #[test]
+    fn row_without_episode_ignores_the_field() {
+        let entry = audio_entry(None);
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("More or Less"), Some("previous")),
+            Outcome::Pass
+        );
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("More or Less"), None),
+            Outcome::Pass
+        );
+    }
+
+    /// The manifest's bare-stepping row, scored against what the live model
+    /// actually produced for "Play the one before" (2026-09-12): the bare
+    /// phrase is a playback-control turn on the voice path, and the regex
+    /// claim — not the model — turns it into a step.
+    #[test]
+    fn the_bare_stepping_row_passes_on_the_playback_control_extraction() {
+        let entry = Entry {
+            file: "play-the-one-before.wav".into(),
+            tool: "playback_control".into(),
+            entity: None,
+            action: Some("previous".into()),
+            transcript: Some("Play the one before".into()),
+            expect_unresolved: false,
+            expected_tier: None,
+            episode: None,
+        };
+        assert_eq!(
+            outcome_for(&entry, "playback_control", Some("previous"), None),
+            Outcome::Pass
+        );
+        // A programme play for a bare phrase is the regression this row exists
+        // to catch.
+        assert_eq!(
+            outcome_for(&entry, "play_audio", Some("the one"), Some("before")),
+            Outcome::ToolMismatch
+        );
+    }
+
+    #[test]
+    fn episode_of_reads_the_audio_selector() {
+        let p = ResolvedPlayable::Audio {
+            name: "More or Less".into(),
+            episode: Some("last saturday".into()),
+        };
+        assert_eq!(episode_of(&p).as_deref(), Some("last saturday"));
+    }
 
     #[test]
     fn action_str_restart() {

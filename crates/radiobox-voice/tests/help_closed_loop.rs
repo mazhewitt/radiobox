@@ -21,7 +21,11 @@ use radiobox_voice::{ollama, Input, VoiceConfig};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_taught_phrasing_parses_to_its_expected_tool() {
-    if std::env::var("RADIOBOX_RUN_HELP_CLOSED_LOOP").ok().as_deref() != Some("1") {
+    if std::env::var("RADIOBOX_RUN_HELP_CLOSED_LOOP")
+        .ok()
+        .as_deref()
+        != Some("1")
+    {
         eprintln!(
             "skipping help closed-loop gate; set RADIOBOX_RUN_HELP_CLOSED_LOOP=1 to run \
              (requires live Ollama with the configured model resident)"

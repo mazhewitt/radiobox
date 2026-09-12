@@ -154,7 +154,9 @@ pub enum SetOutcome {
     Created(Timer),
     /// Cap (4) reached — refuse rather than evict a running timer
     /// (2026-07-21 triage decision, `.scratch/timer-improvements/03`).
-    AtCap { candidates: Vec<Timer> },
+    AtCap {
+        candidates: Vec<Timer>,
+    },
 }
 
 /// Maximum concurrent timers. At the cap, `set` refuses rather than
@@ -360,7 +362,12 @@ impl TimerService {
         self.set_at(duration, label, self.clock.now())
     }
 
-    pub fn set_at(&self, duration: Duration, label: Option<String>, now: DateTime<Utc>) -> SetOutcome {
+    pub fn set_at(
+        &self,
+        duration: Duration,
+        label: Option<String>,
+        now: DateTime<Utc>,
+    ) -> SetOutcome {
         let mut s = self.state.lock().unwrap();
         if s.len() >= MAX_TIMERS {
             return SetOutcome::AtCap {
@@ -434,7 +441,8 @@ impl TimerService {
             SelectIndex::One(idx) => {
                 if let Some(paused_at) = s[idx].paused_at.take() {
                     let pause_span = (now - paused_at).num_milliseconds().max(0);
-                    s[idx].started_at = s[idx].started_at + chrono::Duration::milliseconds(pause_span);
+                    s[idx].started_at =
+                        s[idx].started_at + chrono::Duration::milliseconds(pause_span);
                 }
                 let snap = s[idx].clone();
                 self.persist(&s);
@@ -494,7 +502,10 @@ impl TimerService {
         if !fired.is_empty() {
             self.persist(&s);
         }
-        fired.into_iter().map(|timer| TimerFireEvent { timer }).collect()
+        fired
+            .into_iter()
+            .map(|timer| TimerFireEvent { timer })
+            .collect()
     }
 
     pub fn tick(&self) -> Vec<TimerFireEvent> {
@@ -801,13 +812,14 @@ mod tests {
             2,
             "both timers expiring at the same instant must both fire in one tick"
         );
-        let labels: Vec<_> = events
-            .iter()
-            .map(|e| e.timer.label.clone())
-            .collect();
+        let labels: Vec<_> = events.iter().map(|e| e.timer.label.clone()).collect();
         assert!(labels.contains(&Some("pasta".to_string())));
         assert!(labels.contains(&Some("oven".to_string())));
-        assert_eq!(svc.snapshot(), Vec::new(), "both fired timers must be cleared");
+        assert_eq!(
+            svc.snapshot(),
+            Vec::new(),
+            "both fired timers must be cleared"
+        );
     }
 
     #[test]
@@ -838,7 +850,11 @@ mod tests {
 
         clock.advance(chrono::Duration::seconds(120));
         let events = svc.tick();
-        assert_eq!(events.len(), 1, "only the unpaused expired timer should fire");
+        assert_eq!(
+            events.len(),
+            1,
+            "only the unpaused expired timer should fire"
+        );
         assert_eq!(events[0].timer.label.as_deref(), Some("pasta"));
 
         let remaining_snap = svc.snapshot();
@@ -1061,8 +1077,7 @@ mod tests {
 
         clock.advance(chrono::Duration::seconds(120));
 
-        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
-        else {
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent)) else {
             panic!("expected Some((Timer, Duration))");
         };
         assert_eq!(timer.duration, Duration::from_secs(600));
@@ -1090,8 +1105,7 @@ mod tests {
 
         clock.advance(chrono::Duration::seconds(90));
 
-        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
-        else {
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent)) else {
             panic!("expected Some even after expiry");
         };
         assert_eq!(timer.duration, Duration::from_secs(60));
@@ -1111,8 +1125,7 @@ mod tests {
         // the snapshot must report the paused state from the same instant.
         clock.advance(chrono::Duration::seconds(300));
 
-        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent))
-        else {
+        let Some((timer, remaining)) = mr(svc.snapshot_with_remaining(Selector::MostRecent)) else {
             panic!("expected Some for a paused timer");
         };
         assert!(timer.is_paused(), "snapshot must report paused");
@@ -1140,7 +1153,11 @@ mod tests {
         svc.load_from_disk();
 
         let snap = svc.snapshot();
-        assert_eq!(snap.len(), 1, "v1 file must migrate to a single-element collection");
+        assert_eq!(
+            snap.len(),
+            1,
+            "v1 file must migrate to a single-element collection"
+        );
         assert_eq!(snap[0].id, legacy.id);
 
         // And it keeps counting down correctly post-migration.
@@ -1189,8 +1206,7 @@ mod tests {
         let clock = FixedClock::new(epoch());
 
         let svc = TimerService::new(&path, clock.clone());
-        let SetOutcome::Created(pasta) =
-            svc.set(Duration::from_secs(600), Some("pasta".into()))
+        let SetOutcome::Created(pasta) = svc.set(Duration::from_secs(600), Some("pasta".into()))
         else {
             panic!("expected Created");
         };
@@ -1235,7 +1251,10 @@ mod tests {
         svc.pause(Selector::Label("oven".into()));
         svc.resume(Selector::Label("oven".into()));
         let after = std::fs::read(&path).unwrap();
-        assert_eq!(before, after, "no-op ops against an unmatched selector must not rewrite the file");
+        assert_eq!(
+            before, after,
+            "no-op ops against an unmatched selector must not rewrite the file"
+        );
     }
 
     #[test]
@@ -1251,7 +1270,10 @@ mod tests {
         let cancelled = svc.cancel_all();
         assert_eq!(cancelled.len(), 2);
         assert_eq!(svc.snapshot(), Vec::new());
-        assert!(!path.exists(), "cancel_all should remove the persistence file");
+        assert!(
+            !path.exists(),
+            "cancel_all should remove the persistence file"
+        );
     }
 
     #[tokio::test]
@@ -1323,8 +1345,11 @@ mod tests {
         let Selected::One((t, _)) = svc.snapshot_with_remaining(Selector::MostRecent) else {
             panic!("expected One");
         };
-        assert_eq!(t.label.as_deref(), Some("b"),
-            "most-recently-SET timer must win regardless of pause/resume");
+        assert_eq!(
+            t.label.as_deref(),
+            Some("b"),
+            "most-recently-SET timer must win regardless of pause/resume"
+        );
     }
 
     #[test]
@@ -1338,6 +1363,10 @@ mod tests {
             Selected::Ambiguous(c) => assert_eq!(c.len(), 2),
             other => panic!("expected Ambiguous with 2 candidates, got {other:?}"),
         }
-        assert_eq!(svc.snapshot().len(), 2, "ambiguous cancel must not cancel anything");
+        assert_eq!(
+            svc.snapshot().len(),
+            2,
+            "ambiguous cancel must not cancel anything"
+        );
     }
 }

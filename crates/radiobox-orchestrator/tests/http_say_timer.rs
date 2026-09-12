@@ -140,7 +140,9 @@ async fn say_cancel_timer_dispatches_cancelled_wav() {
     let (piper, _piper_count) = spawn_piper_ok().await;
     let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
         .expect("server state");
-    state.timer_service.set(std::time::Duration::from_secs(60), None);
+    state
+        .timer_service
+        .set(std::time::Duration::from_secs(60), None);
     let app = router(state.clone());
     let (status, json) = post_say_text(app, "cancel the timer").await;
 
@@ -191,7 +193,9 @@ async fn say_extend_timer_dispatches_added_wav() {
     let (piper, _piper_count) = spawn_piper_ok().await;
     let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
         .expect("server state");
-    state.timer_service.set(std::time::Duration::from_secs(600), None);
+    state
+        .timer_service
+        .set(std::time::Duration::from_secs(600), None);
     let app = router(state.clone());
     let (status, json) = post_say_text(app, "add 5 minutes").await;
 
@@ -265,7 +269,9 @@ async fn say_query_timer_falls_back_to_piper() {
     let (piper, piper_count) = spawn_piper_ok().await;
     let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
         .expect("server state");
-    state.timer_service.set(std::time::Duration::from_secs(245), None);
+    state
+        .timer_service
+        .set(std::time::Duration::from_secs(245), None);
     let app = router(state.clone());
     let (status, json) = post_say_text(app, "how long left").await;
 
@@ -297,7 +303,9 @@ async fn say_stop_everything_dispatches_stopped_everything_wav() {
     let (piper, _piper_count) = spawn_piper_ok().await;
     let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
         .expect("server state");
-    state.timer_service.set(std::time::Duration::from_secs(60), None);
+    state
+        .timer_service
+        .set(std::time::Duration::from_secs(60), None);
     let app = router(state.clone());
     let (status, json) = post_say_text(app, "stop everything").await;
 

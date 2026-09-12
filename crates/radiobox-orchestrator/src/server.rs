@@ -343,6 +343,36 @@ pub struct LastBbc {
     /// resolver's per-episode memory, never here.
     pub programme_id: Option<String>,
     pub episode_pid: Option<String>,
+    /// On-demand only: the PROGRAMME label the item was played under, kept
+    /// apart from `station_or_title` (whose shape is timing-dependent — see
+    /// `programme_label`). Bare stepping and cold resume speak and re-send
+    /// this, never the episode it stepped from. `None` for live and for
+    /// memories recorded before this field existed.
+    pub programme_title: Option<String>,
+}
+
+impl LastBbc {
+    /// The PROGRAMME label to speak and to re-send as a candidate title.
+    ///
+    /// `programme_title` when we have one. Otherwise fall back to splitting
+    /// `station_or_title`, because that field holds the resolver's play
+    /// envelope title and its shape is TIMING-DEPENDENT: the resolver seeds
+    /// the playing state with the ContentRef title, which on Tier 1 is the
+    /// composed `"<programme> — <episode>"` string, and mpv's
+    /// `media-title` event then overwrites it with the bare episode title. A
+    /// reply that beats that event carries the compound form, a later one the
+    /// bare form. Neither is the programme, so splitting on the em dash
+    /// recovers the programme from a compound title and is a no-op for a bare
+    /// one — the best a memory without `programme_title` can do.
+    pub fn programme_label(&self) -> &str {
+        match self.programme_title.as_deref() {
+            Some(title) => title,
+            None => match self.station_or_title.split_once(" \u{2014} ") {
+                Some((programme, _episode)) => programme.trim(),
+                None => &self.station_or_title,
+            },
+        }
+    }
 }
 
 /// Per-provider memory of the most recent successful Spotify play. `None`

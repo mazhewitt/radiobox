@@ -193,6 +193,9 @@ run_vm() {
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/follow-up-clarify-e2e.sh"
   # bbc-episode-navigation legs (b)/(c): heard latest → yes/no offer window.
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-offer-e2e.sh"
+  # bbc-episode-stepping legs (a)/(b)/(c): previous/one-before stepping and
+  # the "that's the newest one" ask.
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-stepping-e2e.sh"
 
   section "Resolver Tier 1 RSS live integration against VM resolver"
   start_vm_resolver_tunnel "$vm_host" "$vm_port" "$vm_user"

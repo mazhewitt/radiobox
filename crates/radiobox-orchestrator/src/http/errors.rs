@@ -168,7 +168,9 @@ pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure
         AppError::UnknownEntity { .. } => K::UnknownEntity,
         // GeoBlocked collapses to ResolverUnreachable here; the spoken phrase
         // has already been chosen by this point. See the variant's doc comment.
-        AppError::ResolverUnreachable { .. } | AppError::GeoBlocked { .. } => K::ResolverUnreachable,
+        AppError::ResolverUnreachable { .. } | AppError::GeoBlocked { .. } => {
+            K::ResolverUnreachable
+        }
         AppError::OllamaUnreachable { .. } => K::OllamaUnreachable,
         AppError::ResolveFailed { .. } => K::ResolveFailed,
         AppError::PlaybackFailed { .. } => K::PlaybackFailed,

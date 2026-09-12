@@ -10,6 +10,11 @@ pub struct PlayLiveRadioArgs {
 pub struct PlayAudioArgs {
     pub name: String,
     pub heard_text: String,
+    /// Optional episode selector token, verbatim from the utterance
+    /// ("previous", "next", "last saturday", ...). Absent for a plain
+    /// programme request.
+    #[serde(default)]
+    pub episode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

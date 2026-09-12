@@ -13,7 +13,7 @@
 #     was decomposed and the entry should be deleted
 #
 # Accept a change deliberately: ./scripts/check-source-file-size.sh --update-baseline
-1311	crates/radiobox-common/src/skill_prompts.rs
+1438	crates/radiobox-common/src/skill_prompts.rs
 866	crates/radiobox-orchestrator/src/confirmation.rs
 1315	crates/radiobox-orchestrator/src/conversation.rs
 821	crates/radiobox-orchestrator/src/http/listen/mod.rs
@@ -26,7 +26,6 @@
 928	crates/radiobox-orchestrator/src/skills/maths/skill.rs
 904	crates/radiobox-orchestrator/src/skills/playback_control/mod.rs
 917	crates/radiobox-orchestrator/src/skills/timer.rs
-1073	crates/radiobox-orchestrator/src/spotify/episodes.rs
 1091	crates/radiobox-orchestrator/src/spotify/playback.rs
 1230	crates/radiobox-orchestrator/src/spotify/search.rs
 1343	crates/radiobox-orchestrator/src/timer/service.rs

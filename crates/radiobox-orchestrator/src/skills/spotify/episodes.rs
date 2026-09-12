@@ -13,7 +13,7 @@ use super::failure::{
 use super::OrchestratorContext;
 use crate::spotify::{
     classify_episode_selector, select_episode, show_id_from_uri, ContextKind, EpisodeSelector,
-    SearchResult, SelectErr, SpotifyClient, EPISODE_PAGE_LIMIT,
+    Numerals, SearchResult, SelectErr, SpotifyClient, EPISODE_PAGE_LIMIT,
 };
 
 /// Expand a resolved Spotify show pick to its latest episode.
@@ -139,7 +139,7 @@ pub(crate) async fn resolve_show_episode_pick(
         return Ok(expand_show_to_latest_episode(spotify, search).await);
     };
 
-    let selector = classify_episode_selector(token);
+    let selector = classify_episode_selector(token, Numerals::Accept);
     if matches!(selector, EpisodeSelector::Unrecognised) {
         // Unclassifiable token → "no selector" → default latest (spec).
         return Ok(expand_show_to_latest_episode(spotify, search).await);

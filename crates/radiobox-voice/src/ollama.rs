@@ -342,11 +342,7 @@ fn salvage_prose_tool_call(content: &str, tools: &[Value]) -> Option<ToolCall> {
 
     let open_idx = s.find(['(', '{'])?;
     let name = s[..open_idx].trim();
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
     let known = tools.iter().any(|t| {
@@ -359,7 +355,11 @@ fn salvage_prose_tool_call(content: &str, tools: &[Value]) -> Option<ToolCall> {
         return None;
     }
 
-    let close = if s.as_bytes()[open_idx] == b'(' { ')' } else { '}' };
+    let close = if s.as_bytes()[open_idx] == b'(' {
+        ')'
+    } else {
+        '}'
+    };
     let close_idx = s.rfind(close)?;
     let inner = &s[open_idx + 1..close_idx];
     let trailing = s[close_idx + 1..].trim();
@@ -708,7 +708,10 @@ mod tests {
         });
         let tc = parse_tool_call(&body, &sample_tools()).unwrap();
         assert_eq!(tc.name, "start_timer");
-        assert_eq!(tc.arguments.get("duration_secs").unwrap().as_i64(), Some(600));
+        assert_eq!(
+            tc.arguments.get("duration_secs").unwrap().as_i64(),
+            Some(600)
+        );
         assert_eq!(
             tc.arguments.get("heard_text").unwrap().as_str(),
             Some("for 10 minutes.")

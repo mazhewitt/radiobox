@@ -226,11 +226,23 @@ export class EpisodeMemory {
     }
   }
 
-  /** The two derived facts the rest of the system consumes. Absent record → nothing heard, nothing to resume. */
-  flags(episodePid: string): { heard: boolean; resume_from_s: number | null } {
+  /**
+   * The derived facts the rest of the system consumes. Absent record →
+   * nothing heard, nothing to resume, never played.
+   *
+   * `last_played_at` is passed through verbatim from the record (RFC 3339, as
+   * written by `Date#toISOString`); it is the resolver-side cursor for
+   * relative episode stepping (design Decision 2), which is why it comes from
+   * the persisted memory rather than the live player state.
+   */
+  flags(episodePid: string): { heard: boolean; resume_from_s: number | null; last_played_at: string | null } {
     const rec = this.records.get(episodePid)
-    if (!rec) return { heard: false, resume_from_s: null }
-    return { heard: deriveHeard(rec), resume_from_s: deriveResumeFrom(rec) }
+    if (!rec) return { heard: false, resume_from_s: null, last_played_at: null }
+    return {
+      heard: deriveHeard(rec),
+      resume_from_s: deriveResumeFrom(rec),
+      last_played_at: rec.last_played_at ?? null,
+    }
   }
 
   private prune(): void {

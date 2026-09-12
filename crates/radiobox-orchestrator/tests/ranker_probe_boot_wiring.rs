@@ -75,7 +75,10 @@ async fn run_server_wires_the_background_probe_so_health_goes_unknown_then_ok() 
     // Wait for the listener, then take the FIRST health reading.
     let deadline = Instant::now() + Duration::from_secs(10);
     let first = loop {
-        assert!(Instant::now() < deadline, "orchestrator never served /health");
+        assert!(
+            Instant::now() < deadline,
+            "orchestrator never served /health"
+        );
         if let Some(body) = health(&base_url).await {
             break body;
         }

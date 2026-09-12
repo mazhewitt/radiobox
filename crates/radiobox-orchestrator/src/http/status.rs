@@ -10,9 +10,7 @@ use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
 use crate::resolve;
-use crate::server::{
-    HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth,
-};
+use crate::server::{HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth};
 
 use super::errors::{map_resolver_error, AppError};
 use super::ok;

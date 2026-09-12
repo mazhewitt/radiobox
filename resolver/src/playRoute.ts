@@ -47,6 +47,24 @@ function candidateResolvedToContentRef(resolved: Resolved): ContentRef {
   }
 }
 
+/**
+ * Snake_case on-demand identity for a play response body. Prefers the
+ * ContentRef this request was built from — that is the identity of the item
+ * THIS response is about. `getState()` is shared mutable playback state that
+ * may still describe the previous item, so it is only the fallback (for a
+ * ContentRef the resolver could not attribute). Absent for live radio — same
+ * rule as GET /state.
+ */
+function playResponseIdentity(contentRef: ContentRef): { programme_id?: string; episode_pid?: string } {
+  const live = getState()
+  const programmeId = contentRef.programmeId ?? live.programmeId
+  const episodePid = contentRef.episodePid ?? live.episodePid
+  return {
+    ...(programmeId ? { programme_id: programmeId } : {}),
+    ...(episodePid ? { episode_pid: episodePid } : {}),
+  }
+}
+
 /** Programme/episode identity for on-demand items only; live radio has none. */
 function onDemandIdentity(resolved: Resolved, onDemand: boolean): Pick<ContentRef, 'programmeId' | 'episodePid'> {
   if (!onDemand) return {}
@@ -121,6 +139,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         title: playingState.title ?? contentRef.title,
         source: contentRef.source,
         started_at: playingState.startedAt,
+        ...playResponseIdentity(contentRef),
       })
     } catch (err) {
       const mapped = mapPlaybackError(err)
@@ -145,6 +164,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         title: playingState.title ?? contentRef.title,
         source: contentRef.source,
         started_at: playingState.startedAt,
+        ...playResponseIdentity(contentRef),
       })
     } catch (err) {
       const mapped = mapPlaybackError(err)

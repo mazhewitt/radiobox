@@ -107,13 +107,8 @@ pub(super) async fn map_spotify_error_ctx(
         }
         SpotifyError::NoResults { .. } => {
             let spoken = format!("I couldn't find anything for {} on Spotify.", query);
-            speak_silent_failure_text(
-                ctx,
-                SkillFailureKind::UnknownEntity,
-                diagnostic,
-                &spoken,
-            )
-            .await
+            speak_silent_failure_text(ctx, SkillFailureKind::UnknownEntity, diagnostic, &spoken)
+                .await
         }
         SpotifyError::DeviceNotFound { .. } => {
             // Deliberate non-reclaim site: this arm is reached from a
@@ -346,8 +341,9 @@ mod tests {
                 .with_ansi(false)
                 .with_max_level(tracing::Level::WARN)
                 .finish();
-            let label =
-                tracing::subscriber::with_default(subscriber, || report_failure(&err, "charli xcx"));
+            let label = tracing::subscriber::with_default(subscriber, || {
+                report_failure(&err, "charli xcx")
+            });
             let out = {
                 let guard = buf.lock().unwrap_or_else(|e| e.into_inner());
                 String::from_utf8_lossy(&guard).into_owned()

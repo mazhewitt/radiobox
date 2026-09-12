@@ -16,9 +16,9 @@ import { fixtureItems, fixtureRss } from './fixtures/moreOrLessFeed.js'
 
 const PROGRAMME = 'b006qshd'
 
-function newMemory(): EpisodeMemory {
+function newMemory(now?: () => Date): EpisodeMemory {
   const dir = mkdtempSync(join(tmpdir(), 'episode-memory-'))
-  return new EpisodeMemory(join(dir, 'episode-memory.json'))
+  return new EpisodeMemory(join(dir, 'episode-memory.json'), undefined, now)
 }
 
 interface Opts {
@@ -78,6 +78,30 @@ describe('GET /programmes/:programme_id/episodes', () => {
     expect(body.episodes[2]).toMatchObject({ heard: false, resume_from_s: 840 })
     expect(body.episodes[1]).toMatchObject({ heard: false, resume_from_s: null })
     expect('resume_from_s' in body.episodes[1]).toBe(true)
+    await app.close()
+  })
+
+  it('carries last_played_at on played entries and null elsewhere, through edition_of', async () => {
+    const items = fixtureItems()
+    const at = '2026-09-11T18:04:05.000Z'
+    const memory = newMemory(() => new Date(at))
+    // items[3] is the second Radio 4 (m0…) entry — same edition as items[0].
+    memory.observe(items[3].pid, PROGRAMME, 840, 1680)
+
+    const app = await buildApp({ memory })
+    const body = (await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes` })).json()
+    expect(body.episodes[3]).toMatchObject({ episode_pid: items[3].pid, last_played_at: at })
+    expect(body.episodes[0].last_played_at).toBeNull()
+    expect('last_played_at' in body.episodes[0]).toBe(true)
+    expect(body.episodes.filter((e: any) => e.last_played_at !== null)).toHaveLength(1)
+
+    const filtered = (
+      await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?edition_of=${items[0].pid}` })
+    ).json().episodes
+    expect(filtered.every((e: any) => e.episode_pid.startsWith('m0'))).toBe(true)
+    const played = filtered.find((e: any) => e.episode_pid === items[3].pid)
+    expect(played.last_played_at).toBe(at)
+    expect(filtered[0].last_played_at).toBeNull()
     await app.close()
   })
 

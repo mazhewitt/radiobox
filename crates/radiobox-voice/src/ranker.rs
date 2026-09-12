@@ -49,7 +49,10 @@ struct RankResponse {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RankResult {
     /// The model chose candidate `index` (validated in range), with its stated reason.
-    Picked { index: usize, reason: Option<String> },
+    Picked {
+        index: usize,
+        reason: Option<String>,
+    },
     /// The model returned an explicit `null` — no candidate genuinely matches.
     NoMatch,
     /// The response was malformed JSON or the chosen index was out of range.
@@ -272,7 +275,11 @@ mod tests {
                 reason: Some("ok".to_string())
             }
         );
-        let req = captured.lock().unwrap().clone().expect("stub saw a request");
+        let req = captured
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("stub saw a request");
         assert_eq!(req.get("think"), Some(&json!(false)));
         assert_eq!(req.get("stream"), Some(&json!(false)));
     }

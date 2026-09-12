@@ -5,6 +5,7 @@ use radiobox_voice::ranker::{rank_candidates, RankResult};
 use radiobox_voice::VoiceConfig;
 use serde_json::{json, Value};
 
+use crate::episode_selector::EpisodeSelector;
 use crate::http::{map_resolve_error, record_playback_envelope, AppError};
 use crate::ranking::{
     select, Candidate, ConfirmTrigger, RankDecision, ResolutionVerdict, Thresholds,
@@ -13,9 +14,15 @@ use crate::ranking::{
 use crate::resolve;
 use crate::server::ServerState;
 use crate::skills::episode_play::{
-    decide_episode_play, encode_episode_candidate_id, episode_confirmation, resume_point,
-    Announcement, EpisodePlayDecision,
+    encode_episode_candidate_id, episode_confirmation, Announcement,
 };
+use crate::skills::episode_step::MissReason;
+
+/// The episode-planning half of this module: everything from "we know the
+/// programme" to "we know the episode, or the question to ask about it".
+#[path = "on_demand_plan.rs"]
+pub(crate) mod plan;
+use plan::{plan_episode, plan_selected_episode, EpisodePlan};
 
 const SEARCHING_ANNOUNCE_AFTER: Duration = Duration::from_millis(1500);
 
@@ -225,12 +232,31 @@ pub(crate) enum PlayOutcome {
     /// because the question is about an EPISODE, not about which programme the
     /// user meant, and its window carries a dismissal fallback.
     AskEpisode(EpisodeAsk),
+    /// Nothing played. A recognised episode selector resolved no episode
+    /// (`bbc-episode-stepping`, design D3). Never a fall back to the newest:
+    /// the skill layer speaks "I couldn't find that episode." and the MCP
+    /// surface returns `unknown_entity`.
+    EpisodeMiss(MissReason),
+}
+
+/// Which question an [`EpisodeAsk`] is (design D3). The two prompts differ,
+/// and only the unheard offer has a dismissal fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EpisodeAskKind {
+    /// "You've already listened to the latest episode…" — a "no" plays the
+    /// latest (`on_dismiss`).
+    UnheardOffer,
+    /// "That's the newest one. The one before is <title>, shall I play it?"
+    /// — a "no" plays nothing.
+    BeforeNewest,
 }
 
 /// The unheard-episode offer, carried from the resolution decision up to the
 /// skill layer that owns the dialogue.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct EpisodeAsk {
+    /// Which of the two episode questions this is.
+    pub(crate) kind: EpisodeAskKind,
     /// The heard query, for `Clarification::original_query` and the spoken
     /// programme label in either outcome's confirmation.
     pub(crate) query: String,
@@ -286,6 +312,16 @@ impl PlayOutcome {
                 tool: tool.to_string(),
                 message: format!("No confident match for on-demand query: {name}"),
             }),
+            // A selector that resolved nothing is a 404, never a play of the
+            // newest episode — that silent substitution is what this outcome
+            // exists to prevent.
+            PlayOutcome::EpisodeMiss(reason) => Err(AppError::UnknownEntity {
+                tool: tool.to_string(),
+                message: format!(
+                    "No episode matched the selector for {name} ({})",
+                    reason.as_str()
+                ),
+            }),
         }
     }
 }
@@ -301,14 +337,73 @@ pub(crate) fn ranking_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// Test-only serialiser for [`ranking_enabled`].
+///
+/// The flag is a process-global env read, so a test that needs the ranked
+/// on-demand path and one that needs the legacy `/play` path cannot run
+/// concurrently in the same binary. Every test that DEPENDS on the value
+/// takes this guard instead of calling `set_var` itself; the guard restores
+/// the previous value on drop.
+#[cfg(test)]
+pub(crate) struct RankingEnv {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    prev: Option<String>,
+}
+
+#[cfg(test)]
+static RANKING_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+impl RankingEnv {
+    pub(crate) fn on() -> Self {
+        Self::set("on")
+    }
+
+    pub(crate) fn off() -> Self {
+        Self::set("off")
+    }
+
+    fn set(value: &str) -> Self {
+        // A panicking test must not poison the flag for every later one.
+        let _lock = RANKING_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let prev = std::env::var("RADIOBOX_ON_DEMAND_RANKING").ok();
+        std::env::set_var("RADIOBOX_ON_DEMAND_RANKING", value);
+        Self { _lock, prev }
+    }
+}
+
+#[cfg(test)]
+impl Drop for RankingEnv {
+    fn drop(&mut self) {
+        match self.prev.take() {
+            Some(v) => std::env::set_var("RADIOBOX_ON_DEMAND_RANKING", v),
+            None => std::env::remove_var("RADIOBOX_ON_DEMAND_RANKING"),
+        }
+    }
+}
+
 pub(crate) async fn execute(
     state: &Arc<ServerState>,
     tool: &str,
     name: &str,
     heard_text: Option<String>,
     can_ask: bool,
+    selector: Option<EpisodeSelector>,
 ) -> Result<PlayOutcome, AppError> {
     let cfg = state.config.as_ref();
+
+    // "latest" and an unrecognised token are NOT selectors: they take the
+    // plain heard-aware path, byte-identically to a turn with no `episode`
+    // argument at all (design D3, and the spec's "a number is not a selector
+    // on BBC" row once the classifier has rejected it).
+    let selector = selector.filter(|sel| {
+        !matches!(
+            sel,
+            EpisodeSelector::Unrecognised | EpisodeSelector::AbsoluteOrdinal(1)
+        )
+    });
 
     // Race the resolver fetch against a short timer. Catalog short-circuit lands in
     // ~1s; the merged Tier 1 + Tier 3 path takes 5–15s. If the timer fires first,
@@ -482,22 +577,43 @@ pub(crate) async fn execute(
     // Tier 3 pick has no RSS listing and plays exactly as before — and it fails
     // open in every direction: any listing error, empty listing or dry run
     // leaves `plan` as `AsToday`, which is byte-for-byte the previous call.
-    let plan = plan_episode(cfg, &chosen, name, can_ask).await;
+    let plan = match &selector {
+        // A selector runs the stepping planner; `None` back from it means
+        // "the listing was unavailable", which fails open onto exactly the
+        // no-selector path below.
+        Some(sel) => match plan_selected_episode(cfg, &chosen, sel, name, can_ask).await {
+            Some(plan) => plan,
+            None => plan_episode(cfg, &chosen, name, can_ask).await,
+        },
+        None => plan_episode(cfg, &chosen, name, can_ask).await,
+    };
 
-    let (episode_pid, episode_title, mut resume_from_s, announcement) = match plan {
-        EpisodePlan::AsToday => (None, None, None, None),
+    let (episode_pid, episode_title, mut resume_from_s, announcement, named) = match plan {
+        EpisodePlan::AsToday => (None, None, None, None, false),
         EpisodePlan::Play {
             episode_pid,
             title,
             resume_from_s,
             announcement,
-        } => (Some(episode_pid), Some(title), resume_from_s, announcement),
+            named,
+        } => (
+            Some(episode_pid),
+            Some(title),
+            resume_from_s,
+            announcement,
+            named,
+        ),
         EpisodePlan::Ask(ask) => return Ok(PlayOutcome::AskEpisode(ask)),
+        EpisodePlan::Miss(reason) => return Ok(PlayOutcome::EpisodeMiss(reason)),
     };
 
-    let envelope = resolve::play_chosen(cfg, &chosen, episode_pid.as_deref())
+    let mut envelope = resolve::play_chosen(cfg, &chosen, episode_pid.as_deref())
         .await
         .map_err(|err| map_resolve_error(tool, err))?;
+    // Mixed-deploy tolerance: an older resolver's play reply has no identity,
+    // but we chose this candidate and this pid ourselves. See
+    // `PlaybackEnvelope::backfill_on_demand_identity`.
+    envelope.backfill_on_demand_identity(&chosen.programme_id, episode_pid.as_deref());
 
     // Resume after first-playing, the same absolute seek `restart` issues.
     // A failed seek is never a failed turn: the episode is already playing.
@@ -520,14 +636,22 @@ pub(crate) async fn execute(
     // or Less, <title>, from 14 minutes in"); a plain latest play stays
     // "Playing More or Less". Computed after the seek so a failed seek drops
     // the title along with the position that justified it.
-    let episode_title = resume_from_s.and(episode_title);
+    // …unless the episode was NAMED by a selector, in which case the spec
+    // requires "Playing <programme>, <title>" whether or not it resumes.
+    let episode_title = if named {
+        episode_title
+    } else {
+        resume_from_s.and(episode_title)
+    };
 
     record_playback_envelope(state, tool, &envelope).await;
     // Ranked on-demand is always BBC on-demand content.
+    // The CANONICAL candidate title, not the heard text: this is the label
+    // the bare stepping path speaks and re-sends as the candidate title.
     crate::http::record_last_bbc(
         state,
         &radiobox_common::types::ContentType::Audio,
-        name,
+        &chosen.title,
         &envelope,
     )
     .await;
@@ -560,7 +684,7 @@ pub(crate) async fn execute(
     // The confirmation the voice path should speak, present ONLY when the
     // heard-aware branch changed it. Absent ⇒ the caller speaks today's
     // "Playing <programme>" (and so still hits the canned-WAV table).
-    if announcement.is_some() || resume_from_s.is_some() {
+    if announcement.is_some() || resume_from_s.is_some() || named {
         result["spoken_confirmation"] = json!(episode_confirmation(
             crate::skills::bbc::audio_label(name),
             episode_title.as_deref(),
@@ -570,190 +694,6 @@ pub(crate) async fn execute(
     }
 
     Ok(PlayOutcome::Played(result))
-}
-
-/// What the heard-aware branch concluded for a Tier 1 pick.
-#[derive(Debug, Clone, PartialEq)]
-enum EpisodePlan {
-    /// Play as before this capability: newest item, no pid, no seek. Every
-    /// failure mode lands here.
-    AsToday,
-    /// Play this episode by pid, seeking to `resume_from_s` when set.
-    Play {
-        episode_pid: String,
-        title: String,
-        resume_from_s: Option<u32>,
-        /// Replace "Playing <label>" with this announcement, when there is one.
-        announcement: Option<Announcement>,
-    },
-    /// Don't play; ask.
-    Ask(EpisodeAsk),
-}
-
-/// Consult the episode listing for a Tier 1 pick and turn it into a plan.
-///
-/// Two listing calls at most, and only when the newest episode has been heard:
-/// the first learns what the newest episode IS, the second (`edition_of=<its
-/// pid>`) is what the OFFER is drawn from, because the More or Less feed
-/// interleaves Radio 4, World Service and bonus items and the offer must stay
-/// within the anchor's edition. The resolver caches the listing for 60 s, so
-/// the second call is cheap.
-///
-/// `episode.decision` / `episode.resume_from_s` are emitted here. The
-/// `rank_path` lines above are untouched (they are a Loki contract).
-async fn plan_episode(
-    cfg: &crate::config::Config,
-    chosen: &Candidate,
-    name: &str,
-    can_ask: bool,
-) -> EpisodePlan {
-    if chosen.source.as_deref() != Some("tier1") {
-        return EpisodePlan::AsToday;
-    }
-
-    let listing = match resolve::programme_episodes(cfg, &chosen.programme_id, None).await {
-        Ok(listing) => listing,
-        Err(err) => {
-            tracing::warn!(
-                ?err,
-                programme_id = %chosen.programme_id,
-                episode.decision = "listing_unavailable",
-                "episode listing unavailable; playing the newest episode as before"
-            );
-            return EpisodePlan::AsToday;
-        }
-    };
-
-    let decision = match decide_episode_play(&listing.episodes) {
-        Some(d) => d,
-        None => {
-            tracing::info!(
-                programme_id = %chosen.programme_id,
-                episode.decision = "listing_unavailable",
-                "empty episode listing; playing the newest episode as before"
-            );
-            return EpisodePlan::AsToday;
-        }
-    };
-
-    // The latest is heard: re-fetch restricted to its edition, and draw both
-    // the offer and the everything-heard verdict from THAT listing.
-    let decision = match decision {
-        EpisodePlayDecision::Ask { latest, .. } => {
-            // The offer cannot be built without this listing. Playing the
-            // latest silently would replay something the user has already
-            // heard with no explanation, so play it and SAY so — but never
-            // with the everything-heard sentence, which we cannot know is true.
-            let cannot_offer = || EpisodePlan::Play {
-                episode_pid: latest.episode_pid.clone(),
-                title: latest.title.clone(),
-                resume_from_s: resume_point(&latest),
-                announcement: Some(Announcement::HeardButCannotOffer),
-            };
-            match resolve::programme_episodes(cfg, &chosen.programme_id, Some(&latest.episode_pid))
-                .await
-            {
-                Ok(edition) => match decide_episode_play(&edition.episodes) {
-                    Some(d) => d,
-                    None => {
-                        tracing::info!(
-                            programme_id = %chosen.programme_id,
-                            episode.decision = "play_latest_announced",
-                            episode.offer_unavailable = true,
-                            "empty edition listing; playing the heard latest and saying so"
-                        );
-                        return cannot_offer();
-                    }
-                },
-                Err(err) => {
-                    tracing::warn!(
-                        ?err,
-                        programme_id = %chosen.programme_id,
-                        episode.decision = "play_latest_announced",
-                        episode.offer_unavailable = true,
-                        "edition listing unavailable; playing the heard latest and saying so"
-                    );
-                    return cannot_offer();
-                }
-            }
-        }
-        other => other,
-    };
-
-    match decision {
-        EpisodePlayDecision::PlayLatest {
-            episode_pid,
-            title,
-            resume_from_s,
-        } => {
-            tracing::info!(
-                programme_id = %chosen.programme_id,
-                episode.decision = "play_latest",
-                episode.resume_from_s = resume_from_s,
-                episode_pid = %episode_pid,
-                "on-demand episode decision"
-            );
-            EpisodePlan::Play {
-                episode_pid,
-                title,
-                resume_from_s,
-                announcement: None,
-            }
-        }
-        EpisodePlayDecision::PlayLatestAnnounced {
-            episode_pid,
-            title,
-            resume_from_s,
-            announcement,
-        } => {
-            tracing::info!(
-                programme_id = %chosen.programme_id,
-                episode.decision = "play_latest_announced",
-                episode.resume_from_s = resume_from_s,
-                episode_pid = %episode_pid,
-                "on-demand episode decision"
-            );
-            EpisodePlan::Play {
-                episode_pid,
-                title,
-                resume_from_s,
-                announcement: Some(announcement),
-            }
-        }
-        EpisodePlayDecision::Ask { candidate, latest } => {
-            if !can_ask {
-                // No dialogue surface (MCP, WhatsApp, a turn that already
-                // asked). Never a refusal: play the latest, which is what this
-                // turn did before the capability existed — but SAY that it is
-                // one the user has already heard, rather than replaying it
-                // silently.
-                tracing::info!(
-                    programme_id = %chosen.programme_id,
-                    episode.decision = "play_latest_announced",
-                    episode.ask_suppressed = true,
-                    "on-demand episode decision: cannot ask on this turn"
-                );
-                return EpisodePlan::Play {
-                    episode_pid: latest.episode_pid.clone(),
-                    title: latest.title.clone(),
-                    resume_from_s: resume_point(&latest),
-                    announcement: Some(Announcement::HeardButCannotOffer),
-                };
-            }
-            tracing::info!(
-                programme_id = %chosen.programme_id,
-                episode.decision = "ask",
-                offered_episode_pid = %candidate.episode_pid,
-                "on-demand episode decision"
-            );
-            EpisodePlan::Ask(EpisodeAsk {
-                query: name.to_string(),
-                programme_id: chosen.programme_id.clone(),
-                candidate,
-                latest,
-            })
-        }
-    }
 }
 
 #[cfg(test)]

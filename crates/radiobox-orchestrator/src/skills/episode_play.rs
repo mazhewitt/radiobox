@@ -188,6 +188,20 @@ pub(crate) const EVERYTHING_HEARD_SENTENCE: &str =
 pub(crate) const HEARD_BUT_CANNOT_OFFER: &str =
     "You've already listened to the latest episode, playing it anyway";
 
+/// Spoken when a recognised selector resolved no episode. Never a fall back to
+/// the newest: a selector that missed is a refusal, and this wording says so
+/// without pretending to know why (spec: "I couldn't find that episode.").
+pub(crate) const EPISODE_NOT_FOUND: &str = "I couldn't find that episode.";
+
+/// The question asked when "next" is applied to the newest episode of its
+/// edition: there is nothing newer, so the only useful offer is the one before.
+/// It names the episode because a "yes" is the whole answer — unlike the
+/// unheard offer, a "no" here plays NOTHING, so the user must know what they
+/// are accepting.
+pub(crate) fn before_newest_prompt(title: &str) -> String {
+    format!("That's the newest one. The one before is {title}, shall I play it?")
+}
+
 /// The question asked when the latest episode has already been heard.
 pub(crate) const UNHEARD_OFFER_PROMPT: &str =
     "You've already listened to the latest episode. Would you like me to find one you haven't listened to?";
@@ -227,6 +241,7 @@ mod tests {
             duration_s: Some(1680.0),
             heard,
             resume_from_s,
+            last_played_at: None,
         }
     }
 

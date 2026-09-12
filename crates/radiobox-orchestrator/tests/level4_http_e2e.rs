@@ -713,9 +713,6 @@ fn ranking_config(resolver_url: String) -> Config {
     }
 }
 
-
-
-
 /// `spawn_ranking_orchestrator`, plus the WhatsApp wiring the inbound route
 /// needs (an allow-listed control group and a bridge to react/reply to).
 async fn spawn_ranking_orchestrator_with_whatsapp(
@@ -1084,8 +1081,7 @@ async fn ranking_deterministic_clear_still_plays_immediately_and_asks_nothing() 
     env.set("OLLAMA_BASE_URL", &ollama.base_url);
 
     let orchestrator = spawn_ranking_orchestrator(resolver.base_url.clone()).await;
-    let (status, body) =
-        post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
+    let (status, body) = post_mcp_play_audio(&orchestrator.base_url, "Desert Island Discs").await;
 
     assert_eq!(status, StatusCode::OK, "body: {body}");
     assert_eq!(
@@ -1810,8 +1806,7 @@ async fn spawn_capturing_ranking_ollama_stub(
     ranking_response: Value,
 ) -> (TestServer, std::sync::Arc<Mutex<Option<Value>>>) {
     let ranking_response = std::sync::Arc::new(ranking_response);
-    let captured: std::sync::Arc<Mutex<Option<Value>>> =
-        std::sync::Arc::new(Mutex::new(None));
+    let captured: std::sync::Arc<Mutex<Option<Value>>> = std::sync::Arc::new(Mutex::new(None));
     let sink = captured.clone();
 
     let router = Router::new()

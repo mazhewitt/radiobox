@@ -55,6 +55,12 @@ yet. Notable ones:
   clip data.
 - `corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.
 - `openwakeword-late-fire-tuning/` — blocked on instrumentation data.
+- `resolver-contract-fixtures/01` — **`needs-triage`**, filed 2026-09-12 from
+  the `bbc-episode-stepping` retrospective. Resolver-generated contract
+  fixtures consumed by the orchestrator's wiremock stubs, plus
+  deploy-at-the-group-boundary in the apply template; the play-envelope
+  identity gap cost ~2.5 h and was invisible to 1,300 green tests. Needs a
+  yes on the fixture location before it is loop-able.
 - `librespot-connect-session-drift/01` — **`needs-triage`**, filed 2026-08-04
   from a live stop. Driftwatch signature B fired in production for the first
   time and restored the *device* but not the *queue*; needs a decision on

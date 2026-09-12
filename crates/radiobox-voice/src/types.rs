@@ -130,6 +130,9 @@ pub enum Command {
     },
     PlayAudio {
         name: String,
+        /// Verbatim episode-selector token ("previous", "yesterday", …)
+        /// when the utterance carried one, else `None`.
+        episode: Option<String>,
         heard_text: String,
     },
     Search {
@@ -313,7 +316,11 @@ pub enum ResolvedPlayable {
     /// Canonical station ID e.g. `bbc_radio_fourfm`.
     LiveStation(String),
     /// On-demand audio name as the user said it — resolver runs the merged Tier 1 + Tier 3 path.
-    Audio(String),
+    Audio {
+        name: String,
+        /// Verbatim episode-selector token, when the utterance carried one.
+        episode: Option<String>,
+    },
     /// Free-text search query.
     Search(String),
     Playback(PlaybackAction),

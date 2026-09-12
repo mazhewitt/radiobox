@@ -61,6 +61,12 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
         },
         "play_audio" => Command::PlayAudio {
             name: str_arg(&call.name, args, "name")?.to_string(),
+            episode: args
+                .get("episode")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
             heard_text,
         },
         "search_bbc_sounds" => Command::Search {
@@ -101,9 +107,11 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
             // against that by treating missing/empty horizon as "today"
             // instead of failing the whole turn.
             let horizon = match args.get("horizon").and_then(Value::as_str) {
-                Some("today") | Some("tomorrow") | Some("this_week") => {
-                    args.get("horizon").and_then(Value::as_str).unwrap().to_string()
-                }
+                Some("today") | Some("tomorrow") | Some("this_week") => args
+                    .get("horizon")
+                    .and_then(Value::as_str)
+                    .unwrap()
+                    .to_string(),
                 None => "today".to_string(),
                 Some(other) => {
                     return Err(VoiceError::BadArgument {
@@ -325,8 +333,8 @@ mod tests {
 
     #[test]
     fn bare_help_parses_with_no_topic() {
-        let c = tool_call_to_command(&call("help", json!({"heard_text": "what can you do"})))
-            .unwrap();
+        let c =
+            tool_call_to_command(&call("help", json!({"heard_text": "what can you do"}))).unwrap();
         assert!(matches!(
             c,
             Command::Help {
@@ -374,6 +382,40 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(c, Command::PlayAudio { ref name, .. } if name == "Desert Island Discs"));
+    }
+
+    #[test]
+    fn play_audio_picks_episode_selector() {
+        let c = tool_call_to_command(&call(
+            "play_audio",
+            json!({
+                "name": "More or Less",
+                "episode": "  previous  ",
+                "heard_text": "play the previous More or Less"
+            }),
+        ))
+        .unwrap();
+        match c {
+            Command::PlayAudio { name, episode, .. } => {
+                assert_eq!(name, "More or Less");
+                assert_eq!(episode.as_deref(), Some("previous"));
+            }
+            other => panic!("expected PlayAudio, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn play_audio_without_episode_is_none() {
+        for args in [
+            json!({"name": "More or Less", "heard_text": "play More or Less"}),
+            json!({"name": "More or Less", "episode": "   ", "heard_text": "play More or Less"}),
+        ] {
+            let c = tool_call_to_command(&call("play_audio", args)).unwrap();
+            match c {
+                Command::PlayAudio { episode, .. } => assert_eq!(episode, None),
+                other => panic!("expected PlayAudio, got {other:?}"),
+            }
+        }
     }
 
     #[test]

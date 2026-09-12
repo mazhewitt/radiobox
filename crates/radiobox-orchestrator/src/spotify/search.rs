@@ -618,14 +618,28 @@ mod tests {
             }]}
         }))
         .expect("realistic payload deserialises");
-        let t = resp.tracks.unwrap().items.into_iter().next().unwrap().unwrap();
+        let t = resp
+            .tracks
+            .unwrap()
+            .items
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap();
         assert_eq!(t.artists.len(), 1);
         assert_eq!(t.artists[0].name, "The Doors");
         assert_eq!(t.artists[0].uri, "spotify:artist:22WZ7M8sxp5THdruNY3gXt");
         let album = t.album.expect("track carries its album");
         assert_eq!(album.name, "L.A. Woman");
         assert_eq!(album.uri, "spotify:album:1JCLYzM3RJvyfBiFhbPTFP");
-        let a = resp.albums.unwrap().items.into_iter().next().unwrap().unwrap();
+        let a = resp
+            .albums
+            .unwrap()
+            .items
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap();
         assert_eq!(a.artists[0].name, "The Doors");
     }
 
@@ -642,10 +656,26 @@ mod tests {
             ]}
         }))
         .expect("payload without album/artists still deserialises");
-        let t = resp.tracks.unwrap().items.into_iter().next().unwrap().unwrap();
+        let t = resp
+            .tracks
+            .unwrap()
+            .items
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap();
         assert!(t.artists.is_empty());
         assert!(t.album.is_none());
-        assert!(resp.albums.unwrap().items.into_iter().next().unwrap().unwrap().artists.is_empty());
+        assert!(resp
+            .albums
+            .unwrap()
+            .items
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap()
+            .artists
+            .is_empty());
     }
 
     #[tokio::test]

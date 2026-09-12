@@ -15,50 +15,18 @@
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
-use radiobox_common::skill_prompts::{bbc_tools, BBC_PROMPT_FRAGMENT};
-use radiobox_common::span::{current_turn_id, SpanGuard};
+use radiobox_common::skill_prompts::{bbc_tools, BBC_PROMPT_FRAGMENT, BBC_SCOPED_SYSTEM_PROMPT};
 use radiobox_common::types::ContentType;
-use radiobox_voice::ollama;
 use radiobox_voice::resolve::resolve_station;
 use radiobox_voice::skill::{
     Claim, Clarification, ClarificationKind, FollowUp, IntentVia, Skill, SkillFailure,
     SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
-use uuid::Uuid;
 
-/// Scoped LLM-call system prompt for BbcSkill: universal preamble plus
-/// the per-tool guidance from `BBC_PROMPT_FRAGMENT`. The "Hard examples"
-/// few-shots stay — they describe how to parse BBC's own utterances
-/// ('play PM' → play_audio, not playback_control), and S3 evidence
-/// (gemma4:e4b is phrasing-sensitive on short titles) shows they are
-/// load-bearing. Cross-skill rules (bare-stop, "timer keyword required")
-/// are absent — the scoped tool list does not include the tools they
-/// disambiguate against.
-const BBC_SCOPED_SYSTEM_PROMPT: &str = "\
-You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`.
-
-- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
-- `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
-- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
-
-CRITICAL — copy the title verbatim: set `name` to the user's exact words after 'play' or 'put on', transcribed as heard. Never replace them with a different, better-known, or 'corrected' programme title. If the words resemble a famous programme but are not identical, still copy what was actually said — do NOT substitute the famous one.
-
-Hard examples (these are real BBC programme titles — always treat as `play_audio`):
-- 'play More or Less' → play_audio(name='More or Less')
-- 'play PM' → play_audio(name='PM')
-- 'play In Our Time' → play_audio(name='In Our Time')
-- 'play The Food Programme' → play_audio(name='The Food Programme')
-- 'play Today' → play_audio(name='Today')
-- 'play Start the Week' → play_audio(name='Start the Week')
-
-Other rules:
-- Preserve British English spelling (programmes, colour).
-- Always populate `heard_text` with your verbatim transcription.
-- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
-
+use super::scoped_extract::scoped_extract;
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::confirmation::{dispatch_confirmation, speak_error};
@@ -197,7 +165,10 @@ impl BbcSkill {
                 let generic = caps.name("g")?.as_str();
                 let playable = match generic {
                     "radio" => ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
-                    "news" => ResolvedPlayable::Audio(NEWS_PROGRAMME_PID.to_string()),
+                    "news" => ResolvedPlayable::Audio {
+                        name: NEWS_PROGRAMME_PID.to_string(),
+                        episode: None,
+                    },
                     _ => return None,
                 };
                 return Some(ResolvedCommand {
@@ -329,7 +300,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
         Some(dispatch_live_station(ctx, &resolved, IntentVia::Regex).await)
     }
 
-    async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
+    async fn claim(&self, ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         // Fast path: closed-vocab live-station phrasing → claim with
         // pre-resolved command so dispatch can skip the LLM call.
         if let Some(resolved) = Self::match_regex(utt) {
@@ -347,6 +318,26 @@ impl Skill<OrchestratorContext> for BbcSkill {
         // stored_resolved.
         if Self::matches_bbc_keyword(utt) {
             return Some(Claim::empty().with_diagnostic("bbc-keyword"));
+        }
+        // Bare episode stepping ("play the one before"): a regex claim with no
+        // programme in it, taken ONLY while BBC on-demand is what's current
+        // (design D6). `PlaybackControlSkill` is registered ahead of this
+        // skill and the patterns need the "one"/"episode" noun, so the bare
+        // verbs `next` / `previous` never reach here.
+        if let Some(token) = super::bbc_step::step_selector_token(&utt.text) {
+            if let Some(programme) = super::bbc_step::current_bbc_on_demand(ctx).await {
+                return Some(
+                    Claim::empty()
+                        .with_resolved(ResolvedCommand {
+                            playable: ResolvedPlayable::Audio {
+                                name: programme.title,
+                                episode: Some(token),
+                            },
+                            heard_text: utt.text.trim().to_string(),
+                        })
+                        .with_diagnostic(STEP_DIAGNOSTIC),
+                );
+            }
         }
         None
     }
@@ -377,38 +368,48 @@ impl Skill<OrchestratorContext> for BbcSkill {
             )
             .await;
         }
+        // A claimed bare stepping phrase: the programme is the one we
+        // remember playing, carried as its pid, and the only thing the
+        // utterance contributed is the direction. No candidate resolution —
+        // re-resolving the title here is exactly the mistake 01's answer turn
+        // taught (design D6).
+        if claim.diagnostic.as_deref() == Some(STEP_DIAGNOSTIC) {
+            let token = match claim.stored_resolved.as_ref().map(|r| &r.playable) {
+                Some(ResolvedPlayable::Audio { episode, .. }) => episode.clone(),
+                _ => None,
+            };
+            if let (Some(programme), Some(selector)) = (
+                super::bbc_step::current_bbc_on_demand(ctx).await,
+                bbc_selector(token.as_deref()),
+            ) {
+                return super::bbc_step::dispatch_episode_step(
+                    ctx,
+                    &programme,
+                    &selector,
+                    IntentVia::Regex,
+                )
+                .await;
+            }
+        }
         if let Some(resolved) = claim.stored_resolved.take() {
             // Station patterns resolve to `LiveStation`; the generic-BBC
             // vocabulary's "the news" resolves to `Audio(p002vsmz)` — route
             // by the resolved playable kind rather than assuming live-station
             // unconditionally.
             return match &resolved.playable {
-                ResolvedPlayable::Audio(_) => {
+                ResolvedPlayable::Audio { .. } => {
                     dispatch_audio(ctx, &resolved, IntentVia::Regex).await
                 }
                 _ => dispatch_live_station(ctx, &resolved, IntentVia::Regex).await,
             };
         }
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = bbc_tools();
-        // Scoped skill (3 tools): entity extraction not disambiguation,
-        // so `think: false` per `tighten-voice-turn-latency-budget` D2.
-        // Wrap the RPC in a `voice.intent` span per the latency-
-        // observability spec (scenario: "scoped-skill LLM call").
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        // The `voice.intent` span measures the scoped LLM RPC only — end it
-        // on the CHAT result (NOT the local command/resolve steps), preserving
-        // the prior span semantics. All three extraction errors then funnel
-        // to the one clarify-or-fail decision below.
-        let chat_result =
-            ollama::chat(&input, &cfg, BBC_SCOPED_SYSTEM_PROMPT, &scoped_tools, false).await;
-        intent_span.end(chat_result.is_ok());
-        let resolved = match resolve_from_chat(chat_result) {
+        // The shared scoped-call block (span + chat + command + resolve)
+        // lives in `skills::scoped_extract`; all three extraction errors
+        // funnel to the one clarify-or-fail POLICY decision below, which is
+        // what this skill still owns.
+        let extracted =
+            scoped_extract(self.id(), BBC_SCOPED_SYSTEM_PROMPT, &bbc_tools(), &utt.text).await;
+        let resolved = match extracted {
             Ok(r) => r,
             Err(err) => {
                 // Clarify-on-failure (Group 6): a RECOVERABLE extraction error
@@ -429,7 +430,7 @@ impl Skill<OrchestratorContext> for BbcSkill {
             ResolvedPlayable::LiveStation(_) => {
                 dispatch_live_station(ctx, &resolved, IntentVia::Llm).await
             }
-            ResolvedPlayable::Audio(_) => dispatch_audio(ctx, &resolved, IntentVia::Llm).await,
+            ResolvedPlayable::Audio { .. } => dispatch_audio(ctx, &resolved, IntentVia::Llm).await,
             ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, IntentVia::Llm).await,
             other => Err(SkillFailure::new(
                 SkillFailureKind::Internal,
@@ -451,6 +452,9 @@ impl Skill<OrchestratorContext> for BbcSkill {
     }
 }
 
+/// The claim diagnostic marking a bare episode-stepping turn (design D6).
+const STEP_DIAGNOSTIC: &str = "bbc-step";
+
 /// How long the BBC clarify-on-failure follow-up window stays open.
 const BBC_FOLLOWUP_WINDOW_MS: u64 = 10_000;
 
@@ -458,20 +462,6 @@ const BBC_FOLLOWUP_WINDOW_MS: u64 = 10_000;
 /// space is any play intent, so a full command spoken without re-waking is a
 /// legitimate reply (resolved by the `continued-conversation` layered order).
 const BBC_CLARIFY_PROMPT: &str = "I didn't find that BBC content. What would you like to play?";
-
-/// Finish the BBC scoped extraction from an already-awaited chat result:
-/// chat → command → resolve. Returns the typed `VoiceError` (via `anyhow`)
-/// on failure of ANY step so the caller can decide recoverable-clarify vs
-/// terminal-failure. Kept separate from the chat RPC so the `voice.intent`
-/// span can be ended on the chat result alone.
-fn resolve_from_chat(
-    chat_result: anyhow::Result<tools::ToolCall>,
-) -> anyhow::Result<ResolvedCommand> {
-    let tool_call = chat_result?;
-    let command = tools::tool_call_to_command(&tool_call)?;
-    let resolved = radiobox_voice::resolve::resolve(command)?;
-    Ok(resolved)
-}
 
 /// Recoverable-by-re-speaking extraction errors: the user can fix them by
 /// saying something else, so they warrant a clarify prompt rather than a
@@ -596,7 +586,10 @@ const BBC_EPISODE_OFFER_WINDOW_MS: u64 = 12_000;
 /// (`episode-<programme_id>-<episode_pid>`) because the spoken label cannot
 /// name an episode pid; the `label` is the confirmation body the re-entry turn
 /// speaks, which is why it carries the programme as well as the episode title.
-fn bbc_episode_offer_outcome(via: IntentVia, ask: &crate::on_demand::EpisodeAsk) -> SkillOutcome {
+pub(super) fn bbc_episode_offer_outcome(
+    via: IntentVia,
+    ask: &crate::on_demand::EpisodeAsk,
+) -> SkillOutcome {
     let candidate = radiobox_voice::skill::Candidate {
         id: ask.candidate_id(),
         label: ask.candidate_label(),
@@ -605,17 +598,29 @@ fn bbc_episode_offer_outcome(via: IntentVia, ask: &crate::on_demand::EpisodeAsk)
         id: ask.latest_id(),
         label: ask.latest_label(),
     };
+    // The two questions differ in exactly two places: the wording, and whether
+    // a dismissal has anywhere to go. "Shall I play the one before?" is a
+    // question the user can decline outright, so a "no" plays NOTHING (D3);
+    // only the unheard offer falls back to the latest.
+    let (prompt_spoken, on_dismiss) = match ask.kind {
+        crate::on_demand::EpisodeAskKind::UnheardOffer => (
+            crate::skills::episode_play::UNHEARD_OFFER_PROMPT.to_string(),
+            // "No" plays the latest anyway (spec: "No plays the latest anyway").
+            Some(radiobox_voice::skill::DismissFallback::RunCandidate { candidate: latest }),
+        ),
+        crate::on_demand::EpisodeAskKind::BeforeNewest => (
+            crate::skills::episode_play::before_newest_prompt(&ask.candidate.title),
+            None,
+        ),
+    };
     let clarification = Clarification {
         skill: "bbc".to_string(),
         kind: ClarificationKind::PickFrom,
         candidates: vec![candidate.clone()],
         original_query: ask.query.clone(),
-        prompt_spoken: crate::skills::episode_play::UNHEARD_OFFER_PROMPT.to_string(),
+        prompt_spoken,
         rounds_used: 0,
-        // "No" plays the latest anyway (spec: "No plays the latest anyway").
-        on_dismiss: Some(radiobox_voice::skill::DismissFallback::RunCandidate {
-            candidate: latest,
-        }),
+        on_dismiss,
     };
     SkillOutcome {
         via,
@@ -655,7 +660,7 @@ async fn dispatch_episode_answer(
 
     // Best-effort: the listing supplies this episode's own resume point. A
     // failure costs the seek and the suffix, never the play.
-    let mut resume_from_s = match resolve::programme_episodes(cfg, programme_id, None).await {
+    let resume_from_s = match resolve::programme_episodes(cfg, programme_id, None).await {
         Ok(listing) => listing
             .episodes
             .iter()
@@ -673,85 +678,18 @@ async fn dispatch_episode_answer(
         }
     };
 
-    let candidate = crate::ranking::Candidate {
-        programme_id: programme_id.to_string(),
-        title: spoken_label.to_string(),
-        // The resolver's chosen-candidate schema requires a non-empty href
-        // (`minLength: 1`); found on the first VM run — an empty string was a
-        // 400 on every "yes". The brand href is what the cold-resume path sends.
-        href: format!("/sounds/brand/{programme_id}"),
-        source: Some("tier1".to_string()),
-        score: None,
-        phonetic: false,
-    };
-
-    let envelope = resolve::play_chosen(cfg, &candidate, Some(episode_pid))
-        .await
-        .map_err(|err| app_error_to_skill_failure(map_resolve_error("play_audio", err)))?;
-
-    if let Some(position_s) = resume_from_s {
-        if envelope.state == "playing" {
-            if let Err(err) = resolve::seek(cfg, position_s, resolve::SeekMode::Absolute).await {
-                tracing::warn!(
-                    ?err,
-                    position_s,
-                    episode.seek_failed = true,
-                    "episode resume seek failed; playing from the start"
-                );
-                // Playing from the start: neither the confirmation nor the
-                // envelope may claim a position we did not reach.
-                resume_from_s = None;
-            }
-        }
-    }
-
-    let mut result = json!({
-        "heard_text": spoken_label,
-        "title": envelope.title,
-        "tier": envelope.tier,
-        "source": envelope.source,
-        "state": envelope.state,
-        "programme": spoken_label,
-        "chosen_programme_id": programme_id,
-        "episode_pid": episode_pid,
-    });
-    if let Some(position_s) = resume_from_s {
-        result["resume_from_s"] = json!(position_s);
-    }
-
-    record_playback_envelope(&ctx.state, "play_audio", &envelope).await;
-    crate::http::record_last_bbc(&ctx.state, &ContentType::Audio, spoken_label, &envelope).await;
-    ctx.state
-        .apply_content_eq(crate::eq::classify_bbc(
-            spoken_label,
-            crate::server::BbcContentKind::OnDemand,
-        ))
-        .await;
-
-    let confirmation_text =
-        crate::skills::episode_play::episode_confirmation(spoken_label, None, resume_from_s, None);
-    // Recorded on the envelope as well as spoken: the HTTP surface (and the
-    // tests) can then see the exact string that went to TTS.
-    result["spoken_confirmation"] = json!(confirmation_text);
-    if let Some(tts) = dispatch_confirmation(&ctx.state, &confirmation_text).await {
-        attach_tts(&mut result, tts);
-    }
-
-    *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
-    ctx.state
-        .conversation
-        .note_provider_playing(crate::spotify::Provider::Bbc)
-        .await;
-
-    Ok(SkillOutcome {
+    super::bbc_step::play_known_episode(
+        ctx,
+        programme_id,
+        spoken_label,
+        Some(episode_pid),
+        None,
+        false,
+        resume_from_s,
+        None,
         via,
-        tool: Some("play_audio".to_string()),
-        result,
-        confirmation: None,
-        activation_args: json!({ "name": spoken_label }),
-        attributed_skill: Some("bbc"),
-        follow_up: None,
-    })
+    )
+    .await
 }
 
 /// Whether this turn may answer an ambiguous resolution with a QUESTION, rather
@@ -772,7 +710,7 @@ async fn dispatch_episode_answer(
 /// as [`crate::on_demand::PlayOutcome::played_or_refuse`] on the MCP surface,
 /// and unlike the interim refusal issue 03 originally proposed it is confined to
 /// turns that cannot ask, rather than applied to the ones that can.
-fn may_open_window(ctx: &OrchestratorContext) -> bool {
+pub(super) fn may_open_window(ctx: &OrchestratorContext) -> bool {
     ctx.channel.can_open_follow_up_window() && !ctx.is_follow_up
 }
 
@@ -843,6 +781,7 @@ pub(super) async fn dispatch_live_station(
             &id,
             Some(resolved.heard_text.clone()),
             false,
+            None,
         ),
         dispatch_confirmation(&ctx.state, &confirmation_text),
     );
@@ -890,15 +829,63 @@ pub(super) async fn dispatch_live_station(
     })
 }
 
+/// Classify the raw `episode` token for a BBC play, deterministically and
+/// without an LLM (design D3).
+///
+/// `Numerals::Reject` is the BBC vocabulary: a bare number or a word ordinal is
+/// NOT a selector on feeds that carry no episode numbers, so it classifies as
+/// `Unrecognised` and the turn behaves exactly as if no selector were given.
+pub(crate) fn bbc_selector(
+    episode: Option<&str>,
+) -> Option<crate::episode_selector::EpisodeSelector> {
+    episode.map(|token| {
+        crate::episode_selector::classify_episode_selector(
+            token,
+            crate::episode_selector::Numerals::Reject,
+        )
+    })
+}
+
+/// Turn an episode-selector miss into the spoken refusal.
+///
+/// The wording is spoken HERE rather than left to `post_listen`'s generic
+/// unknown-entity phrase: a selector miss is specific ("I couldn't find that
+/// episode.") and must never be heard as the newest episode simply starting.
+/// `speak_error_on_failure` is cleared so the turn is not double-spoken.
+pub(super) async fn episode_miss_failure(
+    ctx: &OrchestratorContext,
+    name: &str,
+    reason: crate::skills::episode_step::MissReason,
+) -> SkillFailure {
+    tracing::info!(
+        query = %name,
+        episode.miss_reason = reason.as_str(),
+        "episode selector resolved nothing; refusing"
+    );
+    let diag = speak_error(&ctx.state, crate::skills::episode_play::EPISODE_NOT_FOUND).await;
+    let mut failure = app_error_to_skill_failure(AppError::UnknownEntity {
+        tool: "play_audio".to_string(),
+        message: format!("No episode matched the selector for {name}"),
+    });
+    failure.speak_error_on_failure = false;
+    if let Some(d) = diag {
+        if let Ok(value) = serde_json::to_value(&d) {
+            failure.existing_error_tts = Some(value);
+        }
+    }
+    failure
+}
+
 pub(super) async fn dispatch_audio(
     ctx: &OrchestratorContext,
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    let name = match &resolved.playable {
-        ResolvedPlayable::Audio(name) => name.clone(),
+    let (name, episode_token) = match &resolved.playable {
+        ResolvedPlayable::Audio { name, episode } => (name.clone(), episode.clone()),
         _ => unreachable!(),
     };
+    let selector = bbc_selector(episode_token.as_deref());
     // Deferred: resolve + play first, only speak the confirmation if play
     // succeeded. On failure, speak the kind-specific error (post_listen
     // does that via failure.speak_error_on_failure).
@@ -914,6 +901,7 @@ pub(super) async fn dispatch_audio(
         &name,
         Some(resolved.heard_text.clone()),
         can_ask,
+        selector,
     )
     .await;
 
@@ -979,6 +967,12 @@ pub(super) async fn dispatch_audio(
         Ok(crate::on_demand::PlayOutcome::AskEpisode(ask)) => {
             Ok(bbc_episode_offer_outcome(via, &ask))
         }
+        // 2c. A selector resolved no episode. Never a fall back to the newest:
+        //     the turn refuses as `unknown_entity` (the spoken "I couldn't find
+        //     that episode." wording is task 4.4's).
+        Ok(crate::on_demand::PlayOutcome::EpisodeMiss(reason)) => {
+            Err(episode_miss_failure(ctx, &name, reason).await)
+        }
         // 3. It failed.
         Err(source) => {
             // Speak the kind-specific error TTS now; failure carries the
@@ -1031,7 +1025,7 @@ pub(super) async fn dispatch_search(
     })
 }
 
-fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
+pub(super) fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
     let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
     if let Value::Object(map) = result {
         map.insert("tts".to_string(), diag);
@@ -1051,9 +1045,10 @@ pub(crate) async fn execute_resolve_and_play(
     name: &str,
     heard_text: Option<String>,
     can_ask: bool,
+    selector: Option<crate::episode_selector::EpisodeSelector>,
 ) -> Result<crate::on_demand::PlayOutcome, AppError> {
     if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
-        return crate::on_demand::execute(state, tool, name, heard_text, can_ask).await;
+        return crate::on_demand::execute(state, tool, name, heard_text, can_ask, selector).await;
     }
 
     let envelope = resolve::play(state.config.as_ref(), content_type.clone(), name)
@@ -1122,7 +1117,7 @@ pub(crate) async fn execute_search(
 fn play_confirmation_text(playable: &ResolvedPlayable) -> String {
     match playable {
         ResolvedPlayable::LiveStation(id) => format!("Playing {}", station_label(id)),
-        ResolvedPlayable::Audio(name) => format!("Playing {}", audio_label(name)),
+        ResolvedPlayable::Audio { name, .. } => format!("Playing {}", audio_label(name)),
         _ => "Playing".to_string(),
     }
 }

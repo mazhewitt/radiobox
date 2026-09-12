@@ -156,6 +156,7 @@ async fn warm_bbc_unpause_keeps_position_and_switches() {
         station_or_title: "The Food Programme".to_string(),
         programme_id: Some("b006qnmr".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
@@ -198,6 +199,7 @@ async fn live_resume_rejoins_live_edge_never_unpauses() {
         station_or_title: "bbc_radio_fourfm".to_string(),
         programme_id: None,
         episode_pid: None,
+        programme_title: None,
     });
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
@@ -268,6 +270,7 @@ async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point()
         station_or_title: "More or Less".to_string(),
         programme_id: Some("b006qshd".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
@@ -345,6 +348,7 @@ async fn cold_bbc_on_demand_ignores_a_sub_floor_resume_point() {
         station_or_title: "More or Less".to_string(),
         programme_id: Some("b006qshd".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     resume_provider(&state, ResumeTarget::Bbc)
@@ -392,6 +396,7 @@ async fn cold_bbc_on_demand_without_resume_point_does_not_seek() {
         station_or_title: "More or Less".to_string(),
         programme_id: Some("b006qshd".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
@@ -444,6 +449,7 @@ async fn cold_bbc_on_demand_listing_failure_replays_from_start() {
         station_or_title: "More or Less".to_string(),
         programme_id: Some("b006qshd".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     resume_provider(&state, ResumeTarget::Bbc)
@@ -489,6 +495,7 @@ async fn cold_bbc_on_demand_without_episode_pid_re_resolves_by_title() {
         station_or_title: "More or Less".to_string(),
         programme_id: None,
         episode_pid: None,
+        programme_title: None,
     });
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
@@ -603,4 +610,108 @@ async fn spotify_never_played_is_nothing_playing() {
         }
     );
     assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+}
+
+/// The remembered `station_or_title` is the resolver's play envelope title,
+/// which on Tier 1 may arrive as the composed `"<programme> — <episode>"`
+/// string (the reply beat mpv's `media-title` event). Replaying it as the
+/// candidate title would make the resolver compose a doubled
+/// `"More or Less — Bare minimum — <episode>"` label and speak it; the
+/// PROGRAMME is what both the candidate and the confirmation carry.
+#[tokio::test]
+async fn cold_bbc_on_demand_replays_a_compound_title_under_the_programme() {
+    let outcome = cold_resume_with_memory(LastBbc {
+        kind: BbcContentKind::OnDemand,
+        station_or_title: "More or Less \u{2014} Bare minimum".to_string(),
+        programme_id: Some("b006qshd".to_string()),
+        episode_pid: Some("m0016abc".to_string()),
+        programme_title: Some("More or Less".to_string()),
+    })
+    .await;
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::BbcOnDemand {
+            title: "More or Less".to_string()
+        }
+    );
+}
+
+/// The same memory recorded after the `media-title` event landed: the bare
+/// EPISODE title. Replaying that as the candidate title composes
+/// `"<episode> — <episode>"`; the recorded `programme_title` is authoritative.
+#[tokio::test]
+async fn cold_bbc_on_demand_replays_a_bare_episode_title_under_the_programme() {
+    let outcome = cold_resume_with_memory(LastBbc {
+        kind: BbcContentKind::OnDemand,
+        station_or_title: "Bare minimum".to_string(),
+        programme_id: Some("b006qshd".to_string()),
+        episode_pid: Some("m0016abc".to_string()),
+        programme_title: Some("More or Less".to_string()),
+    })
+    .await;
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::BbcOnDemand {
+            title: "More or Less".to_string()
+        }
+    );
+}
+
+/// Drive a cold on-demand resume against a resolver that accepts
+/// `/play/chosen` ONLY when the candidate title is the programme.
+async fn cold_resume_with_memory(memory: LastBbc) -> ResumeProviderOutcome {
+    let resolver = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"state": "idle"})))
+        .mount(&resolver)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/programmes/b006qshd/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "programme_id": "b006qshd",
+            "episodes": [{"episode_pid": "m0016abc", "title": "Bare minimum"}]
+        })))
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/play/chosen"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "title": "More or Less",
+            "episode_pid": "m0016abc"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "state": "playing", "title": "More or Less \u{2014} Bare minimum"
+        })))
+        .expect(1)
+        .mount(&resolver)
+        .await;
+
+    let state = state_with_resolver(resolver.uri());
+    *state.last_bbc.write().await = Some(memory);
+    resume_provider(&state, ResumeTarget::Bbc).await.expect("ok")
+}
+
+/// A pre-upgrade memory has no `programme_title`, so the label falls back to
+/// the envelope title — splitting off the episode when the recorded title is
+/// the composed shape, and passing a bare title through untouched.
+#[test]
+fn programme_label_falls_back_to_the_left_half_of_a_compound_title() {
+    let memory = |station_or_title: &str, programme_title: Option<&str>| LastBbc {
+        kind: BbcContentKind::OnDemand,
+        station_or_title: station_or_title.to_string(),
+        programme_id: None,
+        episode_pid: None,
+        programme_title: programme_title.map(str::to_string),
+    };
+    assert_eq!(
+        memory("More or Less \u{2014} Bare minimum", None).programme_label(),
+        "More or Less"
+    );
+    assert_eq!(memory("Bare minimum", None).programme_label(), "Bare minimum");
+    assert_eq!(
+        memory("More or Less \u{2014} Bare minimum", Some("More or Less")).programme_label(),
+        "More or Less",
+        "a recorded programme title always wins over the split"
+    );
 }

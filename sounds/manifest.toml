@@ -190,6 +190,58 @@ transcript = "Play More or Less"
 # b006qshd RSS feed 404s as of 2026-05-06 — dropped from the curated catalog.
 expected_tier = "tier3"
 
+# ---------- On-demand — episode stepping (openspec `bbc-episode-stepping`) ----------
+# `episode` pins the verbatim selector token the extraction rule must produce
+# (filler words "the" / "episode" / "one" stripped). Rows without `episode`
+# do not constrain the field at all.
+
+[[entry]]
+file = "play-the-previous-more-or-less.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "previous"
+transcript = "Play the previous More or Less"
+expected_tier = "tier3"
+
+[[entry]]
+file = "play-last-saturdays-more-or-less.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "last saturday"
+transcript = "Play last Saturday's More or Less"
+expected_tier = "tier3"
+
+[[entry]]
+file = "play-more-or-less-from-yesterday.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "yesterday"
+transcript = "Play More or Less from yesterday"
+expected_tier = "tier3"
+
+[[entry]]
+file = "play-the-next-more-or-less.wav"
+tool = "play_audio"
+entity = "More or Less"
+episode = "next"
+transcript = "Play the next More or Less"
+expected_tier = "tier3"
+
+# Bare stepping phrase: names no programme. In production this never reaches
+# the model — `BbcSkill::claim` takes it by regex while a BBC on-demand item is
+# current (openspec `bbc-episode-stepping` design D6, skill-routing), and the
+# claim is covered by `skills::bbc::tests::episode_step_claim`. The eval
+# harness runs the voice path ONLY, where the live model classifies this as
+# `playback_control` / `previous` (observed 2026-09-12) — there is no
+# programme to name, so a `play_audio` expectation here could never pass.
+# What this row therefore pins is the fact routing depends on: the model must
+# not invent a programme play for a bare stepping phrase.
+[[entry]]
+file = "play-the-one-before.wav"
+tool = "playback_control"
+action = "previous"
+transcript = "Play the one before"
+
 [[entry]]
 file = "play-from-our-own-correspondent.wav"
 tool = "play_audio"

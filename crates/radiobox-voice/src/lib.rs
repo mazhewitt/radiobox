@@ -59,7 +59,7 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
         Ok(resolved) => {
             let intent_kind = match &resolved.playable {
                 ResolvedPlayable::LiveStation(_) => "live_radio",
-                ResolvedPlayable::Audio(_) => "programme",
+                ResolvedPlayable::Audio { .. } => "programme",
                 ResolvedPlayable::Playback(_) => "stop",
                 ResolvedPlayable::Search(_) => "search",
                 ResolvedPlayable::NowPlaying => "now_playing",

@@ -109,16 +109,10 @@ async fn ambiguous_query_today_picks_today_programme() {
 #[ignore = "requires live Ollama with gemma4:e4b"]
 async fn prod_case_the_today_programme_picks_today_not_farming_today() {
     let cfg = VoiceConfig::default();
-    let candidates = [
-        "Farming Today",
-        "Today",
-        "Today in Parliament",
-        "Newshour",
-    ];
-    let result =
-        radiobox_voice::ranker::rank_candidates("the today programme", &candidates, &cfg)
-            .await
-            .expect("rank call should not error");
+    let candidates = ["Farming Today", "Today", "Today in Parliament", "Newshour"];
+    let result = radiobox_voice::ranker::rank_candidates("the today programme", &candidates, &cfg)
+        .await
+        .expect("rank call should not error");
     let idx = picked_index(&result).expect("expected a pick for 'the today programme'");
     eprintln!("LLM picked: {} (index {idx})", candidates[idx]);
     assert_eq!(candidates[idx], "Today", "must pick Today, got {result:?}");

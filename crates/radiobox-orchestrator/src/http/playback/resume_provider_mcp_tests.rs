@@ -81,6 +81,7 @@ async fn resume_bbc_defensively_pauses_spotify() {
         station_or_title: "The Food Programme".to_string(),
         programme_id: Some("b006qnmr".to_string()),
         episode_pid: Some("m0016abc".to_string()),
+        programme_title: None,
     });
 
     let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Bbc))

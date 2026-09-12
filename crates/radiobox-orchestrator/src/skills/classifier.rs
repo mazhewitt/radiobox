@@ -377,7 +377,10 @@ mod tests {
         }
         // Question-shaped COMMANDS must keep their confident direct routes.
         let (id, _) = c.predict("what's the weather today");
-        assert_eq!(id, "weather", "weather question must still route to weather");
+        assert_eq!(
+            id, "weather",
+            "weather question must still route to weather"
+        );
     }
 
     #[test]

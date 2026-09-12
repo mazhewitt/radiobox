@@ -50,6 +50,10 @@ async fn live_play_records_station_with_no_episode_identity() {
     assert_eq!(last.station_or_title, "bbc_radio_fourfm");
     assert_eq!(last.programme_id, None, "live memory has no programme id");
     assert_eq!(last.episode_pid, None, "live memory has no episode pid");
+    assert_eq!(
+        last.programme_title, None,
+        "live memory has no on-demand programme label"
+    );
 }
 
 #[tokio::test]
@@ -87,6 +91,69 @@ async fn on_demand_play_records_title_and_episode_identity() {
     assert_eq!(last.station_or_title, "The Food Programme");
     assert_eq!(last.programme_id.as_deref(), Some("b006qnmr"));
     assert_eq!(last.episode_pid.as_deref(), Some("m0016abc"));
+    assert_eq!(
+        last.programme_title.as_deref(),
+        Some("the food programme"),
+        "the PROGRAMME label played under, kept apart from the episode title"
+    );
+}
+
+/// `station_or_title` is the resolver envelope's title, whose shape is
+/// TIMING-DEPENDENT: the resolver seeds the playing state with the ContentRef
+/// title (on Tier 1 the composed `"<programme> — <episode>"`) and mpv's
+/// `media-title` event then replaces it with the bare episode title, so the
+/// play reply carries whichever won the race. Neither shape is the programme,
+/// which stepping speaks and re-sends — so the two are recorded separately.
+///
+/// Here the reply beat the event: the COMPOUND title.
+#[tokio::test]
+async fn on_demand_records_the_programme_label_beside_a_compound_envelope_title() {
+    let state = ServerState::new(test_config()).expect("state");
+    record_last_bbc(&state, &ContentType::Audio, "More or Less", &{
+        let mut env = envelope(
+            Some("More or Less \u{2014} Do Germans really take 19.5 days of sick leave?"),
+            Some("b006qshd"),
+            Some("m0016abc"),
+        );
+        env.source = Some("tier1".to_string());
+        env
+    })
+    .await;
+    let last = state.last_bbc.read().await.clone().expect("recorded");
+    assert_eq!(
+        last.station_or_title,
+        "More or Less \u{2014} Do Germans really take 19.5 days of sick leave?"
+    );
+    assert_eq!(last.programme_title.as_deref(), Some("More or Less"));
+    assert_eq!(
+        last.programme_label(),
+        "More or Less",
+        "either shape resolves to the programme"
+    );
+}
+
+/// The other shape: the `media-title` event landed first, so the envelope
+/// carries the BARE episode title.
+#[tokio::test]
+async fn on_demand_records_the_programme_label_beside_a_bare_episode_title() {
+    let state = ServerState::new(test_config()).expect("state");
+    record_last_bbc(&state, &ContentType::Audio, "More or Less", &{
+        let mut env = envelope(
+            Some("Do Germans really take 19.5 days of sick leave?"),
+            Some("b006qshd"),
+            Some("m0016abc"),
+        );
+        env.source = Some("tier1".to_string());
+        env
+    })
+    .await;
+    let last = state.last_bbc.read().await.clone().expect("recorded");
+    assert_eq!(
+        last.station_or_title,
+        "Do Germans really take 19.5 days of sick leave?"
+    );
+    assert_eq!(last.programme_title.as_deref(), Some("More or Less"));
+    assert_eq!(last.programme_label(), "More or Less");
 }
 
 /// Tier 3 (and any envelope the resolver could not attribute): the memory

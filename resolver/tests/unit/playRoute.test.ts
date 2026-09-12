@@ -434,6 +434,197 @@ describe('on-demand identity carried into ContentRef', () => {
   })
 })
 
+describe('play responses carry on-demand identity', () => {
+  it('POST /play/chosen by pid returns episode_pid and programme_id', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol-older.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => ({
+      state: 'playing' as const,
+      title: 'Is every card shuffle unique?',
+      source: 'tier1',
+      mediaTime: t += 1,
+      programmeId: 'b006qshd',
+      episodePid: 'm001abcd',
+      startedAt: new Date().toISOString(),
+    }) as any)
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play/chosen`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        href: '/programmes/b006qshd',
+        source: 'tier1',
+        episode_pid: 'm001abcd',
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.episode_pid).toBe('m001abcd')
+    expect(body.programme_id).toBe('b006qshd')
+    // Wire is snake_case; the internal camelCase names must not leak.
+    expect(body).not.toHaveProperty('programmeId')
+    expect(body).not.toHaveProperty('episodePid')
+    await server.close()
+  })
+
+  it('POST /play for an on-demand item returns the identity', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => ({
+      state: 'playing' as const,
+      title: 'Is every card shuffle unique?',
+      source: 'tier1',
+      mediaTime: t += 1,
+      programmeId: 'b006qshd',
+      episodePid: 'm001abcd',
+      startedAt: new Date().toISOString(),
+    }) as any)
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'audio', name: 'More or Less' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.programme_id).toBe('b006qshd')
+    expect(body.episode_pid).toBe('m001abcd')
+    await server.close()
+  })
+
+  it('POST /play for live radio carries neither key', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier2',
+        title: 'Radio 4',
+        stream_url: 'https://example.invalid/r4.m3u8',
+        programme_id: null,
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body).not.toHaveProperty('programme_id')
+    expect(body).not.toHaveProperty('episode_pid')
+    await server.close()
+  })
+
+  // The ContentRef this request was built from is the identity of the item
+  // THIS response is about. `getState()` is shared mutable playback state and
+  // may still describe the previous item (or be overwritten by an mpv event
+  // mid-request), so it is only the fallback.
+  it('prefers the request ContentRef over stale playback state', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    // Playback state still holds the PREVIOUS episode of another programme.
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => ({
+      state: 'playing' as const,
+      title: 'Something else',
+      source: 'tier1',
+      mediaTime: t += 1,
+      programmeId: 'b006qykl',
+      episodePid: 'm00stale',
+      startedAt: new Date().toISOString(),
+    }) as any)
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'audio', name: 'More or Less' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.programme_id).toBe('b006qshd')
+    expect(body.episode_pid).toBe('m001abcd')
+    await server.close()
+  })
+
+  // The fallback direction: playback state carries no identity at all (an
+  // older mpv event ordering, or a state reset), so the ContentRef branch is
+  // the only source.
+  it('answers from the ContentRef when playback state has no identity', async () => {
+    const resolver = makeResolver({
+      resolveContent: async () => ({
+        tier: 'tier1',
+        title: 'Is every card shuffle unique?',
+        stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+        programme_id: 'b006qshd',
+        episode_pid: 'm001abcd',
+        vpid: null,
+        expires_at: null,
+      }),
+    })
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => ({
+      state: 'playing' as const,
+      title: 'Is every card shuffle unique?',
+      source: 'tier1',
+      mediaTime: t += 1,
+      startedAt: new Date().toISOString(),
+    }) as any)
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'audio', name: 'More or Less' }),
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.programme_id).toBe('b006qshd')
+    expect(body.episode_pid).toBe('m001abcd')
+    await server.close()
+  })
+})
+
 describe('GET /state', () => {
   it('returns 200 with current state', async () => {
     vi.mocked(mockGetState).mockReturnValue({

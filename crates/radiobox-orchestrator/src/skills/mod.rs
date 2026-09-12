@@ -23,10 +23,12 @@ use uuid::Uuid;
 use crate::server::ServerState;
 
 pub mod bbc;
+pub mod bbc_step;
 pub mod classifier;
 pub mod control_lights;
 pub mod duration;
 pub mod episode_play;
+pub mod episode_step;
 pub mod help;
 pub mod llm_fallthrough;
 pub mod maths;
@@ -36,6 +38,7 @@ mod picker;
 pub mod playback_control;
 pub mod reclaim_speaker;
 pub mod registry;
+mod scoped_extract;
 pub mod shared;
 pub mod shopping_list;
 pub mod spotify;
@@ -399,7 +402,10 @@ impl SkillRouter {
                             // ran, at score 1.0 (exact title). Do not
                             // "optimise" this back to the PID.
                             let resolved = ResolvedCommand {
-                                playable: ResolvedPlayable::Audio(m.title),
+                                playable: ResolvedPlayable::Audio {
+                                    name: m.title,
+                                    episode: None,
+                                },
                                 heard_text: utt.text.trim().to_string(),
                             };
                             let claim = Claim::empty().with_resolved(resolved);

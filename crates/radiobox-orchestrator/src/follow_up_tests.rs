@@ -169,11 +169,37 @@ fn affirmative_is_not_an_answer_on_a_multi_candidate_window() {
     );
 }
 
+/// A one-candidate offer whose dismissal runs NOTHING ("that's the newest
+/// one, shall I play the one before?") is still a yes/no question: the
+/// acceptance must stay deterministic even though there is no fallback for
+/// the "no". Only the DISMISSAL synonyms depend on a declared fallback.
 #[test]
-fn affirmative_still_reaches_the_decider_on_a_window_without_a_fallback() {
+fn affirmative_is_deterministic_on_a_one_candidate_window_without_a_fallback() {
     let mut pending = yes_no_offer();
     pending.on_dismiss = None;
-    assert_eq!(precheck_in_window(&pending, "yes"), PreCheck::Continue);
+    for reply in ["yes", "go on then", "sure"] {
+        let pre = precheck_in_window(&pending, reply);
+        assert_eq!(pre, PreCheck::Accept, "{reply:?}");
+        assert_eq!(
+            classify(
+                &pending,
+                reply,
+                pre,
+                Err(DeciderError("must not be consulted".into())),
+            ),
+            FollowUpAction::RunAnswer {
+                skill: "bbc".to_string(),
+                candidate: pending.candidates[0].clone(),
+            },
+            "{reply:?}"
+        );
+    }
+    // The dismissal SYNONYMS still need a declared fallback: without one,
+    // "play it anyway" must not be thrown away as a dismissal.
+    assert_eq!(
+        precheck_in_window(&pending, "play it anyway"),
+        PreCheck::Continue
+    );
 }
 
 #[test]

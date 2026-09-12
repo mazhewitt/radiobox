@@ -28,6 +28,11 @@ pub struct Episode {
     pub heard: bool,
     #[serde(default)]
     pub resume_from_s: Option<f64>,
+    /// When this episode was last started, RFC 3339 from the resolver's
+    /// episode memory; `None` when never played. Optional on the wire: a
+    /// resolver older than `bbc-episode-stepping` omits the field entirely.
+    #[serde(default)]
+    pub last_played_at: Option<String>,
 }
 
 /// `GET /programmes/:programme_id/episodes` response body.
@@ -108,7 +113,8 @@ mod tests {
                         "published_at": "2026-09-10T16:30:00Z",
                         "duration_s": 1680.0,
                         "heard": true,
-                        "resume_from_s": 840.0
+                        "resume_from_s": 840.0,
+                        "last_played_at": "2026-09-10T18:00:00.000Z"
                     },
                     {
                         "episode_pid": "m0016def",
@@ -137,6 +143,7 @@ mod tests {
                         duration_s: Some(1680.0),
                         heard: true,
                         resume_from_s: Some(840.0),
+                        last_played_at: Some("2026-09-10T18:00:00.000Z".to_string()),
                     },
                     // Absent optionals default rather than failing the parse.
                     Episode {
@@ -147,6 +154,7 @@ mod tests {
                         duration_s: None,
                         heard: false,
                         resume_from_s: None,
+                        last_played_at: None,
                     },
                 ],
             }

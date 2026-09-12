@@ -37,6 +37,8 @@ pub(super) async fn post_tool(
                 Some(args.heard_text),
                 // The MCP surface has no dialogue window: never ask, play.
                 false,
+                // Live radio has no episode selector.
+                None,
             )
             .await?
             .played_or_refuse("play_live_radio", &args.station)?;
@@ -53,6 +55,11 @@ pub(super) async fn post_tool(
                 Some(args.heard_text),
                 // The MCP surface has no dialogue window: never ask, play.
                 false,
+                // The `episode` argument is classified with the BBC
+                // vocabulary (`Numerals::Reject`) exactly as the voice path
+                // does, so the two surfaces select the same episode for the
+                // same token.
+                crate::skills::bbc::bbc_selector(args.episode.as_deref()),
             )
             .await?
             // The MCP tool surface is a request to PLAY something; it has no

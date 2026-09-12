@@ -96,8 +96,20 @@ describe('EpisodeMemory store', () => {
     const b = new EpisodeMemory(path)
     b.load()
     expect(b.get('m0016abc')?.last_position_s).toBe(840)
-    expect(b.flags('m0016abc')).toEqual({ heard: false, resume_from_s: 840 })
-    expect(b.flags('nosuchpid')).toEqual({ heard: false, resume_from_s: null })
+    expect(b.flags('m0016abc')).toEqual({
+      heard: false,
+      resume_from_s: 840,
+      last_played_at: b.get('m0016abc')!.last_played_at,
+    })
+    expect(b.flags('nosuchpid')).toEqual({ heard: false, resume_from_s: null, last_played_at: null })
+  })
+
+  it('flags carry the record last_played_at as RFC 3339, null when never played', () => {
+    const at = new Date('2026-09-11T18:04:05.000Z')
+    const m = new EpisodeMemory(join(tmp(), 'm.json'), undefined, () => at)
+    m.observe('m0016abc', 'b006qshd', 840, 1680)
+    expect(m.flags('m0016abc').last_played_at).toBe('2026-09-11T18:04:05.000Z')
+    expect(m.flags('m0016zzz').last_played_at).toBeNull()
   })
 
   it('keeps the furthest position when the user rewinds', () => {

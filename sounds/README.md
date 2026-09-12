@@ -70,3 +70,18 @@ synthesised with the VM's Piper voice (`en_GB-northern_english_male-medium`)
 and resampled to 16 kHz mono, 250 ms lead-in / 300 ms tail, because no human
 recording of a bare "yes" existed; replace it with a real recording when one is
 made.
+
+## Episode-stepping fixtures (`sounds/play-the-previous-more-or-less.wav` &c.)
+
+The five stepping utterances added by openspec change `bbc-episode-stepping`
+(`play-the-previous-more-or-less`, `play-last-saturdays-more-or-less`,
+`play-more-or-less-from-yesterday`, `play-the-next-more-or-less`,
+`play-the-one-before`) were Piper-synthesised the same way `followup-yes.wav`
+was — the `tts/Containerfile` image (`en_GB-northern_english_male-medium`,
+`--noise_scale 0 --noise_w 0 --length_scale 1.0`), then 250 ms lead-in /
+300 ms tail and 16 kHz mono s16 via ffmpeg. The four rows that NAME the
+programme carry the expected `episode` selector token; the bare
+`play-the-one-before` row expects `playback_control` / `previous`, because on
+the voice path (the only path the eval harness runs) that is what the model
+produces — in production the phrase never reaches the model at all, it is
+claimed by `BbcSkill`'s regex.

@@ -59,7 +59,7 @@ pub fn resolve(cmd: Command) -> Result<ResolvedCommand> {
         }
         // On-demand audio: pass name through unchanged to the resolver's merged
         // Tier 1 + Tier 3 path; no local catalog gate here.
-        Command::PlayAudio { name, .. } => ResolvedPlayable::Audio(name),
+        Command::PlayAudio { name, episode, .. } => ResolvedPlayable::Audio { name, episode },
         Command::Search { query, .. } => ResolvedPlayable::Search(query),
         Command::PlaybackControl { action, .. } => ResolvedPlayable::Playback(action),
         Command::NowPlaying { .. } => ResolvedPlayable::NowPlaying,
@@ -209,12 +209,33 @@ mod tests {
     fn resolve_audio_passes_name_through() {
         let cmd = Command::PlayAudio {
             name: "the kitchen cabinet".to_string(),
+            episode: None,
             heard_text: "play the kitchen cabinet".to_string(),
         };
         let r = resolve(cmd).unwrap();
         assert_eq!(
             r.playable,
-            ResolvedPlayable::Audio("the kitchen cabinet".to_string())
+            ResolvedPlayable::Audio {
+                name: "the kitchen cabinet".to_string(),
+                episode: None,
+            }
+        );
+    }
+
+    #[test]
+    fn resolve_audio_passes_episode_selector_through() {
+        let cmd = Command::PlayAudio {
+            name: "More or Less".to_string(),
+            episode: Some("previous".to_string()),
+            heard_text: "play the previous More or Less".to_string(),
+        };
+        let r = resolve(cmd).unwrap();
+        assert_eq!(
+            r.playable,
+            ResolvedPlayable::Audio {
+                name: "More or Less".to_string(),
+                episode: Some("previous".to_string()),
+            }
         );
     }
 
@@ -224,12 +245,16 @@ mod tests {
         // local catalog — the resolver's Tier 1 leg handles them.
         let cmd = Command::PlayAudio {
             name: "In Our Time".to_string(),
+            episode: None,
             heard_text: "play In Our Time".to_string(),
         };
         let r = resolve(cmd).unwrap();
         assert_eq!(
             r.playable,
-            ResolvedPlayable::Audio("In Our Time".to_string())
+            ResolvedPlayable::Audio {
+                name: "In Our Time".to_string(),
+                episode: None,
+            }
         );
     }
 }

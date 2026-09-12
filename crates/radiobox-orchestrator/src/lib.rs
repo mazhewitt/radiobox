@@ -4,6 +4,7 @@ pub mod chime;
 pub mod config;
 pub mod confirmation;
 pub mod conversation;
+pub(crate) mod episode_selector;
 pub mod eq;
 pub mod follow_up;
 pub mod forcestop;

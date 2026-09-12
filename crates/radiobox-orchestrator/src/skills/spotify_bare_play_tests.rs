@@ -217,7 +217,10 @@ async fn bare_play_with_live_session_warm_resumes_and_confirms() {
         "expected a 'Resuming ...' confirmation, got {:?}",
         confirmation.text
     );
-    assert_eq!(*ctx.state.current_provider.read().await, crate::spotify::Provider::Spotify);
+    assert_eq!(
+        *ctx.state.current_provider.read().await,
+        crate::spotify::Provider::Spotify
+    );
 }
 
 /// Acceptance (1b): warm resume 404s (no live session) but this orchestrator
@@ -273,7 +276,10 @@ async fn bare_play_with_no_live_session_but_local_memory_cold_replays_on_kitchen
     assert_eq!(outcome.result["state"], "playing");
     assert_eq!(outcome.result["action"], "resume_session");
     assert!(outcome.confirmation.is_some());
-    assert_eq!(*ctx.state.current_provider.read().await, crate::spotify::Provider::Spotify);
+    assert_eq!(
+        *ctx.state.current_provider.read().await,
+        crate::spotify::Provider::Spotify
+    );
 }
 
 /// Acceptance (2): entity-less play with NO resumable session (no live
@@ -380,7 +386,10 @@ async fn play_with_real_entity_is_unaffected_by_bare_play_handling() {
         .await
         .expect("real-entity play must succeed unchanged");
     assert_eq!(outcome.result["state"], "playing");
-    assert!(outcome.result.get("action").is_none(), "normal play path must not carry the bare-play 'action' marker");
+    assert!(
+        outcome.result.get("action").is_none(),
+        "normal play path must not carry the bare-play 'action' marker"
+    );
     assert!(outcome.follow_up.is_none());
 }
 

@@ -199,10 +199,12 @@ const DISMISS_FALLBACK_PHRASES: &[&str] = &[
 ];
 
 /// Bare affirmatives for a yes/no offer. EXACT (normalised) matches only.
-/// Honoured ONLY on a window that is a yes/no offer: exactly one candidate
-/// AND a declared dismissal fallback. On any other closed window "yes" is
-/// not an answer (which of three stations is "yes"?) and still goes to the
-/// decider.
+/// Honoured ONLY on a window that is a yes/no offer: exactly one candidate.
+/// On any other closed window "yes" is not an answer (which of three
+/// stations is "yes"?) and still goes to the decider. A declared dismissal
+/// fallback is deliberately NOT required — "that's the newest one, shall I
+/// play the one before?" runs nothing on "no" (episode-navigation D3) but is
+/// still a yes/no question, and its acceptance must not depend on the model.
 ///
 /// Why deterministic: the live decider (gemma4 e4b nvfp4, 2026-09-12, temp 0)
 /// maps "yes" correctly but "go on then" to `unrelated`, so an idiomatic
@@ -225,10 +227,11 @@ const AFFIRMATIVES: &[&str] = &[
     "do that",
 ];
 
-/// True for a window whose whole answer space is "yes" or "no": one offered
-/// candidate, and a declared fallback for the "no".
+/// True for a window whose whole answer space is "yes" or "no": exactly one
+/// offered candidate. What the "no" does (a declared fallback, or nothing) is
+/// a separate question — see [`DISMISS_FALLBACK_PHRASES`].
 fn is_yes_no_offer(pending: &Clarification) -> bool {
-    pending.candidates.len() == 1 && pending.on_dismiss.is_some()
+    pending.candidates.len() == 1
 }
 
 /// [`precheck`] plus the window-aware fallback synonyms and affirmatives.
@@ -236,11 +239,14 @@ fn is_yes_no_offer(pending: &Clarification) -> bool {
 /// window-independent core.
 pub fn precheck_in_window(pending: &Clarification, reply: &str) -> PreCheck {
     let pre = precheck(reply);
-    if pre != PreCheck::Continue || pending.on_dismiss.is_none() {
+    if pre != PreCheck::Continue {
         return pre;
     }
     let norm = normalize(reply);
-    if DISMISS_FALLBACK_PHRASES.contains(&norm.as_str()) {
+    // The dismissal synonyms only mean "dismiss" where a dismissal RUNS
+    // something; without a fallback "play it anyway" must reach the decider
+    // rather than be discarded.
+    if pending.on_dismiss.is_some() && DISMISS_FALLBACK_PHRASES.contains(&norm.as_str()) {
         return PreCheck::Dismissal;
     }
     if is_yes_no_offer(pending) && AFFIRMATIVES.contains(&norm.as_str()) {

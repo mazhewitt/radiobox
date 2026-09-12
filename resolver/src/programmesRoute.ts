@@ -104,6 +104,7 @@ export function registerProgrammesRoute(app: FastifyInstance, deps: ProgrammesRo
           duration_s: item.duration_s,
           heard: flags.heard,
           resume_from_s: flags.resume_from_s,
+          last_played_at: flags.last_played_at,
         }
       })
 

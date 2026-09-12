@@ -137,12 +137,18 @@ async fn resume_bbc(
                 .and_then(|v| v.get("state").and_then(|s| s.as_str()))
                 .unwrap_or("idle");
             let warm = matches!(state_str, "paused" | "playing");
+            // The confirmation and the replayed candidate name the PROGRAMME,
+            // never the remembered envelope title (see `LastBbc::programme_label`
+            // — that field is the episode title, or the composed
+            // "<programme> — <episode>", depending on which won the race with
+            // mpv's `media-title` event).
+            let programme_label = last.programme_label().to_string();
             if warm {
                 crate::resolve::unpause(&state.config)
                     .await
                     .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
                 return Ok(ResumeProviderOutcome::BbcOnDemand {
-                    title: last.station_or_title,
+                    title: programme_label,
                 });
             }
             match (last.programme_id.as_deref(), last.episode_pid.as_deref()) {
@@ -156,7 +162,7 @@ async fn resume_bbc(
 
                     let candidate = crate::ranking::Candidate {
                         programme_id: programme_id.to_string(),
-                        title: last.station_or_title.clone(),
+                        title: programme_label.clone(),
                         href: format!("/sounds/brand/{programme_id}"),
                         source: Some("tier1".to_string()),
                         score: None,
@@ -188,7 +194,7 @@ async fn resume_bbc(
                 }
             }
             Ok(ResumeProviderOutcome::BbcOnDemand {
-                title: last.station_or_title,
+                title: programme_label,
             })
         }
     }

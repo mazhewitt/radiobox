@@ -1075,6 +1075,7 @@ mod index_probe_tests {
     /// fallthrough is never dispatched either.
     #[tokio::test]
     async fn confident_match_dispatches_bbc_and_skips_picker_entirely() {
+        let _ranking = crate::on_demand::RankingEnv::off();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))
@@ -1089,7 +1090,9 @@ mod index_probe_tests {
             .await;
         Mock::given(method("POST"))
             .and(path("/play"))
-            .and(body_partial_json(json!({ "kind": "audio", "name": "More or Less" })))
+            .and(body_partial_json(
+                json!({ "kind": "audio", "name": "More or Less" }),
+            ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "state": "playing",
                 "title": "More or Less",
@@ -1218,7 +1221,11 @@ mod index_probe_tests {
         assert!(result.result.is_ok(), "bbc dispatch should succeed");
 
         let requests = tts.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1, "Piper /speak must be called exactly once");
+        assert_eq!(
+            requests.len(),
+            1,
+            "Piper /speak must be called exactly once"
+        );
         let body: serde_json::Value = requests[0].body_json().expect("valid JSON body");
         let spoken = body["text"].as_str().expect("text field");
         assert!(
@@ -1365,9 +1372,7 @@ mod index_probe_tests {
         let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(BbcSkill::new())];
         let router = SkillRouter::new(skills, Box::new(fallthrough));
 
-        let result = router
-            .route(&ctx, Utterance::text("play radio 4"))
-            .await;
+        let result = router.route(&ctx, Utterance::text("play radio 4")).await;
 
         assert_eq!(result.route_path, RoutePath::Claimed);
         assert_eq!(result.skill_id, "bbc");

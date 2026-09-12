@@ -211,3 +211,60 @@ async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
         json["spotify"]["reason"]
     );
 }
+
+/// Spec `mcp-tool-surface/play_audio schema declares name, heard_text and
+/// an optional episode` — the wire surface must carry the optional
+/// `episode` property with the verbatim-token rule in its description.
+#[tokio::test]
+async fn play_audio_schema_carries_optional_episode_with_verbatim_rule() {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/mcp/tools")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let tools: Vec<Value> = serde_json::from_slice(&body).expect("tool schema JSON");
+    let play_audio = tools
+        .iter()
+        .find(|t| t["function"]["name"] == "play_audio")
+        .expect("play_audio tool is present");
+
+    let props = &play_audio["function"]["parameters"]["properties"];
+    assert_eq!(props["name"]["type"], "string");
+    assert_eq!(props["heard_text"]["type"], "string");
+    let episode = props
+        .get("episode")
+        .expect("play_audio schema must carry an `episode` property");
+    assert_eq!(episode["type"], "string", "episode must be a string");
+    let description = episode["description"]
+        .as_str()
+        .expect("episode property must carry a description");
+    for anchor in ["VERBATIM", "'the'", "'episode'", "'one'", "UNSET"] {
+        assert!(
+            description.contains(anchor),
+            "episode description must teach the verbatim-token rule ({anchor}); got: {description}"
+        );
+    }
+
+    let required = play_audio["function"]["parameters"]["required"]
+        .as_array()
+        .expect("play_audio parameters.required is an array");
+    assert!(
+        required.iter().any(|v| v == "name") && required.iter().any(|v| v == "heard_text"),
+        "name and heard_text stay required; got: {required:?}"
+    );
+    assert!(
+        !required.iter().any(|v| v == "episode"),
+        "episode must NOT be required; got required: {required:?}"
+    );
+}

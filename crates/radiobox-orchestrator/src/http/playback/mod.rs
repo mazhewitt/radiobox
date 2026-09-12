@@ -541,8 +541,8 @@ pub async fn record_last_bbc(
     name: &str,
     envelope: &PlaybackEnvelope,
 ) {
-    let (kind, station_or_title, programme_id, episode_pid) = match content_type {
-        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None, None),
+    let (kind, station_or_title, programme_id, episode_pid, programme_title) = match content_type {
+        ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None, None, None),
         _ => {
             // Episode identity is only replayable by pid on the Tier 1 (RSS)
             // path: a cold "resume the BBC" posts `/play/chosen { episode_pid }`
@@ -555,6 +555,15 @@ pub async fn record_last_bbc(
                 envelope.title.clone().unwrap_or_else(|| name.to_string()),
                 envelope.programme_id.clone().filter(|_| tier1),
                 envelope.episode_pid.clone().filter(|_| tier1),
+                // The label the caller played this item under — the PROGRAMME.
+                // Kept apart from `station_or_title` above, which is the
+                // envelope title and therefore timing-dependent: the resolver
+                // seeds the playing state with the ContentRef title (on Tier 1
+                // the composed "<programme> — <episode>") and mpv's
+                // `media-title` event then overwrites it with the bare episode
+                // title, so the reply carries whichever won the race. Neither
+                // shape is the programme, so the two cannot be conflated.
+                Some(name.to_string()),
             )
         }
     };
@@ -563,6 +572,7 @@ pub async fn record_last_bbc(
         station_or_title,
         programme_id,
         episode_pid,
+        programme_title,
     });
 }
 

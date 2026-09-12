@@ -747,9 +747,11 @@ mod tests {
 
     #[test]
     fn fuzzy_strips_good_job_prefix_at_least() {
-        let (out, removed) =
-            strip_wakeword("good job, it was a play radio 4.", DEFAULT_PATTERN);
-        assert_eq!(out, StripOutcome::Stripped("it was a play radio 4.".to_string()));
+        let (out, removed) = strip_wakeword("good job, it was a play radio 4.", DEFAULT_PATTERN);
+        assert_eq!(
+            out,
+            StripOutcome::Stripped("it was a play radio 4.".to_string())
+        );
         assert!(removed.is_some());
     }
 
@@ -875,10 +877,7 @@ mod tests {
         // first word must be distinct, so match order can never change
         // which entry (if any) fires. Catches a future table edit that
         // silently breaks that invariant.
-        let mut first_words: Vec<&str> = FUZZY_WAKE_PREFIXES
-            .iter()
-            .map(|entry| entry[0])
-            .collect();
+        let mut first_words: Vec<&str> = FUZZY_WAKE_PREFIXES.iter().map(|entry| entry[0]).collect();
         let before_dedup = first_words.len();
         first_words.sort_unstable();
         first_words.dedup();

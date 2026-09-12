@@ -31,7 +31,7 @@ pub use schedule::{
     SeekMode, SeekOutcome,
 };
 pub use search::search;
-pub use state::playback_state;
+pub use state::{playback_state, PlaybackSnapshot};
 pub use volume::{duck, restore};
 pub use zone::{get_effective_zone, set_zone, SetZoneOutcome, Zone};
 

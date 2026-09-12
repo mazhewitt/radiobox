@@ -544,8 +544,9 @@ mod tests {
 
         let play = map_error(&ErrorResponse {
             error: "playback_timeout".to_string(),
-            message: "pw-play playback did not finish within 18.6s (bound = 13.6s of audio + 5s margin)"
-                .to_string(),
+            message:
+                "pw-play playback did not finish within 18.6s (bound = 13.6s of audio + 5s margin)"
+                    .to_string(),
         });
         assert_eq!(play.kind(), "playback_timeout");
         assert!(play.to_string().contains("13.6s of audio"), "{play}");

@@ -403,7 +403,10 @@ mod tests {
         let flagged: Vec<Candidate> = plain
             .iter()
             .cloned()
-            .map(|c| Candidate { phonetic: true, ..c })
+            .map(|c| Candidate {
+                phonetic: true,
+                ..c
+            })
             .collect();
 
         // The one moved decision: a runaway winner matched by sound goes to the
@@ -428,9 +431,15 @@ mod tests {
         let mid_flagged: Vec<Candidate> = mid
             .iter()
             .cloned()
-            .map(|c| Candidate { phonetic: true, ..c })
+            .map(|c| Candidate {
+                phonetic: true,
+                ..c
+            })
             .collect();
-        assert_eq!(select(&mid, &thresholds()), select(&mid_flagged, &thresholds()));
+        assert_eq!(
+            select(&mid, &thresholds()),
+            select(&mid_flagged, &thresholds())
+        );
     }
 
     // ── the resolution verdict (resolution-verdict-and-confirm, group 2) ──────
@@ -625,16 +634,14 @@ mod tests {
     fn select_missing_scores_read_as_zero_and_never_auto_play() {
         // Deploy-ordering tolerance: candidates from a resolver that does not
         // yet send scores go to the LLM, never deterministic-clear.
-        let candidates = vec![
-            Candidate {
-                programme_id: "b006qnmr".to_string(),
-                title: "Desert Island Discs".to_string(),
-                href: "/sounds/play/b006qnmr".to_string(),
-                source: None,
-                score: None,
-                phonetic: false,
-            },
-        ];
+        let candidates = vec![Candidate {
+            programme_id: "b006qnmr".to_string(),
+            title: "Desert Island Discs".to_string(),
+            href: "/sounds/play/b006qnmr".to_string(),
+            source: None,
+            score: None,
+            phonetic: false,
+        }];
         let decision = select(&candidates, &thresholds());
         assert_eq!(
             decision,

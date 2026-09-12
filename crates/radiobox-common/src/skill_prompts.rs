@@ -39,7 +39,28 @@ Other rules:
 
 // ── BBC ─────────────────────────────────────────────────────────────────
 
-pub const BBC_PROMPT_FRAGMENT: &str = "\
+/// The BBC episode-selector extraction rule (bbc-episode-stepping D5).
+/// Stated once here and textually included by BOTH [`BBC_PROMPT_FRAGMENT`]
+/// (aggregator) and [`BBC_SCOPED_SYSTEM_PROMPT`] (scoped BBC call) so the
+/// two cannot drift. A macro rather than a plain `const` because `concat!`
+/// only accepts literals.
+macro_rules! bbc_episode_rule {
+    () => {
+        "Episode selector: when the user names WHICH episode of a programme to play \
+— a position ('previous', 'next', 'the one before') or a relative date ('yesterday', \
+'Monday', 'last Saturday') — set `episode` to that selector token VERBATIM, stripped of \
+the filler words 'the', 'episode' and 'one', and leave those selector words OUT of `name`. \
+Examples: 'play the previous More or Less' → name='More or Less', episode='previous'; \
+'play last Saturday's More or Less' → name='More or Less', episode='last saturday'; \
+'play More or Less from yesterday' → name='More or Less', episode='yesterday'. \
+Leave `episode` UNSET for a plain programme request ('play More or Less')."
+    };
+}
+
+pub const BBC_EPISODE_RULE: &str = bbc_episode_rule!();
+
+pub const BBC_PROMPT_FRAGMENT: &str = concat!(
+    "\
 - `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
 - `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
@@ -51,7 +72,46 @@ Hard examples (these are real BBC programme titles — always treat as `play_aud
 - 'play The Food Programme' → play_audio(name='The Food Programme')
 - 'play Today' → play_audio(name='Today')
 - 'play Start the Week' → play_audio(name='Start the Week')
-- 'play the news and weather' → play_audio(name='news and weather') — treat a bulletin-style phrase as a literal playable title";
+- 'play the news and weather' → play_audio(name='news and weather') — treat a bulletin-style phrase as a literal playable title
+
+",
+    bbc_episode_rule!()
+);
+
+/// Scoped LLM-call system prompt for BbcSkill: universal preamble plus
+/// the per-tool guidance from `BBC_PROMPT_FRAGMENT`. The "Hard examples"
+/// few-shots stay — they describe how to parse BBC's own utterances
+/// ('play PM' → play_audio, not playback_control), and S3 evidence
+/// (gemma4:e4b is phrasing-sensitive on short titles) shows they are
+/// load-bearing. Cross-skill rules (bare-stop, "timer keyword required")
+/// are absent — the scoped tool list does not include the tools they
+/// disambiguate against.
+pub const BBC_SCOPED_SYSTEM_PROMPT: &str = concat!(
+    "\
+You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`.
+
+- `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
+- `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
+- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+
+CRITICAL — copy the title verbatim: set `name` to the user's exact words after 'play' or 'put on', transcribed as heard. Never replace them with a different, better-known, or 'corrected' programme title. If the words resemble a famous programme but are not identical, still copy what was actually said — do NOT substitute the famous one.
+
+Hard examples (these are real BBC programme titles — always treat as `play_audio`):
+- 'play More or Less' → play_audio(name='More or Less')
+- 'play PM' → play_audio(name='PM')
+- 'play In Our Time' → play_audio(name='In Our Time')
+- 'play The Food Programme' → play_audio(name='The Food Programme')
+- 'play Today' → play_audio(name='Today')
+- 'play Start the Week' → play_audio(name='Start the Week')
+
+Other rules:
+- Preserve British English spelling (programmes, colour).
+- Always populate `heard_text` with your verbatim transcription.
+- If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.
+
+",
+    bbc_episode_rule!()
+);
 
 pub fn bbc_tools() -> Vec<Value> {
     vec![
@@ -104,6 +164,20 @@ fn play_audio_schema() -> Value {
                     "name": {
                         "type": "string",
                         "description": "The name of the show, series, or episode as the user said it."
+                    },
+                    "episode": {
+                        "type": "string",
+                        "description": "Which episode of the programme to play, when the \
+                                        user names a position or a date alongside it. Set \
+                                        the selector token VERBATIM, stripped of the filler \
+                                        words 'the', 'episode' and 'one'. Examples: 'play \
+                                        the previous More or Less' → name='More or Less', \
+                                        episode='previous'; 'play last Saturday\'s More or \
+                                        Less' → name='More or Less', episode='last \
+                                        saturday'; 'play More or Less from yesterday' → \
+                                        name='More or Less', episode='yesterday'. Leave \
+                                        UNSET for a plain programme request ('play More or \
+                                        Less')."
                     },
                     "heard_text": {
                         "type": "string",
@@ -916,19 +990,73 @@ pub const CONTROL_LIGHTS_COLOUR_VOCAB: &[&str] = &[
     // Representative named colours (the resolver accepts the full W3C set via
     // csscolorparser; this is the curated guidance palette for the LLM, incl.
     // a few light/dark/pale forms so qualifiers are seen as first-class).
-    "red", "green", "lime", "blue", "yellow", "cyan", "magenta", "orange", "amber", "gold",
-    "pink", "hot pink", "deep pink", "purple", "violet", "indigo", "turquoise", "teal",
-    "sea green", "forest green", "spring green", "olive", "lime green", "sky blue", "light blue",
-    "light cyan", "pale turquoise", "light green", "royal blue", "navy", "dark blue", "steel blue",
-    "coral", "salmon", "tomato", "crimson", "maroon", "brown", "chocolate", "tan", "beige",
-    "khaki", "lavender", "plum", "orchid", "peach", "mint", "ivory", "silver", "gray", "grey",
+    "red",
+    "green",
+    "lime",
+    "blue",
+    "yellow",
+    "cyan",
+    "magenta",
+    "orange",
+    "amber",
+    "gold",
+    "pink",
+    "hot pink",
+    "deep pink",
+    "purple",
+    "violet",
+    "indigo",
+    "turquoise",
+    "teal",
+    "sea green",
+    "forest green",
+    "spring green",
+    "olive",
+    "lime green",
+    "sky blue",
+    "light blue",
+    "light cyan",
+    "pale turquoise",
+    "light green",
+    "royal blue",
+    "navy",
+    "dark blue",
+    "steel blue",
+    "coral",
+    "salmon",
+    "tomato",
+    "crimson",
+    "maroon",
+    "brown",
+    "chocolate",
+    "tan",
+    "beige",
+    "khaki",
+    "lavender",
+    "plum",
+    "orchid",
+    "peach",
+    "mint",
+    "ivory",
+    "silver",
+    "gray",
+    "grey",
     "white",
     // White tones
-    "candlelight", "moonlight", "warm white", "soft white", "neutral white", "cool white",
-    "daylight", "warm", "cool", "cold",
+    "candlelight",
+    "moonlight",
+    "warm white",
+    "soft white",
+    "neutral white",
+    "cool white",
+    "daylight",
+    "warm",
+    "cool",
+    "cold",
     // Scenes (the bare "party" alias is intentionally not advertised — only
     // "party mode", whose canonical confirmation reads "party mode").
-    "dim evening", "party mode",
+    "dim evening",
+    "party mode",
 ];
 
 /// Representative configured zones for the static `default_intent_*` path,
@@ -1306,6 +1434,59 @@ mod s3_structural_tests {
         assert!(
             prompt.contains("Cup means the metric cup"),
             "default_intent_prompt() does not contain maths fragment marker"
+        );
+    }
+}
+
+// ── BBC episode-selector rule (bbc-episode-stepping D5) ─────────────────
+
+#[cfg(test)]
+mod bbc_episode_rule_tests {
+    use super::*;
+
+    /// D5: the extraction rule is stated once and included by BOTH the
+    /// aggregator fragment and the scoped BBC system prompt, so the two
+    /// cannot drift.
+    #[test]
+    fn both_bbc_prompts_include_the_shared_episode_rule() {
+        assert!(
+            !BBC_EPISODE_RULE.trim().is_empty(),
+            "BBC_EPISODE_RULE must not be empty"
+        );
+        assert!(
+            BBC_PROMPT_FRAGMENT.contains(BBC_EPISODE_RULE),
+            "BBC_PROMPT_FRAGMENT must include BBC_EPISODE_RULE verbatim"
+        );
+        assert!(
+            BBC_SCOPED_SYSTEM_PROMPT.contains(BBC_EPISODE_RULE),
+            "BBC_SCOPED_SYSTEM_PROMPT must include BBC_EPISODE_RULE verbatim"
+        );
+    }
+
+    /// The rule carries the spec's examples and the strip-from-`name`
+    /// clause; the scoped prompt keeps its verbatim-copy rule for `name`
+    /// (guards the nvfp4 famous-title hallucination).
+    #[test]
+    fn episode_rule_states_the_spec_examples() {
+        for anchor in [
+            "VERBATIM",
+            "'the'",
+            "'episode'",
+            "'one'",
+            "play the previous More or Less",
+            "episode='previous'",
+            "last Saturday's More or Less",
+            "episode='last saturday'",
+            "episode='yesterday'",
+        ] {
+            assert!(
+                BBC_EPISODE_RULE.contains(anchor),
+                "BBC_EPISODE_RULE missing `{anchor}`"
+            );
+        }
+        assert!(
+            BBC_SCOPED_SYSTEM_PROMPT.contains("CRITICAL — copy the title verbatim"),
+            "the verbatim-copy rule for `name` must stay intact"
         );
     }
 }

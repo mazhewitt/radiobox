@@ -13,8 +13,7 @@ use radiobox_voice::{ollama, Input, VoiceConfig};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let utts_raw = std::env::var("PROBE_UTTS")
-        .unwrap_or_else(|_| "What's playing?".to_string());
+    let utts_raw = std::env::var("PROBE_UTTS").unwrap_or_else(|_| "What's playing?".to_string());
     let utts: Vec<&str> = utts_raw.split('|').collect();
     let n: usize = std::env::var("PROBE_N")
         .ok()
@@ -26,7 +25,10 @@ async fn main() -> anyhow::Result<()> {
     let tools = radiobox_common::skill_prompts::default_intent_tools();
     println!(
         "model={} base={} think={} n={}",
-        cfg.model, cfg.ollama_base_url, ollama::AGGREGATOR_THINK, n
+        cfg.model,
+        cfg.ollama_base_url,
+        ollama::AGGREGATOR_THINK,
+        n
     );
 
     for utt in utts {
@@ -42,7 +44,10 @@ async fn main() -> anyhow::Result<()> {
             .await;
             let ms = started.elapsed().as_millis();
             match result {
-                Ok(tc) => println!("{utt:?} run {i}: {} ({ms} ms) args={}", tc.name, tc.arguments),
+                Ok(tc) => println!(
+                    "{utt:?} run {i}: {} ({ms} ms) args={}",
+                    tc.name, tc.arguments
+                ),
                 Err(e) => println!("{utt:?} run {i}: ERR ({ms} ms) {e:#}"),
             }
         }

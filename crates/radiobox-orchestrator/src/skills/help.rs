@@ -180,16 +180,23 @@ mod tests {
         let catalog = fixture_catalog();
         let ids: Vec<&str> = catalog.topics().iter().map(|t| t.id).collect();
         assert_eq!(ids, vec!["timers", "weather", "maths"]);
-        assert!(catalog.topic("shopping").is_none(), "shopping-list skill \
-                 was not registered, so its topic must not exist");
+        assert!(
+            catalog.topic("shopping").is_none(),
+            "shopping-list skill \
+                 was not registered, so its topic must not exist"
+        );
     }
 
     /// Ladder rung 1 — exact subtopic answer, spoken verbatim.
     #[test]
     fn exact_subtopic_selects_the_authored_text() {
         let catalog = fixture_catalog();
-        let (spoken, topic, subtopic) = select_help_text(&catalog, Some("timers"), Some("multiple"));
-        assert_eq!(spoken, help_topics::TIMERS.subtopic("multiple").unwrap().spoken);
+        let (spoken, topic, subtopic) =
+            select_help_text(&catalog, Some("timers"), Some("multiple"));
+        assert_eq!(
+            spoken,
+            help_topics::TIMERS.subtopic("multiple").unwrap().spoken
+        );
         assert_eq!((topic, subtopic), (Some("timers"), Some("multiple")));
     }
 
@@ -198,7 +205,10 @@ mod tests {
     fn topic_only_selects_basics() {
         let catalog = fixture_catalog();
         let (spoken, topic, subtopic) = select_help_text(&catalog, Some("timers"), None);
-        assert_eq!(spoken, help_topics::TIMERS.subtopic("basics").unwrap().spoken);
+        assert_eq!(
+            spoken,
+            help_topics::TIMERS.subtopic("basics").unwrap().spoken
+        );
         assert_eq!((topic, subtopic), (Some("timers"), Some("basics")));
     }
 
@@ -209,7 +219,10 @@ mod tests {
     fn unknown_subtopic_falls_back_to_basics() {
         let catalog = fixture_catalog();
         let (spoken, _, subtopic) = select_help_text(&catalog, Some("timers"), Some("labels"));
-        assert_eq!(spoken, help_topics::TIMERS.subtopic("basics").unwrap().spoken);
+        assert_eq!(
+            spoken,
+            help_topics::TIMERS.subtopic("basics").unwrap().spoken
+        );
         assert_eq!(subtopic, Some("basics"));
     }
 
