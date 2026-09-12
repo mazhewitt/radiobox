@@ -1,8 +1,10 @@
 # Contract fixtures across the orchestrator ↔ resolver boundary
 
-Status: needs-triage — approach recommended below (consumer fixtures generated
-by the resolver's own tests); needs mazda's OK on the fixture location and on
-whether the deploy-at-group-boundary rule goes into the apply template.
+Status: ready-for-agent — framework chosen 2026-09-12 (provider-generated
+snapshot fixtures, no new tooling; see "Framework decision" below). Location
+decided in `openspec/changes/bbc-episode-topic-and-list/design.md` (repo-root
+`contracts/resolver/`); implementation is that change's task group 1. The
+workflow, hooks and CLAUDE.md wiring are in `02-workflow-and-hooks.md`.
 Reported: 2026-09-12
 Reporter: mazda ("do we need to shift left the testing to make the cycle time
 quicker?") — captured from the `bbc-episode-stepping` retrospective.
@@ -30,6 +32,30 @@ one model; neither could see the other.
 Counted 2026-09-12: **32 orchestrator source/test files** build resolver
 responses inline with `set_body_json(json!({...}))`; the resolver's vitest
 suite has no snapshot of what its routes actually emit.
+
+## Framework decision (2026-09-12)
+
+Four options were weighed for one consumer (orchestrator, Rust) and one
+provider (resolver, Fastify) that live in the same repo and deploy together
+or one image apart:
+
+| Option | What it would buy | Why not / why |
+|---|---|---|
+| **Pact** (`pact_consumer` crate + `@pact-foundation/pact` verifier) | Consumer-authored interactions, provider verification against the real app, broker/can-i-deploy | Everything Pact is good at (many consumers, separate repos, broker) is absent here. Provider verification needs provider states that put mpv/state into `idle/playing/paused`, i.e. the same fakes the vitest suite already has, plus a native verifier binary in the container-less local leg. Rust crate is maintained (2024 edition, 1.88+) but is a heavy dependency tree for one boundary. **Rejected.** |
+| **OpenAPI/JSON Schema as the contract** (`jsonschema` crate on the Rust side, ajv on the Node side) | One typed document both sides validate against | The schema is a third hand-written artifact, and the original defect was exactly a hand-written description (the spec text) disagreeing with what the provider emitted. Validating both sides against it moves the drift, it does not remove it. **Rejected as the primary mechanism**; a Fastify `schema.response` would additionally strip unlisted fields at serialise time, which is a new way to lose `episode_pid` silently. |
+| **Generated types** (`typeshare` / TS→JSON-Schema→Rust) | Compile-time parity | The resolver builds bodies with spreads and conditionals (`playResponseIdentity`), so the TS types are wider than the wire; generation would pin the type, not the behaviour. **Rejected.** |
+| **Provider-generated snapshot fixtures** (vitest `toMatchFileSnapshot` → `contracts/resolver/**.json` → `include_str!` in cargo tests + a `deny_unknown_fields` mirror) | The exact bytes the real handler emits, per case, diffable in review; the consumer's stubs can only start from that shape; zero new dependencies on either side | Weakest at "consumer needs a field the provider doesn't send yet" — covered by the process rule (write the resolver case first, so the fixture lacks the field and the orchestrator test goes red). **Chosen.** |
+
+Two mechanics to get right (both landmines seen while checking):
+
+- `toMatchFileSnapshot` serialises objects with `@vitest/pretty-format`
+  (`Object { ... }`), not JSON. Pass
+  `JSON.stringify(body, null, 2) + '\n'` so the file is plain JSON that
+  `serde_json` can read.
+- `vitest run` writes *new* snapshot files silently and fails only on
+  mismatch; `-u` is the one deliberate way to change an existing one. The
+  local leg should run with `CI=1` so a missing file is a failure, not a
+  silent creation.
 
 ## Proposal (recommended)
 
