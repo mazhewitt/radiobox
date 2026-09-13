@@ -122,6 +122,7 @@ The orchestrator component SHALL emit spans for the following stages while handl
 - `orch.recv` — outer span covering the entire `/listen` handler.
 - `voice.asr` — covers the gRPC `Transcribe` call to the Mac Studio ASR server, INCLUDING the one retry the orchestrator issues on a deadline miss (see the `speech-understanding` capability). Emitted on every `/listen`. The span's top-level `dur_ms` reflects the gRPC round-trip; on a retried turn it therefore covers BOTH attempts summed, not one, which is why a retried turn can exceed `RADIOBOX_ASR_TIMEOUT_MS` without the span being anomalous. `attrs.transcript_len` is an integer character count of the returned transcript. `attrs.url` and `attrs.timeout_ms` record the configured endpoint and per-attempt budget. When and only when a retry was issued, `attrs.retried` is `true` and `attrs.retry_first_attempt_ms` is the failed first attempt's wall-clock duration — so subtracting it recovers the successful attempt's own latency, and counting the attribute answers "how often does the deadline get missed?" without a separate exercise. `attrs` MUST NOT contain the transcript text itself (per the bounded-scalars rule).
 - `voice.regex_match` — covers the regex pre-parser run on the ASR transcript. Emitted on every `/listen` after a successful `voice.asr`. `attrs.matched` is a boolean; `attrs.tool` is the matched tool name (string) or the literal `"none"` if no pattern matched.
+- `orch.catalog_probe` — covers the catalog-match probe to the resolver (`GET /catalog/match`) issued on the claim→picker seam. Emitted only for utterances shaped like a play command that no skill claimed; every other turn issues no probe and emits no span. `attrs.outcome` records `"routed"` (a match at or above the routing threshold), `"below_threshold"` (a real match that did not clear it), or `"miss_or_error"` (no match, or any failure — the client collapses resolver-down, timeout and unparseable responses into a miss by design); `attrs.score` carries the match score for both match outcomes. A below-threshold match is deliberately distinguished from no match: its score is the evidence the threshold would be retuned from. The probe is bounded by a client-side timeout, so this span also bounds the latency it can add to a turn that goes on to reach the picker.
 - `voice.intent` — covers a call to Ollama returning a tool call. Emitted on any path that reaches `ollama::chat` — i.e. when a skill makes a scoped LLM call (after its regex claim) OR when the aggregator runs (because no skill claimed). The regex-fast-path (a skill that dispatches without an LLM call) SHALL NOT emit `voice.intent`. `attrs.scope` records `"scoped"` (per-skill prompt + 1–3 tools) or `"aggregator"` (full skill-union prompt + tools); `attrs.skill` records the owning skill id on the scoped path.
 - `orch.tts.confirm` — covers the optimistic confirmation TTS call (Play flow only).
 - `orch.resolve` — covers the HTTP call to the resolver (`/play`, `/stop`, or `/resolve`).
@@ -199,6 +200,18 @@ The orchestrator component SHALL emit spans for the following stages while handl
 - **AND** the orchestrator falls back per `RADIOBOX_ASR_FALLBACK`
 - **AND** if the configured fallback is `gemma_text` (test opt-in), the subsequent aggregator LLM call emits a `voice.intent` span as on a normal aggregator path
 - **AND** if the configured fallback is `error` (production), the orchestrator returns 5xx without emitting any further `voice.*` spans for that turn
+
+#### Scenario: A probed play turn emits the catalog-probe span
+
+- **WHEN** a play-shaped utterance reaches the claim→picker seam without having been claimed
+- **THEN** an `orch.catalog_probe` span is emitted with `attrs.outcome` of `"routed"`, `"below_threshold"` or `"miss_or_error"`
+- **AND** `attrs.score` carries the match score whenever the probe returned a match, including one below the threshold
+- **AND** the probe's contribution to turn latency is visible in the waterfall rather than hidden in the gap before `voice.intent`
+
+#### Scenario: A turn that issues no probe emits no probe span
+
+- **WHEN** an utterance is claimed in the claim phase, or is not shaped like a play command
+- **THEN** no `orch.catalog_probe` span is emitted
 
 ### Requirement: Resolver stages
 

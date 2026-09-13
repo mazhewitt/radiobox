@@ -35,7 +35,7 @@
 - [x] 3.3 Repeat re-auth + `/health` verification on prod — satellite/vm prod
       stack (done 2026-08-31 14:29 — Pi resolver login ok, health authenticated,
       storage state rewritten)
-- [ ] 3.4 `make test-all` to confirm no playback regression
+- [x] 3.4 `make test-all` to confirm no playback regression (2026-09-13: `make test-local` exit 0 — 1404 Rust tests + resolver/satellite/deploy-lib suites + all tripwires green; VM leg `make test-vm` exit 0 after one re-run — first run failed in `episode-topic-e2e` leg (c) on a timing collision now filed as `.scratch/list-turn-outlives-listen-watchdog/01`, and a leftover fixture-mode `wakeword.env` filed as `.scratch/vm-test-suite-gaps/02`; neither relates to this change)
 
 ## 4. History purge (human-run checklist — do NOT run from an agent loop)
 
@@ -57,15 +57,17 @@
       jj op history lost (accepted recovery path); wake-vad workspace must be
       re-added, its WIP is in the patch above. VM has no repo clone
       (`/opt/radiobox` is deployed fixtures only) — nothing to re-sync)
-- [ ] ~~4.4 Alternatively, record an explicit accept-exposure decision in
+- [x] ~~4.4 Alternatively, record an explicit accept-exposure decision in
       design.md Open Questions and mark 4.1–4.3 not applicable~~ — n/a, the
       purge (4.1–4.3) was run
 
 ## 5. Close out
 
-- [ ] 5.1 Remove
+- [x] 5.1 Remove
       `.scratch/architecture-debt-survey/01-committed-bbc-profile-and-stale-artifacts.md`
       and note the promotion in `.scratch/architecture-debt-survey/SURVEY.md`
+      (already done 2026-08-31 — the file is gone and SURVEY.md's 01 line records the
+      promotion, tip fix, rotation and purge; ticked 2026-09-13)
 
 ---
 

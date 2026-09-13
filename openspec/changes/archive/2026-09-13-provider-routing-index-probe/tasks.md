@@ -149,15 +149,37 @@ probe against picker preparation would remove even that, and is deliberately not
       `picker_routed` both misdescribe it. **Cross-language:** `route_path` is parsed by
       `tools/turn_audit/src/report.py` and its tests, and is spec'd under `turn-audit` and
       `activations-buffer`; check whether either needs a delta before adding the variant
-- [ ] 3.4 Record the probe outcome (score, decision, path) in the activations buffer so the
+- [x] 3.4 Record the probe outcome (score, decision, path) in the activations buffer so the
       0.9 threshold can be re-tuned from real data rather than argument
+      **Closed 2026-09-13 as satisfied by the `orch.catalog_probe` span, not a buffer field.**
+      The span already carries `attrs.outcome` (`routed` / `below_threshold` / `miss_or_error`)
+      and `attrs.score` on every probe, and it lives in Loki for ~90 days — the activations
+      buffer is a capped ring on the Pi, so a field there would hold *less* data than the span
+      does. The re-tuning question is answerable today; 30-day Pi distribution at close:
+      6 `routed` (all 1.0), 24 `below_threshold` (scores 0.16–0.60, modal 0.33 and 0.60),
+      5 `miss_or_error`. Nothing sits between 0.60 and 1.0, so 0.9 is not cutting anything
+      close today. The skill-routing delta was reworded to name the span as the data source.
 
 ## 4. Gates and landing
 
-- [ ] 4.1 Routing corpus additions (`.scratch/picker-classifier-corpus-growth/` harness):
+- [x] 4.1 Routing corpus additions (`.scratch/picker-classifier-corpus-growth/` harness):
       "play billie eilish" → spotify; "play more or less" → bbc/PID; both clue phrasings;
       probe-timeout case → picker unchanged
-- [ ] 4.2 `make test-local` green
-- [ ] 4.3 `make test-all` green [vm]
-- [ ] 4.4 Update `.scratch/search-improvements/02-provider-routing-index-probe.md` and the
-      programme README to point at this change
+      **Closed 2026-09-13, pinned as router tests rather than corpus rows.** `sounds/manifest.toml`
+      is WAV-backed (every entry needs a recording) and its matrix test is `#[ignore]` behind
+      a live Ollama, so it is the wrong surface for routing invariants. Each case is a
+      wiremock-driven test in `skills/router_tests.rs` / `resolve/catalog_probe.rs`:
+      "play more or less" → `confident_match_dispatches_bbc_and_skips_picker_entirely`;
+      below-threshold and miss → `match_below_threshold_falls_through_to_picker`,
+      `probe_miss_falls_through_to_picker` (picker unchanged); probe timeout → the
+      `catalog_probe` timeout→`None` unit test composed with the miss test; both clue
+      phrasings → `explicit_provider_clue_claims_the_named_provider_and_only_that_one`.
+      "play billie eilish" → **spotify is not a valid expectation** — D6 defers the
+      elimination default, so the correct assertion today is "falls through to the picker",
+      which the miss test covers; the delta's scenario was corrected to say so.
+- [x] 4.2 `make test-local` green (2026-09-13: `make test-local` exit 0 — 1404 Rust tests + resolver/satellite/deploy-lib suites + all tripwires green; VM leg `make test-vm` exit 0 after one re-run — first run failed in `episode-topic-e2e` leg (c) on a timing collision now filed as `.scratch/list-turn-outlives-listen-watchdog/01`, and a leftover fixture-mode `wakeword.env` filed as `.scratch/vm-test-suite-gaps/02`; neither relates to this change)
+- [x] 4.3 `make test-all` green [vm] (same run as 4.2)
+- [x] 4.4 Update `.scratch/search-improvements/02-provider-routing-index-probe.md` and the
+      programme README to point at this change (2026-09-13: the issue file now lives at
+      `.scratch/search-improvements/archive/02-…`; its Status line and the README's §1 and §4
+      point at this archived change)

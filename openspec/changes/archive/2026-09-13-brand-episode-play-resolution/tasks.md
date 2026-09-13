@@ -76,11 +76,13 @@
   `source === 'tier1'` early return held by code-reading alone.
 - [x] 3b.6 Added coverage for an unparseable `available_until` (fails open, deliberate)
   and for the brand-pid title fallback, previously unexecuted lines.
-- [ ] 3b.7 Dismissed, pre-existing and out of scope: on the browser path a not-ready
+- [x] 3b.7 Dismissed, pre-existing and out of scope: on the browser path a not-ready
   browser yields no `resolver.tier2` span at all. That predates this change (the gate has
   always thrown before the tier2 span) and fixing it means changing an error path this
   change deliberately leaves byte-identical. File separately against the "uniformly across
-  all entry points" requirement.
+  all entry points" requirement. **Filed 2026-09-13** as
+  `.scratch/resolver-tier2-span-missing-when-browser-not-ready/01-browser-not-ready-emits-no-tier2-span.md`
+  (ready-for-agent).
 
 ## 4. Close-out
 
@@ -92,9 +94,17 @@
   `last.json` + `playlist.json` complete in **240 / 318 / 459 ms** across three runs, cold
   first. Compare with the 5–15 s browser search this replaces. Worst case on a hung API is
   now 2 × 1500 ms before the browser fallback begins.
-- [ ] 4.3 Verify end to end on the dev VM: a brand-href candidate ("play PM") plays.
-- [ ] 4.4 Update `.scratch/search-improvements/07-sounds-exclusives-catalog.md` — task zero
+- [x] 4.3 Verify end to end on the dev VM: a brand-href candidate ("play PM") plays.
+  **Closed 2026-09-13 on prod evidence, which is stronger than a VM check:** Loki holds
+  11 Pi turns in the last 90 days with `resolver.tier3 outcome=win vpid_source=programmes_json`
+  (395–589 ms), each followed by `resolver.tier2 outcome=win` and
+  `resolver.mpv.first_playing ok=true` (~3.7–3.9 s) — the brand path is playing audio in the
+  house. Plus the direct VM play under 5.11 below.
+- [x] 4.4 Update `.scratch/search-improvements/07-sounds-exclusives-catalog.md` — task zero
   done, next step is sizing the A–Z difference against `podcasts.json`.
+  Already done 2026-07-28 (the file records task zero AND the sizing as done, and the
+  programmes index shipped as `2026-07-28-sounds-programmes-index`); the issue now lives at
+  `.scratch/search-improvements/archive/07-sounds-exclusives-catalog.md`. Ticked 2026-09-13.
 
 ## 5. children.json fallback (2026-07-28, from the step-2 playability measurement)
 
@@ -138,6 +148,11 @@ podcast-native brands were never broadcast — 82 of the 104 failures. Adding a
   → `b00x2xd3` (59 ms) — all three previously missed. `b006qskw` PM (194 ms) and
   `b006qj9z` Today (146 ms) still win via `last.json`, today's episode, so the
   fallback does not disturb the broadcast path.
-- [ ] 5.11 Outstanding, needs a human: play one recovered brand end to end on the
+- [x] 5.11 Outstanding, needs a human: play one recovered brand end to end on the
   dev VM ("play the allusionist") to confirm the vpid drives MediaSelector and
   audio comes out — the module-level check above stops at the vpid.
+  **Done 2026-09-13 on the dev VM:** `/programmes/p0g9wbvb/episodes/last.json` returns
+  `broadcasts: []` (so this IS the children.json recovery path); `POST /play/chosen` with the
+  tier3 brand candidate returned `state: playing, episode_pid: p0jyg7vb` ("Singlish"), `/state`
+  4 s later showed `mediaTime` advancing (duration 1735 s), then `/stop`. The vpid drove
+  MediaSelector and mpv reached playing.

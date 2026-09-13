@@ -80,7 +80,7 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 - **THEN** the resolver matches the heard name against the in-memory YAML-warmed catalog (Tier 1 leg) and runs the Tier 3 ARIA browser search concurrently
 - **AND** the Tier 1 leg consults pre-warmed cached entries — it does not perform a name→PID lookup followed by a request-time RSS fetch
 - **AND** the resolver waits for both legs (subject to the deterministic-clear short-circuit below)
-- **AND** merges results into a single candidate list of `[{ programme_id, title, href, score, phonetic }]`, deduped by `programme_id` and sorted by the canonical scorer
+- **AND** merges results into a single candidate list of `[{ programme_id, title, href, score }]`, deduped by `programme_id` and sorted by the canonical scorer
 - **AND** when the same `programme_id` appears via both tiers, the Tier 1 candidate SHALL be the surviving entry
 - **AND** each candidate carries a server-side tier annotation (`tier1` or `tier3`) that is NOT serialised into the orchestrator's ranker prompt
 - **AND** does NOT use CSS selectors (e.g. `a[href*="/sounds/play/"]`) to pick a winner
@@ -100,7 +100,7 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 - **THEN** the resolver plays the candidate via the Tier 1 RSS path (most recent enclosure, no MediaSelector)
 - **AND** does NOT call MediaSelector for that candidate
 - **WHEN** the chosen candidate carries `source: "tier3"`
-- **THEN** the resolver extracts the VPID from the candidate's programme page and uses Tier 2 MediaSelector to obtain a playable stream URL
+- **THEN** the resolver obtains a VPID for the candidate — from the `/programmes` JSON API for a brand candidate (see "Brand candidates resolve to a playable episode without a browser"), otherwise by extracting it from the candidate's programme page — and uses Tier 2 MediaSelector to obtain a playable stream URL
 - **AND** the resolver does NOT silently re-attempt Tier 1 RSS if MediaSelector returns `selectionunavailable`
 
 ### Requirement: Fallback behaviour
@@ -609,3 +609,128 @@ An unanswered clarification SHALL play nothing. Treating silence as tacit assent
 - **THEN** no clarification is opened and playback starts on the existing fast path
 - **AND** the added latency of this requirement on such a turn is zero
 - **AND** a candidate carrying `phonetic: true` SHALL NOT be eligible for deterministic-clear selection at all, whatever its score and however the `HIGH_CONFIDENCE` threshold is configured — the fast path is the one arm that plays without evaluating a confirmation trigger, so the D6 guarantee that a sound-alike never auto-plays SHALL be enforced by the selection itself and not by two independently configured thresholds happening to agree
+
+### Requirement: Brand candidates resolve to a playable episode without a browser
+
+A BBC brand PID is a catalogue node, not a playable address: `https://www.bbc.co.uk/sounds/brand/<pid>` does not reliably render a page the VPID extractor can read (measured 2026-07-27: 1 success in 10 attempts across news strands, documentaries and archive comedy, with a UK-eligible session and a warm browser). Before falling back to browser VPID extraction, the resolver SHALL therefore attempt to resolve a Tier 3 candidate whose href is `/sounds/brand/<pid>` to a playable VPID using the BBC `/programmes` JSON API, which requires no browser and no authentication.
+
+The resolution SHALL be performed at play time, not at catalog-build time: episodes churn daily and carry an `available_until`, so a child PID captured at build time is stale within a day.
+
+The steps are: `GET /programmes/<brand-pid>/episodes/last.json` for the most recent broadcast's child programme, then `GET /programmes/<child-pid>/playlist.json` for its default available version, whose pid is the VPID. A child SHALL be treated as unplayable when the brand response carries `is_available_mediaset_pc_sd: false`, when `available_until` is present and in the past, or when the playlist response carries a null `defaultAvailableVersion`. An absent or null `available_until` SHALL NOT by itself mark a child unplayable — BBC omits it for entries with no expiry.
+
+`episodes/last.json` returns the most recent *broadcast*, so it cannot answer for podcast-native and online-only brands, which were never broadcast and return an empty `broadcasts` list while holding perfectly playable children (measured over a 300-brand sample, 2026-07-28: this accounts for 82 of 104 failures, and the whole path succeeds only 65.3% of the time without a fallback). When and only when the `last.json` step fails to name a usable playable child — for any reason, including a non-200 response, a timeout, a transport failure, an unparseable body, an empty `broadcasts` list, or a child failing the playability gate — the resolver SHALL fall back to `GET /programmes/<brand-pid>/children.json` and select from that list. A failure *after* a usable child has been named, i.e. of the `playlist.json` step, SHALL NOT trigger the fallback: that child is already the right answer, and a downstream failure is not a reason to choose a different one. Adding the fallback raises the measured success rate to 95.7%.
+
+Among the children, the resolver SHALL apply the same playability gate and then select the one with the greatest recency signal, where a child's signal is the first parseable value of `available_until`, then `actual_start`, then `first_broadcast_date`. When no playable child yields any parseable signal, the resolver SHALL select the first in document order — an arbitrary choice, not a newest-episode guarantee, because `children.json` is ordered reverse-alphabetically by title rather than by recency.
+
+The resolver SHALL request only the first page of `children.json`. The endpoint honours no sort parameter, and brands exist with thousands of children across dozens of pages; walking them on a play turn is not acceptable latency. The accepted consequence is that for a brand whose children exceed one page (measured: roughly 20 of 91 recoverable brands) the selection is the best of an arbitrary alphabetical slice — a playable episode, but not necessarily the newest.
+
+Every failure of this path — a non-200 response, a timeout, an unparseable body, an unplayable child, no playable children — SHALL fall through to the existing browser VPID extraction rather than failing the turn. The path SHALL NOT be attempted for candidates carrying `source: "tier1"` or for non-brand hrefs, whose behaviour is unchanged.
+
+Because the miss path is now up to three requests in series before the browser fallback begins, the per-request timeout SHALL be chosen so that the total wasted time on a reachable-but-hung Programmes API stays bounded and stated explicitly wherever it is configured.
+
+Because this path needs no browser, the resolver SHALL NOT require browser readiness before attempting it; browser readiness is checked only where the browser is actually used, i.e. on fall-through to VPID extraction. UK-egress (VPN) readiness is still required, as Tier 2 MediaSelector needs it either way.
+
+#### Scenario: A brand candidate plays via the JSON path with no browser call
+
+- **WHEN** the orchestrator submits a candidate with `source: "tier3"` and href `/sounds/brand/b006qskw`
+- **AND** `/programmes/b006qskw/episodes/last.json` returns an available audio child
+- **AND** that child's `playlist.json` carries a non-null `defaultAvailableVersion`
+- **THEN** the resolver uses that version's pid as the VPID and calls Tier 2 MediaSelector with it
+- **AND** no browser page is requested and no VPID extraction is performed
+- **AND** the resolved content keeps the brand's `programme_id`
+
+#### Scenario: A brand with no broadcasts resolves via the children list
+
+- **WHEN** `/programmes/<brand>/episodes/last.json` returns a non-200 response, a transport failure or timeout, an empty `broadcasts` list, or a child failing the playability gate
+- **THEN** the resolver requests `/programmes/<brand>/children.json`
+- **AND** selects the playable child with the greatest recency signal, preferring `available_until`, then `actual_start`, then `first_broadcast_date`
+- **AND** proceeds to that child's `playlist.json` exactly as it would for a `last.json` child
+- **AND** requests only the first page of children
+
+#### Scenario: A downstream playlist failure does not re-select a different child
+
+- **WHEN** `episodes/last.json` names a playable child
+- **AND** that child's `playlist.json` returns a non-200 response or a null `defaultAvailableVersion`
+- **THEN** the resolver does NOT request `children.json`
+- **AND** falls through to browser VPID extraction
+
+#### Scenario: No playable child anywhere falls through to the browser
+
+- **WHEN** neither `episodes/last.json` nor `children.json` yields a playable child, or either request fails
+- **THEN** the resolver falls through to browser VPID extraction for the brand href exactly as before
+- **AND** the turn is not failed on account of the JSON attempt
+
+#### Scenario: A child with no expiry date is still playable
+
+- **WHEN** the brand's latest child carries `is_available_mediaset_pc_sd: true` and no `available_until`
+- **THEN** the child is treated as playable
+- **AND** the resolver proceeds to fetch its playlist
+
+#### Scenario: Non-brand candidates are untouched
+
+- **WHEN** the chosen candidate's href is `/sounds/play/<pid>` or `/sounds/series/<pid>`, or the candidate carries `source: "tier1"`
+- **THEN** no `/programmes` request is issued
+- **AND** resolution proceeds exactly as it does today
+
+#### Scenario: The tier3 span records how the VPID was obtained
+
+- **WHEN** a brand candidate resolves via the `/programmes` JSON path
+- **THEN** the resolver still emits exactly one `resolver.tier3` span with `outcome: "win"`
+- **AND** that span carries `vpid_source: "programmes_json"`
+- **WHEN** the VPID instead comes from browser extraction
+- **THEN** the `resolver.tier3` span carries `vpid_source: "browser"`
+
+### Requirement: Ranker liveness is probed continuously and surfaced on orchestrator health
+
+The orchestrator SHALL run a synthetic liveness probe of the on-demand LLM ranker on a background schedule independent of user traffic, and SHALL surface its most recent outcome on `GET /health`. The probe SHALL invoke the same ranking call the live resolution path uses, with a fixed candidate list of at least two titles and a query that is unambiguous against that list. It SHALL NOT reimplement any part of the ranking call, SHALL NOT trigger playback, audio output, or a resolver request, and SHALL NOT require a user turn to have occurred.
+
+An outcome carrying a valid in-range candidate index SHALL be reported as healthy. A transport failure, a malformed response, an out-of-range index, and an explicit "no match" on the unambiguous probe query SHALL each be reported as degraded, with a reason that distinguishes them. The probe SHALL NOT require the model to choose a specific index: the range is already validated by the ranking call, and demanding a particular pick would make ordinary model non-determinism read as a failure.
+
+The probe interval SHALL default to 15 minutes and SHALL be overridable by environment variable. The first probe SHALL NOT fire at process start; it SHALL be delayed so a cold start is not competing with the existing startup warm-up work.
+
+This probe complements, and does not replace, the `log-aggregation` capability's 24-hour `rank_path` fallback-rate alert. That alert requires a minimum number of LLM-branch outcomes before it may fire and therefore cannot distinguish a healthy ranker from an absence of on-demand traffic; this probe is traffic-independent and closes exactly that gap.
+
+#### Scenario: A working ranker reports healthy
+
+- **WHEN** the background probe runs and the ranker returns a valid in-range candidate index
+- **THEN** the `ranker` block of orchestrator `GET /health` reports the healthy status
+- **AND** it carries the timestamp of that probe
+- **AND** it carries no degradation reason
+
+#### Scenario: An unreachable ranker reports degraded, not silence
+
+- **WHEN** the background probe runs and every attempt to reach the ranker fails
+- **THEN** the `ranker` block reports the degraded status with a reason naming the transport failure
+- **AND** it carries the timestamp of that probe
+
+#### Scenario: A responding-but-broken ranker is distinguished from an unreachable one
+
+- **WHEN** the background probe runs and the ranker answers with a malformed response, an out-of-range index, or an explicit "no match"
+- **THEN** the `ranker` block reports the degraded status
+- **AND** the reason distinguishes the answered-wrong case from a transport failure
+
+#### Scenario: A probe that has never run is not reported as healthy
+
+- **WHEN** orchestrator `GET /health` is requested before the first probe has completed
+- **THEN** the `ranker` block reports an unknown status, distinct from both healthy and degraded
+- **AND** its last-probe timestamp is null
+
+#### Scenario: The probe does not fire on a health poll
+
+- **WHEN** orchestrator `GET /health` is polled any number of times
+- **THEN** no ranking call is issued by the health handler
+- **AND** the `ranker` block is served from the cached outcome of the background probe
+
+### Requirement: A degraded ranker MUST NOT fail the orchestrator health response
+
+The `ranker` block of orchestrator `GET /health` SHALL be informational only and SHALL NOT flip the overall response status. A ranker degradation is not an orchestrator liveness failure: on-demand resolution degrades to the deterministic fallback path and the orchestrator keeps serving. Because orchestrator `/health` drives the container healthcheck's kill-and-restart policy, failing the response on a degraded ranker would turn an Ollama outage into an orchestrator restart storm — strictly worse than the silent wrong-programme behaviour the probe exists to detect.
+
+For the same reason, the health handler SHALL read the probe outcome from in-memory state only. It SHALL NOT await a probe and SHALL NOT perform network I/O of its own to populate the block, so the block cannot threaten the health endpoint's latency budget.
+
+#### Scenario: Degraded ranker leaves the health response successful
+
+- **WHEN** the last probe was degraded
+- **AND** orchestrator `GET /health` is requested
+- **THEN** the endpoint returns its normal success response
+- **AND** the `ranker` block reports the degraded status and its reason
+- **AND** every other health block is unaffected

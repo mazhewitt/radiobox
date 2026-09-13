@@ -56,13 +56,17 @@ belong in it.
 
 ## 2. Follow-ups, deliberately not in this change
 
-- [ ] 2.1 Alert on a degraded probe from the Grafana stack (`log-aggregation`), which is a
+**Hoisted 2026-09-13 at archive time** to `.scratch/inference-liveness-probes/01–04`
+(one file each, triaged) so the change could close. Prod state at archive: Pi
+`/health.ranker` = `{status: ok, last_probe_at: 2026-09-13T12:43:32Z}`, probing every 15 min.
+
+- [x] 2.1 (→ scratch 01) Alert on a degraded probe from the Grafana stack (`log-aggregation`), which is a
       much faster signal than 24 h of fallback counting.
-- [ ] 2.2 Read the `ranker` block in `deploy/satellite/health-check.sh` and check it in
+- [x] 2.2 (→ scratch 02) Read the `ranker` block in `deploy/satellite/health-check.sh` and check it in
       `deploy/ansible/verify.yml` post-deploy.
-- [ ] 2.3 Same treatment for the scoped intent-extraction call and the picker, both of
+- [x] 2.3 (→ scratch 03) Same treatment for the scoped intent-extraction call and the picker, both of
       which can degrade silently in ways their process-liveness says nothing about.
-- [ ] 2.4 `warm_inference_services`' spawn in `run_server` has the same boot-wiring blind
+- [x] 2.4 (→ scratch 04) `warm_inference_services`' spawn in `run_server` has the same boot-wiring blind
       spot task 1.9 closed for the probe: delete it and nothing fails. Task 1.9 established
       that `run_server` *is* testable in-process (claim a free port, hand it to the config,
       poll the real endpoint), so the pattern is now available — the warm-up spawn should

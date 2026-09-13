@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change generalise-container-healthchecks. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: First-party HTTP containers carry a liveness healthcheck wired to auto-restart
 
 Every long-running first-party container that exposes an HTTP `/health` endpoint SHALL declare a Podman healthcheck in its Quadlet unit that, on sustained failure, kills the container so systemd's existing `Restart=` policy recovers it without operator intervention. This closes the self-healing loop for processes that wedge while remaining `active (running)`.
@@ -148,11 +150,16 @@ re-started once it is up.
 ### Requirement: Restart-storm guard knobs are honoured from the [Unit] section
 
 Every first-party Quadlet that carries a restart-storm guard SHALL declare both
-`StartLimitIntervalSec` and `StartLimitBurst` in the `[Unit]` section (in both the
-`deploy/satellite/quadlets/*.container` source-of-truth and its corresponding
-`quadlet_install` `*.container.j2` template), so that the effective
+`StartLimitIntervalSec` and `StartLimitBurst` in the `[Unit]` section of its
+canonical source — the `quadlet_install` `*.container.j2` template under
+`deploy/ansible/roles/quadlet_install/templates/` — so that the effective
 `StartLimitIntervalUSec` equals the intended interval. For first-party units the
 intended values SHALL be `StartLimitIntervalSec=300s` and `StartLimitBurst=10`.
+
+Each first-party Quadlet SHALL have exactly one source file in the repository.
+A second copy of a unit, however annotated, is not a source of truth: it is not
+read by any deploy path, it drifts silently, and an edit made to it ships
+nothing.
 
 This matters because systemd reads `StartLimitIntervalSec` only from the `[Unit]`
 section; placed in `[Service]` it is silently ignored and the effective value
@@ -187,3 +194,8 @@ deploy rather than silently disabling the guard.
 - **THEN** the deploy-time `StartLimitIntervalUSec` assertion reads the 10s default and exits non-zero
 - **AND** the operator is told which unit has the misplaced knob
 
+#### Scenario: A second Quadlet source tree fails the offline gate
+
+- **WHEN** a tracked `*.container`, `*.volume` or `*.network` file exists outside `deploy/ansible/roles/quadlet_install/templates/`
+- **THEN** `make test-local` fails, naming the offending tracked path
+- **AND** the message states that `quadlet_install/templates/` is the only Quadlet source

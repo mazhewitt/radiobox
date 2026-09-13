@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change resolver-consolidation. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Resolver runs in a Podman container built from this repository
 
 The unified resolver service SHALL run inside a Podman container produced by `resolver/Containerfile`. The image SHALL bundle the built `dist/` plus production `node_modules` and any runtime config the resolver reads. The image SHALL NOT include Chromium (which lives in the separate `radiobox-bbc-chromium` image) and SHALL NOT include the Rust orchestrator binary. The image SHALL be tagged on the dated scheme `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` to match the slice-3/4/5 image conventions.
@@ -213,7 +215,9 @@ The resolver image SHALL include the `mpv` binary on `$PATH`. The Containerfile 
 
 ### Requirement: Resolver Quadlet exposes /dev/snd to the container
 
-The resolver Quadlet (`deploy/satellite/quadlets/radiobox-resolver.container`) SHALL declare `AddDevice=/dev/snd` so mpv inside the resolver process can drive the host's ALSA Sink (when one exists). The provisioner SHALL render this directive into the deployed unit on every guest.
+The resolver Quadlet template (`deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2`) SHALL declare `AddDevice=/dev/snd` so mpv inside the resolver process can drive the host's ALSA Sink (when one exists). The provisioner SHALL render this directive into the deployed unit on every guest.
+
+The Jinja2 template under `quadlet_install/templates/` is the sole source for this unit; no second copy of the Quadlet is kept elsewhere in the repository.
 
 #### Scenario: Quadlet source declares /dev/snd passthrough
 
@@ -309,3 +313,30 @@ Unlike the podcast catalog, which is one HTTP request to re-fetch, the programme
 - **THEN** startup logs report `source: empty` for the programmes index — not `source: snapshot`
 - **AND** the resolver schedules a fresh background crawl to populate it
 
+### Requirement: BBC session material is never tracked in version control
+
+BBC session material — browser profiles (e.g. Chromium user-data directories),
+cookie stores, saved-login databases, and captured storage state
+(`bbc-storage-state*.json`) — SHALL NOT be tracked in the repository. The repo
+SHALL carry an automated guard, run as part of `make test-local`, that fails
+when any tracked path matches a known browser-profile or session-artifact
+pattern.
+
+#### Scenario: Guard rejects a tracked browser profile
+
+- **WHEN** a change adds a file under a Chromium profile directory (such as
+  `resolver/.bbc-profile/Default/Cookies`) to version control
+- **THEN** `make test-local` fails, naming the offending tracked path and the
+  pattern it matched
+
+#### Scenario: Guard rejects tracked storage state
+
+- **WHEN** a change adds `bbc-storage-state.json` (or any
+  `bbc-storage-state*.json`) to version control
+- **THEN** `make test-local` fails, naming the offending tracked path
+
+#### Scenario: Clean tree passes
+
+- **WHEN** no tracked path matches a session-artifact pattern
+- **THEN** the guard exits successfully and adds no meaningful time to
+  `make test-local`
