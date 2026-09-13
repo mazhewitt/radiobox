@@ -88,9 +88,10 @@ requirement — that half was caught only by diffing.
 - **`14-play-subject-keeps-the-provider-clue.md`** — `ready-for-human` (2026-09-13),
   found 2026-08-02 by the 2.1 rewrite. Latency-only, pinned by a test; needs the
   strip-provider-clue decision.
-- **`15-unknown-brand-resolved-200-once.md`** — `needs-info`; seen twice now
-  (2026-08-02, 2026-09-12), both during a VM test leg. Capture the resolver
-  journal on the next one.
+- **`15-unknown-brand-resolved-200-once.md`** — `ready-for-human`; third
+  occurrence 2026-09-13 captured the resolver log: not a flake — Sounds search
+  returns ~21 hits for the nonsense query, four get brand-promoted into tier 1
+  and one is served 200. Decide the relevance gate (recommendation in the file).
 
 ### 3. The Spotify side
 

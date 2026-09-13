@@ -1,6 +1,6 @@
 # `/resolve` returned 200 for a deliberately nonexistent brand, once, and took 9.3s doing it
 
-Status: needs-info (re-triaged 2026-09-13) — now seen twice (2026-08-02, 2026-09-12), both during a VM `test-all` leg, never on demand. Next step is evidence, not a fix: on the next occurrence capture the resolver journal for that request (`journalctl -u radiobox-resolver.service` on the VM — no Loki there) to see which tier returned the 200 and with what title.
+Status: ready-for-human (re-triaged 2026-09-13 evening) — the evidence the file asked for is captured (third occurrence, below): NOT a flake but a relevance-gate gap — for a nonsense query the RSS tier finds nothing, the BBC Sounds search returns ~21 generic hits, the brand-promotion probe promotes four of them into tier 1, and one is served 200. Decide the gate (recommend: when `tier1_count` is 0 and every merged row came via tier-3 brand promotion, require a title-similarity floor against the query before serving; below it return `unknown_entity`), then it is `ready-for-agent` on the resolver side (`resolver/tests/integration/podcast.integration.test.ts` is the reproduction, plus a unit test over the merge with a fixture of the promoted rows).
 Reported: 2026-08-02
 Reporter: claude (a `make test-all` failure during the news-retarget deploy)
 
@@ -85,3 +85,27 @@ so a one-in-N 200 here matters more than the flake rate suggests.
   request on the VM returned the expected 404 `unknown_entity`. Same
   intermittent shape as the original report; not caused by that change (its
   cascade edit touches only the `audio_candidate` Tier 1 branch).
+
+## Comments
+
+**2026-09-13 21:53 (third occurrence, during the `test-vm` leg after landing
+b00c32e6):** resolver container log captured for the request
+(`podman logs radiobox-resolver`, 19:54:21Z; the VM's systemd journal has no
+resolver lines — it is a Quadlet container, use `podman logs`):
+
+```
+"merged audio search": rank_path_pre="merged" tier1_count=0 tier3_count=21
+  programmes_index_count=0 tier3_brands_probed=10 tier3_brands_promoted=4
+  merged_count=21 short_circuited_tier3=false chosen_programme_id=null
+  query="nonexistent-brand-12345-xyzzy"
+resolver.tier1 outcome=win; tier2/tier3 skip_reason=tier1_path
+POST /resolve statusCode=200 responseTime=14087 ms
+```
+
+So the 200 is the merged path serving a tier-3-promoted brand as a "tier 1
+win" for a query that matched nothing by title; the 9-14 s is the ten brand
+probes. It reproduces whenever Sounds search returns hits for the nonsense
+string, which is why it is intermittent across runs but never "on demand"
+against a cold search. The first `test-vm` of the same evening (same images'
+code) passed the test. Unrelated to the orchestrator change that was landing.
+
