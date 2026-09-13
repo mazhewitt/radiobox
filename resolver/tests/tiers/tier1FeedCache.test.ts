@@ -48,12 +48,14 @@ describe('tier1Rss feed cache', () => {
     await fetchProgrammeFeed(PROGRAMME)
     expect(fetchStub).toHaveBeenCalledTimes(1)
 
-    now += 59_000
+    // Five minutes later is still served from cache: a turn after a few
+    // minutes' silence must not re-parse the feed cold (2.2–2.8 s on the Pi).
+    now += 5 * 60_000
     const cached = await fetchProgrammeFeed(PROGRAMME)
     expect(fetchStub).toHaveBeenCalledTimes(1)
     expect(cached.items[0].episode_pid).toBe('m000zz01')
 
-    now += 2_000
+    now += 5 * 60_000 + 1_000
     await fetchProgrammeFeed(PROGRAMME)
     expect(fetchStub).toHaveBeenCalledTimes(2)
   })

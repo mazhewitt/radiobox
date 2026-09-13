@@ -206,9 +206,11 @@ function toFeedItem(item: any): FeedItem {
 }
 
 /**
- * The programme-feed cache. Keyed by programme id, TTL 60 s — the feeds carry
- * `max-age=300` upstream, so a minute of staleness is well inside what the CDN
- * already serves. It lives HERE rather than in the listing route so that the
+ * The programme-feed cache. Keyed by programme id, TTL 10 min. The feeds carry
+ * `max-age=300` upstream; episodes appear weekly, so ten minutes of staleness
+ * costs nothing, while the 60 s it used to be meant every turn after a
+ * minute's silence re-parsed the feed cold — 2.2–2.8 s on the Pi, past the
+ * orchestrator's listing budget (found 2026-09-13). It lives HERE rather than in the listing route so that the
  * route and the play path (`resolvePodcast`) share one fetch: a cold listing of
  * the 2.7 MB More or Less feed cost 1.37 s and the `POST /play/chosen` that
  * followed it re-parsed the same bytes (tier1 span 1162 ms).
@@ -221,7 +223,7 @@ function toFeedItem(item: any): FeedItem {
  * listing route, so an episode that finished a second ago still shows
  * `heard: true` on a listing served from cache.
  */
-const FEED_CACHE_TTL_MS = 60_000
+const FEED_CACHE_TTL_MS = 10 * 60_000
 
 interface FeedCacheEntry {
   fetchedAt: number

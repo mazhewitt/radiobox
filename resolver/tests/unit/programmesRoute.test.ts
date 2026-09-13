@@ -277,7 +277,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.close()
   })
 
-  it('serves a second request within 60 s from cache and refetches after 61 s', async () => {
+  it('serves a second request within 10 min from cache and refetches after the TTL', async () => {
     let now = 1_000_000
     configureFeedCache({ now: () => now })
     const memory = newMemory()
@@ -285,7 +285,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes` })
     expect(fetchStub).toHaveBeenCalledTimes(1)
 
-    now += 59_000
+    now += 5 * 60_000
     // A play that just finished must show through the cached feed items.
     const pid = fixtureItems()[1].pid
     memory.observe(pid, PROGRAMME, 540, 540)
@@ -295,7 +295,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     expect(fetchStub).toHaveBeenCalledTimes(1)
     expect(second.json().episodes[1]).toMatchObject({ episode_pid: pid, heard: true })
 
-    now += 2_000
+    now += 5 * 60_000 + 1_000
     await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes` })
     expect(fetchStub).toHaveBeenCalledTimes(2)
     await app.close()

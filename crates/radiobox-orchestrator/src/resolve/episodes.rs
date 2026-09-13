@@ -10,14 +10,21 @@ use super::{resolver_base, vm_client, with_turn_id_header};
 /// Overall budget for the listing call. The heard-aware branch fails open, so a
 /// slow feed must never hold up the "play X" turn (design: the listing sits on
 /// the fast path and the worst case must be today's behaviour).
-const EPISODES_TIMEOUT: Duration = Duration::from_secs(2);
+///
+/// 4 s, not 2: on the Pi a COLD listing (the resolver re-parsing the 2.7 MB
+/// More or Less feed after its cache expired) measured 2.2–2.8 s on
+/// 2026-09-13, so with a 2 s budget every turn after a minute's silence fell
+/// open — heard-aware play, stepping and the list all silently degraded in
+/// production while the faster dev VM hid it. Warm calls are ~3 ms.
+const EPISODES_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Budget for a `limit`-raised listing. The topic search asks for the whole
 /// feed: ~900 KB and 1.05 s cold inside the VM on 2026-09-13 (task 2.4), which
 /// leaves almost nothing under the 2 s default, so the raised-cap call gets its
-/// own slightly larger budget. It still fails open, so the worst case is the
-/// no-selector play.
-const EPISODES_LIMIT_TIMEOUT: Duration = Duration::from_secs(3);
+/// own slightly larger budget (the same +2 s over the default it always had,
+/// on top of the Pi-measured cold cost above). It still fails open, so the
+/// worst case is the no-selector play.
+const EPISODES_LIMIT_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// One episode of a programme as listed by the resolver, with the resolver's
 /// episode-memory flags joined in.
@@ -245,7 +252,7 @@ mod tests {
             .and(path("/programmes/b006qshd/episodes"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_delay(Duration::from_secs(5))
+                    .set_delay(Duration::from_secs(7))
                     .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
             )
             .mount(&mock)
@@ -255,18 +262,40 @@ mod tests {
         let started = std::time::Instant::now();
         let err = programme_episodes(&cfg, "b006qshd", None)
             .await
-            .expect_err("a 5s response must not be awaited");
+            .expect_err("a 7s response must not be awaited");
 
         assert!(
             matches!(err, ResolverError::ResolverUnreachable(_)),
             "expected ResolverUnreachable, got {err:?}"
         );
-        // The 2s budget, not the client's 30s default, is what fired.
+        // The 4s budget, not the client's 30s default, is what fired.
         assert!(
-            started.elapsed() < Duration::from_secs(4),
-            "gave up after {:?}, expected ~2s",
+            started.elapsed() < Duration::from_secs(6),
+            "gave up after {:?}, expected ~4s",
             started.elapsed()
         );
+    }
+
+    /// The Pi's cold listing (2.2–2.8 s measured 2026-09-13) must fit the
+    /// budget: a 2.5 s reply is a success, not "unreachable".
+    #[tokio::test]
+    async fn a_pi_cold_listing_of_two_and_a_half_seconds_is_awaited() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_millis(2500))
+                    .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
+            )
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let listing = programme_episodes(&cfg, "b006qshd", None)
+            .await
+            .expect("a 2.5 s listing is within budget");
+        assert_eq!(listing.programme_id, "b006qshd");
     }
 
     #[tokio::test]
