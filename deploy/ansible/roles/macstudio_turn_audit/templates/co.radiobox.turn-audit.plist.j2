@@ -23,6 +23,17 @@
   ProgramArguments runs a login shell one-liner rather than the
   `radiobox-turn-audit` entry point directly: the CLI's --date is always
   "yesterday" for the nightly run, and `date -v-1d` needs a shell.
+
+  The one-liner exports PATH itself. A login shell under launchd gets
+  path_helper's /etc/paths + ~/.profile only -- never ~/.zprofile, where
+  `brew shellenv` lives -- so /opt/homebrew/bin is NOT on PATH and the
+  CLI's preflight (`shutil.which("ffmpeg")`) fails even though the role
+  installed ffmpeg there and asserted it by absolute path. That is how
+  every nightly run from 2026-08-02 to 2026-09-13 failed AFTER the ffmpeg
+  install landed (.scratch/turn-audit-nightly-ffmpeg-missing). The dir is
+  derived from radiobox_turn_audit_ffmpeg_bin so the assertion and the
+  runtime PATH cannot drift apart again; guarded by
+  deploy/_lib/tests/test_turn_audit_plist_path.py.
 -->
 <plist version="1.0">
 <dict>
@@ -33,7 +44,7 @@
     <array>
         <string>/bin/sh</string>
         <string>-lc</string>
-        <string>cd {{ radiobox_turn_audit_install_dir }} && {{ radiobox_turn_audit_uv_bin }} run radiobox-turn-audit --date "$(/bin/date -v-1d +%Y-%m-%d)" --clip-cache-root {{ radiobox_turn_audit_clip_cache_root }} --report-root {{ radiobox_turn_audit_report_root }} --transcripts-cache {{ radiobox_turn_audit_transcripts_cache }} --nas-host {{ radiobox_turn_audit_nas_host }} --loki-url {{ radiobox_turn_audit_loki_url }}</string>
+        <string>export PATH="{{ radiobox_turn_audit_ffmpeg_bin | dirname }}:$PATH" &amp;&amp; cd {{ radiobox_turn_audit_install_dir }} &amp;&amp; {{ radiobox_turn_audit_uv_bin }} run radiobox-turn-audit --date "$(/bin/date -v-1d +%Y-%m-%d)" --clip-cache-root {{ radiobox_turn_audit_clip_cache_root }} --report-root {{ radiobox_turn_audit_report_root }} --transcripts-cache {{ radiobox_turn_audit_transcripts_cache }} --nas-host {{ radiobox_turn_audit_nas_host }} --loki-url {{ radiobox_turn_audit_loki_url }}</string>
     </array>
 
     <key>UserName</key>
