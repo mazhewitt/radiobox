@@ -50,9 +50,6 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 Not loop-able — each needs a judgement, hardware, or data that does not exist
 yet. The ones worth deciding first, because a one-line answer unblocks work:
 
-- `turn-audit-nightly-ffmpeg-missing/` — **fixed in prod 2026-09-13** (deployed,
-  hand-kicked run for 09-12 pushed `ok:true` to Loki). Only the backfill
-  2026-07-24 → 2026-09-11 remains, then close it and `voice-reliability/06`.
 - `wake-false-activation-reduction/01` — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
@@ -132,7 +129,8 @@ closed; if one residual remains, the residual is hoisted into a live directory
 for `span-archive-missing-orchestrator-spans` → `span-archive-resolver-rows-lack-ts/`
 and `bbc-episode-navigation` → `follow-up-window-real-command-discarded/`).
 
-Archived 2026-09-13: `boop-then-nothing-listens`, `wake-warmup-boop-race`,
+Archived 2026-09-13: `turn-audit-nightly-ffmpeg-missing` (fixed, deployed,
+backfilled 49/50 nights the same day), `boop-then-nothing-listens`, `wake-warmup-boop-race`,
 `span-archive-missing-orchestrator-spans`, `oversized-source-files`,
 `resolver-dependabot-highs`, `resolver-contract-fixtures` (CLAUDE.md now links
 the archive path), `bbc-episode-navigation`, `clarify-vague-request-ollama-0311`

@@ -1,6 +1,6 @@
 # Nightly turn audit has failed every night since deployment — `ffmpeg` is not installed on the Mac Studio
 
-Status: ready-for-human — FIXED AND VERIFIED IN PROD 2026-09-13 (plist PATH export deployed via `make deploy-macstudio`, installed plist passes `plutil -lint`, a hand-kicked run for date=2026-09-12 exited 0 and pushed `ok:true` to Loki — 41 commands, success_rate 0.8537). Remaining human step: the backfill 2026-07-24 → 2026-09-11, then close this directory.
+Status: done — fixed, deployed, verified and backfilled 2026-09-13 (see Comments). Archived the same day.
 Reported: 2026-08-02
 Reporter: claude (found by the scratch-loop tracker reconciliation pass)
 
@@ -220,3 +220,19 @@ now lints OK and carries `export PATH="/opt/homebrew/bin:$PATH"`. Kicked one run
 2026-07 rollout. The 06:30 schedule is unchanged. Backfill still owed: one
 `radiobox-turn-audit --date <d>` per night from 2026-07-24 to 2026-09-11 (the
 transcripts cache is global, so re-runs are cheap after the first).
+
+**2026-09-13 (Claude, backfill):** ran `radiobox-turn-audit --date <d>` for every night
+2026-07-24 → 2026-09-11 on the Studio (the daemon's exact command, sequential, as
+the daemon's user). **49 of 50 nights audited**, reports on disk and metrics in Loki.
+Two things learned on the way:
+
+- Seven clip directories from the July/August manual sessions were `dr-xr-xr-x`
+  (`clips/date=2026-07-25` and `2026-08-02` … `08-09`), so the tool could not drop its
+  `.complete` sentinel — `[Errno 13]`. `chmod u+w` on those and a re-run fixed them;
+  the tool never sets that mode itself, so this was a one-off from however those days
+  were pulled by hand.
+- **2026-08-07 has no wake-clips *and* no spans on the NAS** — the Pi shipped nothing
+  that day (the Nord UK-exit outage window). The tool fails hard
+  (`nas_transport.pull_dir: ssh exited 2`) rather than writing an empty report. That
+  is the right instinct for a silently-broken upload, so it is left as is; the day is
+  simply absent from the series.

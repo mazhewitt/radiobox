@@ -1,6 +1,6 @@
 # Nightly automated turn audit — daily success rate + failure taxonomy
 
-Status: done — WORKING IN PRODUCTION AGAIN 2026-09-13 (launchd PATH fix deployed and verified with a hand-kicked run; see `../turn-audit-nightly-ffmpeg-missing/README.md`); only the 07-24 → 09-11 backfill is outstanding, tracked there.
+Status: done — working in production again 2026-09-13 (launchd PATH fix deployed, verified, and the 2026-07-24 → 09-11 backfill run: 49/50 nights, 08-07 has no data on the NAS). Details: `../archive/turn-audit-nightly-ffmpeg-missing/README.md`.
 
 ## Comments
 
