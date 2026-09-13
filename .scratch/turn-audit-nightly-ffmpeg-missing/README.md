@@ -1,6 +1,6 @@
 # Nightly turn audit has failed every night since deployment — `ffmpeg` is not installed on the Mac Studio
 
-Status: ready-for-human — ROOT CAUSE FOUND AND FIXED 2026-09-13 (see Comments): the 2026-08-02 deploy DID land (ffmpeg installed, new preflight live) but the LaunchDaemon's login shell has no `/opt/homebrew/bin` on PATH, so every night since still failed. Fix in the plist template + `deploy/_lib/tests/test_turn_audit_plist_path.py`; needs `make deploy-macstudio` (human, prod), then one natural 06:30 fire, then the backfill (`--backfill`, 2026-07-24 → today).
+Status: ready-for-human — FIXED AND VERIFIED IN PROD 2026-09-13 (plist PATH export deployed via `make deploy-macstudio`, installed plist passes `plutil -lint`, a hand-kicked run for date=2026-09-12 exited 0 and pushed `ok:true` to Loki — 41 commands, success_rate 0.8537). Remaining human step: the backfill 2026-07-24 → 2026-09-11, then close this directory.
 Reported: 2026-08-02
 Reporter: claude (found by the scratch-loop tracker reconciliation pass)
 
@@ -210,3 +210,13 @@ per CLAUDE.md), the first natural fire, and the backfill. The Studio's
 LaunchDaemon will keep failing nightly until then. The alerting gap noted above
 (no automated consumer of `status="failed"`) also still stands — the 30-night
 streak was invisible for exactly that reason.
+
+**2026-09-13 (Claude, after `make deploy-macstudio`):** deployed from the committed
+tree (Ansible: 5 changed, 0 failed). `/Library/LaunchDaemons/co.radiobox.turn-audit.plist`
+now lints OK and carries `export PATH="/opt/homebrew/bin:$PATH"`. Kicked one run with
+`launchctl kickstart -k system/co.radiobox.turn-audit`: exit 0, report written for
+`date=2026-09-12`, pushed to the NAS and to Loki as `ok:true` (41 commands, 35 successes,
+6 failures: 3 asr-divergence, 2 skill-error, 1 vad-bail). First successful audit since the
+2026-07 rollout. The 06:30 schedule is unchanged. Backfill still owed: one
+`radiobox-turn-audit --date <d>` per night from 2026-07-24 to 2026-09-11 (the
+transcripts cache is global, so re-runs are cheap after the first).

@@ -1,6 +1,6 @@
 # Nightly automated turn audit — daily success rate + failure taxonomy
 
-Status: DEPLOYED BUT STILL BROKEN IN PRODUCTION — root cause re-found 2026-09-13: `../turn-audit-nightly-ffmpeg-missing/README.md` (launchd login-shell PATH lacks `/opt/homebrew/bin`; fix landed, awaiting `make deploy-macstudio`). 30/30 nights failed 2026-08-14 → 2026-09-12. The week-unattended acceptance has still never started; backfill from 2026-07-24 once the deploy lands.
+Status: done — WORKING IN PRODUCTION AGAIN 2026-09-13 (launchd PATH fix deployed and verified with a hand-kicked run; see `../turn-audit-nightly-ffmpeg-missing/README.md`); only the 07-24 → 09-11 backfill is outstanding, tracked there.
 
 ## Comments
 

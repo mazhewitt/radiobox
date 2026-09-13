@@ -50,11 +50,9 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 Not loop-able — each needs a judgement, hardware, or data that does not exist
 yet. The ones worth deciding first, because a one-line answer unblocks work:
 
-- `turn-audit-nightly-ffmpeg-missing/` — **needs `make deploy-macstudio`.**
-  The nightly turn audit has failed 30/30 nights since 2026-08-14; root cause
-  found 2026-09-13 (launchd login shell has no `/opt/homebrew/bin`), fix landed
-  in the plist template + a deploy-lib test. Deploy, watch one 06:30 fire, then
-  backfill from 2026-07-24. `voice-reliability/06` is the same item.
+- `turn-audit-nightly-ffmpeg-missing/` — **fixed in prod 2026-09-13** (deployed,
+  hand-kicked run for 09-12 pushed `ok:true` to Loki). Only the backfill
+  2026-07-24 → 2026-09-11 remains, then close it and `voice-reliability/06`.
 - `wake-false-activation-reduction/01` — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
