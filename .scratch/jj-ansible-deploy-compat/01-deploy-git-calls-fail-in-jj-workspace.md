@@ -180,3 +180,5 @@ reasonable stopgap to land immediately even if 1 is the eventual answer.
 - `CLAUDE.md` (Development environment) — the hotfix procedure this contradicts.
 - `.claude/skills/jj-workspaces/` — the skill that tells you to use workspaces for
   parallel sessions; worth a warning there that deploys must not be run from one.
+
+- 2026-09-13 (Claude): the git shell-out fix holds (`source_rev.py` resolved `09cf798` from a fresh workspace), but a fresh `jj workspace add` checkout still cannot deploy as-is for two other reasons: no `resolver/node_modules` (`sh: tsc: command not found` in the resolver image build) and no root `Cargo.lock` (untracked, so the orchestrator Containerfile's `COPY Cargo.toml Cargo.lock ./` fails). Both fail on the laptop before anything reaches the target. Workaround used for the bbc-episode-topic-and-list prod deploy: `npm ci` in the workspace and copy `Cargo.lock` + `tts/Cargo.lock` from the primary checkout. Proper fix: commit the Cargo lockfiles and have `update.yml` run `npm ci` (or build the resolver inside its Containerfile).
