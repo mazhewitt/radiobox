@@ -98,7 +98,7 @@ run_local() {
   (
     # tts/ declares its own [workspace], so the root `cargo test` above never
     # compiles it — its tests had never run in the gate
-    # (.scratch/vm-piper-speak-hang).
+    # (.scratch/archive/vm-piper-speak-hang).
     cd "$REPO_ROOT/tts"
     cargo test
   )
@@ -112,7 +112,7 @@ run_local() {
     # conformance test over contracts/resolver/**. The resolver side ran
     # inside `npm test` above (`test:contract`, which sets CI=1 so a missing
     # snapshot is a failure, never a silent write).
-    # See .scratch/resolver-contract-fixtures/02-workflow-and-hooks.md.
+    # See .scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md.
     cd "$REPO_ROOT"
     cargo test -p radiobox-orchestrator --lib contracts
   )
@@ -142,7 +142,7 @@ run_local() {
     # 800-line crossing tripwire: fails when a diff pushes a production source
     # file from under 800 lines to over 800, or grows a grandfathered file more
     # than +100 lines past its baseline anchor
-    # (.scratch/oversized-source-files/01, Decisions 2 and 3). Deliberately
+    # (.scratch/archive/oversized-source-files/01, Decisions 2 and 3). Deliberately
     # LAST, after the functional layers: a developer mid-TDD on a crossed file
     # still gets their test results before the size complaint.
     cd "$REPO_ROOT"
@@ -159,6 +159,17 @@ run_local() {
     cd "$REPO_ROOT"
     bash scripts/check_no_session_artifacts.sh
     bash scripts/tests/test_check_no_session_artifacts.sh
+  )
+  (
+    # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
+    # *.volume or *.network file (with or without .j2) lives outside
+    # deploy/ansible/roles/quadlet_install/templates/ (openspec change
+    # remove-stale-satellite-quadlets, Decision 4; container-self-healing
+    # spec). Six stale copies under deploy/satellite/quadlets/ each claimed
+    # to be the source of truth for three slices while nothing read them.
+    cd "$REPO_ROOT"
+    bash scripts/check_single_quadlet_source.sh
+    bash scripts/tests/test_check_single_quadlet_source.sh
   )
   ok "local isolated and mocked tests passed"
 }

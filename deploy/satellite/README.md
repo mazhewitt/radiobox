@@ -81,14 +81,7 @@ Runs `deploy/ansible/update.yml` twice and expects the second pass to reach a `c
 
 ## Quadlets
 
-Quadlet sources under `deploy/satellite/quadlets/` remain the behavioral source of truth. The Ansible `quadlet_install` role renders them from Jinja2 templates in `deploy/ansible/roles/quadlet_install/templates/`.
-
-- `radiobox-gluetun.container`
-- `radiobox-bbc-chromium.container`
-- `radiobox-resolver.container`
-- `radiobox-orchestrator.container`
-- `radiobox-piper.container`
-- `radiobox-wakeword.container`
+The Jinja2 templates in `deploy/ansible/roles/quadlet_install/templates/*.container.j2` (plus the `.volume.j2` / `.network.j2` units beside them) are the **only** Quadlet source. The `quadlet_install` role renders them into `/etc/containers/systemd/` on every deploy; there is no other copy of these units anywhere in the repository, and `make test-local` fails if one appears (`scripts/check_single_quadlet_source.sh`). To change a deployed unit, edit its template and run the deploy — an edit anywhere else ships nothing.
 
 Do not hand-edit generated unit files under `/run/systemd/generator/`.
 
