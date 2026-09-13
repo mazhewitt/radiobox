@@ -113,7 +113,7 @@ Transitions are driven by:
 - **Skill dispatch outcomes**: a successful `play_audio`, `play_live_radio`, `play_spotify`, or `playback_control` Resume transitions to `Playing` (and clears `UserStopped` if set); a successful `playback_control` Stop or Pause, or `stop_everything`, transitions to `UserStopped`.
 - **End-of-listen** (defined below): when state is `ListenDucked`, resumes audio via the provider-appropriate API and transitions to `Playing`; for any other state, end-of-listen is a no-op.
 
-End-of-listen is triggered exactly once per `/listening/start` by whichever of the following arrives first: (a) `/listen` completion (success or error path), (b) `/listening/cancel` from the satellite, or (c) the orchestrator's listen watchdog firing. The resume call SHALL branch on the *current* `current_provider` at end-of-listen time: when `Spotify`, resume via `PUT /v1/me/player/play` (no body); when `Bbc`, call the resolver's `/unpause` endpoint. Resume failures SHALL be logged at WARN and SHALL NOT change the `/listen` response.
+End-of-listen is triggered exactly once per `/listening/start` by whichever of the following arrives first: (a) `/listen` completion (success or error path), (b) `/listening/cancel` from the satellite, or (c) the orchestrator's listen watchdog firing. The listen watchdog fires only after `RADIOBOX_LISTEN_WATCHDOG_MS` with **no sign of life**: a `/listen` turn under the same listen token that is still resolving, or a live follow-up window opened under that token, defers the watchdog until that turn resolves or that window's deadline passes (plus a short grace so the satellite's own `/listening/cancel` normally lands first) — the watchdog measures abandonment from the last sign of life, not from `/listening/start`, so a slow turn's own LLM and TTS time is never counted against the follow-up window it opens. The resume call SHALL branch on the *current* `current_provider` at end-of-listen time: when `Spotify`, resume via `PUT /v1/me/player/play` (no body); when `Bbc`, call the resolver's `/unpause` endpoint. Resume failures SHALL be logged at WARN and SHALL NOT change the `/listen` response.
 
 The orchestrator SHALL NOT make resume decisions based on a per-skill `should_unpause_after` flag — resume policy is entirely determined by `PlaybackIntent` state at end-of-listen.
 
@@ -219,7 +219,7 @@ On receipt, the orchestrator SHALL invoke end-of-listen exactly once per listen 
 
 ### Requirement: Listen watchdog backstops missing cancel and listen
 
-The orchestrator SHALL arm a per-listen-window watchdog timer when handling `/listening/start`. The watchdog SHALL be cancelled when either `/listen` completes for that window OR `/listening/cancel` arrives for that window. If neither happens within a configurable duration (`RADIOBOX_LISTEN_WATCHDOG_MS`, default **20000** ms), the watchdog SHALL fire and invoke end-of-listen for the abandoned window. The orchestrator SHALL log a WARN diagnostic when the watchdog fires (`listen_watchdog_fired token=<value>`), so abandoned listens are visible in activations and logs.
+The orchestrator SHALL arm a per-listen-window watchdog timer when handling `/listening/start`. The watchdog SHALL be cancelled when either `/listen` completes for that window OR `/listening/cancel` arrives for that window. If neither happens within a configurable duration (`RADIOBOX_LISTEN_WATCHDOG_MS`, default **20000** ms) and there is no sign of life under that window's token, the watchdog SHALL fire and invoke end-of-listen for the abandoned window. A sign of life defers it rather than cancelling it: a `/listen` turn under that token that is still resolving defers the watchdog (bounded, re-checked at most every watchdog period) until the turn resolves, and a live follow-up window opened under that token defers it until the window's deadline plus a short grace has passed — so the watchdog measures abandonment from the last sign of life, never counts a slow turn's own LLM and TTS time against the window it opens, and still backstops a window that nothing else closed. The orchestrator SHALL log a WARN diagnostic when the watchdog fires (`listen_watchdog_fired token=<value>`), so abandoned listens are visible in activations and logs.
 
 The watchdog SHALL be keyed by a per-window monotonic token (`listen_token`) so that a stale watchdog from a prior listen window cannot end a fresh window. The token SHALL be returned to the satellite in the `/listening/start` response and SHALL be echoed back in optional `token` fields on `/listen` and `/listening/cancel` requests. When the satellite omits the token (backwards compatibility with older builds), the orchestrator SHALL treat the cancel or listen as referring to the current window.
 
@@ -249,6 +249,14 @@ The watchdog SHALL be keyed by a per-window monotonic token (`listen_token`) so 
 - **THEN** the watchdog is cancelled
 - **AND** the watchdog does NOT fire later
 - **AND** end-of-listen runs exactly once via the cancel path
+
+#### Scenario: Watchdog defers to a live follow-up window
+
+- **WHEN** the orchestrator handles `/listening/start` and arms the watchdog
+- **AND** the `/listen` turn under that token takes longer than `RADIOBOX_LISTEN_WATCHDOG_MS` to resolve (cold LLM plus a long spoken list) and then opens a no-wake follow-up window whose deadline lies beyond the watchdog period
+- **THEN** the watchdog does NOT fire while the turn is still resolving, nor while the follow-up window is live
+- **AND** the follow-up window is still open when the user's reply arrives within its deadline, so the reply is routed as the answer rather than as a fresh utterance
+- **AND** if no `/listening/cancel`, capture, or superseding wake closes the window, the watchdog fires once the window's deadline plus a short grace has passed and invokes end-of-listen (the held duck cannot outlive the window)
 
 #### Scenario: Stale watchdog token does not end a fresh listen window
 

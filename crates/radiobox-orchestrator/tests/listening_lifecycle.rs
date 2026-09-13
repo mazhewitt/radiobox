@@ -316,6 +316,114 @@ async fn watchdog_fires_when_neither_listen_nor_cancel_arrives() {
 }
 
 #[tokio::test]
+async fn watchdog_defers_to_a_live_follow_up_window_then_reaps_after_its_deadline() {
+    // list-turn-outlives-listen-watchdog: a slow list turn opened its
+    // pick-from window after `RADIOBOX_LISTEN_WATCHDOG_MS` had elapsed since
+    // /listening/start and the watchdog reaped it 40 ms later, so "the first
+    // one" arrived with no window. The watchdog measures abandonment from the
+    // last sign of life: a turn still resolving, or a live follow-up window
+    // under the same listen token, defers it. The window's own deadline
+    // (+ a short grace) is then the backstop, so a held duck still cannot
+    // outlive its window.
+    let (resolver, counts) = spawn_pause_unpause_resolver().await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    cfg.listen_watchdog_ms = 100; // short watchdog for the test
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .note_provider_playing(Provider::Bbc)
+        .await;
+
+    let app = router(state.clone());
+    let start_resp = app
+        .oneshot(post_empty("/listening/start"))
+        .await
+        .expect("listening/start");
+    assert_eq!(start_resp.status(), StatusCode::OK);
+    let token = state.conversation.current().await.expect("token minted");
+    let epoch = state.conversation.epoch().await;
+
+    // The /listen body arrives and the turn starts resolving (what
+    // `/listen` ingest does); it then opens a follow-up window whose
+    // deadline is well beyond the watchdog period, as a list turn does.
+    state
+        .conversation
+        .begin_resolving("what other episodes are there", epoch)
+        .await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(600);
+    assert!(
+        state
+            .conversation
+            .open_follow_up(pick_from_clarification(), deadline, epoch)
+            .await
+    );
+    state
+        .conversation
+        .mark_turn_outcome(
+            epoch,
+            radiobox_orchestrator::conversation::TurnOutcome::Resolved,
+        )
+        .await;
+
+    // Several watchdog periods later, still inside the deadline: the window
+    // is intact, the listen token is held, and nothing has been resumed.
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+    assert_eq!(
+        counts.unpause(),
+        0,
+        "watchdog must not resume (end the listen) while a follow-up window is live"
+    );
+    assert!(
+        state.conversation.live_follow_up().await.is_some(),
+        "follow-up window must still be live past watchdog_ms"
+    );
+    assert_eq!(state.conversation.current().await, Some(token));
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+
+    // Past the deadline + the watchdog's grace (2 s outside cfg(test)) with
+    // no closer of any kind: the backstop fires exactly once.
+    tokio::time::sleep(std::time::Duration::from_millis(250 + 2_000 + 500)).await;
+    assert_eq!(
+        counts.unpause(),
+        1,
+        "watchdog should end the abandoned window once after deadline + grace"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+    assert_eq!(state.conversation.current().await, None);
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::Playing
+    ));
+}
+
+fn pick_from_clarification() -> radiobox_orchestrator::conversation::Clarification {
+    use radiobox_orchestrator::conversation::{Candidate, Clarification, ClarificationKind};
+    Clarification {
+        skill: "episode_play".to_string(),
+        kind: ClarificationKind::PickFrom,
+        candidates: vec![
+            Candidate {
+                id: "ep1".to_string(),
+                label: "Episode one".to_string(),
+            },
+            Candidate {
+                id: "ep2".to_string(),
+                label: "Episode two".to_string(),
+            },
+        ],
+        original_query: "what other episodes are there".to_string(),
+        prompt_spoken: "There are two: episode one, episode two. Which one?".to_string(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
+}
+
+#[tokio::test]
 async fn stop_then_listening_cycle_does_not_resume() {
     // Regression: "Jarvis, stop" then any subsequent listen cycle MUST
     // NOT resurrect audio. Pre-change, per-skill `should_unpause_after`

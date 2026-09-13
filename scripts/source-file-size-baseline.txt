@@ -15,7 +15,7 @@
 # Accept a change deliberately: ./scripts/check-source-file-size.sh --update-baseline
 1316	crates/radiobox-common/src/skill_prompts.rs
 866	crates/radiobox-orchestrator/src/confirmation.rs
-1315	crates/radiobox-orchestrator/src/conversation.rs
+857	crates/radiobox-orchestrator/src/conversation.rs
 821	crates/radiobox-orchestrator/src/http/listen/mod.rs
 881	crates/radiobox-orchestrator/src/playback_ops/restart.rs
 951	crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs

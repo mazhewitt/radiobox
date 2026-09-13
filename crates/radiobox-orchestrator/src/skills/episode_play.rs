@@ -210,9 +210,10 @@ pub(crate) fn before_newest_prompt(title: &str) -> String {
 /// answer is one of the named titles (or an ordinal), which is why it ends
 /// "Which one?" and why a dismissal plays nothing.
 pub(crate) fn choose_prompt(titles: &[&str]) -> String {
-    let list = match titles {
+    let spoken = spoken_titles(titles);
+    let list = match spoken.as_slice() {
         [] => String::new(),
-        [one] => one.to_string(),
+        [one] => one.clone(),
         [a, b] => format!("{a} or {b}"),
         [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
     };
@@ -228,35 +229,129 @@ pub(crate) fn choose_prompt(titles: &[&str]) -> String {
 /// [`choose_prompt`], which joins with "or" because its candidates are
 /// competing interpretations rather than a list.
 pub(crate) fn list_prompt(titles: &[&str]) -> String {
-    match titles {
+    let spoken = spoken_titles(titles);
+    match spoken.as_slice() {
         [one] => format!("The newest one you haven't heard is {one}. Shall I play it?"),
         _ => format!(
             "The newest ones you haven't heard are {}. Which one?",
-            spoken_list(titles)
+            join_and(&spoken)
         ),
     }
 }
 
-/// The same titles as a STATEMENT, for a voice surface that cannot open a
-/// window: naming them is still useful, asking "Which one?" with nowhere to
-/// answer is not.
+/// The same titles as a STATEMENT, for a surface that cannot open a window:
+/// naming them is still useful, asking "Which one?" with nowhere to answer is
+/// not. The statement is also the TEXT reply on WhatsApp / `/say`, where there
+/// is no TTS budget to fit, so the titles are NOT bounded here.
 pub(crate) fn list_statement(titles: &[&str]) -> String {
-    match titles {
+    let full: Vec<String> = titles.iter().map(|t| t.to_string()).collect();
+    match full.as_slice() {
         [one] => format!("The newest one you haven't heard is {one}."),
-        _ => format!(
-            "The newest ones you haven't heard are {}.",
-            spoken_list(titles)
-        ),
+        _ => format!("The newest ones you haven't heard are {}.", join_and(&full)),
     }
 }
 
-fn spoken_list(titles: &[&str]) -> String {
-    match titles {
+fn join_and(items: &[String]) -> String {
+    match items {
         [] => String::new(),
-        [one] => one.to_string(),
+        [one] => one.clone(),
         [a, b] => format!("{a} and {b}"),
         [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
+}
+
+/// How many words of a title are spoken.
+///
+/// Read aloud, a full BBC episode title is long: three of them took 8.2-10 s
+/// of Piper and hit `RADIOBOX_TTS_TIMEOUT_SECS` (default 10 s), which cuts the
+/// question off mid-sentence and leaves the household with a window they were
+/// never asked to answer. The repo lesson is "TTS timeout bounds spoken
+/// length", so the SPOKEN form is bounded here.
+pub(crate) const MAX_SPOKEN_TITLE_WORDS: usize = 8;
+
+/// The bounded, SPOKEN forms of a slice of titles that are read out together
+/// as one question.
+///
+/// Three steps, each chosen so the words that tell the titles APART survive:
+///
+/// 1. A head shared by every title up to its first `:` ("WS More or Less: ",
+///    "The Referendum by Numbers: ") is dropped — it carries no information
+///    inside one list and would otherwise eat the whole word budget. A lone
+///    title keeps its head.
+/// 2. A question title is cut after its `?` ("Is every card shuffle unique?
+///    And other questions" → "Is every card shuffle unique?"): the question
+///    is the memorable part. No other clause boundary cuts — the tail after a
+///    `:` or a dash is usually exactly what distinguishes two entries.
+/// 3. At most [`MAX_SPOKEN_TITLE_WORDS`] words. No ellipsis: Piper would read
+///    "..." aloud as "dot dot dot".
+///
+/// If two bounded forms still collide, both fall back to the plain word cap
+/// of their (head-stripped) title so the user can at least hear a difference;
+/// the ordinals ("the first one") always work regardless.
+///
+/// Only the spoken text is bounded. Follow-up candidate labels and ids keep
+/// the complete title, because the follow-up decider matches the reply against
+/// the full label.
+fn spoken_titles(titles: &[&str]) -> Vec<String> {
+    let bodies: Vec<&str> = strip_shared_head(titles);
+    let mut spoken: Vec<String> = bodies
+        .iter()
+        .map(|b| cap_words(cut_after_question(b)))
+        .collect();
+    // Collision fallback: a pair that reads identically after the question
+    // cut gets the plain word cap of the full body instead.
+    for i in 0..spoken.len() {
+        for j in (i + 1)..spoken.len() {
+            if spoken[i].eq_ignore_ascii_case(&spoken[j]) {
+                spoken[i] = cap_words(bodies[i]);
+                spoken[j] = cap_words(bodies[j]);
+            }
+        }
+    }
+    spoken
+}
+
+/// Drop a `<head>:` prefix that every title (two or more) shares, comparing
+/// the head case-insensitively. Returns the titles unchanged when there is
+/// no shared head or stripping would leave any title empty.
+fn strip_shared_head<'a>(titles: &[&'a str]) -> Vec<&'a str> {
+    if titles.len() < 2 {
+        return titles.to_vec();
+    }
+    let head_of = |t: &str| t.find(':').map(|at| t[..at].trim().to_ascii_lowercase());
+    let first = match head_of(titles[0]) {
+        Some(h) if !h.is_empty() => h,
+        _ => return titles.to_vec(),
+    };
+    let all_share = titles
+        .iter()
+        .all(|t| head_of(t).as_deref() == Some(first.as_str()));
+    if !all_share {
+        return titles.to_vec();
+    }
+    let stripped: Vec<&str> = titles
+        .iter()
+        .map(|t| t[t.find(':').expect("checked") + 1..].trim())
+        .collect();
+    if stripped.iter().any(|s| s.is_empty()) {
+        return titles.to_vec();
+    }
+    stripped
+}
+
+/// Keep a question title up to and including its first `?`.
+fn cut_after_question(title: &str) -> &str {
+    match title.find('?') {
+        Some(at) => title[..=at].trim(),
+        None => title.trim(),
+    }
+}
+
+fn cap_words(text: &str) -> String {
+    text.split_whitespace()
+        .take(MAX_SPOKEN_TITLE_WORDS)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Spoken when every recent episode of the programme has been heard. No
@@ -296,6 +391,111 @@ pub(crate) fn parse_episode_candidate_id(id: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A question title is spoken up to its `?`; the trailing clause goes.
+    #[test]
+    fn a_question_title_is_cut_after_its_question_mark() {
+        assert_eq!(
+            list_prompt(&[
+                "Is every card shuffle unique? And other questions",
+                "Bare minimum",
+            ]),
+            "The newest ones you haven't heard are Is every card shuffle unique? and Bare minimum. Which one?"
+        );
+        assert_eq!(
+            choose_prompt(&["Counting seagulls? A statistical history", "Bare minimum"]),
+            "I found a few. Counting seagulls? or Bare minimum. Which one?"
+        );
+    }
+
+    /// A `:` or a dash is NOT a cut point: the tail is what tells two real
+    /// feed entries apart ("WS More or Less: Coronavirus" vs "...: Coronavirus
+    /// - The Numbers"). Instead a head every title shares is dropped.
+    #[test]
+    fn a_shared_colon_head_is_dropped_and_the_distinguishing_tail_kept() {
+        assert_eq!(
+            choose_prompt(&[
+                "The Referendum by Numbers: Law",
+                "The Referendum by Numbers: Regulation",
+                "The Referendum by Numbers: Immigration",
+            ]),
+            "I found a few. Law, Regulation, or Immigration. Which one?"
+        );
+        assert_eq!(
+            list_prompt(&[
+                "WS More or Less: Coronavirus",
+                "WS More or Less: Coronavirus - The Numbers",
+            ]),
+            "The newest ones you haven't heard are Coronavirus and Coronavirus - The Numbers. Which one?"
+        );
+        // Heads that differ are all kept: nothing is shared.
+        assert_eq!(
+            list_prompt(&["Bonus podcast: Norman Numbers", "Benefits v minimum wage: Which pays more?"]),
+            "The newest ones you haven't heard are Bonus podcast: Norman Numbers and Benefits v minimum wage: Which pays more?. Which one?"
+        );
+        // A lone title keeps its head — there is nothing to share it with.
+        assert_eq!(
+            list_prompt(&["Seagulls: a statistical history"]),
+            "The newest one you haven't heard is Seagulls: a statistical history. Shall I play it?"
+        );
+    }
+
+    /// Titles that still read the same after the question cut fall back to
+    /// the plain word cap so the listener can hear a difference.
+    #[test]
+    fn colliding_spoken_titles_fall_back_to_the_word_cap() {
+        assert_eq!(
+            choose_prompt(&["Who counts? Part one", "Who counts? Part two"]),
+            "I found a few. Who counts? Part one or Who counts? Part two. Which one?"
+        );
+    }
+
+    /// The word cap applies after the other steps.
+    #[test]
+    fn a_boundless_spoken_title_is_capped_at_eight_words() {
+        let long = "one two three four five six seven eight nine ten";
+        assert_eq!(
+            list_prompt(&[long]),
+            "The newest one you haven't heard is one two three four five six seven eight. Shall I play it?"
+        );
+        assert_eq!(
+            choose_prompt(&[long, "short"]),
+            "I found a few. one two three four five six seven eight or short. Which one?"
+        );
+    }
+
+    /// Short titles are untouched, and the three-title Oxford-comma form is
+    /// byte-identical to what it was before the bound.
+    #[test]
+    fn short_titles_are_spoken_unchanged() {
+        assert_eq!(
+            list_prompt(&["A", "B", "C"]),
+            "The newest ones you haven't heard are A, B, and C. Which one?"
+        );
+        assert_eq!(
+            choose_prompt(&["A", "B", "C"]),
+            "I found a few. A, B, or C. Which one?"
+        );
+        assert_eq!(
+            list_prompt(&["Bare minimum"]),
+            "The newest one you haven't heard is Bare minimum. Shall I play it?"
+        );
+    }
+
+    /// The statement is the TEXT reply on WhatsApp / `/say`: no TTS budget,
+    /// so nothing is bounded or stripped.
+    #[test]
+    fn the_list_statement_keeps_full_titles_for_text_surfaces() {
+        let long = "one two three four five six seven eight nine ten";
+        assert_eq!(
+            list_statement(&["Bonus podcast: Norman Numbers", long, "Is it unique? And more"]),
+            format!("The newest ones you haven't heard are Bonus podcast: Norman Numbers, {long}, and Is it unique? And more.")
+        );
+        assert_eq!(
+            list_statement(&["Seagulls: a statistical history"]),
+            "The newest one you haven't heard is Seagulls: a statistical history."
+        );
+    }
 
     fn episode(pid: &str, title: &str, heard: bool, resume_from_s: Option<f64>) -> Episode {
         Episode {

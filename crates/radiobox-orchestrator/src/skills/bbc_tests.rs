@@ -1584,6 +1584,47 @@ mod episode_offer_window {
         }
     }
 
+    /// The spoken list is bounded for TTS (a three-title list of full BBC
+    /// titles ran 8.2-10 s of Piper and hit `RADIOBOX_TTS_TIMEOUT_SECS`), but
+    /// the follow-up CANDIDATES must keep the complete title: the decider
+    /// matches a spoken reply against the full label.
+    #[test]
+    fn bounding_the_spoken_list_leaves_the_candidate_labels_complete() {
+        let long = "Seagulls and statistics: why do so many of them follow the plough?";
+        let outcome = bbc_episode_offer_outcome(
+            IntentVia::Llm,
+            &EpisodeAsk {
+                kind: crate::on_demand::EpisodeAskKind::ListOffer {
+                    candidates: vec![
+                        episode("m009", long, false, None),
+                        episode("m008", "Bare minimum", false, None),
+                    ],
+                },
+                query: "more or less".to_string(),
+                programme_id: PROGRAMME.to_string(),
+                candidate: episode("m009", long, false, None),
+                latest: episode("m009", long, false, None),
+            },
+        );
+        let c = outcome.follow_up.expect("a window").clarification;
+        assert_eq!(
+            c.prompt_spoken,
+            "The newest ones you haven't heard are Seagulls and statistics: why do so many of and Bare minimum. Which one?",
+            "the spoken title is capped at MAX_SPOKEN_TITLE_WORDS words"
+        );
+        assert_eq!(
+            c.candidates
+                .iter()
+                .map(|x| x.label.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                format!("more or less, {long}"),
+                "more or less, Bare minimum".to_string(),
+            ],
+            "candidate labels keep the FULL title - the decider matches against them"
+        );
+    }
+
     fn pending() -> Clarification {
         bbc_episode_offer_outcome(IntentVia::Llm, &ask())
             .follow_up

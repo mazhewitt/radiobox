@@ -58,11 +58,10 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
   and nothing surfaced. Yes → `ready-for-agent` as written.
 - `jj-ansible-deploy-compat/01` — commit the Cargo lockfiles + `npm ci` in the
   resolver image build, so the CLAUDE.md hotfix-workspace recipe actually works.
-- `list-turn-outlives-listen-watchdog/01` — a list turn whose cold LLM + 10 s
-  TTS total >20 s self-abandons its pick-from window (`listen_watchdog_fired`
-  40 ms before "the first one" arrived; failed `test-all` leg (c) 2026-09-13).
-  Decide: arm the watchdog from the response, not turn start (recommended), and
-  bound the spoken list.
+- ~~`list-turn-outlives-listen-watchdog/01`~~ — **done 2026-09-13**: the watchdog
+  now defers to a still-resolving turn / live follow-up window instead of
+  reaping it; spoken list titles bounded. Residual: list TTS still ~9.9 s on the
+  VM's Piper (see file). Needs the next Pi deploy.
 - `vm-test-suite-gaps/02` — `needs-info`: a VM leg left `wakeword.env` in
   fixture mode, so the next `test-vm` fails ZW2/ZW3/ZW5 for a reason unrelated
   to the code; three scripts share one `/tmp` backup path. Restore = `make deploy-vm`.

@@ -1,6 +1,6 @@
 # A slow list turn outlives the 20 s listen watchdog, so its pick-from window is abandoned before the answer arrives
 
-Status: ready-for-human (filed 2026-09-13) — decide whether the watchdog should be measured from the turn's *response* (recommended) or simply lengthened
+Status: done (2026-09-13) — both contributors fixed, `make test-all` green incl. e2e leg (c); see Decision + Residual below; needs the next Pi deploy
 Reported: 2026-09-13
 Reporter: claude (first `make test-all` after the 2026-09-13 archive sweep; `episode-topic-e2e.sh` leg (c) on the dev VM)
 
@@ -64,6 +64,36 @@ and let the follow-up window's own `window_ms` deadline — which starts at the
 response — govern the answer, so a slow turn cannot self-abandon its window. Fix (2) as well by bounding
 the spoken list. Alternative: raise `RADIOBOX_LISTEN_WATCHDOG_MS` in
 `orchestrator.env.j2`, which is a one-line stopgap that only moves the cliff.
+
+## Decision (2026-09-13, mazda: "agree with the watchdog fix")
+
+**Not** cancel-on-`/listen` and **not** a longer `RADIOBOX_LISTEN_WATCHDOG_MS`.
+Cancelling at `/listen` arrival would remove the backstop the after-boop
+reprompt path (`http/listen/mod.rs`, "holding the listen window open for the
+after-boop capture") and a satellite that never POSTs `/listening/cancel` both
+rely on; lengthening only moves the cliff. Built instead: the watchdog
+**defers to signs of life** (`conversation.rs`, `watchdog_verdict`). On each
+wake, if the token is still current it re-sleeps when (a) a follow-up window
+is live under the token — until `deadline + WATCHDOG_WINDOW_GRACE` (2 s) — or
+(b) the `/listen` turn is still `Resolving` and its echo is younger than
+`COALESCE_MAX_AGE` (30 s) — by at most one watchdog period. Otherwise it fires
+exactly as before. Total deferral is bounded by construction; no
+`JoinHandle`/`AbortHandle` (module-doc invariant 4 kept). Contributor (2)
+shipped as a bound on the SPOKEN titles only (`episode_play.rs`,
+`spoken_titles`: shared `<head>:` prefix dropped, question titles cut after
+`?`, eight-word cap, collision fallback); candidate labels and the WhatsApp /
+`/say` text statement keep full titles. Specs updated: `audio-duck-on-wake`,
+`continued-conversation`, `episode-navigation`.
+
+## Residual (2026-09-13, from the green `test-vm` run)
+
+The bounded three-title list still ran `orch.tts.confirm dur_ms=9885 ok=true`
+on the VM's Piper (~3 words/s incl. synthesis), i.e. within 2 % of the 10 s
+`RADIOBOX_TTS_TIMEOUT_SECS`. The watchdog fix makes the *window* independent of
+that, but the question can still be cut mid-sentence on a slow box. If it
+recurs on the Pi, the next lever is a larger TTS budget for window prompts
+(`dispatch_confirmation` of `prompt_spoken`), not a tighter word cap — six
+words loses the distinguishing tail of real titles.
 
 ## Test surface
 

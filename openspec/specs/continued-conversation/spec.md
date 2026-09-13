@@ -9,7 +9,7 @@ TBD - created by archiving change continued-conversation-no-rewake. Update Purpo
 
 After a turn that fails in a way the user can recover by re-speaking, the system MAY open a single bounded follow-up window: it SHALL speak a short clarifying prompt and then listen for the user's reply **without requiring the wake word**. The window SHALL be opened only when the originating skill explicitly requests one for that turn; absent such a request, behaviour is unchanged and the system returns to wake-listening exactly as it does today.
 
-While the window is open, the orchestrator's `Conversation` is in the `AwaitingFollowUp` phase and holds the outstanding clarification (the question asked, the candidate answers, and the original failed query). The window is the same conversation as the originating turn (same `session_id`) and is bounded by a deadline; it closes on a resolved reply, on deadline expiry, or on a superseding wake.
+While the window is open, the orchestrator's `Conversation` is in the `AwaitingFollowUp` phase and holds the outstanding clarification (the question asked, the candidate answers, and the original failed query). The window is the same conversation as the originating turn (same `session_id`) and is bounded by a deadline; it closes on a resolved reply, on deadline expiry, or on a superseding wake. The window's own deadline — not the listen watchdog armed at `/listening/start` — bounds it: the watchdog defers to a live window (and to the still-resolving turn that opens it) and only backstops a window nothing else closed once its deadline plus a short grace has passed.
 
 The first cut opens the window **only after a recoverable failure**, not after a successful turn. Opening after every successful turn is explicitly out of scope.
 
