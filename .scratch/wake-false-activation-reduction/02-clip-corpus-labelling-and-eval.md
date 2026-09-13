@@ -1,14 +1,9 @@
 # Clip-corpus auto-labelling + offline wake-model evaluation
 
-Status: ready-for-agent (re-triaged 2026-08-09) — unblocked: the NAS receiver is
-deployed and the corpus exists (486 clips over 27 day-partitions since
-2026-07-11, still flowing at ~15–25/day). Span join over the same period gives
-496 true / 136 false — both classes comfortably above the verifier-training
-floor.
+Status: done (closed 2026-09-13) — every deliverable landed: NAS receiver, 2 s clip preroll (deployed, `RADIOBOX_WAKE_CLIP_PREROLL_MS=2000` on the Pi), labelling pipeline + human queue (`human-queue/QUEUE.md`), `wake_replay` harness with the 100 %-reproduction gate, and the offline sweep (2026-08-30, results in `01`). Kept in the live directory because `01`/`03` cite it.
 
-Blocked on: corpus accumulation (~2 weeks of clips) + the NAS wake-clips
-receiver being built (`deploy/nas/loki-grafana/README.md` §"Wake-clip
-corpus" — one sudo docker-compose command on aduki-nas).
+Was blocked on: corpus accumulation + the NAS wake-clips receiver (both landed
+2026-08; kept for the record).
 
 ## Context
 

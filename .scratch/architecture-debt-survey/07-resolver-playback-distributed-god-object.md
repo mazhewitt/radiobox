@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -18,7 +18,7 @@ most of them back. Because ESM live bindings are read-only, the split forced
 documented twice (`playback.ts:66-79`, `mpvProcess.ts:26-38`). File headers say
 it outright: "Extracted verbatim from playback.ts (decompose-oversized-source-
 files)" — this was a line-count split, not a seam split. This is the concrete
-evidence for what .scratch/oversized-source-files Decision 2 suspected.
+evidence for what .scratch/archive/oversized-source-files Decision 2 suspected.
 
 Testability tax: the tested modules needed **22 exported `__*ForTests` seams**
 (mpvProcess, mpvIpc, playback, zone, watchdog*, liveShimReopen, volume, seek).

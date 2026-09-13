@@ -1,10 +1,6 @@
 # Orchestrator spans never reach the DuckDB span archive
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 674349b is an ancestor of the Pi's running
-orchestrator image (`…-34a754f`), and the Pi emitted 108 `radiobox.span/v1`
-lines in the last 36h — so EMISSION is confirmed live. Still open: the other
-half of the acceptance, that those lines land as archive rows in the NAS
-DuckDB for all components (not checked by this pass).
+Status: done — archive rows verified on the NAS 2026-09-13 (see Comments); residual hoisted; archived
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda
@@ -132,3 +128,17 @@ Still open before close:
   (check via export-spans / DuckDB; regression: no "Invoked with" rows).
 - Secondary check (may split out): pino-wrapped resolver span shape in the
   archive (`resolver/src/span.ts:63-65`).
+
+**2026-09-13 (Claude, triage sweep):** Acceptance verified against the NAS archive
+(`/volume1/docker/radiobox-logs/spans/date=2026-09-12/spans.ndjson`): 333 rows =
+**168 orchestrator** (`orch.recv`, `voice.asr`, `voice.intent`,
+`orch.tts.confirm`, `orch.catalog_probe`, `orch.resolve`, …) + 116 satellite
+(`wake.*`) + 46 resolver, sharing turn_ids across all three components (e.g.
+`e4cb8c1c-…` appears in `wake.capture`, `orch.recv` and `resolver.tier1`).
+Zero `Invoked with` rows. Emission and archival are both live.
+
+The secondary check is a real defect and is hoisted to
+`.scratch/span-archive-resolver-rows-lack-ts/`: **every** resolver row in the
+archive is pino-wrapped (`{"level":30,"time":…}`) and **none carries `ts`**
+(46/46 on 2026-09-12), so any DuckDB query that filters on `ts` silently drops
+the resolver.

@@ -85,6 +85,15 @@ Still actionable now, on the existing labels: the false-wake taxonomy sweep
 (`.scratch/wake-corpus-workflows/02`) and orchestrator-side mitigation —
 neither needs detector audio.
 
+**State 2026-09-13 (triage sweep):** 02 is **done** (receiver, 2 s clip
+preroll deployed, labels, replay harness, and the 2026-08-30 offline sweep —
+results in 01). 01 is `ready-for-human`: one decision, ship
+`RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5` (−59 % false wakes for 2.2 % true
+loss) — **the knob is still OFF in prod** (`group_vars/all.yml`, Pi
+`wakeword.env`). 03 is `ready-for-agent`: the re-collected corpus replays at
+100 %, so verifier training is unblocked; exclude the 9 `human-queue/QUEUE.md`
+clips until mazda calls them.
+
 **State 2026-08-09 (evening, superseded):** 02's labelling side is DONE — corpus
 labelled end-to-end (455 clips: 254 true / 201 false, 31-clip human queue,
 all on the NAS beside the clips); honest false rate ≥41 % of fires, worse

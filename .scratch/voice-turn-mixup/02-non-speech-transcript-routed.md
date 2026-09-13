@@ -1,6 +1,6 @@
 # Bug: Whisper non-speech annotations ("(beep)") are routed as real commands
 
-Status: fixed (2026-07-11, orchestrator guard) — satellite boop-tail suppression + self-trigger dashboard check remain open, see Comments
+Status: fixed (2026-07-11, orchestrator guard; deployed) — two residuals stay open here (re-triaged 2026-09-13, `ready-for-human`): satellite-side boop-tail suppression in `boop_then_listen`, and a dashboard check for wake self-triggers right after canned-ack playback. Neither has been re-reported since; decide whether they are worth doing.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`)

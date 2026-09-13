@@ -48,7 +48,7 @@ self-check that asserts the *counts* of files checked and grandfathered (a
 broken pathspec that matches nothing would otherwise exit 0).
 
 Governing issue:
-[`.scratch/oversized-source-files/01-decompose-oversized-source-files.md`](../.scratch/oversized-source-files/01-decompose-oversized-source-files.md)
+[`.scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md`](../.scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md)
 (Decision 2 item 2, Decision 3).
 
 ---

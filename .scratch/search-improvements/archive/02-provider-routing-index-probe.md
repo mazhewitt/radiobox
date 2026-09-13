@@ -1,6 +1,6 @@
 # Stage 1: provider clues + index probe so "play billie eilish" routes to Spotify
 
-Status: promoted 2026-07-27 → `openspec/changes/provider-routing-index-probe/`.
+Status: done — promoted 2026-07-27 → `openspec/changes/provider-routing-index-probe/`, archived 2026-09-13 → `openspec/changes/archive/2026-09-13-provider-routing-index-probe/` (≥0.9 fast path shipped and in prod; Spotify elimination default deliberately deferred, see the archived change's skill-routing delta).
 **The probe is built and wired end to end** — resolver endpoint (group 1), the
 closed generic-BBC vocabulary and PID widening (2.4–2.6), and the probe client
 plus its routing phase (3.1–3.3) have all landed. Remaining: 3.4 (record the

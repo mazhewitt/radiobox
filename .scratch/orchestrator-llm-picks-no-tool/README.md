@@ -1,6 +1,6 @@
 # Orchestrator HTTP 500 — "model did not pick any tool — replied with prose"
 
-Status: needs-info — Case A **RESOLVED** (2026-07-02, no-route turns now return 200 `no_speech`); Case B (`play_spotify` HTTP 400) still needs the full 400 body from Pi logs.
+Status: needs-info (re-checked 2026-09-13) — Case A stays resolved: the "did not pick any tool" path now appears only as a handled `WARN` in the maths skill (6 in 30 days, polite template spoken, no 500s). Case B (`play_spotify` HTTP 400) still needs the full 400 body from a recurrence; none seen in the last 30 days.
 Reported: 2026-05-31
 Reporter: mazda
 

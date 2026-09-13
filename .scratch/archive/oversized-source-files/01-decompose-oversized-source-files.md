@@ -1,12 +1,6 @@
 # Keep source files from outgrowing the people and agents that read them
 
-Status: done (2026-08-02) — the crossing tripwire shipped, and the two
-decompositions **dropped out on a null result** from this issue's own
-"Do this first" gate (median 4.2% of implementer context, max 7.9% — see the
-Progress log). What remains of the issue is the shipped gate plus the
-shrink-on-touch rule, both of which are now standing behaviour rather than
-work. Re-scoped 2026-08-02 (see "Decision 2"), amended by "Decision 3".
-`make test-all` outstanding as the scratch-loop's final gate.
+Status: done (2026-08-02); closed 2026-09-13 — the outstanding `make test-all` gate has run green many times since (most recently 2026-09-11/12); archived
 Reported: 2026-07-25
 Reporter: mazda (from a source-file line-count audit)
 Triaged: 2026-07-25 (decisions recorded at the bottom)

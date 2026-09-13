@@ -1,9 +1,6 @@
 # The after-boop second window's 3 s patience is too tight — 43% of them time out
 
-Status: done — fix shipped 2026-07-29 in `7d9f5ca`; the 6000-vs-5000 question
-resolved by mazda 2026-08-02 in favour of **6000**, now declared explicitly in
-`group_vars/all.yml` rather than left to a template default. Pi deploy still
-outstanding for the live acceptance measurement. See Comments.
+Status: done — acceptance measured 2026-09-13 (see Comments); archived
 Priority: medium — raised in practice by 01's fix (2026-07-29): the
 `stripped_empty` short-circuit now re-prompts into THIS window, so its patience
 governs both variants of "Hey Jarvis" + pause, not just the no-tick one
@@ -227,3 +224,15 @@ Still outstanding: the acceptance measurement from the triage above
 (`wake.no_speech_after_boop` as a share of `wake.capture_after_boop`, against
 the 20/46 baseline) needs a Pi deploy and a few days of turns. That is the only
 thing left on this issue.
+
+**2026-09-13 (Claude, triage sweep):** The acceptance measurement, finally. Loki, last 30 days on the Pi:
+`wake.capture_after_boop` = **229** windows, `wake.no_speech_after_boop` = **94**,
+i.e. **41 % time out** — statistically the same as the 20/46 (43 %) baseline at
+3 s. That is not a failure of the 6 s patience: the two populations are not the
+same thing. 135/229 windows ended `vad_endpointed=true` (speech caught), and the
+94 that ran to the ceiling are the windows nobody spoke into — which is what a
+false wake looks like from inside this window, and the corpus-labelled false-wake
+rate over the same weeks is ~41–44 % (`wake-false-activation-reduction/01`,
+2026-08-30 sweep). The timeout share is therefore bounded below by the false-wake
+rate, and no patience value moves it; the lever is upstream (detector VAD, issue
+`wake-false-activation-reduction/01`). Nothing left to tune here.

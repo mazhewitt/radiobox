@@ -1,9 +1,6 @@
 # The kitchen rig got quieter when the PCM baseline was fixed — recalibrate the A10 analog dial
 
-Status: needs-triage — hoisted 2026-08-02 out of
-`xvf3800-pcm-resets-on-usb-enum` so that directory could be archived. The fix
-there is done and physically validated; this is the loudness consequence it
-left behind, and it would have been buried.
+Status: ready-for-human (triaged 2026-09-13) — physical: needs someone at the kitchen rig with the A10 analog dial and an SPL reading. Answer alongside `01`.
 Reported: 2026-07-12 (as a FOLLOW-UP line inside the XVF issue)
 Reporter: mazda / claude (surfaced by the XVF PCM-baseline fix)
 

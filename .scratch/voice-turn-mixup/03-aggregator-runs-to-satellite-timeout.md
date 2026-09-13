@@ -107,5 +107,5 @@ green.
 
 The optional hardening from the recommendation (keep_alive/reset
 mitigation for the runaway-generation mode itself) is NOT done here —
-it remains tracked via `.scratch/clarify-vague-request-ollama-0311/`
+it remains tracked via `.scratch/archive/clarify-vague-request-ollama-0311/`
 (memory: ollama-kv-cache-session-nondeterminism).

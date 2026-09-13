@@ -1,9 +1,6 @@
 # Re-pair workflow is non-deterministic: start-not-restart + journal-scrape + QR-channel-closed dead-end
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass) (fc024df on main; the pair script ships as
-`/etc/radiobox/radiobox-whatsapp-paired-check.sh` and siblings on the Pi).
-Remaining: real-phone re-pair validation; the "better" pairing-endpoint path
-stays open as a possible OpenSpec promotion.
+Status: needs-info (re-triaged 2026-09-13) — code deployed and verified 2026-08-02; the live validation needs a real logout, and none has happened in 90 days of Loki (no `exec-condition` skip, no `logged out`, no pairing flag). Nothing to do until it does; the memory `whatsapp-bridge-unpaired-vs-down` is the runbook when it does.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — could not re-pair after logout)

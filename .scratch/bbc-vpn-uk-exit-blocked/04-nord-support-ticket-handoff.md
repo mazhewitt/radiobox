@@ -1,6 +1,6 @@
 # Hand-off: NordVPN support ticket #21532661
 
-Status: ready-for-human — a reply draft is sitting **unsent** in Gmail
+Status: done — the drafted reply was **sent** 2026-08-09 07:08 UTC (Gmail thread `19fe55733566ada2`) and Nord closed the ticket the same evening ("Tell us how we're doing" survey, 20:01 UTC). Nothing outstanding; kept as the hand-off record. Checked 2026-09-13.
 Written: 2026-08-09
 For: whoever handles this mailbox next (human or assistant). **Assumes no prior
 knowledge of the Radiobox project.** Everything needed is in this file.

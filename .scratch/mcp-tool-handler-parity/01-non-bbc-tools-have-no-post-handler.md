@@ -1,6 +1,6 @@
 # `GET /mcp/tools` advertises tools that `POST /mcp/tools/<name>` cannot run
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — option 1 (widen the parity test, add ~14 thin handlers) vs option 2 (advertise only what has a handler, narrow the spec scenario). Either is loop-able once picked; option 2 is the smaller diff and matches how the surface is actually used.
 Reported: 2026-09-13
 Reporter: Claude (found by the `list_episodes` implementer in
 `bbc-episode-topic-and-list` task 4.4 while writing the handler-parity test)

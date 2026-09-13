@@ -230,5 +230,5 @@ over 60s (where the wall clock actually went).
 ## See also
 
 - `.claude/skills/scratch-loop/SKILL.md` — the routing rule and retry policy.
-- `.scratch/oversized-source-files/01-decompose-oversized-source-files.md`
+- `.scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md`
   — the programme premised on the 400-line bound (see open question 1).

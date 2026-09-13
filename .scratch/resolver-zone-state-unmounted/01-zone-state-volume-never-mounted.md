@@ -1,6 +1,6 @@
 # `radiobox-zone-state.volume` is installed but no container mounts it — zone state lives in the resolver's ephemeral filesystem
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-09-13) — decision: **mount the existing volume** (`Volume=radiobox-zone-state.volume:<zone.ts's data dir>` in the resolver Quadlet template under `roles/quadlet_install/templates/`, NOT `deploy/satellite/quadlets/`), which is an existing-unit tweak `update.yml` applies with no structural change and keeps the `.volume` unit meaningful. Confirm the path `zone.ts` writes to before choosing the container-side mount point. Test surface: the deploy-lib text tests over the Quadlet template (precedent `deploy/_lib/tests/test_kitchen_mic_source.py`); live check = pick a zone by voice, `systemctl restart radiobox-resolver`, `/state` still reports it.
 Reported: 2026-09-12
 Reporter: Claude (fell out of `openspec/changes/bbc-episode-navigation` design, deciding where the episode memory should persist)
 Severity: medium — the living-room/kitchen zone selection is forgotten on every resolver restart or redeploy, silently

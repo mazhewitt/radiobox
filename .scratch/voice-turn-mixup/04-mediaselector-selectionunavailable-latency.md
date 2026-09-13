@@ -1,6 +1,6 @@
 # Issue: transient BBC MediaSelector `selectionunavailable` added 11 s to /play
 
-Status: needs-info (re-triaged 2026-07-21) — blocked on prod Loki frequency count (how common is selectionunavailable?) and on accounting for the ~10 s after the 838 ms MediaSelector miss; mitigation choice (parallel mediaset fallback vs stream-URL cache vs progress filler) deferred until that data exists
+Status: ready-for-human (re-triaged 2026-09-13) — the frequency data it was blocked on now exists (see Comments); mitigation choice (parallel mediaset fallback vs last-known-good stream cache vs progress filler) is the decision.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `a3578406-ffc7-471c-be50-b6cb0862fb10`)
@@ -51,3 +51,17 @@ re-wake the box, which is what triggered the ghost turn (issue 02).
 - Progress feedback: if resolve exceeds ~5 s, speak a "still working on
   it" filler so the user doesn't re-wake the box (directly mitigates the
   ghost-turn cascade in issue 02).
+
+## Comments
+
+**2026-09-13 (Claude, triage sweep):** Loki, last 30 days on the Pi: **19** `MediaSelector returned non-success …
+selectionunavailable` warns, **all** for `bbc_radio_fourfm` on `mediaset=pc`,
+on 15 distinct days. 12 of the 19 fall in a tight **04:30–06:00 UTC** band
+(daily-ish: 08-17, 08-18, 08-19, 08-24, 08-26, 09-01 … 09-12), the rest are
+mid-afternoon. So it is not rare and not random: Radio 4 FM's `pc` mediaset is
+unavailable around the early-morning schedule boundary almost every day. What
+is NOT yet known is whether these still cost ~10 s per play — the resolver's
+live-radio fallback changed on 2026-08-08 (`bbc-vpn-uk-exit-blocked/03`), so
+the next step is to join a few of these turn_ids to their `orch.resolve`
+`dur_ms`. If they do, the last-known-good stream-URL cache is the cheapest of
+the three directions and directly targets this pattern.

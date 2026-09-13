@@ -1,10 +1,6 @@
 # Dependabot alerts on `resolver/package-lock.json` — transitive/dev-only, lockfile-only fixes (round one closed, round two open)
 
-Status: round two code done (2026-09-11, see Comments) — lockfile-only bump
-landed locally, `make test-all` green AND the VM e2e re-run against a resolver
-container actually carrying the bump (`fastify` 5.12.4 / `fast-uri` 3.1.7).
-The 8 open alerts (#22–#29) close once the commit is pushed to `main`.
-Round one (#15–#18) closed 2026-09-11 on verification.
+Status: done — round two pushed to `main` as `4a4730e`; GitHub reports **0 open Dependabot alerts** on 2026-09-13; archived
 Reported: 2026-08-02
 Reporter: claude (surfaced by GitHub on the `main` push of 6d057aa9)
 

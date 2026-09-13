@@ -1,6 +1,6 @@
 # `make verify-pi` wipes the Pi's on-box journal and restarts prod units
 
-Status: needs-triage
+Status: ready-for-agent (triaged 2026-09-13) — scope for the loop: (1) replace rotate+vacuum with a `--show-cursor` / `--after-cursor` pair in the three e2e scripts named below, no deletion; (2) say "invasive" in the `verify-pi` Makefile help text. Test surface: the deploy-lib tests over `deploy/satellite/tests/*.sh` (text assertions, precedent `test_forcestop_units.py`). NOT in scope without a human decision: gating Probe J / the fixture wake probe behind an opt-in flag — that changes what `verify-pi` proves after a deploy.
 Reported: 2026-09-04
 Reporter: agent (observed during a routine "are all services up" check)
 

@@ -1,6 +1,6 @@
 # Free deletions: dead modules, stale spike, and a "source of truth" that isn't
 
-Status: done (Unit A implemented 2026-08-31; Unit B promoted to `openspec/changes/remove-stale-satellite-quadlets/`)
+Status: done (Unit A implemented 2026-08-31; Unit B implemented 2026-09-13 via `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/` — directory deleted, README and both specs repointed, `scripts/check_single_quadlet_source.sh` tripwire in `make test-local`)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Triaged: 2026-08-31 (every claim re-verified against the tree; 3 falsified, 1 re-scoped)
@@ -22,7 +22,7 @@ Work splits into two units because one of them touches normative specs:
   times for no extra signal. Item 4f is explicitly excluded (see below).
   **This is the remaining scope of this issue.**
 - **Unit B — the stale quadlets directory (item 1).** ✅ **PROMOTED 2026-08-31**
-  to `openspec/changes/remove-stale-satellite-quadlets/` — two *normative* specs
+  to `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/` — two *normative* specs
   named the doomed path, one in a `SHALL` requirement, so it needed spec deltas.
   See item 1 below for what carried over.
 
@@ -35,7 +35,14 @@ promotion.
 
 ## 1. `deploy/satellite/quadlets/` — PROMOTED, not in scope here
 
-➡️ **Now `openspec/changes/remove-stale-satellite-quadlets/`** (created
+✅ **DONE 2026-09-13** — `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/`
+(created 2026-08-31, implemented and archived 2026-09-13): the six files are
+gone, `deploy/satellite/README.md` names the templates as the only source,
+both spec references are repointed, and `make test-local` now fails on any
+tracked Quadlet unit outside `quadlet_install/templates/`. The 1.1 gate was
+re-run at implementation time: still no stale-only directive.
+
+➡️ Was `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/` (created
 2026-08-31). Do not action it from this file; the OpenSpec change owns it,
 including the two spec deltas and a `make test-local` tripwire against a second
 Quadlet source tree reappearing.

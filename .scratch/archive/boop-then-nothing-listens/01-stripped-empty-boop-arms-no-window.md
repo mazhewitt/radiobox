@@ -1,9 +1,6 @@
 # The `stripped_empty` boop is a "go ahead" cue with nothing listening behind it
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 7d9f5ca is an ancestor of BOTH the Pi's running
-orchestrator (`…-34a754f`) and wakeword (`…-7d9f5ca`) images. The deploy step is
-DONE; what remains is only the spoken check — "Hey Jarvis" … pause …
-"play radio 4" at the mic.
+Status: done — closed 2026-09-13 on Loki evidence (see Comments); archived
 Priority: high
 Reported: 2026-07-29
 Reporter: mazda (prod — "you get the tick and the boop and it doesn't listen")
@@ -204,3 +201,9 @@ error is in the commit message of `7d9f5cad`, which is not being rewritten.
 [02](02-after-boop-window-too-short.md) — 20 of 46 second windows time out at
 the 3 s ceiling — now governs BOTH entries into it, which makes it the more
 valuable of the two to fix next.
+
+**2026-09-13 (Claude, triage sweep):** Closed on production evidence rather than the spoken check nobody did. Loki, last
+30 days: `orch.recv` spans carrying `stripped_empty:true, reprompt:true` are live
+(most recent 2026-09-12 17:42, two turns), i.e. the short-circuit is re-prompting
+into the satellite window exactly as shipped, and six weeks in prod produced no
+re-report of "tick, boop, doesn't listen".

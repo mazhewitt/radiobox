@@ -1,6 +1,6 @@
 # Deploys can't run from a jj workspace — image_delivery shells out to git
 
-Status: ready-for-human - Option 1 implemented; awaiting `make test-all` / a real deploy-vm run
+Status: ready-for-human (re-triaged 2026-09-13) — Option 1 (VCS-aware git shell-out) is DONE and proven on a real deploy (`source_rev.py` resolved `09cf798` from a fresh workspace, 2026-09-13). Two further blockers keep a fresh `jj workspace add` checkout from deploying, both laptop-side: the root `Cargo.lock` / `tts/Cargo.lock` are gitignored (`.gitignore:35`) so the orchestrator Containerfile's `COPY Cargo.lock` fails, and `resolver/node_modules` is absent so `tsc` is missing. Decision: commit the Cargo lockfiles (they are application lockfiles — the usual call) and have the resolver image build run `npm ci` inside the Containerfile. Loop-able once decided; the documented hotfix workflow in CLAUDE.md is misleading until then.
 Reported: 2026-07-27
 Resolved: 2026-07-27 (implementation; see "Resolution" below)
 Reporter: agent (noticed while working in a `jj workspace add` checkout)

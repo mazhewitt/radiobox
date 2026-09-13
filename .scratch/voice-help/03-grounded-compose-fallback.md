@@ -1,6 +1,6 @@
 # Grounded compose fallback: tailored answers for long-tail help questions
 
-Status: needs-triage — G3 passed in the 01 spike (2026-07-22, ../RESULTS.md: 10/10 closed-loop fidelity, zero invention/fencing, p95 339 ms); 02 implemented 2026-07-26 (`openspec/changes/voice-help/`), so this unblocks once that change archives. One relevance-drift caveat noted for prompt iteration; ships behind a config flag, default-off.
+Status: ready-for-human (re-triaged 2026-09-13) — UNBLOCKED since `voice-help` archived 2026-07-27; needs a go/no-go on promotion (`/opsx:propose`). Both were designed against the 01 spike results, so the remaining question is priority, not shape.
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 

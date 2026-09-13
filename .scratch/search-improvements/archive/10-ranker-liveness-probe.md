@@ -1,7 +1,7 @@
 # Housekeeping: a synthetic ranker liveness probe, so a dead ranker can't hide again
 
-Status: promoted — implemented as `openspec/changes/ranker-liveness-probe/`
-(2026-07-28). Cadence decision resolved as shape (2), the slow background probe;
+Status: done — implemented as `openspec/changes/ranker-liveness-probe/`
+(2026-07-28), archived 2026-09-13 → `openspec/changes/archive/2026-09-13-ranker-liveness-probe/`; the four deliberate follow-ups live in `.scratch/inference-liveness-probes/`. Cadence decision resolved as shape (2), the slow background probe;
 see that change's D1 for the reason (`/health` drives Quadlet
 `HealthOnFailure=kill` on a 10s budget, so an LLM call cannot sit on it even
 behind `?deep=1`). Split out of [[01-verify-ranker-live-in-prod]] on 2026-07-27

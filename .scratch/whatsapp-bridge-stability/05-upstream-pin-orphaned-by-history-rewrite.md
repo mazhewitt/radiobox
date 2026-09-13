@@ -1,6 +1,6 @@
 # WhatsApp bridge image build fails: pinned upstream commit is no longer on any branch
 
-Status: fixed (2026-09-11) — `deploy/whatsapp/Containerfile` now fetches the pin by SHA; the pin itself is unchanged. Open question below is whether to move the pin.
+Status: ready-for-human (triaged 2026-09-13) — build fixed 2026-09-11 (fetch by SHA); the open question is only where the pin should live (leave / move to upstream main / vendor). Option 1 is the do-nothing default and is what prod runs today.
 Reported: 2026-09-11
 Reporter: agent (hit during a `make deploy-vm` for an unrelated dependabot bump)
 

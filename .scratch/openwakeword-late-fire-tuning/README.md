@@ -1,6 +1,6 @@
 # OpenWakeWord late-fire tuning — reduce post-wake preroll dependence
 
-Status: blocked-on-data — the wake-to-command-gap instrumentation that unblocks this SHIPPED (gap span deployed via `openspec/changes/archive/2026-06-06-deploy-reliability-and-wake-gap-quick-wins/`); now waiting on a week of real activations to decide whether the median justifies action
+Status: ready-for-human (re-triaged 2026-09-13) — the data it was waiting for exists and says "nothing to do" (see Comments); recommend closing as `wontfix`.
 
 ## What
 
@@ -109,3 +109,16 @@ not a runtime decision.
 - wake-loop dispatch-path refactor — SHIPPED 2026-06-18 (4→2 paths); downstream beneficiary
 - [../wake-to-confirmation-latency-observability/](../wake-to-confirmation-latency-observability/) — overlapping measurement family
 - [../preroll-radio-bleed-needs-aec/](../preroll-radio-bleed-needs-aec/) — AEC dependency for the dispatch-paths collapse
+
+## Comments
+
+**2026-09-13 (Claude, triage sweep):** `wake_to_command_gap_ms` over the last 30 days on the Pi, n = 469 spans:
+**p10 67 ms, p50 239 ms, p90 3.1 s, p95 4.5 s** (min 1 ms, max 7.9 s). The
+median is well inside the ASR preroll, the tail is the "Hey Jarvis … pause"
+population (handled by the after-boop window, `archive/boop-then-nothing-listens`),
+and only ~10 % of turns have the command starting within 67 ms of the detect —
+the region where a late fire could eat the command onset. Separately, the
+2026-08-30 offline sweep (`wake-false-activation-reduction/01`) found that
+`patience` — the knob that interacts with late-fire — is not worth its 160 ms.
+Recommendation: close; the wake-model swap (path B/C) stays a non-goal until
+there is a symptom.

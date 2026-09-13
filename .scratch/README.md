@@ -15,34 +15,72 @@ grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive
 ## Loop-able now (`ready-for-agent`)
 
 These are the ones the scratch-loop can pick up without a human first.
+**Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
+five OpenSpec changes were archived that evening; `needs-triage` is empty):
 
-**Empty as of 2026-08-05**, and this time because the work is actually done,
-not deferred. The two items that were blocked on a human decision on 2026-08-04
-both got their answers and both landed: `vm-piper-speak-hang` (code landed, one
-Pi audibility check outstanding) and `whatsapp-bridge-stability/04` (done, Loki
-regression check outstanding).
-
-`timer-improvements/06` was relabelled `ready-for-human` on 2026-08-05. Its
-`ready-for-agent` label was stale — item 1 has been done since 2026-07-21,
-items 2/4/5 belong to sibling issues, and the two that remain each need a
-one-line decision. It kept pulling the loop back to a file with no actionable
-work in it.
-
-Relabelled off this list on 2026-08-04 after the loop actually read them:
-`seek-relative-corpus` (step 1 is a Pi data pull, so it was never loop-able and
-the label was pure churn).
-
-Landed by the loop on 2026-08-02 and no longer on this list:
-`resolver-dependabot-highs/01`, `search-improvements/13`,
-`oversized-source-files/01`. Downgraded the same day for an undecided delivery
-mechanism: `studio-ollama-serve-wedge/` follow-up 1 and
-`pi-wifi-dropoff-and-silence-alert/` fix 1 (both now `ready-for-human`).
+- `inference-liveness-probes/01` — Grafana alert on a `degraded` ranker probe
+  (the probe ships; nothing watches it). `02` — surface the `/health.ranker`
+  block in `health-check.sh` + `verify.yml`. `04` — boot-wiring smoke test for
+  `warm_inference_services` (delete the spawn, nothing fails). All three hoisted
+  from the archived `ranker-liveness-probe`.
+- `resolver-tier2-span-missing-when-browser-not-ready/01` — a not-ready browser
+  throws before the `resolver.tier2` span opens, so the turn's span stream just
+  stops; open the span first, keep the 503. Hoisted from the archived
+  `brand-episode-play-resolution` (its 3b.7).
+- `architecture-debt-survey/03` — migrate the seven remaining scoped skills onto
+  the `skills::scoped_extract` helper that `bbc-episode-stepping` landed
+  (one skill per commit; keep the per-skill divergences).
+- `bbc-vpn-uk-exit-blocked/02` — the Grafana alert rule for `connected:false`
+  (no contact point exists yet; provision the rule anyway).
+- `bbc-vpn-uk-exit-blocked/03` — the two degraded-mode follow-ons (rewind,
+  catalog-miss on-demand search); the live-radio half shipped 2026-08-08.
+- `resolver-zone-state-unmounted/01` — mount the existing
+  `radiobox-zone-state.volume` in the resolver Quadlet template (decision
+  recorded in the file; non-structural).
+- `span-archive-resolver-rows-lack-ts/01` — emit `ts` on the resolver's
+  pino span path; every resolver row in the NAS archive lacks it today.
+- `verify-pi-wipes-onbox-journal/01` — replace journal rotate+vacuum with a
+  cursor in the three e2e scripts; probe gating stays a human decision.
+- `vm-test-suite-gaps/01` — environment-vs-code misreporting in the VM probes.
+- `wake-false-activation-reduction/03` — verifier training, unblocked by the
+  2 s-preroll corpus (replays at 100 %); exclude the 9 human-queue clips.
 
 ## Waiting on a human decision (`ready-for-human` / `needs-info`)
 
 Not loop-able — each needs a judgement, hardware, or data that does not exist
-yet. Notable ones:
+yet. The ones worth deciding first, because a one-line answer unblocks work:
 
+- `turn-audit-nightly-ffmpeg-missing/` — **needs `make deploy-macstudio`.**
+  The nightly turn audit has failed 30/30 nights since 2026-08-14; root cause
+  found 2026-09-13 (launchd login shell has no `/opt/homebrew/bin`), fix landed
+  in the plist template + a deploy-lib test. Deploy, watch one 06:30 fire, then
+  backfill from 2026-07-24. `voice-reliability/06` is the same item.
+- `wake-false-activation-reduction/01` — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
+  The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
+  is still OFF in prod. One `group_vars` line + Pi deploy.
+- `a10-eq-rearm-after-power-cycle/` — build the "A10 unreachable for N plays"
+  WARN or drop it. Recommend build: the A10 went off-network again 2026-09-12
+  and nothing surfaced. Yes → `ready-for-agent` as written.
+- `jj-ansible-deploy-compat/01` — commit the Cargo lockfiles + `npm ci` in the
+  resolver image build, so the CLAUDE.md hotfix-workspace recipe actually works.
+- `list-turn-outlives-listen-watchdog/01` — a list turn whose cold LLM + 10 s
+  TTS total >20 s self-abandons its pick-from window (`listen_watchdog_fired`
+  40 ms before "the first one" arrived; failed `test-all` leg (c) 2026-09-13).
+  Decide: arm the watchdog from the response, not turn start (recommended), and
+  bound the spoken list.
+- `vm-test-suite-gaps/02` — `needs-info`: a VM leg left `wakeword.env` in
+  fixture mode, so the next `test-vm` fails ZW2/ZW3/ZW5 for a reason unrelated
+  to the code; three scripts share one `/tmp` backup path. Restore = `make deploy-vm`.
+- `inference-liveness-probes/03` — one shared tool-call probe vs one per LLM
+  call shape (scoped extraction, picker). Recommend one shared probe extending
+  `ranker_probe.rs`.
+- `resolver-zone-state-unmounted` is decided; `mcp-tool-handler-parity/01`
+  (option 1 vs 2) and `bbc-search-endpoint-missing/01` (repoint / build /
+  retire — zero prod uses in 30 d) are the two remaining small design calls.
+- Three files carry a **recommend close** from the 2026-09-13 sweep, each on
+  data the file was waiting for: `openwakeword-late-fire-tuning/` (gap p50
+  239 ms), `picker-classifier-corpus-growth/` (5.6 % LLM fallback),
+  `listen-text-input-and-asr-placement/` (no second consumer in 4 months).
 - `search-improvements/04-spotify-side.md` — gated on **Gate 1**, one
   activations pull off the live host. Settles A's thresholds and C's premise
   together; pull once, resolve both.
@@ -50,46 +88,31 @@ yet. Notable ones:
   needed.** Its recorded fix was found unimplementable 2026-08-02 (both station
   vocabularies are already anchored closed sets), so the choice is layer 1
   (prompt) vs a deterministic pre-claim vs layer 3.
-- `clarify-vague-request-ollama-0311/` — pinned to Ollama 0.30.8, user-approved.
-- `wake-false-activation-reduction/02`, `03` — blocked on ~2 weeks of labelled
-  clip data.
+- `voice-help/03`, `04` — unblocked since 2026-07-27; go/no-go on promotion.
+- `voice-turn-mixup/04` — `selectionunavailable` is daily-ish for Radio 4 FM
+  around 05:00 UTC (19 in 30 d); pick a mitigation.
+- `librespot-connect-session-drift/01` — is "resume after an autonomous
+  restart" a new requirement on `spotify-connect-drift-recovery` or a change?
+- `architecture-debt-survey/04`–`11` — refactor programmes; need a go and an
+  order against `SURVEY.md`.
 - `corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.
-- `openwakeword-late-fire-tuning/` — blocked on instrumentation data.
-- `resolver-contract-fixtures/01` — **`needs-triage`**, filed 2026-09-12 from
-  the `bbc-episode-stepping` retrospective. Resolver-generated contract
-  fixtures consumed by the orchestrator's wiremock stubs, plus
-  deploy-at-the-group-boundary in the apply template; the play-envelope
-  identity gap cost ~2.5 h and was invisible to 1,300 green tests. Needs a
-  yes on the fixture location before it is loop-able.
-- `librespot-connect-session-drift/01` — **`needs-triage`**, filed 2026-08-04
-  from a live stop. Driftwatch signature B fired in production for the first
-  time and restored the *device* but not the *queue*; needs a decision on
-  whether "resume after an autonomous restart" is a new requirement on
-  `spotify-connect-drift-recovery` or a change of its own.
+- `dev-vm-tmp-perms-regress-on-boot/` — `/tmp` flips back to 0755 at runtime;
+  boot mechanisms all say 1777; next step is an audit watch, not a guess.
 
 ## Awaiting validation on the box
 
 Code shipped and confirmed *deployed*, but nobody has stood at the mic and
-confirmed the symptom is gone. Cheap to close, and they will sit here forever
-if nobody does.
+confirmed the symptom is gone. **Mostly cleared 2026-09-13** — the sweep
+closed what Loki, the NAS archive, the Pi's `/health` and Gmail could answer
+(after-boop timeouts, wake-only strips, re-prompts, orchestrator archive rows,
+whatsapp webhook noise, the Nord ticket, Piper's playback bound). What's left
+genuinely needs an event that hasn't happened:
 
-- `vm-piper-speak-hang` — bounded Piper children; **deployed to the Pi
-  2026-08-05**. Needs one listen: a long spoken reply on the kitchen speaker,
-  confirmed not clipped at the end. The playback bound is `wav_duration + 5s`
-  and the 5s was measured on the VM only, so a truncated reply is the signal
-  that it is too tight.
-- `whatsapp-bridge-stability/04` — upstream webhook gated 2026-08-05, **not yet
-  deployed**. Check `{unit="radiobox-whatsapp.service"} |= "Error sending
-  webhook"` goes quiet in Loki *while* an inbound command still works; silence
-  alone is also what a broken bridge looks like.
-- `voice-reliability/01`–`05` — deployed + reconciled 2026-08-02
-- `voice-reliability/06` — the nightly turn audit; its `ffmpeg` blocker was
-  fixed and deployed 2026-08-02, so its acceptance week can finally start.
-  **Backlog: 2026-07-24 → 2026-08-01 was never audited** and is replayable
-  with `--backfill`.
-- `boop-then-nothing-listens/01`, `03`; `wake-warmup-boop-race/01`;
-  `span-archive-missing-orchestrator-spans/01`;
-  `whatsapp-bridge-stability/01`, `02`; `wake-false-activation-reduction/01`
+- `whatsapp-bridge-stability/01`, `02` — need a real logout; none in 90 days.
+- `spotify-refresh-token-revoked/01` — needs a captured recurrence; none in 60.
+- `librespot-connect-session-drift/README.md` — needs the next natural drift
+  to fire signature C end-to-end.
+- `voice-reliability/01`–`05` — deployed + reconciled 2026-08-02; no re-reports.
 
 ## Long-running programmes
 
@@ -97,15 +120,29 @@ if nobody does.
   of play, the decision log (D1–D14) and a forwarding map. **Read that first.**
 - `self-healing-unattended-operation/` — epic, partly shipped
 - `voice-reliability/`, `voice-help/`, `timer-improvements/`,
-  `whatsapp-bridge-stability/` — each has a README staging its issues in
+  `whatsapp-bridge-stability/`, `wake-false-activation-reduction/`,
+  `bbc-vpn-uk-exit-blocked/` — each has a README staging its issues in
   dependency order, and **that order beats smallest-first**
+- `architecture-debt-survey/` — `SURVEY.md` is the index; 01/02/12 done
 
 ## `archive/`
 
 Closed work, kept for history. A directory moves here when every issue in it is
 closed; if one residual remains, the residual is hoisted into a live directory
 *first* so archiving cannot bury it (done 2026-08-02 for
-`xvf3800-pcm-resets-on-usb-enum` → `volume-set-perceptual-feel/02`).
+`xvf3800-pcm-resets-on-usb-enum` → `volume-set-perceptual-feel/02`; 2026-09-13
+for `span-archive-missing-orchestrator-spans` → `span-archive-resolver-rows-lack-ts/`
+and `bbc-episode-navigation` → `follow-up-window-real-command-discarded/`).
+
+Archived 2026-09-13: `boop-then-nothing-listens`, `wake-warmup-boop-race`,
+`span-archive-missing-orchestrator-spans`, `oversized-source-files`,
+`resolver-dependabot-highs`, `resolver-contract-fixtures` (CLAUDE.md now links
+the archive path), `bbc-episode-navigation`, `clarify-vague-request-ollama-0311`
+(wontfix upstream, kept for its A/B method), `vm-piper-speak-hang`.
+
+Code comments that cite a `.scratch/<dir>` path are historical citations and are
+deliberately NOT repointed when the directory archives (precedent: the
+2026-08-02 archives); live docs and `.scratch/` files are.
 
 Archived files keep their original inbound links from `openspec/changes/archive/`
 — those are historical records and are deliberately left unedited. Links from
@@ -119,3 +156,10 @@ Archived files keep their original inbound links from `openspec/changes/archive/
   2026-08-02 alone, each correct when written and invalidated by a capability
   that landed later. If a decision rests on something being impossible, say
   what would reopen it.
+- **"Awaiting validation" is usually answerable from Loki.** The 2026-09-13
+  sweep closed nine directories without anyone at the mic, because each file
+  had named the log line or span that would prove it. Name that signal when
+  filing, and the next sweep can close you too.
+- **"Blocked on data" expires too.** Three files sat for months waiting for a
+  week of production data that had been in Loki since June. When a file says
+  "blocked on N days of X", write the query.

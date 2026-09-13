@@ -1,8 +1,6 @@
 # Bridge spams "Error sending webhook … localhost:8769 connection refused" — upstream default webhook, not the Radiobox inbound patch
 
-Status: done (implemented 2026-08-05) — patch hunk + Go test landed. The Loki
-regression check (step 3 below) is the one outstanding step and needs the image
-deployed plus a real inbound message.
+Status: done — Loki regression check passed 2026-09-13: last `Error sending webhook … localhost:8769` line was **2026-08-08 15:34**, zero since across 30+ days, while the bridge is alive and receiving (`/health` → `inbound_listener:true`, `inbound_last_seen_at` today). Both halves hold.
 Priority: low
 Reported: 2026-07-21
 Reporter: mazda (spotted during the ASR-deadline diagnosis — recurring in Loki)

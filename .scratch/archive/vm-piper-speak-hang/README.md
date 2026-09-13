@@ -1,9 +1,6 @@
 # Dev-VM Piper /speak hangs indefinitely (Z7 probe red, blocks test-all)
 
-Status: code landed 2026-08-05 — the WAV-derived bound is implemented and
-tested; the 5s margin is still VM-derived and unverified on the Pi (see
-"Open caveat" below), so this stays open until someone hears a full-length
-reply on the kitchen speaker without truncation.
+Status: done — closed 2026-09-13 (see Comments); archived
 Supersedes the older duplicate `.scratch/piper-speak-hang-dev-vm.md` (deleted 2026-08-02 in the scratch cleanup; this file is now the only record)
 (2026-07-12), which described the same failure before it was known to be
 intermittent.
@@ -355,3 +352,19 @@ Also noted while gating, unrelated to Piper and now fixed by itself:
   Completed` at 20:01:09). It settled to `Up (healthy)` with
   `vpn.connected: true`, `detected_country: "GB"` on its own. Back-to-back
   `test-all` runs will reproduce it.
+
+**2026-09-13 (Claude, triage sweep):** Closing on three observations:
+
+1. **The Pi bound is not too tight.** The signal this issue named for "5 s margin
+   is too small" is a `playback_timeout` error from `/speak`; Loki shows **zero**
+   on `radiobox-piper.service` in the last 30 days of prod, across every spoken
+   reply the household got.
+2. **The VM stall has not recurred.** `make test-vm` ran green on 2026-09-11 and
+   2026-09-12 (the `bbc-episode-topic-and-list` gates), Probe Z7 included.
+3. **The "two PipeWire daemons" question is answered.** On the VM today the only
+   `pipewire`/`wireplumber` processes are the container's; the host has no
+   `pipewire.*` user units at all (`systemctl --user is-enabled` → not-found).
+   Whatever was running host-side on 2026-08-05 is gone.
+
+If Z7 goes red again, the bounded typed error (`playback_timeout`, with the
+WAV-derived bound in the message) is the thing to read first.

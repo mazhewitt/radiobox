@@ -1,6 +1,6 @@
 # Picker classifier needs more training data
 
-Status: in-progress
+Status: ready-for-human (re-triaged 2026-09-13) — the `picker_kind` signal this was waiting on says the corpus is representative (see Comments); recommend closing.
 Reported: 2026-05-14
 Reporter: mazda (surfaced during S3.7 router-cleanup-and-classifier-picker)
 
@@ -96,3 +96,14 @@ Look at the production `picker_kind` distribution after one month of UTM/Pi usag
 - If sustained high fallback rate even after (2) → escalate to option (3) embedding+KNN.
 
 The `picker_kind` field on the activations row is what makes this measurable. No action needed before that signal exists.
+
+## Comments
+
+**2026-09-13 (Claude, triage sweep):** `picker_kind` distribution on the Pi, last 30 days: **152 `classifier`** vs
+**9 `classifier_fallback_llm`** (5.6 % sub-threshold) among picker-routed turns;
+a further 228 turns bypassed the picker entirely (`picker_kind="-"`: regex
+claims, follow-ups, `llm_fallthrough`). Per this issue's own rule ("if most are
+`classifier` → no action needed") the corpus is representative enough.
+Recommendation: close; new-tool corpus rows are covered case-by-case (see the
+`seek-relative-corpus` issue and the voice-help lesson that aggregator-only
+tools need picker rows).

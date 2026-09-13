@@ -1,6 +1,6 @@
 # BBC has blacklisted NordVPN's UK exit pool — all BBC audio is dead
 
-Status: ready-for-human
+Status: done — resolved 2026-08-09 (Nord renumbered the dedicated IP, `84.233.178.21` → `89.18.217.81`, see `04`); re-checked 2026-09-13: resolver `/health` reports `connected:true, detected_country:"GB"`. Kept as the incident record; the directory stays open for `02` (alerting) and `03` (degraded-mode follow-ons).
 Reported: 2026-08-06
 Reporter: mazda (reported as "can't play radio 4 on the pi"; diagnosed same day)
 

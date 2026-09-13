@@ -1,6 +1,6 @@
 # Orchestrator tests hand-write every `Config` field — 4 duplicate literals and counting
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — maintainability papercut, not a defect; needs the one decision recorded below (builder vs `Default` impl vs keep copying) before dispatch. Deferring is fine.
 Reported: 2026-08-02
 Reporter: critic (surfaced reviewing the `.scratch/voice-help/05` TTS taxonomy split)
 
@@ -25,7 +25,7 @@ Every new `Config` field breaks all of them at once, and each break is a
 mechanical multi-file edit with no behavioural content. That is exactly the
 shape the scratch-loop wants to route to the free local implementer, except
 the files involved are large enough to be off-limits (see
-`.scratch/oversized-source-files/`). It also makes each test
+`.scratch/archive/oversized-source-files/`). It also makes each test
 module's *actual* config intent invisible — the one or two fields that matter
 are buried in 50 lines of noise.
 
@@ -54,5 +54,5 @@ outcome; it is filed so the count doesn't keep climbing unnoticed.
 
 - `.scratch/voice-help/05-tts-timeout-and-error-taxonomy.md` — where it was
   raised, and where the decision to follow existing precedent is recorded
-- `.scratch/oversized-source-files/` — the same files are the
+- `.scratch/archive/oversized-source-files/` — the same files are the
   ones too large for the free implementer to edit

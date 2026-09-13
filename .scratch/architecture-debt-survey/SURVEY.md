@@ -6,14 +6,14 @@ cross-checked against graphify god nodes. High-risk claims (committed browser
 profile, dead voice_bridge, stale quadlets, workspace spike, parallel enums)
 were verified directly before recording.
 
-Standing constraint respected: per `.scratch/oversized-source-files` Decision 2,
+Standing constraint respected: per `.scratch/archive/oversized-source-files` Decision 2,
 none of these propose a line-count campaign. Everything is framed as seam work,
 compatible with shrink-on-touch + the 800-line tripwire.
 
 ## Issues (roughly by priority)
 
-- 01 — ~~Committed BBC browser profile w/ cookies + stale artifacts~~ DONE 2026-08-31 — promoted to `openspec/changes/remove-committed-bbc-profile`; tip fix + tripwire landed, password rotated + both hosts re-authed, history purged + force-pushed (issue file removed)
-- 02 — Free deletions: dead voice_bridge.rs, archived router_race spike still in workspace, stale deploy/satellite/quadlets/ claiming source-of-truth, misc dead exports — TRIAGED 2026-08-31 `ready-for-agent`. Unit B (quadlets) PROMOTED → `openspec/changes/remove-stale-satellite-quadlets/`; Unit A (pure code deletions) remains here as one commit for the scratch loop. 2 claims falsified, 1 re-scoped (`legacy.rs` is half-live — `play` is on the live playback path); `claims_via_regex` moved to 04. Issue file kept at promotion (siblings 03–11 live in this directory)
+- 01 — ~~Committed BBC browser profile w/ cookies + stale artifacts~~ DONE 2026-08-31 — promoted to `openspec/changes/archive/2026-09-13-remove-committed-bbc-profile`; tip fix + tripwire landed, password rotated + both hosts re-authed, history purged + force-pushed (issue file removed)
+- 02 — Free deletions: dead voice_bridge.rs, archived router_race spike still in workspace, stale deploy/satellite/quadlets/ claiming source-of-truth, misc dead exports — TRIAGED 2026-08-31 `ready-for-agent`. Unit B (quadlets) PROMOTED → `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/`, **DONE 2026-09-13** (deleted + tripwire, change archived); Unit A (pure code deletions) DONE 2026-08-31. 2 claims falsified, 1 re-scoped (`legacy.rs` is half-live — `play` is on the live playback path); `claims_via_regex` moved to 04. Issue file kept at promotion (siblings 03–11 live in this directory)
 - 03 — Scoped-LLM-call block copy-pasted across 8 orchestrator skills (+5x classify_voice_error)
 - 04 — Command/ResolvedPlayable parallel 20-variant enums; adding a skill = ~8 edits in 3 crates
 - 05 — post_listen (~610 lines) has no pure decision core — orchestrator lacks the turn_policy the satellite has

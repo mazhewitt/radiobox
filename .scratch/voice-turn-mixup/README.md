@@ -23,8 +23,10 @@ Issues, in impact order:
 3. `03-aggregator-runs-to-satellite-timeout.md` — no orchestrator deadline
    → silent failure, no spoken error — **FIXED 2026-07-11** (5de4e08)
 4. `04-mediaselector-selectionunavailable-latency.md` — transient BBC
-   failure added 11s to /play — **OPEN, needs-triage** (needs resolver
-   fallback-ladder investigation before choosing a fix)
+   failure added 11s to /play — **OPEN, ready-for-human** (2026-09-13: the
+   frequency data landed — 19 `selectionunavailable` warns in 30 days, all
+   `bbc_radio_fourfm`/`pc`, most in a 04:30–06:00 UTC band; mitigation choice
+   is the decision)
 
 Fixes 1–3 verified via `make test-all` (incl. VM audio e2e) and deployed
 to the dev VM 2026-07-12; Pi deploy same day. Related fixes from the

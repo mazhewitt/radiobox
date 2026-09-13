@@ -42,9 +42,15 @@ closing turned up **two findings that closing would have buried**:
   resolve as the live station, because the anchoring D7 introduced deliberately
   excludes it.
 
-Still open in that change: **3.4** (record the probe outcome in the activations
+~~Still open in that change: **3.4** (record the probe outcome in the activations
 buffer) and **group 4** (routing-corpus additions, `test-local`, `test-all`,
-issue-file update) — real, loop-able work.
+issue-file update) — real, loop-able work.~~ **Closed and archived 2026-09-13** →
+`openspec/changes/archive/2026-09-13-provider-routing-index-probe/`. 3.4 is satisfied
+by the `orch.catalog_probe` span (outcome + score, in Loki); 4.1's cases are wiremock
+router tests, not corpus rows (the manifest is WAV-backed); the skill-routing delta was
+rewritten to describe what shipped (keyword clues, `p002vsmz` for "the news", the
+Spotify elimination default explicitly **deferred**). `ranker-liveness-probe` archived
+the same day; its four follow-ups are `.scratch/inference-liveness-probes/`.
 
 **Archive order was load-bearing — resolved 2026-09-11.**
 `resolution-verdict-and-confirm` was archived **first**, out of the intended order
@@ -79,23 +85,30 @@ requirement — that half was caught only by diffing.
   422, with tier2/tier3 skipping on `tier1_path` so nothing falls back and the
   whole turn dies. Decision part 1 shipped 2026-08-02: a miss now names its cause
   (`miss_reason`). Waiting on one prod recurrence to read it off.
-- **`14-play-subject-keeps-the-provider-clue.md`** — `needs-triage`, found
-  2026-08-02 by the 2.1 rewrite. Latency-only, pinned by a test, not fixed.
+- **`14-play-subject-keeps-the-provider-clue.md`** — `ready-for-human` (2026-09-13),
+  found 2026-08-02 by the 2.1 rewrite. Latency-only, pinned by a test; needs the
+  strip-provider-clue decision.
+- **`15-unknown-brand-resolved-200-once.md`** — `needs-info`; seen twice now
+  (2026-08-02, 2026-09-12), both during a VM test leg. Capture the resolver
+  journal on the next one.
 
 ### 3. The Spotify side
 
-- **`13-spotify-response-model.md`** — **`ready-for-agent`**, split out 2026-08-02.
-  Gate 2 (add `artists`/`album` to the response structs) plus a characterisation test
-  for *"play my Release Radar"*. Both inert and offline, so neither needs Gate 1.
+- `13-spotify-response-model.md` — **done 2026-08-02** (Gate 2 landed: `artists`/`album`
+  kept through deserialisation, Release Radar characterisation test). Moved to
+  `archive/` 2026-09-13.
 - **`04-spotify-side.md`** — still `ready-for-human`, and now gated on **Gate 1
   alone**: the activations pull. A's thresholds, B's tier-1 scope and C's whole
   premise all need that sample; none is answerable from the code.
 
 ### 4. Outstanding human checks on already-landed code
 
-- `brand-episode-play-resolution` task **5.11** — play one recovered brand end to
-  end on the Pi. The code is deployed, so this only needs someone at the mic.
-- `brand-episode-play-resolution` task **4.3** — the same check on the dev VM.
+- ~~`brand-episode-play-resolution` task **5.11** — play one recovered brand end to
+  end on the Pi.~~ **Done 2026-09-13**: The Allusionist (`p0g9wbvb`, no broadcasts →
+  children.json path) played on the dev VM via `/play/chosen`; Pi Loki shows 11
+  `vpid_source=programmes_json` wins in 90 days each reaching `mpv.first_playing`.
+- ~~`brand-episode-play-resolution` task **4.3** — the same check on the dev VM.~~ Same
+  evidence. Change archived → `archive/2026-09-13-brand-episode-play-resolution/`.
 
 ## The diagnosis (why this was never a rewrite)
 

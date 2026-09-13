@@ -13,7 +13,7 @@ The live directory therefore holds exactly the un-promoted work.
 | File | Why archived | Where the work lives now |
 |---|---|---|
 | `01-verify-ranker-live-in-prod.md` | **Done** — stage-0 gate passed 2026-07-27, first `rank_path="llm_ranked"` ever seen in prod | closed; durable half became 10 |
-| `02-provider-routing-index-probe.md` | Promoted 2026-07-27 | `openspec/changes/provider-routing-index-probe/` — **8 open tasks, one open scope decision** (see the live README) |
+| `02-provider-routing-index-probe.md` | Promoted 2026-07-27 | `openspec/changes/archive/2026-09-13-provider-routing-index-probe/` — **8 open tasks, one open scope decision** (see the live README) |
 | `03-never-blind-play.md` | Promoted 2026-07-28, shipped as one change with 05 | `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` — archived 2026-09-11 |
 | `04-spotify-match-confidence.md` | Consolidated 2026-07-29 | live `04-spotify-side.md`, section A |
 | `05-resolution-verdict-and-confirm.md` | Promoted 2026-07-28 | `openspec/changes/archive/2026-09-11-resolution-verdict-and-confirm/` — archived 2026-09-11; shipped to prod and human-verified 2026-07-28 |
@@ -21,7 +21,8 @@ The live directory therefore holds exactly the un-promoted work.
 | `07-sounds-exclusives-catalog.md` | **Done 2026-07-28** — 5,264-entry index live on the Pi, human check passed | archived as `openspec/changes/archive/2026-07-28-sounds-programmes-index/` |
 | `08-spotify-query-extraction-misfires.md` | Consolidated 2026-07-29 | live `04-spotify-side.md`, section C |
 | `09-mergedsearch-test-flake.md` | **Done 2026-07-27** — the "flake" was real network I/O in a unit test | closed |
-| `10-ranker-liveness-probe.md` | Promoted 2026-07-28 | `openspec/changes/ranker-liveness-probe/` — 4 open tasks, all explicitly recorded as out-of-scope follow-ups |
+| `13-spotify-response-model.md` | **Done 2026-08-02** — `artists`/`album` kept at the deserialisation boundary, Release Radar pinned; moved here 2026-09-13 | closed |
+| `10-ranker-liveness-probe.md` | Promoted 2026-07-28 | `openspec/changes/archive/2026-09-13-ranker-liveness-probe/` — 4 open tasks, all explicitly recorded as out-of-scope follow-ups |
 
 ## Why the consolidation
 

@@ -83,4 +83,4 @@ Two surfaces over the same data:
 
 ## Testing — resolver contract fixtures
 
-- **Contract fixture** — `contracts/resolver/<route>/<case>.json`: the body the resolver's real Fastify handler emitted for a fixed input, written by `resolver/tests/contract/` (`vitest -u` is the only way it changes) and loaded by orchestrator tests through `resolve::contracts::contract("<route>/<case>")`. Never hand-typed, never hand-edited (a hook refuses). `with_field` overrides an existing key only; `adding_field` adds a deliberate one. Operating manual: `.scratch/resolver-contract-fixtures/02-workflow-and-hooks.md`.
+- **Contract fixture** — `contracts/resolver/<route>/<case>.json`: the body the resolver's real Fastify handler emitted for a fixed input, written by `resolver/tests/contract/` (`vitest -u` is the only way it changes) and loaded by orchestrator tests through `resolve::contracts::contract("<route>/<case>")`. Never hand-typed, never hand-edited (a hook refuses). `with_field` overrides an existing key only; `adding_field` adds a deliberate one. Operating manual: `.scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md`.

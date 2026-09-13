@@ -1,9 +1,6 @@
 # Contract workflow, hooks and CLAUDE.md wiring
 
-Status: ready-for-agent — hooks installed 2026-09-12 (self-gating on
-`contracts/resolver/` existing, so inert until task group 1 of
-`bbc-episode-topic-and-list` lands); CLAUDE.md and apply.md text below lands
-with that group (tasks 1.4–1.6).
+Status: done — `make test-contracts` (in `test-local`), the CLAUDE.md contract section and `.claude/hooks/contract-fixtures-guard.sh` all landed with `bbc-episode-topic-and-list` tasks 1.4–1.6; CLAUDE.md links here for the workflow detail (repointed to the archive path); archived 2026-09-13
 Reported: 2026-09-12
 Reporter: Claude, from mazda's "pick a framework, design a workflow that
 gives basic coverage, and the hooks/CLAUDE.md that get it used".

@@ -1,6 +1,6 @@
 # Orchestrator: the scoped-LLM-call block is copy-pasted across 8 skills
 
-Status: needs-triage
+Status: ready-for-agent (re-triaged 2026-09-13) — the shared helper now EXISTS: `skills/scoped_extract.rs` (design D7 of `bbc-episode-stepping`), with `bbc.rs` migrated. Remaining is mechanical: migrate the seven other copies (`control_lights/scoped.rs`, `llm_fallthrough.rs`, `maths/skill.rs`, `shopping_list.rs`, `spotify/mod.rs`, `timer.rs`, `weather/mod.rs` — each still calls `VoiceConfig::for_intent()` directly) and collapse the 5 `classify_voice_error` copies. One skill per commit, existing skill tests as the gate, `make test-local` green per diff; preserve the per-skill divergences named below (timer's `state_change.salvaged`, bbc's clarify-on-failure, maths' template fallback, lights' `UnresolvedEntity` mapping) — they are the signal, not the boilerplate.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high — the single biggest bloat source in the Rust workspace
@@ -36,5 +36,5 @@ seam it's testable once, and each skill's test shrinks to its actual policy.
 
 Locality: a change to the span contract, error classification, or the
 tool→command mapping lands in one place instead of eight. This also fits the
-standing shrink-on-touch rule from `.scratch/oversized-source-files` — bbc.rs
+standing shrink-on-touch rule from `.scratch/archive/oversized-source-files` — bbc.rs
 and timer.rs both shed their copy on the next touch.

@@ -1,9 +1,6 @@
 # Bridge dies on logout (clean rc 0); restart policy should distinguish paired vs unpaired
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): the Pi's running `radiobox-whatsapp.service`
-carries both `Restart=always` and the `ExecCondition=` paired-state gate, and the
-unit is active with ExecMainStatus 0. Remaining: live logged-out validation —
-needs an actual logout to occur.
+Status: needs-info (re-triaged 2026-09-13) — code deployed and verified 2026-08-02; the live validation needs a real logout, and none has happened in 90 days of Loki (no `exec-condition` skip, no `logged out`, no pairing flag). Nothing to do until it does; the memory `whatsapp-bridge-unpaired-vs-down` is the runbook when it does.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod — verify-pi failure)

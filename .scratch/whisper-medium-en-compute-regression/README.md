@@ -1,6 +1,6 @@
 # Whisper medium.en server compute doubled after the 2026-07-25 ASR redeploy
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — an A/B on the Mac Studio (`eval_asr` with the initial-prompt biasing on vs off) that needs the ASR host quiet; not loop-able from the laptop. Cheap to run, and it decides whether the 2026-07-25 timeout bump can be reverted.
 Reported: 2026-08-02
 Reporter: critic (surfaced reviewing the asr-deadline-miss retry; the regression
 itself was observed 2026-07-26 by mazda/agent and recorded only in a comment)

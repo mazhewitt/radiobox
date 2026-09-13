@@ -1,9 +1,6 @@
 # `extract_play_subject` leaves "on the bbc" in the subject, costing the probe short-circuit
 
-Status: needs-triage — found 2026-08-02 while rewriting
-`provider-routing-index-probe` tasks 2.1–2.3 as regression tests. Pinned as a
-known gap; NOT fixed, because the fix changes what the index probe is asked and
-that deserves a decision rather than a drive-by.
+Status: ready-for-human (triaged 2026-09-13) — needs the one decision it was filed for: should `extract_play_subject` strip provider clues ("on the bbc", "on spotify") before the index probe, at the cost of the regex growing towards eating title words? Pinned by a test; loop-able once decided.
 Reported: 2026-08-02
 Reporter: claude (found by writing the characterisation test the task asked for)
 
@@ -55,7 +52,7 @@ rules and can start eating real title words ("Live from the BBC").
 - `crates/radiobox-orchestrator/src/skills/bbc.rs:228` — `PLAY_COMMAND_PATTERNS`
 - `crates/radiobox-orchestrator/src/skills/bbc.rs:260` — `extract_play_subject`
 - `crates/radiobox-orchestrator/src/skills/bbc.rs` — the pinning test
-- `openspec/changes/provider-routing-index-probe/tasks.md` §2.1, §3.2
+- `openspec/changes/archive/2026-09-13-provider-routing-index-probe/tasks.md` §2.1, §3.2
 
 ## Related
 

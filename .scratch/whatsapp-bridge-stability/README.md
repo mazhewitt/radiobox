@@ -1,6 +1,6 @@
 # WhatsApp bridge stability & self-healing
 
-Status: triaged 2026-07-21 — sub-issue decisions recorded: 01 = ExecCondition store check (IMPLEMENTED 2026-07-21, live validation pending), 02 = pair-script mechanical minimum (IMPLEMENTED 2026-07-21, phone validation pending), 03 = spoken Piper notice channel (ready-for-human, needs unprompted-speech design), 04 = upstream-webhook localhost:8769 noise (filed 2026-07-21, needs-triage); umbrella stays open to track the four
+Status: umbrella (re-triaged 2026-09-13) — 01/02 `needs-info` (await a real logout; none in 90 d), 03 `ready-for-human` (spoken-notice design), 04 **done** (webhook noise gone since 2026-08-08, verified in Loki), 05 fixed with an open pin-placement question (`ready-for-human`).
 Reported: 2026-07-08
 Reporter: mazda (prod incident — verify-pi failure + failed re-pair)
 

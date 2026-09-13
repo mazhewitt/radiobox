@@ -129,3 +129,9 @@ re-run the A/B above. Rollback: the 0.30.8 bundle is
 
 **Prod (Mac Studio) NOT touched** — still 0.30.9, auto-update off. Same
 exposure as before, no worse; bump it separately if desired.
+
+## Comments
+
+**2026-09-13 (Claude, triage sweep):** `wontfix (upstream)` since 2026-08-02; archived 2026-09-13 rather than deleted because
+the A/B method, the flush rationale and the rollback bundle URL are the only
+record of them (memory `ollama-kv-cache-session-nondeterminism` points here).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Contract-fixture guard for the resolver <-> orchestrator boundary.
-# See .scratch/resolver-contract-fixtures/02-workflow-and-hooks.md.
+# See .scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md.
 #
 # Usage (from .claude/settings.json):
 #   contract-fixtures-guard.sh pre      # PreToolUse  Edit|Write|MultiEdit

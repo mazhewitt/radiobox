@@ -1,6 +1,6 @@
 # search_bbc_sounds calls `GET /resolve`, which the resolver never registers — the 404 body is returned to the user as search results
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — severity downgraded from high to medium on data: Loki shows **zero** `search_bbc_sounds` turns on the Pi in the last 30 days, so the broken path is live but never taken by the model (it IS reachable from voice: `Command::Search` → `BbcSkill` → `execute_search`, `bbc.rs:~975`). Decision needed: repoint `resolve::search` at `/resolve/candidates`, build a real search route, or retire the tool from the schema. Not loop-able until one is picked.
 Reported: 2026-08-31
 Reporter: Claude (fell out of the critic review of `.scratch/architecture-debt-survey/02` Unit A; not caused by that change)
 Severity: high — a live user-facing path that fails silently, with a passing contract test hiding it

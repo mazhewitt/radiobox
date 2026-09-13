@@ -1,8 +1,6 @@
 # Nightly turn audit has failed every night since deployment — `ffmpeg` is not installed on the Mac Studio
 
-Status: code done (implemented 2026-08-02, see Comments) — awaiting
-`make deploy-macstudio`, which is a human step. The backlog replay
-(2026-07-24 → 2026-08-01) and one natural nightly fire remain after that.
+Status: ready-for-human — ROOT CAUSE FOUND AND FIXED 2026-09-13 (see Comments): the 2026-08-02 deploy DID land (ffmpeg installed, new preflight live) but the LaunchDaemon's login shell has no `/opt/homebrew/bin` on PATH, so every night since still failed. Fix in the plist template + `deploy/_lib/tests/test_turn_audit_plist_path.py`; needs `make deploy-macstudio` (human, prod), then one natural 06:30 fire, then the backfill (`--backfill`, 2026-07-24 → today).
 Reported: 2026-08-02
 Reporter: claude (found by the scratch-loop tracker reconciliation pass)
 
@@ -187,3 +185,28 @@ passes 48/48. The sibling deferral in
 Implementer: opus-implementer (first dispatch on the new tier). Tests: 65
 turn_audit tests, `make test-local` exit 0, `ansible-playbook macstudio.yml
 --syntax-check` exit 0. Nothing was run against the Studio.
+
+**2026-09-13 (Claude, triage sweep):** **Still failing, and now we know why.** Loki `{job="radiobox-turn-audit"}`:
+30 consecutive `status="failed"` lines, 2026-08-14 → 2026-09-12, every one
+`required external binary not found on PATH: ffmpeg …` — that message is the
+NEW preflight, so the 2026-08-02 code is deployed. On the Studio:
+`/opt/homebrew/bin/ffmpeg` exists (installed 2026-08-02 13:59 by the role), and
+`/bin/sh -lc 'which ffmpeg'` → **not on PATH**. The plist runs `/bin/sh -lc`; a
+login `sh` under launchd gets path_helper's `/etc/paths` plus `~/.profile`, never
+`~/.zprofile` where `brew shellenv` lives. The role's assertion uses the
+ABSOLUTE path (`{{ radiobox_turn_audit_ffmpeg_bin }} -version`), so it passed
+while the runtime lookup failed — the same "assert one thing, run another" shape
+as the original bug, one layer up.
+
+Fix (TDD, this sweep): the plist one-liner now starts with
+`export PATH="{{ radiobox_turn_audit_ffmpeg_bin | dirname }}:$PATH"`, derived
+from the same variable the assertion uses; `&&` is escaped as `&amp;&amp;`
+(the deployed plist failed `plutil -lint` — launchd tolerated it).
+`deploy/_lib/tests/test_turn_audit_plist_path.py` pins both. A rendered copy
+passes `plutil -lint` and decodes to the intended command.
+
+**Not done here:** `make deploy-macstudio` (prod deploy from a clean workspace
+per CLAUDE.md), the first natural fire, and the backfill. The Studio's
+LaunchDaemon will keep failing nightly until then. The alerting gap noted above
+(no automated consumer of `status="failed"`) also still stands — the 30-night
+streak was invisible for exactly that reason.

@@ -158,7 +158,7 @@ untested assertion later.
 
 **Size gate — the baseline was raised, deliberately.** `search.rs` went
 1082 → **1230**, i.e. 48 lines past the +100 band that landed earlier the same
-day in [[../oversized-source-files/01-decompose-oversized-source-files]]. The
+day in [[../archive/oversized-source-files/01-decompose-oversized-source-files]]. The
 gate fired and forced the decision, which is the design working. Accepted via
 `./scripts/check-source-file-size.sh --update-baseline`, landing as a one-line
 baseline diff. Nothing was relocated into a `*_tests.rs` sibling to dodge the

@@ -1,8 +1,6 @@
 # `/resolve` returned 200 for a deliberately nonexistent brand, once, and took 9.3s doing it
 
-Status: needs-triage — observed once 2026-08-02, did not reproduce in three
-subsequent attempts. Recorded rather than dismissed, per this programme's own
-precedent.
+Status: needs-info (re-triaged 2026-09-13) — now seen twice (2026-08-02, 2026-09-12), both during a VM `test-all` leg, never on demand. Next step is evidence, not a fix: on the next occurrence capture the resolver journal for that request (`journalctl -u radiobox-resolver.service` on the VM — no Loki there) to see which tier returned the 200 and with what title.
 Reported: 2026-08-02
 Reporter: claude (a `make test-all` failure during the news-retarget deploy)
 

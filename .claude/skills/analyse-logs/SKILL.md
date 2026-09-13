@@ -114,13 +114,14 @@ or retry ⇒ true wake) auto-labels clips true/false for wake-model, threshold,
 and verifier evaluation against real household audio. See
 `deploy/nas/loki-grafana/README.md` §"Wake-clip corpus".
 
-> **Two span formats — matters for any span query.** The satellite (`span.py`,
-> units `radiobox-wakeword`/`radiobox-resolver`) emits **bare-JSON** spans carrying
-> `wake_confidence`; the Rust orchestrator emits spans via `tracing` as ANSI-prefixed
-> `INFO radiobox.span: {…}` lines. The **archive holds only the bare-JSON satellite
-> spans** (selector anchored `|~ \`^\{.*radiobox\.span/v1\``). For orchestrator spans,
-> grep Loki: `{unit="radiobox-orchestrator.service"} |= "radiobox.span/v1"` (you'll
-> need to strip the log prefix before parsing the JSON).
+> **Span shapes — matters for any span query.** Since 2026-07-21 every component
+> (satellite `span.py`, Rust orchestrator, resolver) emits `radiobox.span/v1` as
+> **bare JSON** starting with `{` (the orchestrator no longer goes through
+> `tracing`), and the archive holds all three, joined by `turn_id`. One wrinkle:
+> resolver rows arrive **pino-wrapped** (`{"level":30,"time":…,…span fields…}`)
+> and carry **no `ts`** — filter on `t_start_unix_ns` (or `coalesce(ts,
+> to_timestamp(time/1000))`) or DuckDB silently drops every `resolver.*` stage
+> (tracked: `.scratch/span-archive-resolver-rows-lack-ts/`).
 
 ## Access notes
 

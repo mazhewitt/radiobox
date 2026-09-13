@@ -1,11 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: **blocked (re-triaged 2026-08-09, evening)** — blocked on
-re-collection, NOT on label volume. The labels are done (486 clips, 274
-true / 212 false) but the clip AUDIO cannot train a verifier: it was saved
-with only 600 ms of pre-detection preroll, so the wake phrase is truncated
-(full evidence in [02](02-clip-corpus-labelling-and-eval.md), comment
-"STOP — the corpus is not replayable").
+Status: ready-for-agent (re-triaged 2026-09-13) — UNBLOCKED: the re-collected corpus (325 labelled clips at 2 s preroll, 2026-08-30 labels on the NAS) reproduces 100 % under `wake_replay.reproduction_report`, which was the blocker. Train on the settled labels and EXCLUDE the 9 clips in `human-queue/QUEUE.md` until mazda calls them (clip 6, the quoted-phrase case, sets policy). Shadow-mode rollout per the plan below; ship decision is human.
 
 Two independent ways that breaks this issue:
 

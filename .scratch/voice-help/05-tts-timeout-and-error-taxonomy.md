@@ -105,7 +105,7 @@ Verified clean by the critic, no action needed: nothing in `satellite/`,
 rules string-matches `tts_unreachable` or enumerates TTS kinds, so there is no
 version-skew or rollback hazard from a new kind appearing in the envelope.
 
-**Unblocks** `.scratch/vm-piper-speak-hang/` — its triage decision named this
+**Unblocks** `.scratch/archive/vm-piper-speak-hang/` — its triage decision named this
 change as the prerequisite. Caveat for whoever picks that up: this diff makes
 the *pre-headers* stall (the literal symptom recorded there: "accepts the TCP
 connection then never responds") log as `tts_timeout`, and now the post-headers

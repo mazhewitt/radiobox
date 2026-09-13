@@ -1,10 +1,6 @@
 # Whisper invents the "hey", the strip misses, and the wake-only turn is routed as a command
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass). CORRECTION: this did not land on 2026-07-31 as
-a separate commit and there is no Comments section — `strip_wake_only_utterance`
-landed inside 7d9f5ca (2026-07-29) and is present in the Pi's running
-orchestrator image (`…-34a754f`). The deploy step is DONE; what remains is only
-the week of `wake.strip_wake_only_utterance` counts.
+Status: done — counts measured 2026-09-13 (see Comments); archived
 Priority: medium
 Reported: 2026-07-31
 Reporter: mazda (dev VM — "I don't have any boop now on the vm")
@@ -119,3 +115,10 @@ pass fires. Two things to watch for a week:
 - every logged transcript should be recognisable as a mangled wake phrase; a
   real request in that list means the word budget or the guard needs
   tightening
+
+## Comments
+
+**2026-09-13 (Claude, triage sweep):** The week of counts became six weeks: `strip_wake_only_utterance` fired **6 times
+in the last 30 days** on the Pi (vs 4 in the 7-day pre-fix sample), each one a
+turn that would previously have been routed to the LLM as a command. Working as
+designed; nothing further to do.

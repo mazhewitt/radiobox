@@ -1,6 +1,6 @@
 # Resolver: duplication clusters — span ceremony, twin refreshers, twin search legs, 4x error mapping, 4x live-shim URL
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high in aggregate (each cluster is a missing deep module)

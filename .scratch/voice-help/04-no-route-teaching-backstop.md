@@ -1,6 +1,6 @@
 # No-route teaching backstop: off-menu requests point at help instead of sounding like ASR failure
 
-Status: needs-triage — 02 implemented 2026-07-26 (`openspec/changes/voice-help/`; help skill + overview text now exist), so this unblocks once that change archives. G4 still applies: confident-wake gating must be preserved (no help spam on false wakes).
+Status: ready-for-human (re-triaged 2026-09-13) — UNBLOCKED since `voice-help` archived 2026-07-27; needs a go/no-go on promotion (`/opsx:propose`). Both were designed against the 01 spike results, so the remaining question is priority, not shape.
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 

@@ -1,6 +1,6 @@
 # False-wake taxonomy sweep: name what actually triggers us
 
-Status: needs-info — blocked on `labels.csv` (parent 02 + this series' 01).
+Status: ready-for-human (re-triaged 2026-09-13) — unblocked (`labels.csv` and the 01 adjudication both exist). Before dispatching, check whether the 2026-08-30 sweep already answered it: `01`'s comments record the taxonomy ("overwhelmingly daytime media and room speech, 182/188; overnight mechanical cluster gone"). If that is enough, close.
 
 ## Why agents here
 

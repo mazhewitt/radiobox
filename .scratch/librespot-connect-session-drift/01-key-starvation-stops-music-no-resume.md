@@ -1,6 +1,6 @@
 # Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
 
-Status: needs-triage
+Status: ready-for-human (triaged 2026-09-13) — needs the recorded decision: is "resume in-progress playback after an autonomous librespot restart" a new requirement on `spotify-connect-drift-recovery`, or its own change? (Driftwatch itself is live: 147 lines in the last 30 days, latest 2026-09-13 09:56.)
 Reported: 2026-08-04
 Reporter: mazda ("spotify on the pi suddenly stopped playing")
 Epic: [[self-healing-unattended-operation]]

@@ -1,8 +1,6 @@
 # Retrain-eval-report pipeline: the recurring corpus-ops loop
 
-Status: needs-info — blocked on the verifier shipping (parent 03) and this
-series' 01 (adjudication is a reused stage here). Design recorded now so the
-monthly loop isn't reinvented later.
+Status: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
 
 ## What recurs
 

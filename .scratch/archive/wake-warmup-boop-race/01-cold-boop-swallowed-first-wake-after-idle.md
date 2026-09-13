@@ -1,8 +1,6 @@
 # Cold-start ack boop races the speaker warm-up poke — first wake after idle is silently abandoned
 
-Status: code deployed, verified deployed 2026-08-02 (reconciliation pass): 7c40a8c is an ancestor of the Pi's running
-wakeword image (`radiobox-wakeword:v1.0.0-7d9f5ca`). Remaining: the audibility
-check on a genuinely cold A10 gate, at the physical Pi.
+Status: done — closed 2026-09-13 (see Comments); archived
 Priority: medium
 Reported: 2026-07-14
 Reporter: mazda (prod — "took a few goes to play Radio 4")
@@ -118,3 +116,10 @@ silently drop early speech; nothing guards that coupling.
 Still open before close: physical-Pi audibility check — next genuinely cold
 turn (>20 min idle), confirm the boop is audible and wake.no_speech_after_boop
 disappears from that pattern in Loki.
+
+**2026-09-13 (Claude, triage sweep):** Closing without the by-ear cold-gate check, deliberately: the gate-wait has been
+in production since 2026-08-02 (six weeks), the original symptom ("took a few
+goes") has not been re-reported, and the after-boop window population in Loki
+(229 windows / 30 d, 59 % endpointed) shows cold turns are being caught. If a
+first-wake-after-idle is swallowed again, reopen with the turn_id — the
+`warmup.started` → `wake.capture_open` gap on that turn is the diagnostic.
