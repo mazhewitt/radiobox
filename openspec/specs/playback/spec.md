@@ -665,6 +665,12 @@ The `watchdogRespawnInFlight` guard against double-firing the watchdog SHALL be 
 - **THEN** the second tick observes `watchdogRespawnInFlight == true` and short-circuits without queuing a second respawn
 - **AND** only one respawn body is ever submitted to `playbackSerial` per stall event
 
+#### Scenario: Watchdog respawn of on-demand content resumes where it stalled
+
+- **WHEN** on-demand content is playing and the watchdog decides to respawn with `lastPlaybackTime` of 424 s
+- **THEN** the respawned mpv is started with `--start=424`, so the episode continues from the stall point rather than from the top
+- **AND** a respawn of live radio HLS carries no start position and rejoins the live edge
+
 ### Requirement: Resolver auto-swaps back to live URL near shim EOF
 
 When mpv is playing the shim URL (the user has rewound) and forward playback approaches the snapshot's end, the listener has effectively caught up to wall-clock live. The resolver SHALL observe mpv's `time-pos` and `duration` properties and auto-swap mpv from the shim URL to BBC's master live URL before mpv hits the snapshot's stale edge, so the session continues uninterrupted at live.

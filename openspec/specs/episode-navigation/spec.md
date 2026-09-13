@@ -107,9 +107,16 @@ When the user asks to play an on-demand programme by name and the resolution is 
 
 #### Scenario: Listing unavailable falls open to today's behaviour
 
-- **WHEN** the episode listing request fails or times out
+- **WHEN** the episode listing request fails, or times out twice
 - **THEN** the newest episode plays from the start as before this capability
 - **AND** the failure is logged
+
+#### Scenario: A listing that times out once is retried, not abandoned
+
+- **WHEN** the first episode listing request exceeds its budget (a cold feed parse on the Pi)
+- **THEN** the orchestrator issues the request once more, joining the resolver's still-running parse
+- **AND** a reply within the second budget is used as if the first had succeeded
+- **AND** a refused connection is not retried
 
 ### Requirement: When the latest episode has been heard, the system offers the newest unheard one
 

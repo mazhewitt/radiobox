@@ -114,18 +114,37 @@ export async function reroutePlaybackBody(): Promise<void> {
   if (getAudioOut() !== 'pipewire') return
   if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
   const ref = currentContentRef
-  const opts: { startAtSeconds?: number } = {}
-  if (!isLiveRadioHls(ref) && typeof currentState.mediaTime === 'number' && currentState.mediaTime > 0) {
-    opts.startAtSeconds = Math.floor(currentState.mediaTime)
-  }
-  await startPlaybackBody(ref, getAudioOut(), opts)
+  await startPlaybackBody(ref, getAudioOut(), resumeStartOpts(ref, currentState.mediaTime))
 }
+
+/**
+ * The spawn options that make a kill+respawn of `ref` pick up where it was:
+ * `--start=<floor(positionS)>` for on-demand content, nothing for live radio
+ * (which rejoins the live edge) or when there is no usable position. Shared by
+ * the zone reroute and the watchdog respawn — the watchdog used to respawn
+ * from the top, which turned a resume seek that stalled while buffering (More
+ * or Less at 7 min in, 2026-09-13) into the episode restarting from 0 after
+ * the box had just announced "from 7 minutes in".
+ */
+export function resumeStartOpts(
+  ref: ContentRef,
+  positionS: number | null | undefined,
+): { startAtSeconds?: number } {
+  if (isLiveRadioHls(ref)) return {}
+  if (typeof positionS !== 'number' || !Number.isFinite(positionS) || positionS <= 0) return {}
+  return { startAtSeconds: Math.floor(positionS) }
+}
+
+/** Test seam: the `opts` the most recent `startPlaybackBody` call was given. */
+let lastSpawnOpts: { startAtPercent?: number; startAtSeconds?: number } | undefined
+export const __lastSpawnOptsForTests = () => lastSpawnOpts
 
 export async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
   opts?: { startAtPercent?: number; startAtSeconds?: number },
 ): Promise<PlaybackState> {
+  lastSpawnOpts = opts
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
   // The outgoing item's last position, written before it is replaced.

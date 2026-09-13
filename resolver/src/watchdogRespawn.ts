@@ -12,7 +12,7 @@ import {
   getAudioOut,
 } from './playback.js'
 import { killMpvInternal } from './mpvProcess.js'
-import { startPlaybackBody } from './spawnPlayback.js'
+import { startPlaybackBody, resumeStartOpts } from './spawnPlayback.js'
 import { isLiveRadioHls } from './mpvArgs.js'
 import { stopWatchdogTimer, type WatchdogDecision } from './watchdog.js'
 
@@ -80,8 +80,9 @@ export async function performWatchdogRespawn(decision: Extract<WatchdogDecision,
         await killMpvInternal('SIGTERM')
         await delay(WATCHDOG_RESPAWN_SETTLE_MS)
         // Call startPlaybackBody directly (no-queue) — re-entering via startPlayback
-        // would deadlock.
-        await startPlaybackBody(ref, getAudioOut())
+        // would deadlock. On-demand content resumes at the stalled position
+        // (`--start=<s>`, as a zone switch does); live radio rejoins the edge.
+        await startPlaybackBody(ref, getAudioOut(), resumeStartOpts(ref, decision.lastPlaybackTime))
       })
     })
   } catch (err) {

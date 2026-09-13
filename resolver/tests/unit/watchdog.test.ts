@@ -15,7 +15,7 @@ import {
   __setContentRefForTests,
   type ContentRef,
 } from '../../src/playback.js'
-import { __runSpawnTimeoutTeardownForTests } from '../../src/spawnPlayback.js'
+import { __runSpawnTimeoutTeardownForTests, __lastSpawnOptsForTests, resumeStartOpts } from '../../src/spawnPlayback.js'
 import { __setKillMpvForTests } from '../../src/mpvProcess.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'
@@ -334,5 +334,65 @@ describe('§1.5 — spawn-timeout body re-checks state inside the queue', () => 
     // State unchanged — the body did not transition to 'error' on stale data.
     // (We don't import getState here because the post-state-set seam is
     // sufficient: if transitionTo had fired we'd see kill having fired too.)
+  })
+})
+
+// ── Respawn resumes on-demand content where it stalled ─────────────────────────
+//
+// 2026-09-13, More or Less w3ct9995: the orchestrator seeked to the 424 s resume
+// point, mpv reported time-pos 424 while it buffered the new range, the watchdog
+// read six seconds of no advance as a stall, and the respawn restarted the
+// episode from 0 — right after the box had said "from 7 minutes in". The
+// respawn must carry `--start=<last playback time>` for on-demand content, the
+// same way a zone switch already does; live radio keeps rejoining the edge.
+
+const ON_DEMAND_REF: ContentRef = {
+  url: 'http://example.invalid/moreorless/w3ct9995.mp3',
+  title: 'More or Less — Something',
+  source: 'tier1',
+  tier: 'tier1',
+  programmeId: 'b006qshd',
+  episodePid: 'w3ct9995',
+}
+
+describe('resumeStartOpts', () => {
+  it('floors the position into --start for on-demand content', () => {
+    expect(resumeStartOpts(ON_DEMAND_REF, 424.7)).toEqual({ startAtSeconds: 424 })
+  })
+  it('is empty for live radio HLS', () => {
+    expect(resumeStartOpts({ url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' }, 424)).toEqual({})
+  })
+  it('is empty when there is no usable position', () => {
+    expect(resumeStartOpts(ON_DEMAND_REF, 0)).toEqual({})
+    expect(resumeStartOpts(ON_DEMAND_REF, null)).toEqual({})
+    expect(resumeStartOpts(ON_DEMAND_REF, Number.NaN)).toEqual({})
+  })
+})
+
+describe('watchdog respawn resumes where it stalled', () => {
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setPlaybackStateForTests('playing')
+  })
+
+  afterEach(() => {
+    __setKillMpvForTests(null)
+    __setContentRefForTests(null)
+    __resetWatchdogStateForTests()
+  })
+
+  it('respawns on-demand content with --start at the last playback time', async () => {
+    __setContentRefForTests(ON_DEMAND_REF)
+    __setKillMpvForTests(async () => {})
+    await __performWatchdogRespawnForTests({ ...RESPAWN_DECISION, lastPlaybackTime: 424 })
+    expect(__lastSpawnOptsForTests()).toEqual({ startAtSeconds: 424 })
+  })
+
+  it('respawns live radio with no start position', async () => {
+    __setContentRefForTests({ url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' })
+    __setKillMpvForTests(async () => {})
+    await __performWatchdogRespawnForTests({ ...RESPAWN_DECISION, lastPlaybackTime: 424 })
+    expect(__lastSpawnOptsForTests()).toEqual({})
   })
 })

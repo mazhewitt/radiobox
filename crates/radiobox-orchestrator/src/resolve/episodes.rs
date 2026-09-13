@@ -7,9 +7,11 @@ use crate::config::Config;
 use super::errors::{map_resolver_error, ResolverError};
 use super::{resolver_base, vm_client, with_turn_id_header};
 
-/// Overall budget for the listing call. The heard-aware branch fails open, so a
-/// slow feed must never hold up the "play X" turn (design: the listing sits on
-/// the fast path and the worst case must be today's behaviour).
+/// Budget for ONE attempt at the listing call; a timeout is retried once (see
+/// [`programme_episodes_with_limit`]), so the worst case is two budgets. The
+/// heard-aware branch fails open, so a slow feed must never hold up the
+/// "play X" turn (design: the listing sits on the fast path and the worst case
+/// must be today's behaviour).
 ///
 /// 4 s, not 2: on the Pi a COLD listing (the resolver re-parsing the 2.7 MB
 /// More or Less feed after its cache expired) measured 2.2–2.8 s on
@@ -109,10 +111,32 @@ pub async fn programme_episodes_with_limit(
         request = request.query(&[("limit", limit.to_string())]);
     }
 
-    let resp = with_turn_id_header(request)
+    // One retry, and only after a TIMEOUT. The resolver keeps parsing the feed
+    // after we hang up (its in-flight fetch is shared per programme), so the
+    // second call joins that parse and returns as soon as it lands: on the Pi
+    // on 2026-09-13 a cold More or Less listing overran the 4 s budget, the
+    // retry answered in 0.6 s. Without it "the next one I haven't heard" fell
+    // open to a plain "play More or Less" and asked about the heard latest.
+    // A refused connection is not retried — a dead resolver fails fast.
+    let first = with_turn_id_header(request.try_clone().expect("GET has no body"))
         .send()
-        .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .await;
+    let resp = match first {
+        Ok(resp) => resp,
+        Err(e) if e.is_timeout() => {
+            tracing::warn!(
+                programme_id,
+                timeout_ms = timeout.as_millis() as u64,
+                episode.listing_retry = true,
+                "episode listing timed out; retrying once to join the resolver's in-flight parse"
+            );
+            with_turn_id_header(request)
+                .send()
+                .await
+                .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?
+        }
+        Err(e) => return Err(ResolverError::ResolverUnreachable(e.to_string())),
+    };
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -245,16 +269,20 @@ mod tests {
         }
     }
 
+    /// A resolver that never answers in budget: the first attempt times out,
+    /// the one retry times out too, and the caller gets `ResolverUnreachable`
+    /// after two budgets — never the client's 30 s default.
     #[tokio::test]
-    async fn slow_resolver_maps_to_unreachable() {
+    async fn slow_resolver_maps_to_unreachable_after_one_retry() {
         let mock = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/programmes/b006qshd/episodes"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_delay(Duration::from_secs(7))
+                    .set_delay(Duration::from_secs(12))
                     .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
             )
+            .expect(2)
             .mount(&mock)
             .await;
 
@@ -262,17 +290,56 @@ mod tests {
         let started = std::time::Instant::now();
         let err = programme_episodes(&cfg, "b006qshd", None)
             .await
-            .expect_err("a 7s response must not be awaited");
+            .expect_err("a 12s response must not be awaited");
 
         assert!(
             matches!(err, ResolverError::ResolverUnreachable(_)),
             "expected ResolverUnreachable, got {err:?}"
         );
-        // The 4s budget, not the client's 30s default, is what fired.
+        let elapsed = started.elapsed();
         assert!(
-            started.elapsed() < Duration::from_secs(6),
-            "gave up after {:?}, expected ~4s",
-            started.elapsed()
+            elapsed >= Duration::from_secs(8) && elapsed < Duration::from_secs(10),
+            "gave up after {elapsed:?}, expected two 4s budgets"
+        );
+    }
+
+    /// The Pi on 2026-09-13: a cold parse overran the 4 s budget, but the
+    /// resolver kept parsing after the hang-up, so a second call joined the
+    /// in-flight fetch and answered in 0.6 s. The listing must retry once on a
+    /// timeout rather than fall open to the no-selector play.
+    #[tokio::test]
+    async fn a_listing_that_times_out_once_is_retried_and_succeeds() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(12))
+                    .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
+            )
+            .up_to_n_times(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/programmes/b006qshd/episodes"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_millis(600))
+                    .set_body_json(json!({ "programme_id": "b006qshd", "episodes": [] })),
+            )
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let started = std::time::Instant::now();
+        let listing = programme_episodes(&cfg, "b006qshd", None)
+            .await
+            .expect("the retry joins the warm parse");
+        assert_eq!(listing.programme_id, "b006qshd");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= Duration::from_secs(4) && elapsed < Duration::from_secs(6),
+            "took {elapsed:?}, expected one 4s budget plus the 0.6s retry"
         );
     }
 
@@ -302,6 +369,7 @@ mod tests {
     async fn connection_refused_maps_to_unreachable() {
         // Port 9 (discard) with nothing listening on loopback.
         let cfg = test_config("http://127.0.0.1:9".to_string());
+        let started = std::time::Instant::now();
         let err = programme_episodes(&cfg, "b006qshd", None)
             .await
             .expect_err("connection refused should be an error");
@@ -309,6 +377,12 @@ mod tests {
         assert!(
             matches!(err, ResolverError::ResolverUnreachable(_)),
             "expected ResolverUnreachable, got {err:?}"
+        );
+        // A refused connection is not a timeout: no retry, fail fast.
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "took {:?}, a dead resolver must not be retried",
+            started.elapsed()
         );
     }
 
