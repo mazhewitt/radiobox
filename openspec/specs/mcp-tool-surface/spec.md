@@ -6,12 +6,13 @@ The MCP orchestrator surface exposes six tools (play control, search, and state 
 
 ### Requirement: Orchestrator exposes the six MCP tools over HTTP
 
-The orchestrator SHALL serve a complete MCP tool surface over HTTP at the following paths. The on-demand intent collapses to a single tool, so the surface is six tools (the five originals plus `play_spotify`). Each `POST` endpoint accepts a JSON body whose shape matches the corresponding tool-call argument schema, and returns a uniform envelope.
+The orchestrator SHALL serve a complete MCP tool surface over HTTP at the following paths. The on-demand intent collapses to a single tool, so the surface is seven tools (the five originals plus `play_spotify` and, from `bbc-episode-topic-and-list`, `list_episodes`). Each `POST` endpoint accepts a JSON body whose shape matches the corresponding tool-call argument schema, and returns a uniform envelope.
 
 | Path | Method | Body |
 |------|--------|------|
 | `/mcp/tools/play_live_radio` | POST | `{ "station": string, "heard_text": string }` |
 | `/mcp/tools/play_audio` | POST | `{ "name": string, "heard_text": string }` |
+| `/mcp/tools/list_episodes` | POST | `{ "name": string, "heard_text": string }` |
 | `/mcp/tools/play_spotify` | POST | `{ "query": string, "heard_text": string }` |
 | `/mcp/tools/search_bbc_sounds` | POST | `{ "query": string, "heard_text": string }` |
 | `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop"\|"next"\|"previous"\|"restart"\|"volume_up"\|"volume_down", "heard_text": string }` |
@@ -137,12 +138,12 @@ For `playback_control`, the `result` shape varies by action:
 
 The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schema array. The JSON returned SHALL be byte-identical (after deterministic field ordering) to the schemas shipped to the Gemma function-calling adapter in the voice bridge.
 
-#### Scenario: GET /mcp/tools returns all six schemas
+#### Scenario: GET /mcp/tools returns all seven schemas
 
 - **WHEN** an MCP client GETs `/mcp/tools`
-- **THEN** the response is HTTP 200 with a JSON array of six tool-definition objects
+- **THEN** the response is HTTP 200 with a JSON array of seven tool-definition objects
 - **AND** each object has the OpenAI-compat `{ "type": "function", "function": { "name": ..., "description": ..., "parameters": ... } }` shape
-- **AND** the names are exactly `play_live_radio`, `play_audio`, `play_spotify`, `search_bbc_sounds`, `playback_control`, `now_playing`
+- **AND** the names are exactly `play_live_radio`, `play_audio`, `list_episodes`, `play_spotify`, `search_bbc_sounds`, `playback_control`, `now_playing`
 
 #### Scenario: Schemas served match the schemas shipped to Gemma
 
@@ -154,7 +155,13 @@ The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schem
 
 - **WHEN** the canonical tool-schema array contains the `play_audio` entry
 - **THEN** its `function.parameters` declares `name: string` (required), `heard_text: string` (required) and `episode: string` (optional)
-- **AND** the `episode` description states the verbatim-token rule (stripped of "the" / "episode" / "one") and that it is left unset for a plain programme request
+- **AND** the `episode` description states the verbatim-token rule (stripped of "the" / "episode" / "one"), that a topic phrase ("about card shuffles") is passed through as the selector, and that it is left unset for a plain programme request
+
+#### Scenario: list_episodes schema declares name and heard_text
+
+- **WHEN** the canonical tool-schema array contains the `list_episodes` entry
+- **THEN** its `function.parameters` declares `name: string` (required) and `heard_text: string` (required) and nothing else
+- **AND** its description says it is for "what episodes are there" / "what haven't I heard" questions about a named programme, never for playing
 
 #### Scenario: play_spotify schema declares query and heard_text
 

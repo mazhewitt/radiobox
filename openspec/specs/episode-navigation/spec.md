@@ -39,7 +39,7 @@ Two facts SHALL be derived from a record: `heard` is true when playback reached 
 
 ### Requirement: The resolver lists a programme's episodes with heard flags
 
-The resolver SHALL expose `GET /programmes/:programme_id/episodes` for programmes in the RSS catalog, returning the programme's episodes newest-first, at most 50, each carrying `episode_pid`, `title`, `subtitle`, `published_at`, `duration_s`, `heard`, `resume_from_s` (`null` when there is none), and `last_played_at` (the time the resolver last started or resumed that episode, `null` when it has never played). The entry with the greatest `last_played_at` is the programme's **cursor** for relative stepping; it survives end-of-file, stop and resolver restarts because it is read from the persisted memory, not from the live player state. The optional query parameter `edition_of=<episode_pid>` SHALL restrict the list to episodes of the same edition as that anchor, where "same edition" means the same pid prefix and a duration within a band around the anchor's duration. A programme id with no RSS feed SHALL return HTTP 404 with `error.kind: "unknown_entity"`; feed failures SHALL use the existing `upstream_bad` mapping. The listing does not require the VPN.
+The resolver SHALL expose `GET /programmes/:programme_id/episodes` for programmes in the RSS catalog, returning the programme's episodes newest-first, at most 50 by default, each carrying `episode_pid`, `title`, `subtitle`, `description` (the feed item's description text with markup stripped, `null` when the feed has none), `published_at`, `duration_s`, `heard`, `resume_from_s` (`null` when there is none), and `last_played_at` (the time the resolver last started or resumed that episode, `null` when it has never played). The entry with the greatest `last_played_at` is the programme's **cursor** for relative stepping; it survives end-of-file, stop and resolver restarts because it is read from the persisted memory, not from the live player state. The optional query parameter `edition_of=<episode_pid>` SHALL restrict the list to episodes of the same edition as that anchor, where "same edition" means the same pid prefix and a duration within a band around the anchor's duration. The optional query parameter `limit=<n>` (1 to 2000) SHALL replace the default cap of 50 so a topic search can span the whole feed; a value outside that range is HTTP 400 `validation`. A programme id with no RSS feed SHALL return HTTP 404 with `error.kind: "unknown_entity"`; feed failures SHALL use the existing `upstream_bad` mapping. The listing does not require the VPN.
 
 #### Scenario: Listing a programme returns newest-first with flags
 
@@ -47,6 +47,7 @@ The resolver SHALL expose `GET /programmes/:programme_id/episodes` for programme
 - **THEN** the response is HTTP 200 with `episodes[0].heard: true` and every other entry's `heard` reflecting the memory
 - **AND** entries are ordered by `published_at` descending and number at most 50
 - **AND** the episode heard yesterday carries a non-null `last_played_at`; entries never played carry `last_played_at: null`
+- **AND** each entry carries `description` (the feed's description text, or `null`)
 
 #### Scenario: Edition filter keeps the list to the anchor's edition
 
@@ -54,6 +55,12 @@ The resolver SHALL expose `GET /programmes/:programme_id/episodes` for programme
 - **AND** the orchestrator requests the listing with `edition_of=<a Radio 4 episode pid>`
 - **THEN** every returned episode has an `m0…` pid and a duration in the Radio 4 band
 - **AND** no World Service or bonus items are returned
+
+#### Scenario: A limit raises the cap for a whole-feed search
+
+- **WHEN** the More or Less feed holds more than 50 items (1,140 via the VM's UK exit on 2026-09-13) and the orchestrator requests the listing with `limit=2000`
+- **THEN** the response carries every entry, newest-first
+- **AND** `limit=0` or `limit=5000` is HTTP 400 with `error.kind: "validation"`
 
 #### Scenario: Unknown programme
 
@@ -182,9 +189,9 @@ Programmes that resolve via Tier 3 (no RSS feed) SHALL play exactly as before: n
 
 ### Requirement: An episode selector on a play request picks a specific episode of a programme
 
-When a play request for an on-demand programme carries an `episode` selector and the programme resolves via Tier 1 (RSS), the orchestrator SHALL classify the selector deterministically (no LLM in the selection path) as one of: a relative ordinal (`previous`, `before`, `older`, `earlier` = the older neighbour; `next`, `after`, `newer` = the newer neighbour), the newest (`latest`, `newest`), or a relative date (`yesterday`, a weekday name, `last <weekday>`, `last week`). It SHALL then obtain the programme's episode listing, resolve the selector against it, and play the selected episode by its pid. A bare number or a word ordinal (`3`, `second`) is NOT a selector on BBC programmes: the feeds carry no episode numbers and the request SHALL behave as if no selector were given (the plain heard-aware play of the newest episode). Any other unrecognised token SHALL also behave as if no selector were given.
+When a play request for an on-demand programme carries an `episode` selector and the programme resolves via Tier 1 (RSS), the orchestrator SHALL classify the selector deterministically (no LLM in the selection path) as one of: a relative ordinal (`previous`, `before`, `older`, `earlier` = the older neighbour; `next`, `after`, `newer` = the newer neighbour), the newest (`latest`, `newest`), a relative date (`yesterday`, a weekday name, `last <weekday>`, `last week`), or otherwise a **topic phrase** (see "A topic phrase picks the best-matching episode"). It SHALL then obtain the programme's episode listing, resolve the selector against it, and play the selected episode by its pid. A bare number or a word ordinal (`3`, `second`) is NOT a selector on BBC programmes: the feeds carry no episode numbers and the request SHALL behave as if no selector were given (the plain heard-aware play of the newest episode). A selector token that is empty after trimming SHALL also behave as if no selector were given.
 
-A selector that resolves no episode — no cursor for a relative ordinal, a step off the older end of the listing, no episode on or before the target date — SHALL speak "I couldn't find that episode." and SHALL NOT play; it SHALL NOT fall back to the newest episode. A recognised selector on a programme that resolves only via Tier 3 SHALL likewise speak "I couldn't find that episode." and play nothing. When the listing cannot be obtained (transport failure, timeout, 404), the request SHALL play the newest episode exactly as a request without a selector does, and log the failure. Selector behaviour SHALL be identical on the scoped BBC path, the aggregator (ASR-degraded) path and the MCP `play_audio` tool, except that a surface that cannot ask returns the miss as `unknown_entity` instead of a spoken question where a question is specified below.
+A selector that resolves no episode — no cursor for a relative ordinal, a step off the older end of the listing, no episode on or before the target date, no episode matching a topic phrase — SHALL speak "I couldn't find that episode." and SHALL NOT play; it SHALL NOT fall back to the newest episode. A recognised selector on a programme that resolves only via Tier 3 SHALL likewise speak "I couldn't find that episode." and play nothing. When the listing cannot be obtained (transport failure, timeout, 404), the request SHALL play the newest episode exactly as a request without a selector does, and log the failure. Selector behaviour SHALL be identical on the scoped BBC path, the aggregator (ASR-degraded) path and the MCP `play_audio` tool, except that a surface that cannot ask returns the miss as `unknown_entity` instead of a spoken question where a question is specified below.
 
 #### Scenario: "previous" plays the older neighbour of the cursor
 
@@ -216,6 +223,12 @@ A selector that resolves no episode — no cursor for a relative ordinal, a step
 - **WHEN** the user says "play episode 3 of More or Less" (or "the second More or Less")
 - **THEN** the request behaves exactly as "play More or Less"
 - **AND** nothing is spoken about the number
+
+#### Scenario: An unrecognised token is a topic phrase, not a plain play
+
+- **WHEN** the user says "play the More or Less about card shuffles" and the scoped extraction yields `episode = "about card shuffles"`
+- **THEN** the token is treated as a topic phrase and scored against the listing (see "A topic phrase picks the best-matching episode")
+- **AND** the request does NOT silently play the newest episode
 
 #### Scenario: No cursor for a relative ordinal is a spoken miss
 
@@ -358,3 +371,92 @@ Whenever an episode is selected by a selector or by a bare stepping phrase, the 
 
 - **WHEN** the user says "play the previous More or Less" and then, once it is playing, "play the one before"
 - **THEN** the second step is taken from the episode the first step played, two positions below the original cursor
+
+### Requirement: A topic phrase picks the best-matching episode
+
+When the `episode` selector on a Tier 1 programme is a topic phrase ("about card shuffles", "with the seagulls", "card shuffles"), the orchestrator SHALL request the programme's whole feed (the listing with the raised `limit`), restricted to the edition of the programme's cursor when it has one, and SHALL score the phrase against each entry's `title`, `subtitle` and `description` with a deterministic token scorer — no LLM in the selection path. Leading filler ("about", "on", "with", "the one about", "the one with") SHALL be stripped from the phrase before scoring. Scores SHALL be ranked highest first; at equal score an unheard entry SHALL rank above a heard one, and a newer entry above an older one.
+
+The decision SHALL be: **confident** when the top score is at or above the confidence threshold and either no runner-up exists or the runner-up is below the ambiguity margin beneath it — play the top entry by pid and name it ("Playing More or Less, Is every card shuffle unique?"), resuming from its saved position when it has one; **ambiguous** when the top score is at or above the threshold but one or more runners-up are within the margin — speak "I found a few. <title 1>, <title 2>, or <title 3>. Which one?" naming at most three, and open a follow-up window whose candidates are those entries, so the reply resolves by the existing layered order (a spoken title, "the first one", "the second", or a dismissal); **miss** when the top score is below the threshold — speak "I couldn't find that episode." and play nothing. Thresholds are fixed constants of the orchestrator, not tunables. A surface that cannot ask SHALL return the ambiguous case as `unknown_entity` whose message lists the candidate titles.
+
+#### Scenario: A confident topic match auto-plays and is named
+
+- **WHEN** the More or Less feed contains exactly one entry whose title or description mentions card shuffles
+- **AND** the user says "play the More or Less about card shuffles"
+- **THEN** that entry plays by its `episode_pid`
+- **AND** the confirmation is "Playing More or Less, <its title>"
+- **AND** no question is asked
+
+#### Scenario: A topic match resumes a part-heard episode
+
+- **WHEN** the confidently matched entry carries `resume_from_s: 840`
+- **THEN** it resumes from 14 minutes in and the confirmation ends ", from 14 minutes in"
+
+#### Scenario: Unheard outranks heard at equal score
+
+- **WHEN** two entries score equally for "sick leave" and one is `heard: true`
+- **AND** the scores are within the ambiguity margin of each other
+- **THEN** the unheard entry is named first in the question
+
+#### Scenario: An ambiguous topic asks with up to three titles
+
+- **WHEN** three entries score within the ambiguity margin of the top score for "the seagulls"
+- **THEN** the orchestrator speaks "I found a few. <title A>, <title B>, or <title C>. Which one?"
+- **AND** a follow-up window opens with exactly those three candidates
+- **AND** replying "the second one" plays `<title B>` by pid and names it
+- **AND** replying "no" closes the window and plays nothing
+
+#### Scenario: A topic search spans the whole feed
+
+- **WHEN** the only entry matching "Brexit ten years" is the 300th newest item
+- **THEN** it is found and plays
+
+#### Scenario: A topic search stays in the cursor's edition
+
+- **WHEN** the programme's cursor is a Radio 4 (`m0…`) episode
+- **AND** a World Service (`w3ct…`) entry would score highest for the phrase
+- **THEN** the World Service entry is not considered and the best Radio 4 entry decides the outcome
+
+#### Scenario: No topic match is a spoken miss
+
+- **WHEN** no entry scores at or above the threshold for "the Moon landing"
+- **THEN** the orchestrator speaks "I couldn't find that episode." and nothing plays
+- **AND** it does NOT fall back to the newest episode
+
+#### Scenario: Ambiguous topic on a surface that cannot ask is a typed error
+
+- **WHEN** an MCP client posts `play_audio` with `episode: "the seagulls"` and the match is ambiguous
+- **THEN** the response is HTTP 404 `unknown_entity` whose message names the candidate titles, and nothing plays
+
+### Requirement: A spoken list offers the newest unheard episodes
+
+When the user asks what episodes of a programme there are ("what other More or Less episodes are there?", "what More or Less episodes have I not heard?"), the orchestrator SHALL obtain the programme's listing restricted to the edition of its cursor (the whole listing when there is no cursor), take the three newest entries with `heard: false`, speak them as "The newest ones you haven't heard are <title 1>, <title 2>, and <title 3>. Which one?" and open a follow-up window whose candidates are those three, so the reply resolves by the existing layered order. When fewer than three are unheard it SHALL name those it has; when none of the listed entries is unheard it SHALL speak "You've heard everything recent." and open no window. The list is not paged: a continued conversation is capped at one follow-up round, so "more" is not offered. On a programme that resolves only via Tier 3, or when the listing cannot be obtained, it SHALL speak "I can't list that programme's episodes." and open no window. The same request on a surface that cannot ask SHALL return the titles and pids in the result without opening a window.
+
+#### Scenario: The three newest unheard titles are spoken and offered
+
+- **WHEN** the More or Less listing in the cursor's edition is `[E5 heard, E4, E3, E2 heard, E1, …]`
+- **AND** the user says "what other More or Less episodes are there?"
+- **THEN** the orchestrator speaks "The newest ones you haven't heard are <title E4>, <title E3>, and <title E1>. Which one?"
+- **AND** a follow-up window opens with candidates `E4`, `E3`, `E1`
+- **AND** replying "the last one" (or its title) plays `E1` by pid and names it
+
+#### Scenario: Fewer than three unheard
+
+- **WHEN** only `E3` is unheard in the listing
+- **THEN** the orchestrator speaks "The newest one you haven't heard is <title E3>. Shall I play it?"
+- **AND** a "yes" plays `E3`
+
+#### Scenario: Everything recent heard
+
+- **WHEN** every listed entry is `heard: true`
+- **THEN** the orchestrator speaks "You've heard everything recent." and no window opens
+
+#### Scenario: A Tier 3 programme cannot be listed
+
+- **WHEN** the user asks for the episodes of a programme that resolves only via the Tier 3 brand path
+- **THEN** the orchestrator speaks "I can't list that programme's episodes." and no window opens
+
+#### Scenario: The list request on the MCP surface returns the titles
+
+- **WHEN** an MCP client posts `list_episodes` with `{ "name": "more or less" }`
+- **THEN** the response is HTTP 200 whose result carries `programme_id` and an `episodes` array of at most three `{ episode_pid, title }` entries, newest unheard first
+- **AND** no follow-up window opens and nothing plays

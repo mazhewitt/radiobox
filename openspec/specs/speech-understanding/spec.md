@@ -175,7 +175,7 @@ The system SHALL provide an automated evaluation that runs a user-supplied corpu
 
 ### Requirement: Tool schema is the single source of truth
 
-The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. The two consumers SHALL produce byte-identical JSON (after deterministic field ordering). The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text, episode?)`. The optional `episode` argument names WHICH episode of the programme to play and SHALL be extracted by the same rule as `play_spotify.episode`: the selector token verbatim, stripped of the filler words "the", "episode" and "one" ("play the previous More or Less" → `name = "More or Less", episode = "previous"`; "play last Saturday's More or Less" → `episode = "last saturday"`; "More or Less from yesterday" → `episode = "yesterday"`), and left unset for a plain programme request. The scoped BBC extraction and the aggregator path SHALL apply the same rule.
+The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. The two consumers SHALL produce byte-identical JSON (after deterministic field ordering). The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text, episode?)`, and one listing tool: `list_episodes(name, heard_text)` for "what episodes of X are there" / "what X episodes haven't I heard" questions, which never plays. The optional `episode` argument names WHICH episode of the programme to play and SHALL be extracted by the same rule as `play_spotify.episode`: the selector token verbatim, stripped of the filler words "the", "episode" and "one" ("play the previous More or Less" → `name = "More or Less", episode = "previous"`; "play last Saturday's More or Less" → `episode = "last saturday"`; "More or Less from yesterday" → `episode = "yesterday"`), and left unset for a plain programme request. A topic phrase ("play the More or Less about card shuffles" → `name = "More or Less", episode = "about card shuffles"`; "the one with the seagulls" → `episode = "with the seagulls"`) SHALL be passed through as the selector verbatim, with the programme name left out of it. The scoped BBC extraction and the aggregator path SHALL apply the same rule.
 
 #### Scenario: A test asserts schema parity between voice bridge and MCP surface
 
@@ -195,6 +195,18 @@ The same function definitions bound to Gemma SHALL be exposed verbatim by the MC
 - **WHEN** the user says "play the previous More or Less" (or "play the one before More or Less", "play last Saturday's More or Less", "play More or Less from yesterday")
 - **THEN** the system produces a `play_audio` command whose `name` matches "More or Less" (case-insensitive) and whose `episode` is `previous` (respectively `before`, `last saturday`, `yesterday`)
 - **AND** "play More or Less" alone produces `play_audio` with `episode` unset
+
+#### Scenario: A topic phrase is passed through as the selector
+
+- **WHEN** the user says "play the More or Less about card shuffles" (or "play the More or Less episode with the seagulls")
+- **THEN** the system produces `play_audio` with `name` matching "More or Less" and `episode` of `about card shuffles` (respectively `with the seagulls`)
+- **AND** the programme name does not appear in `episode`
+
+#### Scenario: A listing question produces list_episodes, not play_audio
+
+- **WHEN** the user says "what other More or Less episodes are there?" (or "what More or Less episodes haven't I heard?")
+- **THEN** the system produces `list_episodes` with `name` matching "More or Less"
+- **AND** it does NOT produce `play_audio`
 
 #### Scenario: Adding a tool surfaces in both places automatically
 
