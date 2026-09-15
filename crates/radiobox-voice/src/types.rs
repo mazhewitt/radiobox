@@ -50,7 +50,7 @@ impl VoiceConfig {
     /// Config for in-turn intent LLM calls (the aggregator and the scoped
     /// per-skill call sites): identical to [`Default`] except
     /// `request_timeout_secs` is the orchestrator-side intent deadline
-    /// (`RADIOBOX_INTENT_LLM_DEADLINE_SECS`, default 10 s).
+    /// (`RADIOBOX_INTENT_LLM_DEADLINE_SECS`, default 15 s).
     ///
     /// The satellite gives up reading `/listen` after 30 s
     /// (`satellite/src/wakeword.py`), so a runaway generation bounded only
@@ -59,16 +59,20 @@ impl VoiceConfig {
     /// swallowed (prod incident 2026-07-08, see
     /// `.scratch/voice-turn-mixup/03-aggregator-runs-to-satellite-timeout.md`).
     /// Keep this deadline well inside that window: deadline + TTS-dispatch
-    /// headroom < satellite read timeout. Healthy intent calls run ~0.9–1.5 s,
-    /// so 10 s only fires on runaways. Non-turn callers (warmup, evals)
-    /// keep `default()`'s generous 60 s — cold model loads legitimately
-    /// exceed any turn deadline.
+    /// headroom < satellite read timeout. Warm intent calls run ~0.9–3 s.
+    /// The floor is set by a COLD aggregator prefill: ~9.7k prompt tokens at
+    /// ~700 tok/s on the M1 Max Mac Studio ≈ 14 s, which the old 10 s
+    /// deadline cut off every time (prod 2026-09-15). The recurring
+    /// `warmup_prefix` keeps that prefix cached so cold prefills are rare;
+    /// 15 s is the backstop for when the cache was evicted anyway.
+    /// Non-turn callers (warmup, evals) keep `default()`'s generous 60 s —
+    /// cold model loads legitimately exceed any turn deadline.
     pub fn for_intent() -> Self {
         let deadline_secs = std::env::var("RADIOBOX_INTENT_LLM_DEADLINE_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|&secs| secs > 0)
-            .unwrap_or(10);
+            .unwrap_or(15);
         Self {
             request_timeout_secs: deadline_secs,
             ..Self::default()
@@ -464,4 +468,19 @@ pub enum VoiceError {
         name: String,
         tool: &'static str,
     },
+}
+
+#[cfg(test)]
+mod intent_deadline_tests {
+    use super::VoiceConfig;
+
+    /// 15 s, not 10: a cold aggregator prefill (~9.7k tokens at ~700 tok/s
+    /// on the M1 Max Mac Studio) needs ~14 s, and 10 s fired on every one
+    /// of them. Must stay well inside the satellite's 30 s `/listen` read
+    /// timeout.
+    #[test]
+    fn for_intent_defaults_to_fifteen_seconds() {
+        std::env::remove_var("RADIOBOX_INTENT_LLM_DEADLINE_SECS");
+        assert_eq!(VoiceConfig::for_intent().request_timeout_secs, 15);
+    }
 }

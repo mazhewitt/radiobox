@@ -268,6 +268,64 @@ pub async fn warmup(cfg: &VoiceConfig) -> Result<()> {
     Ok(())
 }
 
+/// The aggregator's static prompt prefix — system prompt + tool schemas —
+/// handed to [`warmup_prefix`] so the periodic warm renders the same
+/// template prefix as the live aggregator call and the runner's prefix
+/// cache keeps those tokens resident between turns.
+#[derive(Debug, Clone)]
+pub struct WarmPrefix {
+    pub system_prompt: String,
+    pub tools: Vec<Value>,
+}
+
+/// Warm the model AND the aggregator prefix. Body is [`chat`]'s up to the
+/// user turn (system prompt, tools, `think: AGGREGATOR_THINK`, temperature
+/// 0) with a one-token generation, so Ollama prefills exactly the prefix
+/// the next fallthrough turn will send and can serve it from cache.
+///
+/// Why this exists: the ~9.7k-token aggregator prompt cold-prefills at
+/// ~700 tok/s on the M1 Max Mac Studio (~14 s), past any sane intent
+/// deadline. The bare-"ping" [`warmup`] keeps the weights loaded but
+/// caches none of that prefix; picker and ranker-probe prompts then evict
+/// it, and the next aggregator turn pays the full prefill and fails
+/// (prod 2026-09-15, three spoken `ollama_unreachable` errors).
+pub async fn warmup_prefix(cfg: &VoiceConfig, prefix: &WarmPrefix) -> Result<()> {
+    let url = format!("{}/api/chat", cfg.ollama_base_url.trim_end_matches('/'));
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
+        .build()?;
+
+    let body = json!({
+        "model": cfg.model,
+        "messages": [
+            {"role": "system", "content": prefix.system_prompt},
+            {"role": "user", "content": "ping"}
+        ],
+        "tools": prefix.tools,
+        "stream": false,
+        "think": AGGREGATOR_THINK,
+        "keep_alive": cfg.keep_alive,
+        "options": {
+            "num_predict": 1,
+            "temperature": 0.0
+        }
+    });
+
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| map_ollama_send_error(&cfg.ollama_base_url, error))
+        .with_context(|| format!("POST {url}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let txt = resp.text().await.unwrap_or_default();
+        anyhow::bail!("prefix warmup failed: {status}: {txt}");
+    }
+    Ok(())
+}
+
 fn parse_tool_call(body: &Value, tools: &[Value]) -> Result<ToolCall> {
     let message = body
         .get("message")

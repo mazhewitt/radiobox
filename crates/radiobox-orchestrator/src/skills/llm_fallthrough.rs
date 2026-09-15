@@ -97,6 +97,16 @@ impl LlmAggregate {
     pub fn tools(&self) -> &[Value] {
         &self.tools
     }
+
+    /// Snapshot of the static prefix for the recurring Ollama warm, so the
+    /// warm renders the same template prefix as `try_dispatch`'s
+    /// `ollama::chat` and the runner's prefix cache serves the live turn.
+    pub fn warm_prefix(&self) -> ollama::WarmPrefix {
+        ollama::WarmPrefix {
+            system_prompt: self.system_prompt.clone(),
+            tools: self.tools.clone(),
+        }
+    }
 }
 
 pub struct LlmFallthroughSkill {

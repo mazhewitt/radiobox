@@ -58,6 +58,10 @@ pub struct ServerState {
     /// so default-location queries never incur a geocoder fetch.
     pub geocoder: Arc<Geocoder>,
     pub voice_config: Arc<VoiceConfig>,
+    /// Aggregator system prompt + tools, warmed on every tick of
+    /// `warm_inference_services` so the ~9.7k-token prefix stays in
+    /// Ollama's prefix cache between turns (see `ollama::warmup_prefix`).
+    pub aggregator_warm_prefix: Arc<radiobox_voice::ollama::WarmPrefix>,
     /// Persistent ASR gRPC client. Constructed once from `config.asr_url`
     /// at boot so every `/listen` reuses one `tonic::transport::Channel`
     /// instead of opening a fresh TCP+HTTP/2 connection per call.
@@ -647,6 +651,7 @@ impl ServerState {
         // needed, because the fragment and tool schemas don't touch the
         // client at assembly time.
         let llm_aggregate = LlmAggregate::from_registry(&registry);
+        let aggregator_warm_prefix = Arc::new(llm_aggregate.warm_prefix());
         let fallthrough = LlmFallthroughSkill::new(llm_aggregate);
         use radiobox_voice::skill::Skill as _;
         let fallthrough_id = fallthrough.id();
@@ -700,6 +705,7 @@ impl ServerState {
             weather_client,
             geocoder,
             voice_config,
+            aggregator_warm_prefix,
             asr,
             spotify_client,
             reclaim,
@@ -824,6 +830,7 @@ pub async fn run_server(config: Config) -> Result<()> {
         state.voice_config.as_ref().clone(),
         state.asr.clone(),
         WARM_INTERVAL,
+        Some(state.aggregator_warm_prefix.clone()),
     ));
 
     // Synthetic ranker-liveness probe. Slow, background, and cached: it runs
@@ -898,24 +905,39 @@ const WARM_ASR_TIMEOUT_MS: u64 = 30_000;
 ///
 /// `pub` for the integration test in `tests/voice_model_warmup.rs`;
 /// production callers go through `run_server`.
+///
+/// `prefix`: the aggregator's system prompt + tools. When given, the gemma
+/// warm sends that prefix (`ollama::warmup_prefix`) rather than a bare
+/// "ping", so the ~9.7k-token aggregator prompt stays in Ollama's prefix
+/// cache between turns instead of cold-prefilling (~14 s on the M1 Max)
+/// inside the intent deadline. `None` keeps the plain keep-alive warm.
 pub async fn warm_inference_services(
     voice_cfg: VoiceConfig,
     asr: Arc<AsrClient>,
     interval: Duration,
+    prefix: Option<Arc<radiobox_voice::ollama::WarmPrefix>>,
 ) {
     let mut ticker = tokio::time::interval(interval);
     // tokio's interval fires the first tick immediately, so warming runs
     // at startup before the first interval elapses.
     loop {
         ticker.tick().await;
-        warm_once(&voice_cfg, &asr).await;
+        warm_once(&voice_cfg, &asr, prefix.as_deref()).await;
     }
 }
 
 /// One warm tick: gemma then ASR, each independently logged. Either
 /// failing leaves the other attempted and never propagates.
-async fn warm_once(voice_cfg: &VoiceConfig, asr: &AsrClient) {
-    match radiobox_voice::ollama::warmup(voice_cfg).await {
+async fn warm_once(
+    voice_cfg: &VoiceConfig,
+    asr: &AsrClient,
+    prefix: Option<&radiobox_voice::ollama::WarmPrefix>,
+) {
+    let gemma = match prefix {
+        Some(prefix) => radiobox_voice::ollama::warmup_prefix(voice_cfg, prefix).await,
+        None => radiobox_voice::ollama::warmup(voice_cfg).await,
+    };
+    match gemma {
         Ok(()) => tracing::info!(
             model = %voice_cfg.model,
             keep_alive = %voice_cfg.keep_alive,
