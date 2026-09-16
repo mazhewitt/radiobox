@@ -127,13 +127,17 @@ struct OpenMeteoResponse {
     hourly: Option<OpenMeteoHourly>,
 }
 
+/// Daily arrays as open-meteo sends them. Values are `Option` because a
+/// pinned model (`meteoswiss_icon_ch2`, ~120 h horizon) pads days past its
+/// horizon with `null` rather than shortening the arrays; `fetch` drops any
+/// day with a missing value instead of failing the whole forecast.
 #[derive(Debug, Deserialize)]
 struct OpenMeteoDaily {
     time: Vec<String>,
-    temperature_2m_max: Vec<f64>,
-    temperature_2m_min: Vec<f64>,
-    precipitation_sum: Vec<f64>,
-    weather_code: Vec<u32>,
+    temperature_2m_max: Vec<Option<f64>>,
+    temperature_2m_min: Vec<Option<f64>>,
+    precipitation_sum: Vec<Option<f64>>,
+    weather_code: Vec<Option<u32>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,13 +247,17 @@ impl WeatherClient {
             anyhow::bail!("open-meteo daily arrays have inconsistent lengths");
         }
 
+        // A day with any null value is beyond the pinned model's horizon
+        // (or otherwise unusable): skip it rather than fail the fetch.
         let mut days: Vec<DayForecast> = (0..n)
-            .map(|i| DayForecast {
-                date: daily.time[i].clone(),
-                temp_max_c: daily.temperature_2m_max[i],
-                temp_min_c: daily.temperature_2m_min[i],
-                precipitation_mm: daily.precipitation_sum[i],
-                weather_code: daily.weather_code[i],
+            .filter_map(|i| {
+                Some(DayForecast {
+                    date: daily.time[i].clone(),
+                    temp_max_c: daily.temperature_2m_max[i]?,
+                    temp_min_c: daily.temperature_2m_min[i]?,
+                    precipitation_mm: daily.precipitation_sum[i]?,
+                    weather_code: daily.weather_code[i]?,
+                })
             })
             .collect();
 
@@ -260,8 +268,12 @@ impl WeatherClient {
             .then(|| daily.time.get(1).cloned())
             .flatten();
 
-        // For "tomorrow", drop today so days[0] is the requested day.
-        if matches!(horizon, Horizon::Tomorrow) && days.len() >= 2 {
+        // For "tomorrow", drop today so days[0] is the requested day —
+        // unless a null-dropped today already left tomorrow at index 0.
+        if matches!(horizon, Horizon::Tomorrow)
+            && days.len() >= 2
+            && days.first().map(|d| d.date.as_str()) != tomorrow_date.as_deref()
+        {
             days.remove(0);
         }
         let want = match horizon {
@@ -703,6 +715,72 @@ mod tests {
         assert!(
             !qs.contains("hourly="),
             "ThisWeek must NOT request hourly; got: {qs}"
+        );
+    }
+
+    /// `models=meteoswiss_icon_ch2` only runs ~120 h ahead, so a 5-day
+    /// request made late in a model run's life comes back with the fifth
+    /// day null in every field (prod Flims "this week", 2026-09-17:
+    /// "decoding open-meteo response: invalid type: null, expected f64").
+    /// Incomplete trailing days are dropped, not fatal.
+    #[tokio::test]
+    async fn this_week_drops_days_the_model_horizon_left_null() {
+        let mut body = canned_5day();
+        body["daily"]["temperature_2m_max"][4] = Value::Null;
+        body["daily"]["temperature_2m_min"][4] = Value::Null;
+        body["daily"]["precipitation_sum"][4] = Value::Null;
+        body["daily"]["weather_code"][4] = Value::Null;
+        let base = spawn_open_meteo(body, Arc::new(Mutex::new(None))).await;
+        let client = WeatherClient::with_base_url(base).unwrap();
+
+        let f = client
+            .fetch(46.83705, 9.28468, Horizon::ThisWeek, "Flims")
+            .await
+            .expect("a null trailing day must not fail the whole forecast");
+        assert_eq!(f.days.len(), 4);
+        assert_eq!(f.days[3].date, "2026-05-15");
+        assert_eq!(f.days[3].temp_max_c, 14.4);
+    }
+
+    /// A null in the MIDDLE of the horizon is not a horizon cutoff — that
+    /// day is skipped but the later complete days are still served.
+    #[tokio::test]
+    async fn a_partially_null_day_is_skipped_not_fatal() {
+        let mut body = canned_5day();
+        body["daily"]["precipitation_sum"][2] = Value::Null;
+        let base = spawn_open_meteo(body, Arc::new(Mutex::new(None))).await;
+        let client = WeatherClient::with_base_url(base).unwrap();
+
+        let f = client
+            .fetch(47.0, 8.0, Horizon::ThisWeek, "Zürich")
+            .await
+            .unwrap();
+        let dates: Vec<&str> = f.days.iter().map(|d| d.date.as_str()).collect();
+        assert_eq!(
+            dates,
+            vec!["2026-05-12", "2026-05-13", "2026-05-15", "2026-05-16"]
+        );
+    }
+
+    /// Every day null (model has nothing for this location) is still an
+    /// error — the skill's spoken fallback needs a failure, not an empty
+    /// forecast.
+    #[tokio::test]
+    async fn all_days_null_is_an_error() {
+        let mut body = canned_5day();
+        for k in ["temperature_2m_max", "temperature_2m_min", "precipitation_sum", "weather_code"] {
+            body["daily"][k] = json!([null, null, null, null, null]);
+        }
+        let base = spawn_open_meteo(body, Arc::new(Mutex::new(None))).await;
+        let client = WeatherClient::with_base_url(base).unwrap();
+
+        let err = client
+            .fetch(47.0, 8.0, Horizon::ThisWeek, "Zürich")
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("no daily entries"),
+            "got: {err:#}"
         );
     }
 
