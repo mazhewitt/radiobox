@@ -160,7 +160,10 @@ async fn warm_loop_sends_the_aggregator_prefix_so_the_kv_cache_stays_hot() {
     // Same request shape as `ollama::chat` up to the user turn, so the
     // rendered template prefix is byte-identical and the cache matches.
     assert_eq!(body["messages"][0]["role"], json!("system"));
-    assert_eq!(body["messages"][0]["content"], json!("AGGREGATOR SYSTEM PROMPT"));
+    assert_eq!(
+        body["messages"][0]["content"],
+        json!("AGGREGATOR SYSTEM PROMPT")
+    );
     assert_eq!(body["tools"], json!(tools));
     assert_eq!(body["think"], json!(false));
     assert_eq!(body["keep_alive"], json!("24h"));

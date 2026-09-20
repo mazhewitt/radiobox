@@ -151,7 +151,11 @@ async fn health_reports_a10_unknown_as_reachable_before_any_attempt() {
     let state = ServerState::new(test_config()).expect("server state");
     let (status, json) = health_json(&state).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(json["a10"]["reachable"], json!(true), "unknown != unreachable");
+    assert_eq!(
+        json["a10"]["reachable"],
+        json!(true),
+        "unknown != unreachable"
+    );
     assert_eq!(json["a10"]["consecutive_failures"], json!(0));
     assert_eq!(json["a10"]["last_ok_at"], Value::Null);
     assert_eq!(json["a10"]["last_error"], Value::Null);
@@ -183,7 +187,9 @@ async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_reset
     assert_eq!(json["a10"]["consecutive_failures"], json!(3));
     assert_eq!(json["a10"]["reachable"], json!(false));
     assert!(
-        json["a10"]["last_error"].as_str().is_some_and(|s| !s.is_empty()),
+        json["a10"]["last_error"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
         "last_error must say why, got {:?}",
         json["a10"]["last_error"]
     );
@@ -216,7 +222,9 @@ async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_reset
     assert_eq!(json["a10"]["consecutive_failures"], json!(0));
     assert_eq!(json["a10"]["reachable"], json!(true));
     assert!(
-        json["a10"]["last_ok_at"].as_str().is_some_and(|s| !s.is_empty()),
+        json["a10"]["last_ok_at"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
         "a success must stamp last_ok_at, got {:?}",
         json["a10"]["last_ok_at"]
     );

@@ -756,7 +756,9 @@ impl ServerState {
             ),
             warmup_last_signal: std::sync::Mutex::new(None),
             ranker_probe: Arc::new(crate::ranker_probe::RankerProbeState::default()),
-            a10_state: Arc::new(crate::eq::A10State::new(eq_config_for_state.unreachable_plays)),
+            a10_state: Arc::new(crate::eq::A10State::new(
+                eq_config_for_state.unreachable_plays,
+            )),
         }))
     }
 

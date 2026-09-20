@@ -768,7 +768,12 @@ mod tests {
     #[tokio::test]
     async fn all_days_null_is_an_error() {
         let mut body = canned_5day();
-        for k in ["temperature_2m_max", "temperature_2m_min", "precipitation_sum", "weather_code"] {
+        for k in [
+            "temperature_2m_max",
+            "temperature_2m_min",
+            "precipitation_sum",
+            "weather_code",
+        ] {
             body["daily"][k] = json!([null, null, null, null, null]);
         }
         let base = spawn_open_meteo(body, Arc::new(Mutex::new(None))).await;
@@ -778,10 +783,7 @@ mod tests {
             .fetch(47.0, 8.0, Horizon::ThisWeek, "Zürich")
             .await
             .unwrap_err();
-        assert!(
-            err.to_string().contains("no daily entries"),
-            "got: {err:#}"
-        );
+        assert!(err.to_string().contains("no daily entries"), "got: {err:#}");
     }
 
     #[tokio::test]

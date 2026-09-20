@@ -278,8 +278,8 @@ async fn a_passing_probe_logs_one_info_line_the_alert_rule_can_count() {
     };
 
     for _ in 0..3 {
-        let result = radiobox_orchestrator::ranker_probe::probe_once(&probe_cfg(&stub.base_url))
-            .await;
+        let result =
+            radiobox_orchestrator::ranker_probe::probe_once(&probe_cfg(&stub.base_url)).await;
         assert!(result.ok, "stubbed ranker answers correctly: {result:?}");
     }
 
