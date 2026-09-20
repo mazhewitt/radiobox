@@ -1,6 +1,6 @@
 # Degraded mode: serve globally-available BBC content when the VPN is geo-blocked
 
-Status: ready-for-agent — **live-radio half implemented, specced, verified
+Status: ready-for-human (re-triaged 2026-09-20: follow-on 1 needs a design decision on the swap/watchdog paths, follow-on 2 needs a frequency measurement — see Comments) — **live-radio half implemented, specced, verified
 end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped
 follow-ons remain: degraded rewind, and catalog-miss on-demand search (much
 smaller than originally written — see follow-on 2). See "Implemented
@@ -245,3 +245,15 @@ disproved it.
 - `02-vpn-block-invisible.md` — the visibility half; see the section above
 - `search-improvements/archive/03-never-blind-play` — the precedent for not
   playing something the box cannot vouch for
+
+## Comments
+
+- 2026-09-20 (scratch-loop triage): re-labelled `ready-for-human`. Follow-on 1
+  (degraded rewind) is implementable but the issue itself defers it because
+  `liveShim.ts`'s swap base is shared with the auto-swap and watchdog-respawn
+  paths ("riskier … deserve their own change") — that is a design decision
+  (thread `feed` through `buildShimManifest`/`liveShimCache`/`masterUrlContentRef`,
+  or accept UK-only rewind while degraded). Follow-on 2 asks for a measurement
+  first ("re-measure how often a catalog miss while degraded actually happens")
+  — no such data exists yet. The loop criteria (no open design decision; input
+  data exists) fail for both.

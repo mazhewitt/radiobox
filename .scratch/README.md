@@ -18,35 +18,42 @@ These are the ones the scratch-loop can pick up without a human first.
 **Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
 five OpenSpec changes were archived that evening; `needs-triage` is empty):
 
-- `inference-liveness-probes/01` — ~~`04` done 2026-09-20~~. `01` — Grafana alert on a `degraded` ranker probe
-  (the probe ships; nothing watches it). `02` — surface the `/health.ranker`
-  block in `health-check.sh` + `verify.yml`. `04` — boot-wiring smoke test for
-  `warm_inference_services` (delete the spawn, nothing fails). All three hoisted
-  from the archived `ranker-liveness-probe`.
+- ~~`inference-liveness-probes/01`, `02`, `04`~~ — **all landed 2026-09-20**: `01` rule provisioned
+  (`ranker-probe-degraded.yml`, clears 20 min after the last degraded probe — no
+  healthy `info!` line exists yet; live proof owed → `ready-for-human`); `02` done
+  (health-check.sh + verify wait/assert, last in the role); `04` done. Spec deltas
+  in `openspec/changes/degradation-alerts/` (archive owed).
 - ~~`resolver-tier2-span-missing-when-browser-not-ready/01`~~ — **done 2026-09-20**; `02` (search path, zero spans) **also done 2026-09-20**. Was: a not-ready browser
   throws before the `resolver.tier2` span opens, so the turn's span stream just
   stops; open the span first, keep the 503. Hoisted from the archived
   `brand-episode-play-resolution` (its 3b.7).
 - `architecture-debt-survey/03` — migrate the seven remaining scoped skills onto
   the `skills::scoped_extract` helper that `bbc-episode-stepping` landed
-  (one skill per commit; keep the per-skill divergences).
-- `bbc-vpn-uk-exit-blocked/02` — the Grafana alert rule for `connected:false`
-  (no contact point exists yet; provision the rule anyway).
-- `bbc-vpn-uk-exit-blocked/03` — the two degraded-mode follow-ons (rewind,
-  catalog-miss on-demand search); the live-radio half shipped 2026-08-08.
+  (one skill per commit; keep the per-skill divergences). Next loop pick.
+- ~~`bbc-vpn-uk-exit-blocked/02`~~ — **shipped 2026-09-20** (`vpn-geo-blocked.yml`: impact
+  + proactive rules; resolver `vpn readiness` line every 60 s) → `ready-for-human`
+  for the live proof. Delivery is still Grafana alert state (no contact point).
+- `bbc-vpn-uk-exit-blocked/03` — **re-triaged 2026-09-20 → `ready-for-human`**: follow-on 1
+  (degraded rewind) needs a decision on threading `feed` through the auto-swap and
+  watchdog-respawn paths the issue itself calls riskier; follow-on 2 needs a
+  catalog-miss-while-degraded frequency measurement before investing.
 - ~~`resolver-zone-state-unmounted/01`~~ — **landed 2026-09-20**, live check after next Pi deploy. Was: mount the existing
   `radiobox-zone-state.volume` in the resolver Quadlet template (decision
   recorded in the file; non-structural).
 - ~~`span-archive-resolver-rows-lack-ts/01`~~ — **done 2026-09-20** (needs a resolver image deploy). Was: emit `ts` on the resolver's
   pino span path; every resolver row in the NAS archive lacks it today.
-- `verify-pi-wipes-onbox-journal/01` — replace journal rotate+vacuum with a
-  cursor in the three e2e scripts; probe gating stays a human decision.
-- `vm-test-suite-gaps/01` — environment-vs-code misreporting in the VM probes;
+- ~~`verify-pi-wipes-onbox-journal/01`~~ — **done 2026-09-20** (cursor in all five scripts,
+  `verify-pi` help says INVASIVE); Probe J / fixture-probe opt-in gating stays a human decision.
+- ~~`vm-test-suite-gaps/01`~~ — **done 2026-09-20** (VM_HOST preflight, positive controls on
+  Probes I/Z3, ASR skip in all four e2e scripts);
   `03` (filed 2026-09-20, needs-info): PipeWire engine wedge reds Z7/ZW6 — restart fixes it.
-- `courtesy-phrase-turns/01` — "thank you" turns fall through to a spoken error;
-  deterministic pre-claim → silent `courtesy` outcome (filed 2026-09-20).
+- ~~`courtesy-phrase-turns/01`~~ — **done 2026-09-20** (silent `courtesy` pre-claim; spec deltas
+  in `openspec/changes/courtesy-phrase-turns/`, archive owed; "thank you, jarvis" on the
+  wakeword source is still swallowed by the wake-only strip — human call).
 - `wake-false-activation-reduction/03` — verifier training, unblocked by the
   2 s-preroll corpus (replays at 100 %); exclude the 9 human-queue clips.
+  **Not loop-able as-is** (needs the NAS corpus mounted, a training run, and a
+  human ship decision) — run it as a supervised session, not from the loop.
 
 ## Waiting on a human decision (`ready-for-human` / `needs-info`)
 
@@ -58,7 +65,8 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
 - `wake-false-activation-reduction/01` — **decided + deployed 2026-09-20**: VAD 0.5 live; one confirmation week owed. Was: ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
-- `a10-eq-rearm-after-power-cycle/` — **decided 2026-09-20: build (/health + WARN), now `ready-for-agent`.** Was: build the "A10 unreachable for N plays"
+- `a10-eq-rearm-after-power-cycle/` — **signal landed 2026-09-20** (`/health.a10` + one throttled WARN;
+  spec delta `openspec/changes/a10-reachability-signal/`); live proof owed → `ready-for-human`. Was: build the "A10 unreachable for N plays"
   WARN or drop it. Recommend build: the A10 went off-network again 2026-09-12
   and nothing surfaced. Yes → `ready-for-agent` as written.
 - `jj-ansible-deploy-compat/01` — **decided 2026-09-20 (both), now `ready-for-agent`.** Was: commit the Cargo lockfiles + `npm ci` in the
@@ -73,7 +81,8 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
 - `inference-liveness-probes/03` — one shared tool-call probe vs one per LLM
   call shape (scoped extraction, picker). Recommend one shared probe extending
   `ranker_probe.rs`.
-- `search-improvements/15` — **decided 2026-09-20: relevance gate, now `ready-for-agent`** (resolver side).
+- ~~`search-improvements/15`~~ — **done 2026-09-20**: zero-title-similarity refusal on the legacy
+  `/resolve {kind:audio,name}` path (the integration flake); candidates path untouched.
 - `resolver-zone-state-unmounted` is decided; `mcp-tool-handler-parity/01`
   (option 1 vs 2) and `bbc-search-endpoint-missing/01` (repoint / build /
   retire — zero prod uses in 30 d) are the two remaining small design calls.
