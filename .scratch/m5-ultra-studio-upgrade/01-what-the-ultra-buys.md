@@ -1,6 +1,6 @@
 # M5 Ultra Mac Studio (96 GB): what it buys for "the family can't make it understand them"
 
-Status: needs-triage — planning note written 2026-09-13; the Ultra arrives
+Status: ready-for-human — planning note (triaged 2026-09-20: the three "Not fixed by hardware" items hoisted into `satellite-post-wake-endpointing/`, `courtesy-phrase-turns/`, `turn-audit-orchestrator-join-gap/`); revisit when the Ultra arrives
 ~October 2026. Items 1 and 2 below can be prepared on the current M1 Max
 Studio so they switch on the day the new machine lands.
 
@@ -121,3 +121,11 @@ understanding; lowest priority here.
   remember the launchd PATH landmine ([[launchd-login-shell-no-homebrew-path]]).
 
 ## Comments
+
+- 2026-09-20 (Maz, via Claude): triaged. The three hardware-independent items now
+  have their own directories: `.scratch/satellite-post-wake-endpointing/01`
+  (ready-for-human, design call + sweep), `.scratch/courtesy-phrase-turns/01`
+  (ready-for-agent, deterministic pre-claim), `.scratch/turn-audit-orchestrator-join-gap/01`
+  (needs-info, query written). This note stays as the plan for the machine
+  itself; items 1–2 (large-v3 benchmark, verifier training — see
+  `wake-false-activation-reduction/03`) can be prepared on the M1 Max now.

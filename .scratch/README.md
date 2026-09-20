@@ -42,6 +42,8 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 - `verify-pi-wipes-onbox-journal/01` — replace journal rotate+vacuum with a
   cursor in the three e2e scripts; probe gating stays a human decision.
 - `vm-test-suite-gaps/01` — environment-vs-code misreporting in the VM probes.
+- `courtesy-phrase-turns/01` — "thank you" turns fall through to a spoken error;
+  deterministic pre-claim → silent `courtesy` outcome (filed 2026-09-20).
 - `wake-false-activation-reduction/03` — verifier training, unblocked by the
   2 s-preroll corpus (replays at 100 %); exclude the 9 human-queue clips.
 
@@ -91,6 +93,12 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
   restart" a new requirement on `spotify-connect-drift-recovery` or a change?
 - `architecture-debt-survey/04`–`11` — refactor programmes; need a go and an
   order against `SURVEY.md`.
+- `satellite-post-wake-endpointing/01` — 33 vad-bail turns/month; pick the
+  window-1 no-speech grace via a corpus sweep (filed 2026-09-20).
+- `turn-audit-orchestrator-join-gap/01` — `needs-info`: 165 turns with no
+  orchestrator span; query written, run it from the NAS (filed 2026-09-20).
+- `m5-ultra-studio-upgrade/01` — planning note for the October machine; its
+  hardware-independent items were hoisted 2026-09-20.
 - `corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.
 - `dev-vm-tmp-perms-regress-on-boot/` — `/tmp` flips back to 0755 at runtime;
   boot mechanisms all say 1777; next step is an audit watch, not a guess.
