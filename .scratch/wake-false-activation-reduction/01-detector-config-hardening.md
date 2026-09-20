@@ -1,6 +1,6 @@
 # Detector config hardening: patience, pre-trigger VAD, noise suppression
 
-Status: ready-for-human (re-triaged 2026-09-13) — plumbing deployed; the offline sweep (2026-08-30, below) picked the value; **the knob is still OFF in prod** (`group_vars/all.yml`: `wake_detector_vad_threshold: "0"`, Pi `wakeword.env` agrees). One decision: ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5` (−59 % false wakes for 2.2 % true loss, ~3.7/day) and accept that as phase 1 with `03` closing the rest, or revise the <2/day target. If yes: a one-line `group_vars` edit + Pi deploy + one live confirmation week.
+Status: ready-for-human (decided 2026-09-20: ship VAD 0.5 as phase 1; deploying to the Pi; one live confirmation week owed, then close)
 
 ## Problem
 
@@ -161,3 +161,11 @@ this issue originally proposed, and worth knowing before tuning it further.
 
 **Recommendation:** ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5` alone.
 Leave `RADIOBOX_WAKE_PATIENCE=0` and confidence at 0.72.
+
+- 2026-09-20 (Maz, via Claude): **decision — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`
+  alone** as phase 1; accept ~3.7 false wakes/day for now and let `03` (verifier)
+  close the rest. `group_vars/all.yml` `wake_detector_vad_threshold: "0.5"`,
+  patience stays 0, confidence 0.72. Deployed via `make update-pi` the same day.
+  Close criterion: after one live week, Loki false-wake count (wake fires with
+  `outcome=no_speech`/non-command) roughly halves vs the prior week and true
+  wakes are not visibly lost.

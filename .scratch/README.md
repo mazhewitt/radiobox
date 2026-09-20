@@ -52,7 +52,7 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
 
 - ~~`aggregator-cold-prefill-deadline/01`~~ — **done 2026-09-20**: on the Pi since
   the 09-19 deploy, 0 `ollama_unreachable` in Loki, aggregator turns ~1 s.
-- `wake-false-activation-reduction/01` — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
+- `wake-false-activation-reduction/01` — **decided + deployed 2026-09-20**: VAD 0.5 live; one confirmation week owed. Was: ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
 - `a10-eq-rearm-after-power-cycle/` — build the "A10 unreachable for N plays"
