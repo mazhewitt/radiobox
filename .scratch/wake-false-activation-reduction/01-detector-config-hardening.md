@@ -169,3 +169,9 @@ Leave `RADIOBOX_WAKE_PATIENCE=0` and confidence at 0.72.
   Close criterion: after one live week, Loki false-wake count (wake fires with
   `outcome=no_speech`/non-command) roughly halves vs the prior week and true
   wakes are not visibly lost.
+- 2026-09-20 10:0x (Claude): **deployed.** `make update-pi` PLAY RECAP ok=206 changed=27
+  failed=0; Pi `wakeword.env` renders `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`;
+  `radiobox-wakeword` restarted healthy; `/health` all green. Confirmation week
+  runs 2026-09-20 → 2026-09-27: compare false wakes/day (wake fires ending
+  `outcome=no_speech` or non-command) against the prior week in Loki, and check
+  true wakes were not visibly lost (family report + `success` count in the turn audit).
