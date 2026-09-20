@@ -770,6 +770,62 @@ describe('Resolver.resolveContent — audio_search', () => {
     expect(err.kind).toBe('unknown_entity')
     expect(err.status).toBe(404)
   })
+
+  // The VPN/browser gates run before any tier is attempted, but the
+  // content-resolution spec wants one tier1 + one tier2 + one tier3 span for
+  // every cascade entry regardless of which endpoint initiated it, so the
+  // gate failures have to show up as three skips.
+  it('emits tier1/tier2/tier3 skips with browser_unavailable when the browser is not ready', async () => {
+    const { resolver } = await buildResolver({ browserState: 'recovering' })
+
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'Desert Island Discs' }))
+
+    const err = error as { kind?: string; status?: number; tried?: unknown }
+    expect(err.kind).toBe('browser_unavailable')
+    expect(err.status).toBe(503)
+    expect(err.tried).toBeUndefined()
+
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    for (const span of spans) {
+      expect(span.attrs).toMatchObject({ outcome: 'skip', skip_reason: 'browser_unavailable' })
+    }
+  })
+
+  it('emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected', async () => {
+    const { resolver } = await buildResolver({ vpnConnected: false })
+
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'Desert Island Discs' }))
+
+    const err = error as { kind?: string; status?: number; tried?: unknown }
+    expect(err.kind).toBe('vpn_unavailable')
+    expect(err.status).toBe(503)
+    expect(err.tried).toBeUndefined()
+
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    for (const span of spans) {
+      expect(span.attrs).toMatchObject({ outcome: 'skip', skip_reason: 'vpn_unavailable' })
+    }
+  })
+
+  // Unlike live radio (which now degrades to the WW feed on a non-UK exit),
+  // the search path still hard-gates on a UK exit.
+  it('emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN exit is not GB', async () => {
+    const { resolver } = await buildResolver({ vpnCountry: 'US' })
+
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'Desert Island Discs' }))
+
+    const err = error as { kind?: string; status?: number }
+    expect(err.kind).toBe('vpn_unavailable')
+    expect(err.status).toBe(503)
+
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    for (const span of spans) {
+      expect(span.attrs).toMatchObject({ outcome: 'skip', skip_reason: 'vpn_unavailable' })
+    }
+  })
 })
 
 describe('Resolver.searchAudio — candidate-list path', () => {

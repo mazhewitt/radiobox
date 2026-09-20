@@ -1,6 +1,6 @@
 # `resolveAudioBySearch` gates VPN and browser before any tier span — a search turn with a dead browser emits zero cascade spans
 
-Status: ready-for-agent — same fix family as `01`, larger gap: emit all three tier spans as skips (`skip_reason: "vpn_unavailable"` / `"browser_unavailable"`) before rethrowing, keeping the HTTP kind/status byte-identical. Test surface: `resolver/tests/unit/resolverModule.test.ts` "audio_search" describe (`buildResolver({ browserState: 'recovering' })` fixture; add a VPN-not-ready sibling using whatever the fixture exposes for `getVpnReadiness`). No contract change.
+Status: done (implemented 2026-09-20)
 Reported: 2026-09-20
 Reporter: critic agent, reviewing `01`
 
@@ -22,7 +22,7 @@ tier 2 skips.
 
 Wrap the two gates so that on throw the function emits
 `tier1 {skip, <reason>}`, `tier2 {skip, <reason>}`, `tier3 {skip, <reason>}` (order as the
-search path would have run them: tier1, tier3, tier2 — check the merged-search span
+search path runs them: tier1, tier2, tier3 — see the merged-search span
 order in the neighbouring "audio_search" tests) and rethrows the same `ResolverError`.
 Do not move the gates after any network call. Also note for the spec: the accreting
 `skip_reason` vocabulary (`live_radio`, `tier1_path`, `vpn_unavailable`, `search_only`,
@@ -31,3 +31,19 @@ is only partly listed at spec.md:373 — a doc-only delta listing them all would
 cheap companion.
 
 ## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer): **done.** The two gates in
+  `resolveAudioBySearch` are wrapped; on `vpn_unavailable` / `browser_unavailable`
+  the function emits tier1, tier2, tier3 each `{outcome:"skip", skip_reason:<kind>}`
+  and rethrows the same error object. Three tests added to the `audio_search`
+  describe (browser recovering; VPN disconnected; VPN connected but non-GB —
+  the last documents that search still hard-gates where live radio degrades).
+  RED `expected [] to deeply equal ['resolver.tier1', …]`; GREEN 27/27;
+  mutation (delete the tier2 skip) → 3 failed. `make test-local` EXIT=0;
+  `contracts/` unchanged. Correction to this file: the search path's span order
+  is tier1, tier2, tier3 (not tier1, tier3, tier2). Verified: `searchAudio.ts`
+  deliberately emits no spans (shared with `/resolve/candidates`), so no
+  double emission. Residual, not filed: a throw from `getPage()`/`searchAudio`
+  AFTER the gates still emits zero spans (upstream failure, not a gate) — file
+  it if the archive ever needs it. The skip_reason vocabulary doc delta is
+  still owed (spec.md:373 lists three of eight values).

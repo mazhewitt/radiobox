@@ -23,7 +23,7 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
   block in `health-check.sh` + `verify.yml`. `04` — boot-wiring smoke test for
   `warm_inference_services` (delete the spawn, nothing fails). All three hoisted
   from the archived `ranker-liveness-probe`.
-- ~~`resolver-tier2-span-missing-when-browser-not-ready/01`~~ — **done 2026-09-20**; `02` (search path, zero spans) filed + `ready-for-agent`. Was: a not-ready browser
+- ~~`resolver-tier2-span-missing-when-browser-not-ready/01`~~ — **done 2026-09-20**; `02` (search path, zero spans) **also done 2026-09-20**. Was: a not-ready browser
   throws before the `resolver.tier2` span opens, so the turn's span stream just
   stops; open the span first, keep the 503. Hoisted from the archived
   `brand-episode-play-resolution` (its 3b.7).

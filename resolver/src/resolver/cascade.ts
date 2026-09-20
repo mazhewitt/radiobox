@@ -89,8 +89,24 @@ export async function resolveAudioBySearch(
   name: string,
   tried: TriedTier[],
 ): Promise<Resolved> {
-  await ensureVpnReady(deps)
-  ensureBrowserReady(deps)
+  // The gates run before any tier is attempted, but the content-resolution
+  // spec wants one tier1 + one tier2 + one tier3 span for every cascade entry
+  // regardless of which endpoint initiated it. Without these skips a search
+  // turn that hits a dead browser or a non-UK exit is invisible to the tier
+  // spans entirely. The original error is rethrown untouched so the HTTP
+  // kind/status/message stay byte-identical.
+  try {
+    await ensureVpnReady(deps)
+    ensureBrowserReady(deps)
+  } catch (error) {
+    if (error instanceof ResolverError && (error.kind === 'vpn_unavailable' || error.kind === 'browser_unavailable')) {
+      const attrs = { outcome: 'skip', skip_reason: error.kind }
+      await withSpan('resolver.tier1', { ...attrs }, async () => {})
+      await withSpan('resolver.tier2', { ...attrs }, async () => {})
+      await withSpan('resolver.tier3', { ...attrs }, async () => {})
+    }
+    throw error
+  }
 
   const page = await deps.getPage()
   const result = await searchAudio(page, name, deps.log)
