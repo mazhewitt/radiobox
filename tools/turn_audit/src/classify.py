@@ -86,6 +86,12 @@ ERROR_OUTCOMES = {
     "unreachable", "internal", "timeout",
 }
 
+# The terminal outcome the orchestrator stamps on orch.recv when a turn was
+# claimed by the courtesy pre-claim ("thank you", "thanks jarvis"): a
+# deliberate non-command that plays nothing, speaks nothing and is NOT an
+# error (crates/radiobox-orchestrator/src/skills/courtesy.rs).
+COURTESY_OUTCOME = "courtesy"
+
 DIVERGENCE_OVERLAP_THRESHOLD = 0.5
 
 _WORD_RE = re.compile(r"[a-z0-9']+")
@@ -168,6 +174,12 @@ def classify_turn(rec: TurnRecord) -> Classification:
     courtesy = _is_courtesy(courtesy_source) if courtesy_source else False
 
     # 1. non-command
+    # The orchestrator's own verdict wins over the text heuristic: a turn it
+    # terminated as a courtesy phrase is a non-command whatever the clip
+    # transcript looks like, and must not reach the error-outcome or
+    # divergence checks below.
+    if recv is not None and recv.attrs.get("outcome") == COURTESY_OUTCOME:
+        return Classification("non_command", "courtesy phrase (orchestrator pre-claim)")
     if courtesy:
         return Classification("non_command", "courtesy phrase (thank you/thanks)")
     if wake_phrase_only:

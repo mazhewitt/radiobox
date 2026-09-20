@@ -611,6 +611,10 @@ impl ServerState {
         };
 
         let mut registry_builder = SkillRegistry::builder()
+            // Courtesy first: an exact-match closed phrase set ("thank you",
+            // "thanks jarvis") that terminates the turn silently before any
+            // other claim, the catalog probe, the picker or the aggregator.
+            .skill(Box::new(crate::skills::CourtesySkill::new()))
             .skill(Box::new(NowPlayingSkill::new()))
             .skill(Box::new(PlaybackControlSkill::new()))
             .skill(Box::new(crate::skills::ZoneSwitchSkill::new()))

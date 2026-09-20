@@ -231,3 +231,21 @@ def test_salvaged_but_misrouted_turn_still_buckets_as_misroute():
     assert rec.span("voice.intent").attrs["state_change.salvaged"] is True
     result = classify_turn(rec)
     assert result.bucket == "failure:misroute"
+
+
+def test_courtesy_outcome_on_recv_is_non_command_by_the_pre_claim():
+    # The orchestrator now terminates a courtesy turn in the claim phase and
+    # stamps `outcome=courtesy` on orch.recv (.scratch/courtesy-phrase-turns/
+    # 01). That attribute -- not a text heuristic -- classifies the turn, and
+    # it must not be read as a skill error by the error-outcome check.
+    rec = _record(
+        # "cheers" is in the orchestrator's closed set but NOT in this
+        # module's text heuristic (COURTESY_PREFIXES) -- so only the span
+        # attribute can classify this turn.
+        ground_truth="Cheers.",
+        spans=[_span("orch.recv", attrs={"skill": "courtesy", "outcome": "courtesy"})],
+        post_asr={"raw_transcript": "cheers", "stripped_transcript": "cheers"},
+    )
+    result = classify_turn(rec)
+    assert result.bucket == "non_command"
+    assert "pre-claim" in result.reason

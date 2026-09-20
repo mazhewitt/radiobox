@@ -567,6 +567,14 @@ pub(super) async fn post_listen(
                 recv_span.set_attr("skill", skill_id.to_string());
                 recv_span.set_attr("via", outcome.via.as_str().to_string());
                 recv_span.set_attr("route_path", route_path.as_str().to_string());
+                // A courtesy turn ("thank you") is a terminal non-command:
+                // stamp the outcome so the turn audit can COUNT it rather
+                // than infer it from the transcript, and so it is never
+                // mistaken for a clean command turn. The only Ok-branch
+                // outcome attr — every other success stays unstamped.
+                if outcome.tool.as_deref() == Some(crate::skills::courtesy::COURTESY_TOOL) {
+                    recv_span.set_attr("outcome", crate::skills::courtesy::COURTESY_TOOL);
+                }
                 let mut result_value = outcome.result;
                 // A follow-up-opening outcome carries its spoken prompt in
                 // `clarification.prompt_spoken`; the router owns speaking it

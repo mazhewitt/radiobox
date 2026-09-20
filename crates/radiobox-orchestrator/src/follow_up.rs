@@ -64,6 +64,12 @@ pub enum PreCheck {
     Stop,
     /// A bare dismissal ("nothing" / "not that" / …).
     Dismissal,
+    /// A bare courtesy phrase ("thank you" / "cheers") — the user is
+    /// signing off, not answering. Closes the window SILENTLY (a courtesy
+    /// gets no ack; the dismissal's "Okay." would talk over the sign-off).
+    /// Tested AFTER the dismissal check so "no thank you" keeps its
+    /// existing negative meaning.
+    Courtesy,
     /// A bare affirmative ("yes" / "go on then" / …) on a yes/no offer — a
     /// window that names exactly one candidate AND declares a dismissal
     /// fallback. Resolves to that one candidate without the decider.
@@ -83,6 +89,8 @@ pub enum FollowUpAction {
     Stop,
     /// Class 1 dismissal: brief canned ack, close the window, run nothing.
     Dismiss,
+    /// Courtesy sign-off: close the window, run nothing, say nothing.
+    Courtesy,
     /// Class 3: re-enter the originating skill with the chosen candidate.
     RunAnswer { skill: String, candidate: Candidate },
     /// Class 2: route the raw utterance through the picker. The executor
@@ -172,6 +180,11 @@ pub fn precheck(reply: &str) -> PreCheck {
     }
     if DISMISSALS.contains(&norm.as_str()) {
         return PreCheck::Dismissal;
+    }
+    // AFTER the dismissal check on purpose: "no thank you" / "no thanks"
+    // are dismissals and keep that meaning inside a window.
+    if crate::courtesy::is_courtesy_phrase(reply) {
+        return PreCheck::Courtesy;
     }
     PreCheck::Continue
 }
@@ -333,6 +346,7 @@ pub fn classify(
 ) -> FollowUpAction {
     match pre {
         PreCheck::Stop => return FollowUpAction::Stop,
+        PreCheck::Courtesy => return FollowUpAction::Courtesy,
         PreCheck::Dismissal => {
             // A window MAY declare what its dismissal does. With a fallback,
             // "no" resolves into the originating skill with the declared
@@ -425,7 +439,9 @@ pub fn decide_command_arm(picked: bool, scoped_produced_tool: bool) -> CommandAr
 /// dedicated helper by this doc + the executor contract.
 pub fn window_effect(action: &FollowUpAction) -> WindowEffect {
     match action {
-        FollowUpAction::Stop | FollowUpAction::Dismiss => WindowEffect::CloseNoTurn,
+        FollowUpAction::Stop | FollowUpAction::Dismiss | FollowUpAction::Courtesy => {
+            WindowEffect::CloseNoTurn
+        }
         FollowUpAction::RunAnswer { .. } | FollowUpAction::RunCommand { .. } => {
             WindowEffect::ResolveNewTurn
         }

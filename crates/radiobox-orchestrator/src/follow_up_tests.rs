@@ -803,3 +803,34 @@ fn classify_guards_a_stray_ordinal_against_the_candidate_count() {
         FollowUpAction::Discard
     );
 }
+
+// ── Courtesy sign-off inside an open window
+// (`.scratch/courtesy-phrase-turns/01`) ──────────────────────────────────
+
+#[test]
+fn bare_courtesy_in_window_closes_it_silently() {
+    for reply in ["thank you", "Thanks!", "thanks jarvis", "cheers"] {
+        assert_eq!(
+            precheck(reply),
+            PreCheck::Courtesy,
+            "reply {reply:?} is a courtesy sign-off"
+        );
+        let action = classify(
+            &closed(&[("radio4", "Radio 4"), ("radio3", "Radio 3")]),
+            reply,
+            precheck(reply),
+            Ok(FollowUpDecision::Unrelated),
+        );
+        assert_eq!(action, FollowUpAction::Courtesy, "reply {reply:?}");
+        assert_eq!(window_effect(&action), WindowEffect::CloseNoTurn);
+    }
+}
+
+#[test]
+fn negated_courtesy_in_window_stays_a_dismissal() {
+    // Regression guard: "no thank you" / "no thanks" are dismissals (they
+    // answer the question "no"), and the courtesy class must not steal them.
+    for reply in ["no thank you", "no thanks"] {
+        assert_eq!(precheck(reply), PreCheck::Dismissal, "reply {reply:?}");
+    }
+}

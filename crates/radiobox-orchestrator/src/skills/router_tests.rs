@@ -1455,3 +1455,62 @@ fn context_channel_defaults_to_voice_and_three_constructors_set_expected_channel
     assert_eq!(wa.channel, Channel::Whatsapp);
     assert!(wa.wa_reply_to.is_some());
 }
+
+// ── Courtesy pre-claim (.scratch/courtesy-phrase-turns/01) ───────────────
+//
+// A bare courtesy phrase must terminate in the CLAIM phase — never reach
+// the aggregator, which picks no tool and ends on the spoken apology.
+
+#[tokio::test]
+async fn courtesy_phrase_is_claimed_and_speaks_nothing() {
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
+    let router = SkillRouter::new(
+        vec![Box::new(super::CourtesySkill::new())],
+        Box::new(fallthrough),
+    );
+
+    for phrase in ["thank you", "thanks", "thank you jarvis", "cheers"] {
+        let route_result = router.route(&test_ctx(), Utterance::text(phrase)).await;
+        assert_eq!(route_result.skill_id, "courtesy", "phrase {phrase:?}");
+        assert_eq!(
+            route_result.route_path,
+            super::RoutePath::Claimed,
+            "phrase {phrase:?} must be claimed, not routed to the aggregator"
+        );
+        let outcome = route_result.result.expect("ok outcome");
+        assert_eq!(outcome.tool.as_deref(), Some("courtesy"));
+        assert!(
+            outcome.confirmation.is_none(),
+            "a courtesy turn speaks nothing"
+        );
+        assert!(
+            outcome.follow_up.is_none(),
+            "a courtesy turn opens no follow-up window"
+        );
+    }
+    assert_eq!(
+        fallthrough_probe.dispatches(),
+        0,
+        "no courtesy phrase may reach the LLM aggregator"
+    );
+}
+
+#[tokio::test]
+async fn courtesy_prefix_on_a_real_command_routes_normally() {
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("bbc");
+    let router = SkillRouter::new(
+        vec![Box::new(super::CourtesySkill::new())],
+        Box::new(fallthrough),
+    );
+
+    let route_result = router
+        .route(&test_ctx(), Utterance::text("thank you, play radio 4"))
+        .await;
+    assert_eq!(
+        route_result.route_path,
+        super::RoutePath::AggregatorFallthrough,
+        "an utterance longer than the courtesy phrase is a normal command"
+    );
+    assert_eq!(route_result.skill_id, "bbc");
+    assert_eq!(fallthrough_probe.dispatches(), 1);
+}

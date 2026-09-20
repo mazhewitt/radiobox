@@ -34,6 +34,7 @@ fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static
     match action {
         Stop => "stop",
         Dismiss => "dismiss",
+        Courtesy => "courtesy",
         RunAnswer { .. } => "run_answer",
         RunCommand { .. } => "run_command",
         Discard => "discard",
@@ -132,6 +133,18 @@ pub(super) async fn resolve_follow_up(
             state.conversation.complete(state, listen_token).await;
             recv_span.end(true);
             FollowUpFlow::Respond(ok(None, json!({"follow_up": "dismissed"})).into_response())
+        }
+        crate::follow_up::FollowUpAction::Courtesy => {
+            // A courtesy sign-off ("thank you") ends the exchange: close
+            // the window and restore the ducked playback, but say NOTHING
+            // — the dismissal's "Okay." would talk over the sign-off, and
+            // an unclaimed courtesy turn used to end on a spoken error
+            // (`.scratch/courtesy-phrase-turns/01`).
+            state.conversation.close_follow_up().await;
+            state.conversation.complete(state, listen_token).await;
+            recv_span.set_attr("outcome", "courtesy");
+            recv_span.end(true);
+            FollowUpFlow::Respond(ok(None, json!({"follow_up": "courtesy"})).into_response())
         }
         crate::follow_up::FollowUpAction::Discard => {
             // Cross-talk / unparseable / unrelated: keep the window
