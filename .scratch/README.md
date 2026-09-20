@@ -34,7 +34,7 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
   (no contact point exists yet; provision the rule anyway).
 - `bbc-vpn-uk-exit-blocked/03` — the two degraded-mode follow-ons (rewind,
   catalog-miss on-demand search); the live-radio half shipped 2026-08-08.
-- `resolver-zone-state-unmounted/01` — mount the existing
+- ~~`resolver-zone-state-unmounted/01`~~ — **landed 2026-09-20**, live check after next Pi deploy. Was: mount the existing
   `radiobox-zone-state.volume` in the resolver Quadlet template (decision
   recorded in the file; non-structural).
 - ~~`span-archive-resolver-rows-lack-ts/01`~~ — **done 2026-09-20** (needs a resolver image deploy). Was: emit `ts` on the resolver's

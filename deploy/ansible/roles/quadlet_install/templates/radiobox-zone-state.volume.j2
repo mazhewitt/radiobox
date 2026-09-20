@@ -4,7 +4,7 @@
 # Persists the resolver's selected output zone across restarts
 # (pipewire-airplay-zones §2.6). The resolver writes zone.json here (mounted at
 # /data/zone-state); default zone is kitchen, so a fresh volume reads as kitchen.
-# Mounted into the resolver container in the producer-cutover step.
+# Mounted by radiobox-resolver.container.j2 at /data/zone-state.
 
 [Unit]
 Description=Radiobox zone-state volume (persists the selected output zone)

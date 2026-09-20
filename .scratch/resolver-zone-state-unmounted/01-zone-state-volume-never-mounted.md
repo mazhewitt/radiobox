@@ -1,6 +1,6 @@
 # `radiobox-zone-state.volume` is installed but no container mounts it — zone state lives in the resolver's ephemeral filesystem
 
-Status: ready-for-agent (triaged 2026-09-13) — decision: **mount the existing volume** (`Volume=radiobox-zone-state.volume:<zone.ts's data dir>` in the resolver Quadlet template under `roles/quadlet_install/templates/`, NOT `deploy/satellite/quadlets/`), which is an existing-unit tweak `update.yml` applies with no structural change and keeps the `.volume` unit meaningful. Confirm the path `zone.ts` writes to before choosing the container-side mount point. Test surface: the deploy-lib text tests over the Quadlet template (precedent `deploy/_lib/tests/test_kitchen_mic_source.py`); live check = pick a zone by voice, `systemctl restart radiobox-resolver`, `/state` still reports it.
+Status: ready-for-human (code landed 2026-09-20; live check owed after the next Pi deploy: pick a zone by voice, `systemctl restart radiobox-resolver`, `/state` still reports it — then close)
 Reported: 2026-09-12
 Reporter: Claude (fell out of `openspec/changes/bbc-episode-navigation` design, deciding where the episode memory should persist)
 Severity: medium — the living-room/kitchen zone selection is forgotten on every resolver restart or redeploy, silently
@@ -39,3 +39,21 @@ what a single-file bind mount needs (temp + rename detaches the mount — see
 
 Adding or removing a `.volume` unit is a structural change per CLAUDE.md
 (`make test-from-scratch-deployment`); the mount-line-only fix is not.
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer): **landed.**
+  `Volume=radiobox-zone-state.volume:/data/zone-state` added to
+  `radiobox-resolver.container.j2` inside the `pipewire_enabled` gate (the
+  `.volume` unit only exists there), no `:Z`, mirroring the pipewire-socket
+  mount; stale comment in the `.volume.j2` fixed. New
+  `deploy/_lib/tests/test_zone_state_volume.py` (4 tests; two went RED before
+  the edit — `'Volume=radiobox-zone-state.volume:/data/zone-state' not found`;
+  two pin the mount target to `zone.ts`'s default dirname and to the unit's
+  `VolumeName`). Discovery: `deploy/test-all.sh` `unittest discover -s
+  deploy/_lib/tests` (212 tests now). `ansible-playbook --syntax-check` ok.
+  `make test-local` red only on the satellite pytest leg with `Address already
+  in use` from a concurrent test run in the same tree; that leg alone → 255
+  passed. Value-only existing-unit tweak: `update.yml` applies it, no
+  `test-from-scratch-deployment`. Live proof: VM (`laptop_vms` has
+  `pipewire_enabled: true`) via `make deploy-vm` + `test-all`; Pi on the next deploy.

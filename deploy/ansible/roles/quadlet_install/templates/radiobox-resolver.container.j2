@@ -49,6 +49,12 @@ Volume=/var/lib/radiobox/episode-memory.json:/app/episode-memory.json:Z
 # / PULSE_SERVER are set in resolver.env. No --ipc=host: the transport is this
 # Unix socket on a shared volume, not SysV SHM.
 Volume=radiobox-pipewire-socket.volume:{{ pipewire_runtime_dir }}
+# Selected output zone (zone.ts writes /data/zone-state/zone.json) survives the
+# per-start `podman rm -f`; without this mount the zone picked by voice reverts
+# to kitchen on every restart and redeploy, silently — spec speaker-zones,
+# "The active zone persists across restarts". The .volume unit is installed only
+# on pipewire_enabled hosts, so this line stays inside this gate.
+Volume=radiobox-zone-state.volume:/data/zone-state
 {% endif %}
 Pull=never
 # --ipc=host lets resolver mpv share ALSA dmix shared memory with piper TTS
