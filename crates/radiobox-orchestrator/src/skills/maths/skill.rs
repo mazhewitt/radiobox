@@ -148,9 +148,11 @@ impl Skill<OrchestratorContext> for MathsSkill {
         // template"), so the helper's single `Result` maps onto one `Err`
         // arm. The two historical warn messages are kept apart by which
         // step the typed error can only have come from: `OllamaUnreachable`
-        // is constructed solely in `radiobox_voice::ollama` (the chat RPC),
-        // the tool-call variants solely in `radiobox_voice::tools`, and
-        // `UnresolvedEntity` solely in `radiobox_voice::resolve`.
+        // AND `NoToolCall` are constructed solely in `radiobox_voice::ollama`
+        // (the chat RPC — a reply with no tool call is the chat step's
+        // verdict), `UnknownTool`/`MissingArgument`/`BadArgument` solely in
+        // `radiobox_voice::tools`, and `UnresolvedEntity` solely in
+        // `radiobox_voice::resolve`.
         match scoped_extract(
             self.id(),
             MATHS_SCOPED_SYSTEM_PROMPT,
@@ -162,8 +164,7 @@ impl Skill<OrchestratorContext> for MathsSkill {
             Ok(resolved) => dispatch_maths_resolved(ctx, &resolved, IntentVia::Llm).await,
             Err(e) => match e.downcast_ref::<VoiceError>() {
                 Some(
-                    VoiceError::NoToolCall { .. }
-                    | VoiceError::UnknownTool { .. }
+                    VoiceError::UnknownTool { .. }
                     | VoiceError::MissingArgument { .. }
                     | VoiceError::BadArgument { .. },
                 ) => {
