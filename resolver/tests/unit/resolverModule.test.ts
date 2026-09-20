@@ -693,12 +693,16 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
       source: 'tier3',
     }
 
-    const { error } = await captureSpansAndError(() =>
+    const { error, spans } = await captureSpansAndError(() =>
       resolver.resolveContent({ kind: 'audio_candidate', candidate }))
 
-    const err = error as { kind?: string; status?: number }
+    const err = error as { kind?: string; status?: number; tried?: Array<{ tier: string }> }
     expect(err.kind).toBe('browser_unavailable')
     expect(err.status).toBe(503)
+    expect(err.tried).toBeUndefined()
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier3', 'resolver.tier2'])
+    expect(spans[1].ok).toBe(false)
+    expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'browser_unavailable' })
   })
 })
 

@@ -197,7 +197,13 @@ export async function resolveAudioByCandidate(
     // it must keep surfacing as 503 `browser_unavailable` exactly as it did
     // before this branch existed, rather than being folded into the
     // tier_exhausted mapping below.
-    if (error instanceof ResolverError && error.kind === 'browser_unavailable') throw error
+    if (error instanceof ResolverError && error.kind === 'browser_unavailable') {
+      // Tier 2 never ran, but the cascade entry still owes a span for it so the
+      // archive can tell "browser down" from "tier2 unreached for some other
+      // reason". Skip vocabulary only — this is not a tier outcome.
+      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'browser_unavailable' }, async () => {})
+      throw error
+    }
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
     tried.push({ tier: 'tier3', reason: mapped.message })
     await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier3_browser_failed' }, async () => {})

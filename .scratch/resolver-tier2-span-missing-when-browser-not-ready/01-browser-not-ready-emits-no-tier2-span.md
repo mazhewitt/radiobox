@@ -1,6 +1,6 @@
 # A not-ready browser on the tier3 path yields no `resolver.tier2` span at all
 
-Status: ready-for-agent (filed 2026-09-13 from `brand-episode-play-resolution` task 3b.7 at archive time)
+Status: done (implemented 2026-09-20; candidate path only — the search-path gap is `02`)
 Reported: 2026-07-29 (dismissed as out of scope in that change's review; never filed)
 Reporter: claude (adversarial review of `brand-episode-play-resolution`)
 
@@ -44,3 +44,18 @@ it) so a not-ready browser emits `resolver.tier2 ok:false attrs.outcome:
 with a test that boots the cascade with a browser stub that reports not-ready
 and asserts the span list contains exactly one `resolver.tier2` with
 `ok: false`.
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **done** for the tier-3
+  candidate path. Shape differs from the sketch above: the spec
+  (`content-resolution` "spans uniformly", outcome ∈ win/miss/skip) rules out
+  `outcome:"browser_unavailable"`, so the catch now emits
+  `resolver.tier2 {outcome:"skip", skip_reason:"browser_unavailable"}` before the
+  503 rethrow; `tried` stays empty; span order for the case is
+  tier1(skip) → tier3(ok:false) → tier2(skip). Test extended in
+  `resolverModule.test.ts` ("returns browser_unavailable when getBrowserStatus is
+  not ready"): RED `expected ['resolver.tier1','resolver.tier3'] to deeply equal
+  …(3)`, GREEN after; mutation-checked (deleting the emit → 1 failed / 23 passed).
+  `make test-local` EXIT=0; `contracts/` unchanged. Critic finding filed as `02`:
+  `resolveAudioBySearch` gates VPN + browser before ANY tier span.
