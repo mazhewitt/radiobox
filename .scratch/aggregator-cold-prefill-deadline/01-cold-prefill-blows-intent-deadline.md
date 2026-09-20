@@ -1,6 +1,6 @@
 # Aggregator prompt cold-prefill blows the intent deadline → "Sorry, I cannot understand speech right now"
 
-Status: ready-for-human (fix implemented 2026-09-15; needs Pi deploy + verification)
+Status: done (fix implemented 2026-09-15; on the Pi since the 2026-09-19 deploy, orchestrator 6eb4546; verified against Loki 2026-09-20)
 
 ## Symptom
 
@@ -45,3 +45,17 @@ and the ranker probe ok throughout; ASR spans ~0.7 s ok.
   aggregator turns showing `matched≈9745` and ≤3 s, and Loki for zero
   `ollama_unreachable` outcomes over a few days.
 - Follow-up idea: shrink the aggregator prompt (9.7k tokens is the root cost).
+
+## Comments
+
+- 2026-09-20 (Claude): **verified.** The 2026-09-19 Pi deploy (weather fix) shipped
+  orchestrator `6eb4546`, which includes `aba8926a` (this fix). Loki
+  `{unit="radiobox-orchestrator.service"}` from 2026-09-19T15:00Z to 2026-09-20T07:00Z:
+  0 matches for `OllamaUnreachable|ollama_unreachable|cannot understand speech`;
+  3 `scope:"aggregator"` `voice.intent` spans at 923 / 1056 / 1449 ms (previously
+  ~10 s → 500). The two `ok:false` spans are `outcome=no_speech` after
+  `aggregator_fallthrough` — the model classifying a non-command, not a timeout.
+  Not checked: the Mac Studio `server.log` `matched≈9745` line (ssh to the Studio
+  timed out from the laptop). Small sample (3 aggregator turns); reopen if
+  `ollama_unreachable` reappears. Residual idea stays open: shrink the 9.7k-token
+  aggregator prompt.

@@ -50,6 +50,8 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 Not loop-able — each needs a judgement, hardware, or data that does not exist
 yet. The ones worth deciding first, because a one-line answer unblocks work:
 
+- ~~`aggregator-cold-prefill-deadline/01`~~ — **done 2026-09-20**: on the Pi since
+  the 09-19 deploy, 0 `ollama_unreachable` in Loki, aggregator turns ~1 s.
 - `wake-false-activation-reduction/01` — ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
