@@ -6,18 +6,15 @@
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{maths_tools, MATHS_PROMPT_FRAGMENT};
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::tools::tool_call_to_command;
 use radiobox_voice::types::{Command, ResolvedPlayable};
-use radiobox_voice::{Input, ResolvedCommand, VoiceConfig};
+use radiobox_voice::{ResolvedCommand, VoiceError};
 use serde_json::{json, Value};
 use tracing::warn;
-use uuid::Uuid;
 
+use super::super::scoped_extract::scoped_extract;
 use super::super::OrchestratorContext;
 use super::{arithmetic, convert, units};
 use crate::confirmation::dispatch_confirmation;
@@ -144,37 +141,50 @@ impl Skill<OrchestratorContext> for MathsSkill {
         }
 
         // Path B: scoped Gemma fallback with maths-only tools.
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = maths_tools();
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        // Scoped extraction: think:false per project_ollama_hybrid_think.
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
+        //
+        // maths' named divergence: a failed extraction is NOT a skill
+        // failure. Every failing step speaks the polite template instead
+        // (`maths-and-conversions` "Gemma fallback returns empty → polite
+        // template"), so the helper's single `Result` maps onto one `Err`
+        // arm. The two historical warn messages are kept apart by which
+        // step the typed error can only have come from: `OllamaUnreachable`
+        // is constructed solely in `radiobox_voice::ollama` (the chat RPC),
+        // the tool-call variants solely in `radiobox_voice::tools`, and
+        // `UnresolvedEntity` solely in `radiobox_voice::resolve`.
+        match scoped_extract(
+            self.id(),
             MATHS_SCOPED_SYSTEM_PROMPT,
-            &scoped_tools,
-            false,
+            &maths_tools(),
+            &utt.text,
         )
-        .await;
-        intent_span.end(chat_result.is_ok());
-
-        match chat_result {
-            Ok(tool_call) => match tool_call_to_command(&tool_call) {
-                Ok(command) => dispatch_maths_command(ctx, command, IntentVia::Llm).await,
-                Err(e) => {
+        .await
+        {
+            Ok(resolved) => dispatch_maths_resolved(ctx, &resolved, IntentVia::Llm).await,
+            Err(e) => match e.downcast_ref::<VoiceError>() {
+                Some(
+                    VoiceError::NoToolCall { .. }
+                    | VoiceError::UnknownTool { .. }
+                    | VoiceError::MissingArgument { .. }
+                    | VoiceError::BadArgument { .. },
+                ) => {
                     warn!(err = %e, "maths: tool_call_to_command failed, speaking polite template");
                     fallback_template(ctx, IntentVia::Llm, &utt.text).await
                 }
+                // The resolve step is new on this path (the hand-rolled
+                // block dispatched the unresolved `Command`). It can only
+                // fail for a playable entity, i.e. a hallucinated non-maths
+                // tool — which the old code ended as an `Internal` failure
+                // in `dispatch_maths_command`'s catch-all arm, so it does
+                // the same here rather than gaining a template.
+                Some(VoiceError::UnresolvedEntity { .. }) => Err(SkillFailure::new(
+                    SkillFailureKind::Internal,
+                    format!("maths scoped extraction resolved a non-maths entity: {e}"),
+                )),
+                _ => {
+                    warn!(err = %e, "maths: scoped Gemma call failed, speaking polite template");
+                    fallback_template(ctx, IntentVia::Llm, &utt.text).await
+                }
             },
-            Err(e) => {
-                warn!(err = %e, "maths: scoped Gemma call failed, speaking polite template");
-                fallback_template(ctx, IntentVia::Llm, &utt.text).await
-            }
         }
     }
 }
@@ -787,6 +797,46 @@ mod tests {
             FALLBACK_TEMPLATE_TEXT,
             "I can do arithmetic and conversions, but I didn't catch that one."
         );
+    }
+
+    /// Characterisation of maths' named divergence: on the scoped LLM
+    /// path a FAILED extraction does not surface a `SkillFailure` at all —
+    /// the skill speaks the polite template instead
+    /// (`maths-and-conversions` "Gemma fallback returns empty → polite
+    /// template"; the activations spec's "maths-routed turn falls through
+    /// to the polite-fallback template" scenario reads the same envelope).
+    /// An unreachable intent model is the cheapest way to drive a failed
+    /// extraction without a fixture server. Pins the behaviour across the
+    /// migration onto the shared `scoped_extract` helper, whose single
+    /// `Result` covers chat + command + resolve.
+    #[tokio::test]
+    async fn scoped_llm_path_speaks_the_polite_template_when_extraction_fails() {
+        // Port 1 is reserved and refuses instantly.
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        // Deliberately NOT removed afterwards: sibling tests in this binary
+        // set the same value and run concurrently.
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let ctx = OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"));
+        // A maths utterance the deterministic parser cannot match, so
+        // dispatch takes path B.
+        let utt =
+            Utterance::text("what is two thousand four hundred and seventeen divided by three");
+        assert!(
+            super::super::parser::parse_maths(&utt.text).is_none(),
+            "fixture must miss the parser or the test never reaches the LLM path"
+        );
+
+        let outcome = MathsSkill::new()
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect("a failed scoped extraction speaks the template, it does not fail the skill");
+
+        assert_eq!(outcome.via, IntentVia::Llm, "outcome: {outcome:?}");
+        assert_eq!(outcome.result["state"], "fallback_template");
+        assert_eq!(outcome.result["spoken"], FALLBACK_TEMPLATE_TEXT);
+        assert_eq!(outcome.result["command"], Value::Null);
+        assert_eq!(outcome.attributed_skill, Some("maths"));
+        assert_eq!(outcome.activation_args["heard_text"], utt.text);
     }
 
     // --- fmt_result ---
