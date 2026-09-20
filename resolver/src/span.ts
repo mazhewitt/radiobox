@@ -58,6 +58,7 @@ export async function withSpan<T>(
     const durMs = Math.round(performance.now() - monoStart)
     const log: SpanLog = ctx?.log ?? { info: (obj) => process.stderr.write(JSON.stringify(obj) + '\n') }
     log.info({
+      ts: new Date(tStartUnixNs / 1_000_000).toISOString(),
       schema: 'radiobox.span/v1',
       turn_id: ctx?.turnId ?? '',
       component: 'resolver',

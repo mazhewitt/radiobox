@@ -97,9 +97,12 @@ SELECT stage, count(*) n,
        quantile_cont(dur_ms,0.5) p50, quantile_cont(dur_ms,0.95) p95
 FROM read_json_auto(getenv('RADIOBOX_SPANS')||'/date=*/spans.ndjson',
                     hive_partitioning=true, union_by_name=true)
-WHERE ts::TIMESTAMP >= now() - INTERVAL 7 DAY
+WHERE coalesce(ts::TIMESTAMP, to_timestamp(t_start_unix_ns / 1e9)) >= now() - INTERVAL 7 DAY
 GROUP BY stage ORDER BY n DESC;
 ```
+
+Always filter time through `coalesce(ts, to_timestamp(t_start_unix_ns / 1e9))`,
+not bare `ts` — see the span-shapes note below.
 
 Common analytics: false-wake rate by confidence band (`confidence-bands.sql`),
 per-unit error counts over time (LogQL `count_over_time`), turn latency by stage
@@ -117,11 +120,17 @@ and verifier evaluation against real household audio. See
 > **Span shapes — matters for any span query.** Since 2026-07-21 every component
 > (satellite `span.py`, Rust orchestrator, resolver) emits `radiobox.span/v1` as
 > **bare JSON** starting with `{` (the orchestrator no longer goes through
-> `tracing`), and the archive holds all three, joined by `turn_id`. One wrinkle:
-> resolver rows arrive **pino-wrapped** (`{"level":30,"time":…,…span fields…}`)
-> and carry **no `ts`** — filter on `t_start_unix_ns` (or `coalesce(ts,
-> to_timestamp(time/1000))`) or DuckDB silently drops every `resolver.*` stage
-> (tracked: `.scratch/span-archive-resolver-rows-lack-ts/`).
+> `tracing`), and the archive holds all three, joined by `turn_id`. Wrinkles:
+> - Resolver rows arrive **pino-wrapped** (`{"level":30,"time":…,…span fields…}`).
+>   Those emitted **before 2026-09-20** carry **no `ts`** (fixed in `span.ts`,
+>   `.scratch/span-archive-resolver-rows-lack-ts/`); with `union_by_name` a NULL
+>   `ts` fails a bare `WHERE ts >= …` silently and every `resolver.*` stage
+>   vanishes. Hence the `coalesce(ts, to_timestamp(t_start_unix_ns/1e9))` rule —
+>   `t_start_unix_ns` is on every row of every component; pino's `time` is not.
+> - `ts` is **start time** for satellite and resolver rows but **emission time**
+>   (start + `dur_ms`) for orchestrator rows (`crates/radiobox-common/src/span.rs`).
+>   Fine for day-grained filters; for cross-component ordering inside a turn use
+>   `t_start_unix_ns`, never `ts`.
 
 ## Access notes
 

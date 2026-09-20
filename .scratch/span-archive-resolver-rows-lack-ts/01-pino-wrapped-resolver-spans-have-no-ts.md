@@ -1,6 +1,6 @@
 # Resolver spans reach the archive pino-wrapped and without `ts` — DuckDB time filters drop them
 
-Status: ready-for-agent — one emitter change with an obvious unit-test surface (see "Fix")
+Status: done (implemented 2026-09-20; ships with the next resolver image deploy — the NAS archive gains `ts` on resolver rows from then on; older rows stay `ts`-less and the documented `coalesce` handles them)
 Reported: 2026-09-13
 Hoisted: from `.scratch/archive/span-archive-missing-orchestrator-spans/01` ("secondary check") at archive time
 Reporter: Claude (triage sweep, checked on the NAS)
@@ -38,3 +38,21 @@ make the archive queries robust to old rows: `coalesce(ts, to_timestamp(time/100
 
 - `resolver/src/span.ts:63-65` — the two emission shapes
 - `deploy/nas/loki-grafana/README.md`, `.claude/skills/analyse-logs/SKILL.md` — the `ts` queries
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **done.** Correction to the
+  filing: NEITHER path wrote `ts` — `withSpan` hands one object literal to either
+  pino or the stderr fallback — so the fix is one line in that literal
+  (`ts = new Date(tStartUnixNs/1e6).toISOString()`, span START time like the
+  satellite). Tests: two new cases in `resolver/tests/span_propagation.test.ts`
+  (real Fastify+pino stream; real `process.stderr.write` spy); RED without the
+  line (`expected 'undefined' to be 'string'`), GREEN with it, mutation-checked by
+  deleting the line again. `make test-local` EXIT=0; `contracts/` diff empty.
+  Docs: `analyse-logs/SKILL.md` per-stage recipe + span-shapes note now use
+  `coalesce(ts, to_timestamp(t_start_unix_ns/1e9))` (NOT pino `time/1000`, which
+  is absent on satellite/orchestrator rows) and record that orchestrator `ts` is
+  emission time while satellite/resolver `ts` is start time; NAS README example
+  annotated. `confidence-bands.sql` left as-is: `wake.capture` is satellite-only,
+  never affected. Deferred (critic, out of scope): align `span.rs` to start-time
+  `ts`; export-spans.sh header still calls resolver spans "bare-JSON".

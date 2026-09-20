@@ -10,7 +10,7 @@ import Fastify from 'fastify'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerPlayRoute } from '../src/playRoute.js'
 import { createResolver } from '../src/resolver/index.js'
-import { runWithTurnId } from '../src/span.js'
+import { runWithTurnId, withSpan } from '../src/span.js'
 import type { TestServer } from './helpers/server.js'
 import { startTestServer } from './helpers/server.js'
 
@@ -260,5 +260,52 @@ describe('span propagation — missing X-Radiobox-Turn header (task 4.7)', () =>
     expect(turnIds.size).toBe(1)
     const [selfTurnId] = turnIds
     expect(selfTurnId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+  })
+})
+
+describe('span timestamps — ts field (archive time filters)', () => {
+  function assertTs(span: Record<string, unknown>) {
+    const ts = span.ts
+    expect(typeof ts).toBe('string')
+    expect(new Date(ts as string).toISOString()).toBe(ts)
+    expect(ts).toBe(new Date((span.t_start_unix_ns as number) / 1e6).toISOString())
+  }
+
+  it('pino-path spans carry an ISO-8601 ts matching t_start_unix_ns', async () => {
+    const { lines, stream } = makeLogCapture()
+    const server = await makeApp(lines, stream)
+
+    try {
+      const resp = await fetch(`${server.baseUrl}/play`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'live_radio', name: 'radio4' }),
+      })
+      expect(resp.status).toBe(200)
+    } finally {
+      await server.close()
+    }
+
+    const spans = spansFrom(lines)
+    expect(spans.length).toBeGreaterThan(0)
+    for (const span of spans) assertTs(span)
+  })
+
+  it('bare stderr-fallback spans carry the same ts shape', async () => {
+    const written: string[] = []
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: any) => {
+      written.push(String(chunk))
+      return true
+    }) as any)
+    try {
+      await withSpan('resolver.test.bare', { k: 'v' }, async () => 'ok')
+    } finally {
+      spy.mockRestore()
+    }
+
+    const spans = spansFrom(written)
+    expect(spans.length).toBe(1)
+    expect(spans[0].stage).toBe('resolver.test.bare')
+    assertTs(spans[0])
   })
 })

@@ -37,7 +37,7 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 - `resolver-zone-state-unmounted/01` — mount the existing
   `radiobox-zone-state.volume` in the resolver Quadlet template (decision
   recorded in the file; non-structural).
-- `span-archive-resolver-rows-lack-ts/01` — emit `ts` on the resolver's
+- ~~`span-archive-resolver-rows-lack-ts/01`~~ — **done 2026-09-20** (needs a resolver image deploy). Was: emit `ts` on the resolver's
   pino span path; every resolver row in the NAS archive lacks it today.
 - `verify-pi-wipes-onbox-journal/01` — replace journal rotate+vacuum with a
   cursor in the three e2e scripts; probe gating stays a human decision.
