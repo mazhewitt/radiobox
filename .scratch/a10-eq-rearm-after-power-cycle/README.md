@@ -1,6 +1,6 @@
 # A10 EQ stays off after an A10 power-cycle until the content profile changes
 
-Status: ready-for-agent — decided 2026-09-20: BUILD the "A10 unreachable for N consecutive plays" signal, as a throttled WARN **plus** an `a10` reachability block in `/health` (a log-only WARN was already there in July and nobody saw it). Test surface: wiremock in `crates/radiobox-orchestrator/src/eq.rs` tests + the `/health` JSON test. Everything else shipped 2026-07-21 (`openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`).
+Status: ready-for-human (signal landed 2026-09-20; live proof owed: power the A10 off, play 3×, `curl :8080/health | jq .a10` → reachable:false + ONE journal WARN; power on, play once → reachable:true; then close) — decided 2026-09-20: BUILD the "A10 unreachable for N consecutive plays" signal, as a throttled WARN **plus** an `a10` reachability block in `/health` (a log-only WARN was already there in July and nobody saw it). Test surface: wiremock in `crates/radiobox-orchestrator/src/eq.rs` tests + the `/health` JSON test. Everything else shipped 2026-07-21 (`openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`).
 Reported: 2026-07-08
 Reporter: agent (found during the audio wake-clipping diagnosis)
 
@@ -72,3 +72,25 @@ Still open (deliberately deferred):
      living_room.
   4. `health-check.sh` prints the block (follow `inference-liveness-probes/02`'s
      pattern once it lands; not a blocker).
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **signal landed.** `eq.rs`:
+  `EqConfig.unreachable_plays` (`RADIOBOX_A10_UNREACHABLE_PLAYS`, default 3,
+  clamped ≥1 — **intentionally env-only**, not templated in
+  `orchestrator.env.j2`, same as `RADIOBOX_A10_EQ_TIMEOUT_MS`; the default
+  covers the use case), `apply_eq_result` (real impl; `apply_eq -> bool` is a
+  wrapper so callers are untouched), `A10State` + `A10Health`,
+  `apply_eq_recording` (inactive config / living-room skip never record; one
+  WARN at the threshold, debug after, INFO "reachable again" on the success
+  that ends a marked outage; per-attempt warns kept). `server.rs`
+  `ServerState.a10_state`, `HealthResponse.a10`; `status.rs` snapshot (no I/O).
+  `health-check.sh`: `a10_reachable` in detail + " (A10 unreachable: <err>)" on
+  the message, status unchanged. Tests: `tests/a10_reachability_health.rs` (3,
+  incl. the critic's living-room gap driven through a REAL resolver zone stub
+  with `dry_run=false`, and the WARN throttle asserted via a tracing capture
+  layer scoped by the mock's host:port) + `eq::tests::inactive_config_never_
+  records_a_failure` + `deploy/_lib/tests/test_a10_health_surfaces.py` (3).
+  RED first; mutation (reset-on-success deleted) RED; `cargo test -p
+  radiobox-orchestrator` EXIT=0 (1646 passed). Critic: ship; race safety
+  verified (warned flag set inside the same write-lock as the increment).
+  Spec: ADDED requirement in `openspec/changes/a10-reachability-signal/`
+  (validate ok; archive owed).

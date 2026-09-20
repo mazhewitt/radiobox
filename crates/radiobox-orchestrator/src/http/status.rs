@@ -10,7 +10,9 @@ use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
 use crate::resolve;
-use crate::server::{HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth};
+use crate::server::{
+    A10Health, HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth,
+};
 
 use super::errors::{map_resolver_error, AppError};
 use super::ok;
@@ -52,6 +54,10 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
     // Quadlet `HealthOnFailure=kill` with a 10s budget.
     let ranker: RankerHealth = state.ranker_probe.snapshot().await.into();
 
+    // Same deal: an in-memory counter maintained by the EQ applies, never a
+    // probe issued from here. Informational only — see `A10Health`.
+    let a10: A10Health = state.a10_state.snapshot().await;
+
     Json(HealthResponse {
         orchestrator: OrchestratorHealth {
             running: true,
@@ -68,6 +74,7 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
             reason: spotify_reason,
         },
         ranker,
+        a10,
     })
 }
 

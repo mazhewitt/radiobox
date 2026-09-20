@@ -44,6 +44,10 @@ pub struct EqConfig {
     pub music_preset: String,
     pub voice_preset: String,
     pub timeout: Duration,
+    /// How many *consecutive* failed EQ applies count as "the A10 is gone".
+    /// At this count the orchestrator emits ONE throttled WARN and flips
+    /// `/health`'s `a10.reachable` to false; see [`A10State`].
+    pub unreachable_plays: u32,
 }
 
 impl Default for EqConfig {
@@ -54,6 +58,7 @@ impl Default for EqConfig {
             music_preset: "Dance".to_string(),
             voice_preset: "Spoken Word".to_string(),
             timeout: Duration::from_millis(2000),
+            unreachable_plays: 3,
         }
     }
 }
@@ -84,12 +89,18 @@ impl EqConfig {
             .filter(|&n| n > 0)
             .map(Duration::from_millis)
             .unwrap_or(d.timeout);
+        let unreachable_plays = std::env::var("RADIOBOX_A10_UNREACHABLE_PLAYS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(d.unreachable_plays);
         Self {
             enabled,
             host,
             music_preset,
             voice_preset,
             timeout,
+            unreachable_plays,
         }
     }
 
@@ -148,8 +159,17 @@ const EQ_SCHEMES: [&str; 2] = ["https", "http"];
 /// Builds its own client (the A10's cert is self-signed, so cert verification
 /// is disabled for this host only — never the shared orchestrator client).
 pub async fn apply_eq(cfg: &EqConfig, profile: EqProfile) -> bool {
+    apply_eq_result(cfg, profile).await.is_ok()
+}
+
+/// As [`apply_eq`], but reporting *why* the attempt failed so the
+/// reachability counter ([`A10State`]) can surface it on `/health`.
+/// `Err` on an inactive config too — callers that record into the state
+/// must check [`EqConfig::active`] themselves first, because a skipped
+/// play is not evidence of an unreachable speaker.
+pub async fn apply_eq_result(cfg: &EqConfig, profile: EqProfile) -> Result<(), String> {
     if !cfg.active() {
-        return false;
+        return Err("A10 EQ is not configured".to_string());
     }
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
@@ -159,7 +179,7 @@ pub async fn apply_eq(cfg: &EqConfig, profile: EqProfile) -> bool {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!(target: "eq", error = %e, "A10 EQ client build failed");
-            return false;
+            return Err(format!("EQ client build failed: {e}"));
         }
     };
     let preset = cfg.preset_for(profile);
@@ -172,10 +192,10 @@ pub async fn apply_eq(cfg: &EqConfig, profile: EqProfile) -> bool {
                 // Reuse the scheme that just worked for the preset load.
                 if let Err(e) = send_command(&client, scheme, &cfg.host, &eqload).await {
                     tracing::warn!(target: "eq", scheme, preset, error = %e, "A10 EQLoad failed");
-                    return false;
+                    return Err(format!("EQLoad failed over {scheme}: {e}"));
                 }
                 tracing::info!(target: "eq", scheme, ?profile, preset, "A10 EQ applied");
-                return true;
+                return Ok(());
             }
             Err(e) => {
                 tracing::debug!(target: "eq", scheme, error = %e, "A10 EQOn attempt failed");
@@ -183,7 +203,147 @@ pub async fn apply_eq(cfg: &EqConfig, profile: EqProfile) -> bool {
         }
     }
     tracing::warn!(target: "eq", host = %cfg.host, "A10 unreachable on https and http");
-    false
+    Err(format!("{} unreachable on https and http", cfg.host))
+}
+
+/// Rolling reachability of the A10, driven by the EQ applies themselves —
+/// there is no separate probe, because an EQ apply IS the probe (one runs on
+/// every play). Surfaced as `/health`'s `a10` block and as ONE throttled WARN.
+///
+/// Only *real attempts* are recorded: an inactive config or a living-room zone
+/// skip never touches the counter, because a play we deliberately skipped says
+/// nothing about whether the speaker is on the network.
+///
+/// Before any attempt since boot the state reads `reachable: true,
+/// consecutive_failures: 0` — unknown is deliberately NOT unreachable here
+/// (unlike the ranker probe's tri-state `"unknown"`): the A10 is a best-effort
+/// cosmetic device and a box that simply hasn't played anything yet must not
+/// report a broken speaker.
+#[derive(Debug)]
+pub struct A10State {
+    threshold: u32,
+    inner: tokio::sync::RwLock<A10Inner>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct A10Inner {
+    consecutive_failures: u32,
+    last_ok_at: Option<String>,
+    last_error: Option<String>,
+    /// True once the threshold WARN has been emitted — the throttle. Cleared
+    /// by the next success, so a later outage warns again.
+    warned: bool,
+}
+
+/// Point-in-time copy of [`A10State`] — and `/health`'s `a10` block (no lock
+/// held by the caller, no network I/O, so it stays inside the
+/// liveness-critical `/health` latency budget).
+///
+/// Informational ONLY, for the same reason `RankerHealth` and `SpotifyHealth`
+/// are: `/health` drives Quadlet `HealthOnFailure=kill`, and the A10 is a
+/// best-effort *cosmetic* device — a speaker off the network is not an
+/// orchestrator liveness failure, and letting it flip the response would turn
+/// an unplugged speaker into a restart storm.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct A10Health {
+    /// False only once `consecutive_failures` reaches the configured
+    /// threshold (`RADIOBOX_A10_UNREACHABLE_PLAYS`, default 3). Before any
+    /// attempt since boot this is `true`: unknown is NOT unreachable.
+    pub reachable: bool,
+    pub consecutive_failures: u32,
+    /// RFC3339 of the last successful EQ apply; JSON `null` if none since
+    /// boot (serialised as null, not omitted — "reachable" is thin without
+    /// "when did it last answer?").
+    pub last_ok_at: Option<String>,
+    /// Why the most recent apply failed; `null` after a success.
+    pub last_error: Option<String>,
+}
+
+impl Default for A10State {
+    fn default() -> Self {
+        Self::new(EqConfig::default().unreachable_plays)
+    }
+}
+
+impl A10State {
+    pub fn new(threshold: u32) -> Self {
+        Self {
+            threshold: threshold.max(1),
+            inner: tokio::sync::RwLock::new(A10Inner::default()),
+        }
+    }
+
+    pub async fn snapshot(&self) -> A10Health {
+        let inner = self.inner.read().await;
+        A10Health {
+            reachable: inner.consecutive_failures < self.threshold,
+            consecutive_failures: inner.consecutive_failures,
+            last_ok_at: inner.last_ok_at.clone(),
+            last_error: inner.last_error.clone(),
+        }
+    }
+
+    async fn record_success(&self) {
+        let mut inner = self.inner.write().await;
+        let was_unreachable = inner.warned;
+        inner.consecutive_failures = 0;
+        inner.last_ok_at = Some(crate::server::now_rfc3339());
+        inner.last_error = None;
+        inner.warned = false;
+        drop(inner);
+        if was_unreachable {
+            tracing::info!(target: "eq", "A10 reachable again");
+        }
+    }
+
+    async fn record_failure(&self, host: &str, error: String) {
+        let mut inner = self.inner.write().await;
+        inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
+        inner.last_error = Some(error);
+        let consecutive = inner.consecutive_failures;
+        let first_time_over = consecutive >= self.threshold && !inner.warned;
+        if first_time_over {
+            inner.warned = true;
+        }
+        drop(inner);
+        if first_time_over {
+            // Exactly one WARN per outage. The per-call warnings inside
+            // `apply_eq_result` stay (the spec requires a warning per failed
+            // apply); this one is the throttled, alertable summary.
+            tracing::warn!(
+                target: "eq",
+                host = %host,
+                consecutive,
+                threshold = self.threshold,
+                "A10 unreachable for {consecutive} consecutive plays"
+            );
+        } else {
+            tracing::debug!(
+                target: "eq",
+                host = %host,
+                consecutive,
+                "A10 EQ apply failed"
+            );
+        }
+    }
+}
+
+/// Apply the EQ and record the outcome against the reachability counter.
+/// A no-op (and NOT a recorded failure) when the config is inactive.
+pub async fn apply_eq_recording(cfg: &EqConfig, state: &A10State, profile: EqProfile) -> bool {
+    if !cfg.active() {
+        return false;
+    }
+    match apply_eq_result(cfg, profile).await {
+        Ok(()) => {
+            state.record_success().await;
+            true
+        }
+        Err(e) => {
+            state.record_failure(&cfg.host, e).await;
+            false
+        }
+    }
 }
 
 async fn send_command(
@@ -334,6 +494,19 @@ mod tests {
         let cfg = EqConfig::default(); // disabled
         let ok = apply_eq(&cfg, EqProfile::Music).await;
         assert!(!ok);
+    }
+
+    #[tokio::test]
+    async fn inactive_config_never_records_a_failure() {
+        // A play we never attempted says nothing about the speaker's
+        // reachability — it must not push /health towards "unreachable".
+        let state = A10State::new(1);
+        let applied = apply_eq_recording(&EqConfig::default(), &state, EqProfile::Music).await;
+        assert!(!applied);
+        let snap = state.snapshot().await;
+        assert_eq!(snap.consecutive_failures, 0);
+        assert!(snap.reachable);
+        assert!(snap.last_error.is_none());
     }
 
     #[tokio::test]

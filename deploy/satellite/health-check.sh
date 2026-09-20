@@ -207,17 +207,33 @@ check_orchestrator() {
     ranker_reason="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('ranker',{}).get('reason') or 'no reason reported')" 2>/dev/null || echo "no reason reported")"
     ranker_detail="\"ranker_status\":\"$ranker_status\",\"ranker_last_probe_at\":$ranker_last_probe_at"
 
+    # A10 speaker reachability, from the consecutive-failure counter the EQ
+    # applies maintain. Best-effort *cosmetic* device: an A10 off the network
+    # must NOT change ORCHESTRATOR_STATUS (it is not a liveness failure and a
+    # flat speaker is not a broken box) — it only annotates the message and
+    # detail. An orchestrator too old to carry the block reads as reachable.
+    local a10_reachable a10_last_error a10_detail a10_suffix
+    a10_reachable="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('a10',{}).get('reachable',True))" 2>/dev/null || echo "True")"
+    a10_last_error="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('a10',{}).get('last_error') or 'no reason reported')" 2>/dev/null || echo "no reason reported")"
+    a10_suffix=""
+    if [[ "$a10_reachable" == "True" ]]; then
+        a10_detail="\"a10_reachable\":true"
+    else
+        a10_detail="\"a10_reachable\":false"
+        a10_suffix=" (A10 unreachable: $a10_last_error)"
+    fi
+
     if [[ "$resolver_reachable" != "True" ]]; then
         ORCHESTRATOR_STATUS="degraded"
-        ORCHESTRATOR_MESSAGE="orchestrator healthy but resolver unreachable"
-        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":false,$ranker_detail}"
+        ORCHESTRATOR_MESSAGE="orchestrator healthy but resolver unreachable$a10_suffix"
+        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":false,$ranker_detail,$a10_detail}"
         return
     fi
 
     if [[ "$ranker_status" == "degraded" ]]; then
         ORCHESTRATOR_STATUS="degraded"
-        ORCHESTRATOR_MESSAGE="orchestrator healthy but on-demand ranker degraded: $ranker_reason"
-        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail}"
+        ORCHESTRATOR_MESSAGE="orchestrator healthy but on-demand ranker degraded: $ranker_reason$a10_suffix"
+        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail,$a10_detail}"
         return
     fi
 
@@ -228,7 +244,8 @@ check_orchestrator() {
     else
         ORCHESTRATOR_MESSAGE="$ORCHESTRATOR_MESSAGE (ranker ${ranker_status}, probed ${ranker_last_probe_at//\"/})"
     fi
-    ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail}"
+    ORCHESTRATOR_MESSAGE="$ORCHESTRATOR_MESSAGE$a10_suffix"
+    ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail,$a10_detail}"
 }
 
 # ---------------------------------------------------------------------------

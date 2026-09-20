@@ -159,6 +159,10 @@ pub struct ServerState {
     /// `/health`. `None` until the first probe completes — a never-run
     /// probe must never read as healthy. See [`crate::ranker_probe`].
     pub ranker_probe: Arc<crate::ranker_probe::RankerProbeState>,
+    /// Rolling A10 reachability, fed by the EQ applies themselves (an EQ
+    /// apply IS the probe — one runs on every play) and read by `/health`.
+    /// See [`crate::eq::A10State`].
+    pub a10_state: Arc<crate::eq::A10State>,
 }
 
 /// Pure warm-up-lead-in decision (wake-speaker-warmup), factored out for unit
@@ -207,7 +211,13 @@ pub struct HealthResponse {
     pub whatsapp: WhatsAppHealth,
     pub spotify: SpotifyHealth,
     pub ranker: RankerHealth,
+    pub a10: A10Health,
 }
+
+/// A10 speaker reachability on /health. Defined in [`crate::eq`] (it IS the
+/// EQ path's own counter, not a separate probe) and re-exported here so
+/// `/health`'s blocks all resolve from one place.
+pub use crate::eq::A10Health;
 
 /// On-demand LLM ranker liveness on /health, from the last background
 /// synthetic probe ([`crate::ranker_probe`]).
@@ -686,6 +696,9 @@ impl ServerState {
         let skill_router = Arc::new(router);
 
         let whatsapp_inbound_lru_size = config.whatsapp_inbound_lru_size;
+        // Read once: the reachability counter's threshold comes from the same
+        // config the EQ applies use.
+        let eq_config_for_state = crate::eq::EqConfig::from_env();
 
         Ok(Arc::new(Self {
             config,
@@ -724,7 +737,7 @@ impl ServerState {
             waste_schedule,
             waste_loader_registry,
             lights_runtime,
-            eq_config: crate::eq::EqConfig::from_env(),
+            eq_config: eq_config_for_state.clone(),
             warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(
                 std::env::var("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
                     .map(|v| {
@@ -743,6 +756,7 @@ impl ServerState {
             ),
             warmup_last_signal: std::sync::Mutex::new(None),
             ranker_probe: Arc::new(crate::ranker_probe::RankerProbeState::default()),
+            a10_state: Arc::new(crate::eq::A10State::new(eq_config_for_state.unreachable_plays)),
         }))
     }
 
@@ -809,7 +823,8 @@ impl ServerState {
             }
             // `apply_eq` builds its own TLS-permissive client (A10 cert is
             // self-signed); it does not use the shared orchestrator client.
-            let _ = crate::eq::apply_eq(&state.eq_config, profile).await;
+            let _ =
+                crate::eq::apply_eq_recording(&state.eq_config, &state.a10_state, profile).await;
         });
     }
 }
