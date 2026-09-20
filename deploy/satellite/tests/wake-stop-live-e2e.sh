@@ -116,8 +116,19 @@ PY
 echo "→ interrupting playback and dispatching wake-stop fixture via /listen"
 run_remote_root "
 set -euo pipefail
-journalctl --rotate >/dev/null 2>&1 || true
-journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+# Mark the journal position instead of deleting the journal: the rotate+vacuum
+# pair this replaces wiped EVERY archived journal file on the host. Host-wide
+# cursor so it serves polls over any unit.
+jcur=\"\$(journalctl --show-cursor -n0 -o cat 2>/dev/null | sed -n 's/^-- cursor: //p')\"
+journal_since() {
+  # Falls back to a time window when the cursor is empty OR no longer seekable
+  # (journald rotated/vacuumed the file behind it mid-run).
+  if [ -n \"\$jcur\" ] && journalctl \"\$@\" --after-cursor=\"\$jcur\" --no-pager 2>/dev/null; then
+    :
+  else
+    journalctl \"\$@\" --since '60 seconds ago' --no-pager
+  fi
+}
 listening_resp=\"\$(curl -fsS --max-time 10 -X POST '$ORCHESTRATOR_URL/listening/start')\"
 python3 - \"\$listening_resp\" <<'PY'
 import json, sys
@@ -165,7 +176,7 @@ else:
 PY
 
 # 2. Assert no /unpause was made on resolver (stop is in the guard set)
-if journalctl -u radiobox-resolver.service --since '60 seconds ago' --no-pager | grep -F '"url":"/unpause"'; then
+if journal_since -u radiobox-resolver.service | grep -F '"url":"/unpause"'; then
   echo 'expected no POST /unpause on resolver after wake→stop' >&2
   exit 1
 fi

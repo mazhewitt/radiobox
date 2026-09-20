@@ -1,6 +1,6 @@
 # `make verify-pi` wipes the Pi's on-box journal and restarts prod units
 
-Status: ready-for-agent (triaged 2026-09-13) — scope for the loop: (1) replace rotate+vacuum with a `--show-cursor` / `--after-cursor` pair in the three e2e scripts named below, no deletion; (2) say "invasive" in the `verify-pi` Makefile help text. Test surface: the deploy-lib tests over `deploy/satellite/tests/*.sh` (text assertions, precedent `test_forcestop_units.py`). NOT in scope without a human decision: gating Probe J / the fixture wake probe behind an opt-in flag — that changes what `verify-pi` proves after a deploy.
+Status: done (implemented 2026-09-20; Probe J / fixture-probe opt-in gating still needs a human decision — verify-pi remains invasive, now labelled) — original loop scope: (1) replace rotate+vacuum with a `--show-cursor` / `--after-cursor` pair in the three e2e scripts named below, no deletion; (2) say "invasive" in the `verify-pi` Makefile help text. Test surface: the deploy-lib tests over `deploy/satellite/tests/*.sh` (text assertions, precedent `test_forcestop_units.py`). NOT in scope without a human decision: gating Probe J / the fixture wake probe behind an opt-in flag — that changes what `verify-pi` proves after a deploy.
 Reported: 2026-09-04
 Reporter: agent (observed during a routine "are all services up" check)
 
@@ -51,3 +51,22 @@ Same rotate+vacuum pair also lives in
 - Pi journal: `Received client request to rotate journal` at 15:42:01,
   `journalctl --list-boots` first entry 15:42:01, `/var/log/journal/<id>/`
   mtime 15:42:01 with only system.journal + user-1000.journal.
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **done.** Rotate+vacuum
+  removed from all FIVE sites (the issue named three; `verify.sh` and
+  `wake-search-live-radio-resume-e2e.sh` also had it). Four scripts now capture a
+  host-wide cursor before the restart (`journalctl --show-cursor -n0 -o cat | sed
+  's/^-- cursor: //p'`) and poll through a `journal_since()` helper
+  (`--after-cursor`), which falls back to `--since '60 seconds ago'` when the
+  cursor is empty OR unseekable (critic: journald may rotate the file behind the
+  cursor during the ~37k-line XVF burst; `--after-cursor=""` errors "Failed to
+  seek to cursor" — verified). `wake-search-live-radio-resume-e2e.sh` had no
+  journal poll, so the pair was simply deleted. Makefile `verify-pi` help now
+  says INVASIVE. Empirical (dev VM, systemd 257): live cursor finds the new line,
+  excludes a pre-cursor line, bogus cursor falls back correctly. Tests:
+  `deploy/_lib/tests/test_journal_cursor_not_vacuum.py` (6; RED before,
+  mutation re-adding one vacuum line RED). `make test-local` EXIT=0 by the
+  implementer (pre-hardening); deploy-lib suite re-run after. Still open for a
+  human: gating Probe J and the fixture wake probe behind an opt-in flag.

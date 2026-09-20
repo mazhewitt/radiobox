@@ -128,8 +128,19 @@ RADIOBOX_WAKE_FIXTURE_PATH=${WAKE_STOP_FIXTURE_PATH}
 RADIOBOX_WAKE_ENABLED=true
 RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
 WAKEEOF
-journalctl --rotate >/dev/null 2>&1 || true
-journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+# Mark the journal position instead of deleting the journal: the rotate+vacuum
+# pair this replaces wiped EVERY archived journal file on the host. Host-wide
+# cursor so it serves polls over any unit.
+jcur=\"\$(journalctl --show-cursor -n0 -o cat 2>/dev/null | sed -n 's/^-- cursor: //p')\"
+journal_since() {
+  # Falls back to a time window when the cursor is empty OR no longer seekable
+  # (journald rotated/vacuumed the file behind it mid-run).
+  if [ -n \"\$jcur\" ] && journalctl \"\$@\" --after-cursor=\"\$jcur\" --no-pager 2>/dev/null; then
+    :
+  else
+    journalctl \"\$@\" --since '60 seconds ago' --no-pager
+  fi
+}
 # A slow container stop (SIGKILL after 10 s) plus the unit's own Restart=
 # attempts can exhaust systemd's start-rate limit, making this restart fail
 # with 'Start request repeated too quickly' — reset-failed first, retry once.
@@ -141,15 +152,15 @@ if ! systemctl restart radiobox-wakeword.service; then
 fi
 dispatch_seen=0
 for _ in \$(seq 1 45); do
-  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
+  if journal_since -u radiobox-wakeword.service | grep -Eq 'dispatch to .*/listen ok'; then
     dispatch_seen=1
     break
   fi
   sleep 1
 done
 test \"\$dispatch_seen\" = 1
-journalctl -u radiobox-wakeword.service --since '30 seconds ago' --no-pager | grep -Eq 'wake detected model='
-journalctl -u radiobox-orchestrator.service --since '30 seconds ago' --no-pager | grep -Eq '\[listen\].*source=wakeword'
+journal_since -u radiobox-wakeword.service | grep -Eq 'wake detected model='
+journal_since -u radiobox-orchestrator.service | grep -Eq '\[listen\].*source=wakeword'
 python3 - <<'PY'
 import json
 import time

@@ -967,12 +967,23 @@ RADIOBOX_WAKE_ENABLED=true
 # is expected to be a real-voice recording that reliably clears this floor.
 RADIOBOX_WAKE_CONFIDENCE=0.5
 EOF
-journalctl --rotate >/dev/null 2>&1 || true
-journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+# Mark the journal position instead of deleting the journal: the rotate+vacuum
+# pair this replaces wiped EVERY archived journal file on the host. Host-wide
+# cursor so it serves polls over any unit.
+jcur=\"\$(journalctl --show-cursor -n0 -o cat 2>/dev/null | sed -n 's/^-- cursor: //p')\"
+journal_since() {
+  # Falls back to a time window when the cursor is empty OR no longer seekable
+  # (journald rotated/vacuumed the file behind it mid-run).
+  if [ -n \"\$jcur\" ] && journalctl \"\$@\" --after-cursor=\"\$jcur\" --no-pager 2>/dev/null; then
+    :
+  else
+    journalctl \"\$@\" --since '60 seconds ago' --no-pager
+  fi
+}
 systemctl restart radiobox-wakeword.service
 dispatch_seen=0
 for _ in \$(seq 1 45); do
-  if journalctl -u radiobox-wakeword.service --since '60 seconds ago' --no-pager | grep -Eq 'dispatch to .*/listen ok'; then
+  if journal_since -u radiobox-wakeword.service | grep -Eq 'dispatch to .*/listen ok'; then
     dispatch_seen=1
     break
   fi

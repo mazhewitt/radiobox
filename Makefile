@@ -51,7 +51,7 @@ deploy-pi: podman-check ## Bootstrap the full Radiobox Podman/Quadlet stack on t
 update-pi: podman-check ## Push the latest local build to the Pi 5 satellite (skips bootstrap-only steps).
 	@cd deploy/ansible && ansible-playbook update.yml -e target=pi --limit pi
 
-verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy).
+verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy). INVASIVE: restarts the gluetun/bbc/resolver slice and wakeword in fixture mode — not a read-only check.
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=pi --limit pi
 
 verify-pi-asr: ## Preflight: confirm the Pi can TCP-connect to the Mac Studio ASR endpoint. MUST pass before deploy-pi (ASR is now mandatory — see openspec/changes/remove-voice-intent-audio-path/).

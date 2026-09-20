@@ -116,8 +116,6 @@ PY
 echo "→ interrupting playback and dispatching wake-search fixture via /listen"
 run_remote_root "
 set -euo pipefail
-journalctl --rotate >/dev/null 2>&1 || true
-journalctl --vacuum-time=1s >/dev/null 2>&1 || true
 listening_resp=\"\$(curl -fsS --max-time 10 -X POST '$ORCHESTRATOR_URL/listening/start')\"
 python3 - \"\$listening_resp\" <<'PY'
 import json, sys
