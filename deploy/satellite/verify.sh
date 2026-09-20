@@ -29,6 +29,7 @@ RESOLVER_LOG_HINT="For resolver-specific failures inspect 'journalctl -u radiobo
 PIPER_LOG_HINT="For Piper-specific failures inspect 'journalctl -u radiobox-piper.service -n 50 --no-pager' and 'podman logs radiobox-piper'."
 WAKEWORD_LOG_HINT="For wakeword-specific failures inspect 'journalctl -u radiobox-wakeword.service -n 80 --no-pager' and 'podman logs radiobox-wakeword'."
 PIPER_PORT="8091"
+ORCHESTRATOR_PORT="8080"
 GLUETUN_WARMUP_WINDOW_SECONDS=60
 GLUETUN_WARMUP_BACKOFF_SECONDS=5
 
@@ -464,6 +465,10 @@ if [[ -z "${VM_HOST:-}" ]]; then
   probe_fail "Probe I: VM_HOST is not set; cannot verify that CDP stays loopback-only"
 elif vm_host_is_loopback; then
   probe_pass "Probe I: skipped LAN exposure check because VM_HOST=${VM_HOST} is a Lima loopback forward"
+elif ! guest_answers "$VM_HOST" "$ORCHESTRATOR_PORT"; then
+  # Positive control: a stale VM_HOST makes every "port is NOT exposed"
+  # assertion true for free. Untestable, so it must not read green.
+  probe_fail "Probe I: skipped — no positive control: ${VM_HOST} does not answer on :${ORCHESTRATOR_PORT}"
 elif curl -fsSL --max-time 5 "http://${VM_HOST}:9222/json/version" >/dev/null 2>&1; then
   probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:9222/json/version"
 else
@@ -821,6 +826,9 @@ if [[ -z "${VM_HOST:-}" ]]; then
   probe_fail "Probe Z3: VM_HOST is not set; cannot verify Piper is loopback-only"
 elif vm_host_is_loopback; then
   probe_pass "Probe Z3: skipped LAN exposure check because VM_HOST=${VM_HOST} is a Lima loopback forward"
+elif ! guest_answers "$VM_HOST" "$ORCHESTRATOR_PORT"; then
+  # Positive control — see Probe I.
+  probe_fail "Probe Z3: skipped — no positive control: ${VM_HOST} does not answer on :${ORCHESTRATOR_PORT}"
 elif piper_lan_unreachable; then
   probe_pass "Probe Z3: Piper /health is loopback-only and not exposed on ${VM_HOST}:${PIPER_PORT}"
 else
@@ -937,17 +945,15 @@ wakeword_fixture_roundtrip_probe() {
   # orchestrator and never reach `state=playing`. Skip in that case — `make
   # verify-pi-asr` / `make verify-vm-asr` is the live-host check for ASR
   # reachability.
-  local asr_url asr_hp
+  local asr_url
   asr_url="$(read_remote_env_value orchestrator RADIOBOX_ASR_URL || true)"
-  if [[ -n "$asr_url" ]]; then
-    asr_hp="$(printf '%s' "$asr_url" | sed -E 's#^https?://##; s#/.*##')"
-    local asr_host="${asr_hp%:*}"
-    local asr_port="${asr_hp##*:}"
-    if [[ -n "$asr_host" && -n "$asr_port" ]] \
-       && ! run_remote_root "command -v nc >/dev/null 2>&1 && nc -z -w 2 '$asr_host' '$asr_port'" >/dev/null 2>&1; then
-      return 3
-    fi
-  fi
+  # `read_remote_env_value` is verify.sh's generic env reader (any file/key);
+  # `remote_asr_url` in remote.sh is the e2e scripts' one-key wrapper over the
+  # same awk. Only a confirmed miss (rc 1) skips; an unreadable URL (rc 2)
+  # keeps the pre-existing behaviour of running the probe, which then fails
+  # loudly on its own.
+  asr_reachable "$asr_url"
+  [[ $? -ne 1 ]] || return 3
   best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
 
   set +e

@@ -179,3 +179,72 @@ for _ in range(20):
   time.sleep(0.5)
 PY" >/dev/null 2>&1 || true
 }
+
+# ── Environment reachability helpers ────────────────────────────────────────
+# `.scratch/vm-test-suite-gaps/01-env-failures-misreport.md`: when the guest's
+# DHCP lease moves and VM_HOST goes stale, probes that assert UNREACHABILITY
+# (CDP not on the LAN, Piper loopback-only) pass without testing anything, and
+# an unreachable dev ASR turns a graceful skip in one script into a bare
+# `make: *** [test-all] Error 1` in another. Both checks live here so every
+# caller interprets the environment the same way.
+
+# Does `host` resolve and accept a TCP connection on `port`? Silent; 0/1.
+guest_answers() {
+  local host="$1"
+  local port="$2"
+
+  python3 -c 'import socket,sys; socket.gethostbyname(sys.argv[1])' "$host" >/dev/null 2>&1 || return 2
+  command -v nc >/dev/null 2>&1 || return 1
+  nc -z -w 3 "$host" "$port" >/dev/null 2>&1 || return 1
+}
+
+# Same check, but explains itself. Use before any probe that would otherwise
+# interpret an unreachable host as a passing negative assertion.
+require_guest_answers() {
+  local host="$1"
+  local port="$2"
+  local status=0
+
+  guest_answers "$host" "$port" || status=$?
+  case "$status" in
+    0)
+      return 0
+      ;;
+    2)
+      echo "VM_HOST=${host} does not resolve — the guest may have changed IP" >&2
+      ;;
+    *)
+      echo "VM_HOST=${host} does not answer on :${port} — the guest may have changed IP" >&2
+      ;;
+  esac
+
+  return 1
+}
+
+# Is the configured ASR backend reachable FROM THE GUEST? ASR is mandatory on
+# the /listen path (post `remove-voice-intent-audio-path`), so a fixture host
+# that cannot reach it never reaches `state=playing`. Silent. Returns 0 when
+# the guest can TCP-connect to it, 1 when it cannot, and 2 when the URL is
+# empty or unparseable. RADIOBOX_ASR_URL is mandatory on every host (the
+# orchestrator refuses to start without it), so an empty URL here is never
+# "ASR not configured" — it means `remote_asr_url` could not read it (ssh to
+# the guest failed, env file missing). Callers must treat 2 as "guest state
+# unknown", never as reachable.
+asr_reachable() {
+  local asr_url="${1:-}"
+  local asr_host_port asr_host asr_port
+
+  [[ -n "$asr_url" ]] || return 2
+
+  asr_host_port="$(printf '%s' "$asr_url" | sed -E 's#^https?://##; s#/.*##')"
+  asr_host="${asr_host_port%:*}"
+  asr_port="${asr_host_port##*:}"
+  [[ -n "$asr_host" && -n "$asr_port" && "$asr_host" != "$asr_port" ]] || return 2
+
+  run_remote_root "command -v nc >/dev/null 2>&1 && nc -z -w 3 '$asr_host' '$asr_port'" >/dev/null 2>&1
+}
+
+# RADIOBOX_ASR_URL as the deployed orchestrator sees it.
+remote_asr_url() {
+  run_remote_root "awk -F= -v key='RADIOBOX_ASR_URL' '\$1 == key { sub(/^[^=]*=/, \"\", \$0); print \$0; exit }' /etc/radiobox/orchestrator.env" 2>/dev/null | tr -d '\r\n'
+}

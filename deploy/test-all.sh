@@ -5,9 +5,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# shellcheck disable=SC1091
+source "$REPO_ROOT/deploy/lib/remote.sh"
+
 MODE="${1:-all}"
 SKIP_VM_E2E="${SKIP_VM_E2E:-0}"
 VM_RESOLVER_HOST_PORT="${VM_RESOLVER_HOST_PORT:-13000}"
+# Known-open guest port used as the VM-stage positive control (orchestrator).
+VM_ORCHESTRATOR_PORT="${VM_ORCHESTRATOR_PORT:-8080}"
 
 VM_RESOLVER_TUNNEL_PID=""
 
@@ -195,6 +200,16 @@ run_vm() {
   [[ -n "$vm_user" ]] || die "VM stage requires VM_USER to identify the guest login user."
 
   section "Developer-managed VM full e2e stage"
+
+  # Preflight before any probe. Several probes assert that a port is NOT
+  # exposed on the guest LAN address; a stale VM_HOST (the lease moved) makes
+  # those assertions true for free while the positive probes fail and point at
+  # perfectly healthy services
+  # (.scratch/vm-test-suite-gaps/01-env-failures-misreport.md).
+  require_guest_answers "$vm_host" "$VM_ORCHESTRATOR_PORT" \
+    || die "VM stage preflight failed: the guest did not answer on ${vm_host}:${VM_ORCHESTRATOR_PORT}. Start the VM, or refresh its address in /etc/hosts and ssh_config."
+  ok "VM preflight: ${vm_host} resolves and answers on :${VM_ORCHESTRATOR_PORT}"
+
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/verify.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"

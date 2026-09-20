@@ -1,6 +1,6 @@
 # VM verification probes misreport when the environment, not the code, is wrong
 
-Status: ready-for-agent
+Status: done (implemented 2026-09-20; live proof on the next `make test-all` run)
 Reported: 2026-08-08
 Reporter: claude (found while gating the degraded-mode change on the Fusion VM)
 
@@ -82,3 +82,40 @@ appears to.
 
 - `.scratch/bbc-vpn-uk-exit-blocked/03-degraded-mode-global-content.md` — the
   change whose gating surfaced both
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **done.** Shared helpers
+  in `deploy/lib/remote.sh`: `guest_answers`/`require_guest_answers <host> <port>`
+  (python3 `gethostbyname` + `nc -z -w 3`; rc 2 unresolvable, 1 no answer, with
+  the decision's exact messages) and `asr_reachable <url>` (guest-side nc via
+  `run_remote_root`; rc 0/1, rc **2** for an empty/unparseable URL) +
+  `remote_asr_url`. Defect 1: `deploy/test-all.sh` VM stage preflights
+  `require_guest_answers "$vm_host" 8080` before any probe; verify.sh Probes I
+  and Z3 run a positive control (orchestrator :8080 on `$VM_HOST`) and report
+  `probe_fail "… skipped — no positive control …"` when it is missing — a FAIL,
+  never a green skip. Defect 2: verify.sh ZW6 uses `asr_reachable` (skip text
+  byte-identical); all FOUR /listen-driving e2e scripts (not just the one
+  named) gain the `skip: ASR unreachable at <url> — run 'make asr-server-dev'`
+  guard. Critic blocker fixed: ASR is mandatory on every host, so an EMPTY URL
+  only ever means ssh to the guest failed — it now returns rc 2 and the e2e
+  scripts skip with "could not read RADIOBOX_ASR_URL from the guest … is <host>
+  up and deployed?" instead of falling through and misreporting as a missing
+  fixture (verify.sh keeps its pre-existing "proceed on empty" behaviour; rc 1
+  alone skips). Tests: `deploy/_lib/tests/test_env_failure_preflight.py` (15,
+  behavioural — the real helpers with `nc` stubbed as EXPORTED FUNCTIONS, RED
+  first, Probe I mutation RED; 0.2 s). Live: `require_guest_answers radiobox-vm
+  8080` → 0; `:1` → does-not-answer; `no-such-host.invalid` → does-not-resolve;
+  guest-side `asr_reachable http://192.168.158.1:8645` → 0.
+  **Gate caveat:** the full deploy-lib discover ran 254 tests with 19
+  failures, ALL in `test_whatsapp_pair` / `test_whatsapp_paired_check` /
+  `test_librespot_driftwatch` — every one a subprocess timeout or its
+  consequence, because this laptop is currently stalling 20–75 s on the FIRST
+  exec of any freshly written executable in a temp dir (Gatekeeper-style
+  assessment; 1.9 s inside the repo tree, instant when run via `bash file`).
+  Those tests build fresh PATH stubs per case; none touch this change (memory
+  `test-local-deploy-lib-timeouts` already lists them as the flaky set).
+  Noted, not done: the pre-existing "fixture missing on guest" skip also
+  conflates ssh failure with an absent file; standalone e2e runs (outside
+  `make test-all`) have no `require_guest_answers` positive control; verify.sh
+  keeps its generic `read_remote_env_value` rather than `remote_asr_url`.
