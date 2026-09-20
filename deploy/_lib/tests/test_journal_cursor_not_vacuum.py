@@ -1,6 +1,6 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_journal_cursor_not_vacuum
 
-Guard for `.scratch/verify-pi-wipes-onbox-journal/01-verify-sh-vacuums-journal.md`.
+Guard for `.scratch/archive/verify-pi-wipes-onbox-journal/01-verify-sh-vacuums-journal.md`.
 
 `journalctl --rotate; journalctl --vacuum-time=1s` was used to make the
 following `--since '60 seconds ago'` polls start clean. The vacuum deletes

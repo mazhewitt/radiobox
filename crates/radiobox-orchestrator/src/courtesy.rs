@@ -3,7 +3,7 @@
 //! A turn whose whole utterance is a courtesy phrase ("thank you",
 //! "thanks jarvis") is not a command: it used to run the aggregator, pick
 //! no tool, and end on the spoken no-route apology ~3.5 s later
-//! (`.scratch/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`,
+//! (`.scratch/archive/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`,
 //! prod turn `5806a4d7…` 2026-09-19). This module is the single source of
 //! truth for what counts as one, shared by the `courtesy` skill's claim
 //! (outside a follow-up window) and the follow-up pre-check (inside one).

@@ -124,7 +124,7 @@ understanding; lowest priority here.
 
 - 2026-09-20 (Maz, via Claude): triaged. The three hardware-independent items now
   have their own directories: `.scratch/satellite-post-wake-endpointing/01`
-  (ready-for-human, design call + sweep), `.scratch/courtesy-phrase-turns/01`
+  (ready-for-human, design call + sweep), `.scratch/archive/courtesy-phrase-turns/01`
   (ready-for-agent, deterministic pre-claim), `.scratch/turn-audit-orchestrator-join-gap/01`
   (needs-info, query written). This note stays as the plan for the machine
   itself; items 1–2 (large-v3 benchmark, verifier training — see

@@ -123,7 +123,7 @@ and verifier evaluation against real household audio. See
 > `tracing`), and the archive holds all three, joined by `turn_id`. Wrinkles:
 > - Resolver rows arrive **pino-wrapped** (`{"level":30,"time":…,…span fields…}`).
 >   Those emitted **before 2026-09-20** carry **no `ts`** (fixed in `span.ts`,
->   `.scratch/span-archive-resolver-rows-lack-ts/`); with `union_by_name` a NULL
+>   `.scratch/archive/span-archive-resolver-rows-lack-ts/`); with `union_by_name` a NULL
 >   `ts` fails a bare `WHERE ts >= …` silently and every `resolver.*` stage
 >   vanishes. Hence the `coalesce(ts, to_timestamp(t_start_unix_ns/1e9))` rule —
 >   `t_start_unix_ns` is on every row of every component; pino's `time` is not.

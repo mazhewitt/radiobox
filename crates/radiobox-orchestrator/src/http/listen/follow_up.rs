@@ -139,7 +139,7 @@ pub(super) async fn resolve_follow_up(
             // the window and restore the ducked playback, but say NOTHING
             // — the dismissal's "Okay." would talk over the sign-off, and
             // an unclaimed courtesy turn used to end on a spoken error
-            // (`.scratch/courtesy-phrase-turns/01`).
+            // (`.scratch/archive/courtesy-phrase-turns/01`).
             state.conversation.close_follow_up().await;
             state.conversation.complete(state, listen_token).await;
             recv_span.set_attr("outcome", "courtesy");

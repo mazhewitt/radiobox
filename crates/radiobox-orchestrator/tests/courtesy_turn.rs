@@ -1,5 +1,5 @@
 //! `/listen` end-to-end coverage for the courtesy pre-claim
-//! (`.scratch/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`).
+//! (`.scratch/archive/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`).
 //!
 //! Prod turn `5806a4d7…` (2026-09-19): "thank you" ran the aggregator,
 //! picked no tool, and the user heard a spoken error ~3.5 s later. These
@@ -217,7 +217,10 @@ fn courtesy_inside_follow_up_window_closes_it_silently() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = rt.block_on(async { to_bytes(response.into_body(), usize::MAX).await.unwrap() });
     let json: Value = serde_json::from_slice(&body).expect("listen body JSON");
-    assert_eq!(json["result"]["follow_up"], Value::String("courtesy".into()));
+    assert_eq!(
+        json["result"]["follow_up"],
+        Value::String("courtesy".into())
+    );
 
     let calls = piper_calls.lock().unwrap().clone();
     assert!(

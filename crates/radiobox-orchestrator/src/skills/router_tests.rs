@@ -1456,7 +1456,7 @@ fn context_channel_defaults_to_voice_and_three_constructors_set_expected_channel
     assert!(wa.wa_reply_to.is_some());
 }
 
-// ── Courtesy pre-claim (.scratch/courtesy-phrase-turns/01) ───────────────
+// ── Courtesy pre-claim (.scratch/archive/courtesy-phrase-turns/01) ───────────────
 //
 // A bare courtesy phrase must terminate in the CLAIM phase — never reach
 // the aggregator, which picks no tool and ends on the spoken apology.

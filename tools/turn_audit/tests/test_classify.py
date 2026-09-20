@@ -235,7 +235,7 @@ def test_salvaged_but_misrouted_turn_still_buckets_as_misroute():
 
 def test_courtesy_outcome_on_recv_is_non_command_by_the_pre_claim():
     # The orchestrator now terminates a courtesy turn in the claim phase and
-    # stamps `outcome=courtesy` on orch.recv (.scratch/courtesy-phrase-turns/
+    # stamps `outcome=courtesy` on orch.recv (.scratch/archive/courtesy-phrase-turns/
     # 01). That attribute -- not a text heuristic -- classifies the turn, and
     # it must not be read as a skill error by the error-outcome check.
     rec = _record(

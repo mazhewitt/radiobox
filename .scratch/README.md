@@ -151,6 +151,11 @@ and `bbc-episode-navigation` → `follow-up-window-real-command-discarded/`).
 Archived 2026-09-20: `openwakeword-late-fire-tuning`, `picker-classifier-corpus-growth`,
 `listen-text-input-and-asr-placement` (all three were 2026-09-13 recommend-closes).
 
+Archived 2026-09-20 (evening): `courtesy-phrase-turns`, `resolver-tier2-span-missing-when-browser-not-ready`,
+`span-archive-resolver-rows-lack-ts`, `aggregator-cold-prefill-deadline` (all done + spec-archived),
+and `verify-pi-wipes-onbox-journal` (vacuum fixed; its residual — gating Probe J / the fixture
+probe behind a flag — hoisted to `verify-pi-invasive-probes/01`, ready-for-human).
+
 Archived 2026-09-13: `turn-audit-nightly-ffmpeg-missing` (fixed, deployed,
 backfilled 49/50 nights the same day), `boop-then-nothing-listens`, `wake-warmup-boop-race`,
 `span-archive-missing-orchestrator-spans`, `oversized-source-files`,

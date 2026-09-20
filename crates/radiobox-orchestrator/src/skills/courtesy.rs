@@ -4,7 +4,7 @@
 //! BEFORE the LLM aggregator. Without it the turn falls through every skill,
 //! the aggregator picks no tool, and the user hears the no-route apology a
 //! few seconds after saying thank you
-//! (`.scratch/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`).
+//! (`.scratch/archive/courtesy-phrase-turns/01-thank-you-turns-get-an-error.md`).
 //!
 //! The outcome is terminal and SILENT: `confirmation: None` ("speak
 //! nothing"), `follow_up: None` (no window opened), and the `/listen`

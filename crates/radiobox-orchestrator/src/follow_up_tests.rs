@@ -805,7 +805,7 @@ fn classify_guards_a_stray_ordinal_against_the_candidate_count() {
 }
 
 // ── Courtesy sign-off inside an open window
-// (`.scratch/courtesy-phrase-turns/01`) ──────────────────────────────────
+// (`.scratch/archive/courtesy-phrase-turns/01`) ──────────────────────────────────
 
 #[test]
 fn bare_courtesy_in_window_closes_it_silently() {

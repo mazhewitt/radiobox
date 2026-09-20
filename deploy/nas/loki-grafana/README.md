@@ -158,7 +158,7 @@ Bare `ts` is safe here only because `wake.capture` is satellite-only. For any
 query spanning components, filter and order on
 `coalesce(ts::TIMESTAMP, to_timestamp(t_start_unix_ns / 1e9))`: resolver rows
 archived before 2026-09-20 have no `ts` at all, and a NULL silently fails the
-predicate under `union_by_name` (`.scratch/span-archive-resolver-rows-lack-ts/`).
+predicate under `union_by_name` (`.scratch/archive/span-archive-resolver-rows-lack-ts/`).
 
 See `span-export/confidence-bands.sql` for the worked confidence-band breakdown.
 Archive retention matches Loki (`RETENTION_DAYS`, default 90) — the exporter
