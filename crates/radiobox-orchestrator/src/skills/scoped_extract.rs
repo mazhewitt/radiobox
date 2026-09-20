@@ -6,8 +6,15 @@
 //! `Input::text` → [`VoiceConfig::for_intent`] → `voice.intent` span →
 //! [`ollama::chat`] → `tool_call_to_command` → `resolve` — was copied into
 //! every scoped skill. It lives here once (design D7 of
-//! `bbc-episode-stepping`); `bbc.rs`, `shopping_list.rs` and `timer.rs`
-//! are migrated so far, the other scoped skills still carry their copies.
+//! `bbc-episode-stepping`); `bbc.rs`, `shopping_list.rs`, `weather/mod.rs`,
+//! `timer.rs` and `maths/skill.rs` are migrated so far, the other scoped
+//! skills still carry their copies.
+//!
+//! `llm_fallthrough.rs` is deliberately NOT a caller: it is the aggregator,
+//! not a scoped skill, and its `voice.intent` span ends on the FULL
+//! chat→command→resolve result (so an unresolvable entity makes the span
+//! `ok=false`), where this helper ends on the chat RPC alone. See the
+//! note on `resolve_via_llm` there.
 //!
 //! What stays with the caller is POLICY: whether an extraction error is
 //! recoverable by re-speaking (clarify window) or terminal. This helper is
@@ -75,6 +82,22 @@ async fn scoped_extract_inner(
     text: &str,
     decorate: impl FnOnce(&mut SpanGuard, &anyhow::Result<tools::ToolCall>),
 ) -> anyhow::Result<(ResolvedCommand, bool)> {
+    let chat_result = scoped_intent_chat(skill_id, system_prompt, tools, text, decorate).await;
+    let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
+    Ok((resolve_from_chat(chat_result)?, salvaged))
+}
+
+/// The scoped `voice.intent` LLM RPC itself: config, span, chat, span end.
+/// The one copy of the span contract — every entry point in this module
+/// goes through it, so `scope`/`skill`/`model` and the end-on-chat-result
+/// semantics cannot drift between them.
+async fn scoped_intent_chat(
+    skill_id: &'static str,
+    system_prompt: &str,
+    tools: &[Value],
+    text: &str,
+    decorate: impl FnOnce(&mut SpanGuard, &anyhow::Result<tools::ToolCall>),
+) -> anyhow::Result<tools::ToolCall> {
     let input = Input::text(text.to_string());
     let cfg = VoiceConfig::for_intent();
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
@@ -85,8 +108,25 @@ async fn scoped_extract_inner(
     let chat_result = ollama::chat(&input, &cfg, system_prompt, tools, false).await;
     decorate(&mut intent_span, &chat_result);
     intent_span.end(chat_result.is_ok());
-    let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
-    Ok((resolve_from_chat(chat_result)?, salvaged))
+    chat_result
+}
+
+/// [`scoped_extract`] for a skill that consumes the RAW [`tools::ToolCall`]
+/// instead of a [`ResolvedCommand`]: same span, same `VoiceConfig`, same
+/// `think: false`, but WITHOUT `tool_call_to_command` / `resolve`.
+///
+/// Spotify needs this — its dispatch reads the tool call directly
+/// (`heard_text` falls back to the utterance when the model omits it, and
+/// a non-`play_spotify` tool name is a silent `Internal`), both of which
+/// the command/resolve steps would turn into spoken failures.
+#[allow(dead_code)] // first caller lands with the spotify migration
+pub(crate) async fn scoped_extract_tool_call(
+    skill_id: &'static str,
+    system_prompt: &str,
+    tools: &[Value],
+    text: &str,
+) -> anyhow::Result<tools::ToolCall> {
+    scoped_intent_chat(skill_id, system_prompt, tools, text, |_span, _chat| {}).await
 }
 
 /// Finish the scoped extraction from an already-awaited chat result:
@@ -210,6 +250,40 @@ mod tests {
         assert!(
             span["attrs"]["state_change.salvaged"].is_null(),
             "plain scoped_extract must not gain timer's attr: {span}"
+        );
+    }
+
+    /// The raw-tool-call entry point emits the SAME span as the
+    /// command-returning one (it shares `scoped_intent_chat`) and is
+    /// error-transparent: the chat failure surfaces unchanged, with no
+    /// `tool_call_to_command` / `resolve` step in between.
+    #[tokio::test]
+    async fn tool_call_entry_point_emits_the_scoped_span_and_is_error_transparent() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        test_capture_start();
+        let result = scoped_extract_tool_call("spotify", "system", &[], "play some jazz").await;
+        let lines = test_capture_take();
+        // Deliberately NOT removed: sibling tests in this binary set the same
+        // value and run concurrently; a removal landing mid-chat would send
+        // one of them to the real default URL (a live laptop Ollama).
+
+        let err = result.expect_err("unreachable ollama must surface the error");
+        assert_eq!(
+            classify_voice_error(&err),
+            SkillFailureKind::OllamaUnreachable,
+            "the typed VoiceError must pass through untouched: {err}"
+        );
+        let span = lines
+            .iter()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["stage"] == "voice.intent")
+            .unwrap_or_else(|| panic!("no voice.intent span emitted; lines={lines:?}"));
+        assert_eq!(span["attrs"]["scope"], "scoped", "span: {span}");
+        assert_eq!(span["attrs"]["skill"], "spotify", "span: {span}");
+        assert!(span["attrs"]["model"].is_string(), "span: {span}");
+        assert_eq!(
+            span["ok"], false,
+            "chat failed, so the span is not ok: {span}"
         );
     }
 

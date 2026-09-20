@@ -311,3 +311,71 @@ fn voice_pipeline_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
         SkillFailure::new(SkillFailureKind::Internal, err.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use radiobox_common::span::{test_capture_start, test_capture_take};
+
+    /// Characterisation of the aggregator's `voice.intent` span — the full
+    /// attr set it emits today, pinned before any migration onto
+    /// `skills::scoped_extract` (issue 03). The aggregator span differs
+    /// from the scoped one on every axis: `scope=aggregator`, NO `skill`
+    /// attr, and `state_change.salvaged` always present (the scoped path
+    /// only records it for timer).
+    #[tokio::test]
+    async fn aggregator_voice_intent_span_attrs() {
+        // Port 1 is reserved and refuses instantly: the chat RPC fails
+        // without a fixture server, which is all this test needs.
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        test_capture_start();
+        let aggregate = LlmAggregate::from_skills(&[]);
+        let result = resolve_via_llm(Utterance::text("what's the weather"), &aggregate).await;
+        let lines = test_capture_take();
+        // Deliberately NOT removed: sibling tests in this binary set the same
+        // value and run concurrently; a removal landing mid-chat would send
+        // one of them to the real default URL (a live laptop Ollama).
+
+        assert!(result.is_err(), "unreachable ollama must surface the error");
+        let span = lines
+            .iter()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["stage"] == "voice.intent")
+            .unwrap_or_else(|| panic!("no voice.intent span emitted; lines={lines:?}"));
+        assert_eq!(span["attrs"]["scope"], "aggregator", "span: {span}");
+        assert!(span["attrs"]["model"].is_string(), "span: {span}");
+        assert!(
+            span["attrs"]["skill"].is_null(),
+            "the aggregator names no owning skill: {span}"
+        );
+        assert_eq!(
+            span["attrs"]["state_change.salvaged"],
+            false,
+            "the provenance attr rides on the emitted span: {span}"
+        );
+        assert!(
+            span["attrs"]["deadline_exceeded"].is_null(),
+            "a refused connection is not a deadline: {span}"
+        );
+        assert_eq!(
+            span["ok"], false,
+            "chat failed, so the span is not ok: {span}"
+        );
+    }
+
+    /// The aggregator classifier's one non-`Internal`, non-transport
+    /// mapping: an unrecognised station is a spoken `UnknownEntity` that
+    /// carries the tool name into the response envelope.
+    #[test]
+    fn unresolved_entity_is_unknown_entity_with_the_tool_name() {
+        let err: anyhow::Error = radiobox_voice::VoiceError::UnresolvedEntity {
+            kind: "station",
+            name: "radio nowhere".to_string(),
+            tool: "play_live_station",
+        }
+        .into();
+        let failure = voice_pipeline_error_to_skill_failure(&err);
+        assert_eq!(failure.kind, SkillFailureKind::UnknownEntity);
+        assert_eq!(failure.tool.as_deref(), Some("play_live_station"));
+    }
+}

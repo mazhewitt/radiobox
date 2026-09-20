@@ -93,3 +93,20 @@ and timer.rs both shed their copy on the next touch.
   a fourth consumer existed). Noted, not fixed: `spotify/mod.rs:27` doc says a
   `NoToolCall` is silent, but only the non-`play_spotify` branch is `.silent()`
   (design D7 of `add-spotify-playback`) — doc or code is wrong.
+- 2026-09-20 (scratch-loop, iteration 6): **llm_fallthrough — NOT migrated,
+  by evidence.** It shares only the ~8-line span+chat core and diverges on six
+  axes: `scope=aggregator` with NO `skill` attr (spec: `attrs.skill` is scoped-
+  only), `think = ollama::AGGREGATOR_THINK` (a named constant `corpus_replay.rs`
+  flips in lockstep), a `deadline_exceeded` attr, `state_change.salvaged`, its
+  own classifier returning `UnknownEntity + with_tool`, and — the blocker — the
+  span ENDS after chat→command→resolve, so an aggregator turn naming an
+  unresolvable station emits `voice.intent ok=false` today; through the helper
+  it would emit `ok=true` with a shorter `dur_ms` (mutation-proved via a new
+  integration test `voice_intent_spans::aggregator_span_is_not_ok_when_the_tool_
+  call_fails_to_resolve`). Today's behaviour is pinned by +3 tests. Verdict:
+  strike llm_fallthrough from the remaining list; the issue's "8 copies" premise
+  was 7 + 1 look-alike. Spec question surfaced (not acted on): latency-
+  observability says `voice.intent dur_ms` is the Ollama round-trip, which the
+  aggregator's wider span arguably already violates. Also landed: `scoped_
+  extract_tool_call(..) -> Result<ToolCall>` for spotify (span + config + chat
+  shared; `#[allow(dead_code)]` until spotify's migration lands).

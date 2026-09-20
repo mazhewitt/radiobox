@@ -129,3 +129,59 @@ async fn scoped_path_voice_intent_span_carries_scope_and_skill() {
         "voice.intent must carry attrs.model; span: {span}"
     );
 }
+
+/// The aggregator span's end point is a REAL divergence from the shared
+/// `skills::scoped_extract` helper, pinned here so a future migration
+/// cannot silently change it: the aggregator ends its `voice.intent` span
+/// on the FULL chat→command→resolve result, so a tool call naming an
+/// unrecognised station makes the span `ok=false` even though the Ollama
+/// round-trip itself succeeded. (`scoped_extract` ends on the chat result
+/// alone, which would report `ok=true` here.)
+#[tokio::test(flavor = "multi_thread")]
+async fn aggregator_span_is_not_ok_when_the_tool_call_fails_to_resolve() {
+    let _guard = env_guard();
+
+    let ollama = spawn_ollama_returning_tool(
+        "play_live_station",
+        json!({
+            "station": "radio nowhere at all",
+            "heard_text": "tell me what's currently playing"
+        }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let state = ServerState::new(test_config()).expect("server state");
+    let app = router(state);
+
+    test_capture_start();
+    let app2 = app.clone();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            let (_status, _json) = post_say_text(app2, "tell me what's currently playing").await;
+        });
+    });
+    let lines = test_capture_take();
+
+    std::env::remove_var("OLLAMA_BASE_URL");
+
+    let spans = voice_intent_spans(&lines);
+    assert_eq!(
+        spans.len(),
+        1,
+        "expected one voice.intent span (aggregator path), got {}: lines={:?}",
+        spans.len(),
+        lines
+    );
+    let span = &spans[0];
+    assert_eq!(
+        span["attrs"]["scope"],
+        json!("aggregator"),
+        "aggregator path must carry attrs.scope=aggregator; span: {span}"
+    );
+    assert_eq!(
+        span["ok"],
+        json!(false),
+        "an unresolvable entity must leave the aggregator span not-ok; span: {span}"
+    );
+}
