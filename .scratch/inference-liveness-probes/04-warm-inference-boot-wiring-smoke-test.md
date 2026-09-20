@@ -1,6 +1,6 @@
 # `warm_inference_services` has the boot-wiring blind spot task 1.9 closed for the probe
 
-Status: ready-for-agent (hoisted 2026-09-13 from `ranker-liveness-probe` task 2.4)
+Status: done (implemented 2026-09-20)
 Reported: 2026-07-28
 Reporter: claude (ranker-liveness-probe review)
 
@@ -21,3 +21,19 @@ check: comment out the spawn → the test must go red.
 
 Test surface: sibling of the 1.9 boot-wiring test in
 `crates/radiobox-orchestrator/tests/`.
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer): **done.** New own-binary test
+  `crates/radiobox-orchestrator/tests/warm_inference_boot_wiring.rs`: stub Ollama
+  (`/api/tags` + `/api/chat` recording bodies), ranker-probe cadence pushed to
+  600 s so no probe traffic lands, `run_server` on a free port, poll ≤10 s for a
+  body matching the aggregator prefix warm (system prompt + user "ping" +
+  `num_predict:1` + `tools` + `stream:false`; ranker bodies use `num_predict:16`
+  so they cannot match). GREEN 0.06 s. Mutant (spawn replaced by
+  `let _ = (WARM_INTERVAL, warm_inference_services);`) → panics "Ollama never
+  received the aggregator warm-up request at startup — is the tokio::spawn …
+  still wired into run_server? Bodies seen: []"; server.rs restored (diff 0 B).
+  Siblings green. `make test-local` red only on satellite pytest `Address
+  already in use` (ports 18201-18205) from a concurrent run in the same tree;
+  alone → passed. Clean full gate re-run by the loop before closing the batch.

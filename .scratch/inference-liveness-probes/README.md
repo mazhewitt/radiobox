@@ -12,4 +12,4 @@ independently.
 | 01 | Alert on a degraded probe from Grafana | ready-for-agent |
 | 02 | Read the `ranker` block in `health-check.sh` / `verify.yml` | ready-for-agent |
 | 03 | Same probe treatment for scoped intent extraction and the picker | ready-for-human (decide scope) |
-| 04 | Boot-wiring smoke test for `warm_inference_services` | ready-for-agent |
+| 04 | Boot-wiring smoke test for `warm_inference_services` | done 2026-09-20 |

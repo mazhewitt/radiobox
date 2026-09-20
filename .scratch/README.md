@@ -18,7 +18,7 @@ These are the ones the scratch-loop can pick up without a human first.
 **Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
 five OpenSpec changes were archived that evening; `needs-triage` is empty):
 
-- `inference-liveness-probes/01` — Grafana alert on a `degraded` ranker probe
+- `inference-liveness-probes/01` — ~~`04` done 2026-09-20~~. `01` — Grafana alert on a `degraded` ranker probe
   (the probe ships; nothing watches it). `02` — surface the `/health.ranker`
   block in `health-check.sh` + `verify.yml`. `04` — boot-wiring smoke test for
   `warm_inference_services` (delete the spawn, nothing fails). All three hoisted
