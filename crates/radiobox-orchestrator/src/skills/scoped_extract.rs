@@ -6,8 +6,8 @@
 //! `Input::text` → [`VoiceConfig::for_intent`] → `voice.intent` span →
 //! [`ollama::chat`] → `tool_call_to_command` → `resolve` — was copied into
 //! every scoped skill. It lives here once (design D7 of
-//! `bbc-episode-stepping`); only `bbc.rs` is migrated so far, the other
-//! scoped skills still carry their copies.
+//! `bbc-episode-stepping`); `bbc.rs` and `shopping_list.rs` are migrated
+//! so far, the other scoped skills still carry their copies.
 //!
 //! What stays with the caller is POLICY: whether an extraction error is
 //! recoverable by re-speaking (clarify window) or terminal. This helper is
@@ -15,7 +15,8 @@
 //! `anyhow`) from whichever of the three steps failed.
 
 use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::{ollama, tools, Input, ResolvedCommand, VoiceConfig};
+use radiobox_voice::skill::SkillFailureKind;
+use radiobox_voice::{ollama, tools, Input, ResolvedCommand, VoiceConfig, VoiceError};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -61,6 +62,32 @@ fn resolve_from_chat(
     Ok(resolved)
 }
 
+/// Map an extraction error onto the terminal-failure kind every scoped
+/// skill uses: an unreachable intent model is its own kind (post_listen
+/// speaks a kind-specific phrase), everything else is `Internal`.
+///
+/// Applying this to ALL THREE steps of [`scoped_extract`] is equivalent to
+/// the per-step split the skills used to write by hand:
+/// `VoiceError::OllamaUnreachable` is constructed in exactly one place
+/// (`radiobox_voice::ollama`), so it can only ever come from the chat RPC;
+/// the `tool_call_to_command` / `resolve` errors are the other
+/// `VoiceError` variants (`NoToolCall`, `UnknownTool`, `MissingArgument`,
+/// `BadArgument`, `UnresolvedEntity`), which land on `Internal` either way.
+///
+/// A skill with a RICHER policy (lights' `UnresolvedEntity` refusal, bbc's
+/// clarify-on-failure) keeps its own classifier — that divergence is the
+/// signal, not the boilerplate.
+pub(crate) fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
+    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
+        match voice_error {
+            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
+            _ => SkillFailureKind::Internal,
+        }
+    } else {
+        SkillFailureKind::Internal
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +119,38 @@ mod tests {
             span["ok"], false,
             "chat failed, so the span is not ok: {span}"
         );
+    }
+
+    /// The one mapping that is NOT `Internal`: an unreachable intent model
+    /// gets its own kind so post_listen can speak the right phrase.
+    #[tokio::test]
+    async fn unreachable_ollama_keeps_its_own_kind() {
+        // A genuine transport error — `reqwest::Error` has no public
+        // constructor, and port 1 refuses instantly.
+        let source = reqwest::get("http://127.0.0.1:1")
+            .await
+            .expect_err("port 1 refuses");
+        let err: anyhow::Error = VoiceError::OllamaUnreachable {
+            base_url: "http://127.0.0.1:1".to_string(),
+            source,
+        }
+        .into();
+        assert_eq!(
+            classify_voice_error(&err),
+            SkillFailureKind::OllamaUnreachable
+        );
+    }
+
+    /// Everything else — other `VoiceError` variants and plain anyhow
+    /// errors alike — is terminal-internal.
+    #[test]
+    fn every_other_error_is_internal() {
+        let voice: anyhow::Error = VoiceError::NoToolCall {
+            reply: "sorry, what?".to_string(),
+        }
+        .into();
+        assert_eq!(classify_voice_error(&voice), SkillFailureKind::Internal);
+        let plain = anyhow::anyhow!("not a VoiceError at all");
+        assert_eq!(classify_voice_error(&plain), SkillFailureKind::Internal);
     }
 }

@@ -38,3 +38,23 @@ Locality: a change to the span contract, error classification, or the
 tool→command mapping lands in one place instead of eight. This also fits the
 standing shrink-on-touch rule from `.scratch/archive/oversized-source-files` — bbc.rs
 and timer.rs both shed their copy on the next touch.
+
+## Comments
+
+- 2026-09-20 (scratch-loop, iteration 1 of 7): **shopping_list migrated** onto
+  `scoped_extract`; shared `classify_voice_error` now lives in
+  `skills/scoped_extract.rs` (2 unit tests). Byte-identity proof: `VoiceError::
+  OllamaUnreachable` is constructed only in `radiobox-voice/src/ollama.rs`
+  (the chat step), and every other `VoiceError` variant already mapped to
+  `Internal`, so one `map_err(classify_voice_error)` over all three steps equals
+  the old per-step split. New characterisation test (unreachable Ollama →
+  `OllamaUnreachable`) written RED against the pre-migration code first.
+  `cargo test -p radiobox-orchestrator` EXIT=0 (1651 passed). Diff −46/+116 (the
+  + is tests + doc). **Audit of the five classifier copies:** all five map
+  identically (lights writes it as `if let`, same result) — safe to collapse one
+  per iteration. **Landmine for the lights iteration:** `control_lights/scoped.rs`
+  `resolve_error_to_skill_failure` (`UnresolvedEntity` → spoken `UnknownEntity`)
+  is a real policy divergence and must NOT be folded into the shared classifier.
+  Pre-existing flake noted: `router_tests::index_probe_tests::confident_match_
+  confirmation_speaks_the_title_not_the_pid` fails under the `--lib skills::`
+  filter on the clean tree too; passes alone and in the full run.

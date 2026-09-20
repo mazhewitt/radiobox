@@ -11,16 +11,14 @@ use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{shopping_list_tools, SHOPPING_LIST_PROMPT_FRAGMENT};
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::Value;
-use uuid::Uuid;
 
+use super::scoped_extract::{classify_voice_error, scoped_extract};
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::{app_error_to_skill_failure, execute_add_to_shopping_list};
@@ -126,35 +124,21 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
         if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_shopping_list(ctx, &resolved, IntentVia::Regex).await;
         }
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = shopping_list_tools();
-        // Scoped skill: `think: false`.
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
+        // The shared scoped-call block (span + chat + command + resolve)
+        // lives in `skills::scoped_extract`. This skill has no clarify
+        // policy: every extraction error is terminal, classified by the
+        // shared `classify_voice_error` — which is byte-identical to the
+        // old per-step split here, since `OllamaUnreachable` can only come
+        // from the chat RPC and the command/resolve errors are the other
+        // `VoiceError` variants, i.e. `Internal` either way.
+        let resolved = scoped_extract(
+            self.id(),
             SHOPPING_LIST_SCOPED_SYSTEM_PROMPT,
-            &scoped_tools,
-            false,
+            &shopping_list_tools(),
+            &utt.text,
         )
-        .await;
-        intent_span.end(chat_result.is_ok());
-        let tool_call = match chat_result {
-            Ok(c) => c,
-            Err(err) => {
-                let kind = classify_voice_error(&err);
-                return Err(SkillFailure::new(kind, err.to_string()));
-            }
-        };
-        let command = tools::tool_call_to_command(&tool_call)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        .await
+        .map_err(|e| SkillFailure::new(classify_voice_error(&e), e.to_string()))?;
         match &resolved.playable {
             ResolvedPlayable::AddToShoppingList(_) => {}
             other => {
@@ -179,18 +163,6 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
 
     fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
         Some(&radiobox_common::help_topics::SHOPPING)
-    }
-}
-
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
-        }
-    } else {
-        SkillFailureKind::Internal
     }
 }
 
@@ -391,5 +363,43 @@ mod tests {
             stashed.playable,
             ResolvedPlayable::AddToShoppingList(ref s) if s == "oat milk"
         ));
+    }
+
+    /// The scoped LLM path's error mapping is the seam this skill shares
+    /// with every other scoped skill: an unreachable Ollama must surface
+    /// as `OllamaUnreachable` (post_listen speaks the kind-specific TTS),
+    /// NOT as a generic `Internal`. Pinned here so the migration onto
+    /// `scoped_extract` + the shared `classify_voice_error` cannot quietly
+    /// flatten it.
+    ///
+    /// Port 1 is reserved and refuses instantly, so the chat RPC fails
+    /// without a fixture server — the same convention as
+    /// `skills::scoped_extract`'s span test (which sets the SAME value,
+    /// so the two cannot race each other into a different URL).
+    #[tokio::test]
+    async fn scoped_llm_path_maps_unreachable_ollama_to_its_own_kind() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let ctx = OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"));
+        // Deliberately NOT matching `ADD_TO_LIST_RE`, so `dispatch` takes
+        // the scoped LLM path rather than the regex fast path.
+        let utt = Utterance::text("could you put some oat milk on the list");
+        let failure = ShoppingListSkill::new()
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect_err("unreachable ollama must fail the dispatch");
+        std::env::remove_var("OLLAMA_BASE_URL");
+
+        assert_eq!(failure.kind, SkillFailureKind::OllamaUnreachable);
+        // `message` is `err.to_string()` — anyhow's outermost layer here is
+        // the request context ("POST http://127.0.0.1:1/api/chat"), with the
+        // typed `VoiceError::OllamaUnreachable` underneath it (which is what
+        // the downcast above classifies on). Pin the endpoint, which both
+        // layers carry.
+        assert!(
+            failure.message.contains("127.0.0.1:1"),
+            "message must name the unreachable endpoint: {:?}",
+            failure.message
+        );
     }
 }
