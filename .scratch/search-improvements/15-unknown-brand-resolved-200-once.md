@@ -1,6 +1,6 @@
 # `/resolve` returned 200 for a deliberately nonexistent brand, once, and took 9.3s doing it
 
-Status: ready-for-agent — decided 2026-09-20: gate as proposed. When `tier1_count` is 0 and every merged row arrived via tier-3 brand promotion, require a title-similarity floor between the query and the promoted brand title before serving; below it return 404 `unknown_entity`. Real brand queries with any RSS hit are untouched. Reproduction: `resolver/tests/integration/podcast.integration.test.ts` ("returns 404 with unknown_entity for nonexistent brand"); add a unit test over the merge with a fixture of the four promoted rows from the 2026-09-13 log. Keep the brand probes as they are (latency is a separate concern).
+Status: done (implemented 2026-09-20; the VM integration test that flaked is the live proof on the next `make test-vm`) — decided 2026-09-20: gate as proposed. When `tier1_count` is 0 and every merged row arrived via tier-3 brand promotion, require a title-similarity floor between the query and the promoted brand title before serving; below it return 404 `unknown_entity`. Real brand queries with any RSS hit are untouched. Reproduction: `resolver/tests/integration/podcast.integration.test.ts` ("returns 404 with unknown_entity for nonexistent brand"); add a unit test over the merge with a fixture of the four promoted rows from the 2026-09-13 log. Keep the brand probes as they are (latency is a separate concern).
 Reported: 2026-08-02
 Reporter: claude (a `make test-all` failure during the news-retarget deploy)
 
@@ -121,3 +121,26 @@ code) passed the test. Unrelated to the orchestrator change that was landing.
   a fixture of the four promoted rows + the nonsense query → 404; a positive
   fixture (query ≈ promoted title) → still served. The integration test stops
   flaking. Then regenerate contracts if any response shape changes (`make test-contracts`).
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **done — with a recorded
+  scope change.** The decision's precondition ("all merged rows carry tier-3
+  promotion") does not hold on its own evidence (2026-09-13 log: 21 merged, 4
+  promoted). The real mechanism: `pickBestCandidate` starts at -1 and returns
+  the top candidate even at score 0, so any fuzzy Sounds hit for a nonsense
+  query was auto-played; the promoted brand was simply first. Shipped instead:
+  in `resolveAudioBySearch` (legacy `POST /resolve`/`/play {kind:audio,name}`
+  only) refuse with the identical `unknown_entity` 404 when the chosen
+  candidate's emitted score is ≤ 0 (no shared non-stop token); no tunable; brand
+  probes untouched. `/resolve/candidates` deliberately NOT gated — the spec's
+  "deterministic score SHALL NOT on its own refuse a non-empty set" binds the
+  orchestrator's ranking of that list (critic agreed the reading is sound;
+  suggested tightening the spec wording — not done here). The refusal now emits
+  the tier1(miss)/tier2(skip)/tier3(skip) triad with `miss_reason`/`skip_reason`
+  `no_relevant_candidate` (or `no_candidates` for the pre-existing empty case,
+  which previously emitted no spans at all — critic blocker fixed). Observability:
+  "merged audio search" line gains `relevance_gate=dropped:N kept:M` (descriptive
+  on the candidates path). Tests: `resolverModule.test.ts` (3 new + 2 extended
+  with span assertions; RED→GREEN, mutation RED), `searchAudioLog.test.ts` (3).
+  `contracts/` unchanged. Phonetic-only candidates with zero token overlap are
+  refused on this path (spec: never auto-play a sound-alike); one WITH overlap is
+  not caught — pre-existing, noted in the code comment.

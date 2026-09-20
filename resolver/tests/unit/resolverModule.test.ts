@@ -763,12 +763,18 @@ describe('Resolver.resolveContent — audio_search', () => {
 
     const { resolver } = await buildResolver()
 
-    const { error } = await captureSpansAndError(() =>
+    const { error, spans } = await captureSpansAndError(() =>
       resolver.resolveContent({ kind: 'audio_search', name: 'unknown programme' }))
 
     const err = error as { kind?: string; status?: number }
     expect(err.kind).toBe('unknown_entity')
     expect(err.status).toBe(404)
+    // One tier1 + tier2 + tier3 span per cascade entry, even when the search
+    // refuses (content-resolution "tier cascade spans uniformly").
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'no_candidates' })
+    expect(spans[1].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'no_candidates' })
+    expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'no_candidates' })
   })
 
   // The VPN/browser gates run before any tier is attempted, but the
@@ -900,5 +906,107 @@ describe('Resolver.searchAudio — candidate-list path', () => {
 
     expect(spans[0].attrs).toMatchObject({ outcome: 'miss' })
     expect(spans[2].attrs).toMatchObject({ outcome: 'miss' })
+  })
+})
+
+// ── Relevance floor on the legacy auto-play search path ───────────────────────
+//
+// `.scratch/search-improvements/15-unknown-brand-resolved-200-once.md`: a
+// nonsense query whose Sounds search returned fuzzy hits was served, because
+// `pickBestCandidate` has no floor. These tests pin the floor.
+describe('Resolver.resolveContent — audio_search relevance floor', () => {
+  const PROMOTED_ROWS: Candidate[] = [
+    { programme_id: 'b006qpgr', title: 'The Archers', href: '/sounds/brand/b006qpgr', source: 'tier1', score: 0 },
+    { programme_id: 'b006qykl', title: 'Desert Island Discs', href: '/sounds/brand/b006qykl', source: 'tier1', score: 0 },
+    { programme_id: 'b006qykl2', title: 'In Our Time', href: '/sounds/brand/b006qykl2', source: 'tier1', score: 0 },
+    { programme_id: 'b006qshd', title: 'More or Less', href: '/sounds/brand/b006qshd', source: 'tier1', score: 0 },
+  ]
+
+  function mockMerged(candidates: Candidate[]) {
+    return {
+      candidates,
+      rankPathPre: 'merged' as const,
+      tier1Count: 0,
+      tier3Count: 21,
+      tier3BrandsProbed: 10,
+      tier3BrandsPromoted: 4,
+      shortCircuitedTier3: false,
+      chosenProgrammeId: null,
+    }
+  }
+
+  it('refuses with unknown_entity (404) when the best candidate shares no title token with the query', async () => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged(PROMOTED_ROWS) as never)
+
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+
+    const { resolver } = await buildResolver()
+
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'nonexistent-brand-12345-xyzzy' }))
+
+    const err = error as { kind?: string; status?: number; message?: string }
+    expect(err.kind).toBe('unknown_entity')
+    expect(err.status).toBe(404)
+    expect(err.message).toBe('No matching programme found for query: nonexistent-brand-12345-xyzzy')
+    expect(vi.mocked(resolvePodcast)).not.toHaveBeenCalled()
+    // The refusal still accounts for all three tiers — before the floor this
+    // request reached resolveAudioByCandidate and emitted them; a 404 with no
+    // spans would be a net loss of the very evidence the issue leans on.
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'no_relevant_candidate' })
+    expect(spans[1].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'no_relevant_candidate' })
+    expect(spans[2].attrs).toMatchObject({ outcome: 'skip', skip_reason: 'no_relevant_candidate' })
+  })
+
+  it('still serves a promoted brand whose title matches the query', async () => {
+    const rows = PROMOTED_ROWS.map(c =>
+      c.programme_id === 'b006qykl' ? { ...c, score: 1 } : c)
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged(rows) as never)
+
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockResolvedValueOnce({
+      tier: 'tier1',
+      title: 'Desert Island Discs — Latest',
+      stream_url: 'https://podcasts.files.bbci.co.uk/did.mp3',
+      programme_id: 'b006qykl',
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver } = await buildResolver()
+
+    const { result } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'desert island discs' }))
+
+    expect(result.tier).toBe('tier1')
+    expect(vi.mocked(resolvePodcast)).toHaveBeenCalledWith('b006qykl', 'Desert Island Discs', undefined)
+  })
+
+  it('serves a candidate with no carried score whose title overlaps the query (defensive fallback — every real mergedAudioSearch row carries score)', async () => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged([
+      { programme_id: 'b006qshd', title: 'More or Less', href: '/sounds/brand/b006qshd', source: 'tier1' },
+    ]) as never)
+
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockResolvedValueOnce({
+      tier: 'tier1',
+      title: 'More or Less — Latest',
+      stream_url: 'https://podcasts.files.bbci.co.uk/mol.mp3',
+      programme_id: 'b006qshd',
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver } = await buildResolver()
+
+    const { result } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: 'more or less' }))
+
+    expect(result.tier).toBe('tier1')
+    expect(vi.mocked(resolvePodcast)).toHaveBeenCalledWith('b006qshd', 'More or Less', undefined)
   })
 })

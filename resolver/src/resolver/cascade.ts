@@ -6,7 +6,7 @@ import { resolveBrandEpisodeVpid } from './brandEpisode.js'
 import { BRAND_HREF_RE } from '../soundsHref.js'
 import { ResolverError, type Resolved, type TriedTier } from '../types.js'
 import { pickBestCandidate } from './candidatePick.js'
-import { searchAudio } from './searchAudio.js'
+import { searchAudio, relevanceScore } from './searchAudio.js'
 import type { ResolverDeps } from './index.js'
 
 async function ensureVpnReady(deps: ResolverDeps): Promise<void> {
@@ -111,7 +111,31 @@ export async function resolveAudioBySearch(
   const page = await deps.getPage()
   const result = await searchAudio(page, name, deps.log)
   const chosen = pickBestCandidate(name, result.candidates)
-  if (!chosen) throw new ResolverError('unknown_entity', 404, `No matching programme found for query: ${name}`)
+  // The relevance floor. `pickBestCandidate` starts at -1, so it returns the
+  // top of the list even when that candidate shares NO token with the query —
+  // which is how a nonsense query got a playable 200 from a fuzzy Sounds
+  // search (.scratch/search-improvements/15-unknown-brand-resolved-200-once).
+  // Requiring at least one shared non-stop token turns that into the same 404
+  // the empty-candidate case already returns.
+  //
+  // This gates only the LEGACY auto-play path (`/resolve` and `/play` with
+  // {kind:"audio", name}). A phonetic-only candidate with NO token overlap
+  // emits score 0 and is refused here too (content-resolution: a sound-alike
+  // goes to the ranker or to explicit confirmation, never auto-play); a
+  // sound-alike that does share a token is not caught by this floor. The
+  // candidate-list path (`/resolve/candidates` via `Resolver.searchAudio`) is
+  // deliberately NOT gated — the orchestrator's ranker decides there.
+  //
+  // The refusal still emits the tier1/tier2/tier3 triad the spec requires for
+  // every cascade entry: tier1 was searched and missed, tier2/tier3 are
+  // skipped because there is nothing worth resolving.
+  if (!chosen || relevanceScore(name, chosen) <= 0) {
+    const reason = chosen ? 'no_relevant_candidate' : 'no_candidates'
+    await withSpan('resolver.tier1', { outcome: 'miss', miss_reason: reason }, async () => {})
+    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: reason }, async () => {})
+    await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: reason }, async () => {})
+    throw new ResolverError('unknown_entity', 404, `No matching programme found for query: ${name}`)
+  }
 
   return await resolveAudioByCandidate(deps, chosen, tried)
 }
