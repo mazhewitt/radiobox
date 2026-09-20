@@ -244,7 +244,7 @@ The latency win is the same proportional gain weather got in S3.5 and applies to
 
 **Picker tax delta vs S3.6.** S3.6 Arm C mean was 2486 ms. S3.7 Hybrid mean is 1575 ms — **~911 ms (37%) shaved off the mean.** Most of that is the picker-routed rows collapsing from ~600 ms (LLM picker) to <1 ms (classifier inference) when the classifier is confident.
 
-**Caveat — corpus size.** With 68 utterances unevenly distributed across 5 classes (shopping-list has 0 examples; the others have 8–38), the TF-IDF classifier has effectively memorised the training set. Hybrid mode compensates by falling back to the LLM picker on sub-threshold confidence. The corpus-growth path (activations-driven retrain, optional synthetic augmentation, optional embedding+KNN escalation) is tracked in `.scratch/picker-classifier-corpus-growth/`.
+**Caveat — corpus size.** With 68 utterances unevenly distributed across 5 classes (shopping-list has 0 examples; the others have 8–38), the TF-IDF classifier has effectively memorised the training set. Hybrid mode compensates by falling back to the LLM picker on sub-threshold confidence. The corpus-growth path (activations-driven retrain, optional synthetic augmentation, optional embedding+KNN escalation) is tracked in `.scratch/archive/picker-classifier-corpus-growth/`.
 
 **Lesson for future slices.** A matrix that evaluates on the training set verifies "we didn't break routing," not "the model generalises." When a classifier or learned component lands, plan the second test up front — production data via activations buffer, held-out synthetic paraphrases, or a separate eval split. The hybrid architecture made shipping safe without that second test; future slices may not have the equivalent fallback to lean on.
 

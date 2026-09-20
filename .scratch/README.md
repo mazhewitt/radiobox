@@ -55,10 +55,10 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
 - `wake-false-activation-reduction/01` — **decided + deployed 2026-09-20**: VAD 0.5 live; one confirmation week owed. Was: ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?
   The 2026-08-30 sweep picked it (−59 % false wakes, 2.2 % true loss); the knob
   is still OFF in prod. One `group_vars` line + Pi deploy.
-- `a10-eq-rearm-after-power-cycle/` — build the "A10 unreachable for N plays"
+- `a10-eq-rearm-after-power-cycle/` — **decided 2026-09-20: build (/health + WARN), now `ready-for-agent`.** Was: build the "A10 unreachable for N plays"
   WARN or drop it. Recommend build: the A10 went off-network again 2026-09-12
   and nothing surfaced. Yes → `ready-for-agent` as written.
-- `jj-ansible-deploy-compat/01` — commit the Cargo lockfiles + `npm ci` in the
+- `jj-ansible-deploy-compat/01` — **decided 2026-09-20 (both), now `ready-for-agent`.** Was: commit the Cargo lockfiles + `npm ci` in the
   resolver image build, so the CLAUDE.md hotfix-workspace recipe actually works.
 - ~~`list-turn-outlives-listen-watchdog/01`~~ — **done 2026-09-13**: the watchdog
   now defers to a still-resolving turn / live follow-up window instead of
@@ -70,13 +70,13 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
 - `inference-liveness-probes/03` — one shared tool-call probe vs one per LLM
   call shape (scoped extraction, picker). Recommend one shared probe extending
   `ranker_probe.rs`.
+- `search-improvements/15` — **decided 2026-09-20: relevance gate, now `ready-for-agent`** (resolver side).
 - `resolver-zone-state-unmounted` is decided; `mcp-tool-handler-parity/01`
   (option 1 vs 2) and `bbc-search-endpoint-missing/01` (repoint / build /
   retire — zero prod uses in 30 d) are the two remaining small design calls.
-- Three files carry a **recommend close** from the 2026-09-13 sweep, each on
-  data the file was waiting for: `openwakeword-late-fire-tuning/` (gap p50
-  239 ms), `picker-classifier-corpus-growth/` (5.6 % LLM fallback),
-  `listen-text-input-and-asr-placement/` (no second consumer in 4 months).
+- ~~Three **recommend close** files~~ — **closed + archived 2026-09-20**:
+  `openwakeword-late-fire-tuning/` (wontfix), `picker-classifier-corpus-growth/`
+  (done), `listen-text-input-and-asr-placement/` (wontfix).
 - `search-improvements/04-spotify-side.md` — gated on **Gate 1**, one
   activations pull off the live host. Settles A's thresholds and C's premise
   together; pull once, resolve both.
@@ -129,6 +129,9 @@ closed; if one residual remains, the residual is hoisted into a live directory
 `xvf3800-pcm-resets-on-usb-enum` → `volume-set-perceptual-feel/02`; 2026-09-13
 for `span-archive-missing-orchestrator-spans` → `span-archive-resolver-rows-lack-ts/`
 and `bbc-episode-navigation` → `follow-up-window-real-command-discarded/`).
+
+Archived 2026-09-20: `openwakeword-late-fire-tuning`, `picker-classifier-corpus-growth`,
+`listen-text-input-and-asr-placement` (all three were 2026-09-13 recommend-closes).
 
 Archived 2026-09-13: `turn-audit-nightly-ffmpeg-missing` (fixed, deployed,
 backfilled 49/50 nights the same day), `boop-then-nothing-listens`, `wake-warmup-boop-race`,

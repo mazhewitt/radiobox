@@ -101,7 +101,7 @@ elimination default. Don't block it on an index that doesn't exist yet.
 
 ## Test surface
 
-- Routing corpus additions (see `.scratch/picker-classifier-corpus-growth/` for
+- Routing corpus additions (see `.scratch/archive/picker-classifier-corpus-growth/` for
   the harness): "play billie eilish" → spotify; "play more or less" → bbc/PID;
   "play the archers on the bbc" → bbc via clue; "play taylor swift on spotify" →
   spotify via clue; probe-timeout case → falls through to picker unchanged.

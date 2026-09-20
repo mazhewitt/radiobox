@@ -1,6 +1,6 @@
 # `/resolve` returned 200 for a deliberately nonexistent brand, once, and took 9.3s doing it
 
-Status: ready-for-human (re-triaged 2026-09-13 evening) — the evidence the file asked for is captured (third occurrence, below): NOT a flake but a relevance-gate gap — for a nonsense query the RSS tier finds nothing, the BBC Sounds search returns ~21 generic hits, the brand-promotion probe promotes four of them into tier 1, and one is served 200. Decide the gate (recommend: when `tier1_count` is 0 and every merged row came via tier-3 brand promotion, require a title-similarity floor against the query before serving; below it return `unknown_entity`), then it is `ready-for-agent` on the resolver side (`resolver/tests/integration/podcast.integration.test.ts` is the reproduction, plus a unit test over the merge with a fixture of the promoted rows).
+Status: ready-for-agent — decided 2026-09-20: gate as proposed. When `tier1_count` is 0 and every merged row arrived via tier-3 brand promotion, require a title-similarity floor between the query and the promoted brand title before serving; below it return 404 `unknown_entity`. Real brand queries with any RSS hit are untouched. Reproduction: `resolver/tests/integration/podcast.integration.test.ts` ("returns 404 with unknown_entity for nonexistent brand"); add a unit test over the merge with a fixture of the four promoted rows from the 2026-09-13 log. Keep the brand probes as they are (latency is a separate concern).
 Reported: 2026-08-02
 Reporter: claude (a `make test-all` failure during the news-retarget deploy)
 
@@ -109,3 +109,15 @@ string, which is why it is intermittent across runs but never "on demand"
 against a cold search. The first `test-vm` of the same evening (same images'
 code) passed the test. Unrelated to the orchestrator change that was landing.
 
+
+- 2026-09-20 (Maz, via Claude): **decision — gate as proposed**, narrow form only
+  (no change to when the brand probes run). Agent scope: in the merge step that
+  sets `rank_path_pre="merged"`, if `tier1_count == 0` and all merged rows carry
+  the tier-3-promotion provenance, compute a title similarity (normalised
+  token overlap / Dice or similar, already-available helpers preferred) between
+  `query` and each promoted title; drop rows below the floor; if none remain,
+  return the existing `unknown_entity` 404. Log the gate decision on the
+  "merged audio search" line (`relevance_gate=dropped:N kept:M`). Unit test with
+  a fixture of the four promoted rows + the nonsense query → 404; a positive
+  fixture (query ≈ promoted title) → still served. The integration test stops
+  flaking. Then regenerate contracts if any response shape changes (`make test-contracts`).

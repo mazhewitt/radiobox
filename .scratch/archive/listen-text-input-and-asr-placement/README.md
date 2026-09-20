@@ -1,6 +1,6 @@
 # `/listen` is audio-only; ASR location worth revisiting
 
-Status: ready-for-human (re-triaged 2026-09-13) — recommend closing as `wontfix`: the architecture was locked 2026-05-18, and in four months no second consumer for a `transcript` override on `/listen` appeared (the repo still has none; `/say` covers transcript-driven tests). Reopen as its own issue if a real need shows up; the design notes below stay useful.
+Status: wontfix (closed 2026-09-20 — no second consumer for a /listen transcript override in four months; /say covers transcript-driven tests)
 Resolved: 2026-05-18 — `openspec/changes/remove-voice-intent-audio-path/` locked the architecture: `/listen` is always WAV-in, ASR-first, transcript-routed. The audio path to gemma is gone. The orthogonal concern raised here — a `/say`-equivalent transcript-injection shape on `/listen` for tests that want to bypass ASR — is unaddressed; the workaround for now is `/say` for transcript-driven tests, `/listen` for the WAV-bearing wakeword path.
 Reported: 2026-05-13
 Reporter: mazda (surfaced by claude during weather-skill §2.6 attempt)
@@ -116,3 +116,7 @@ Do them in order:
 - Mac Studio is ASR host today: [`reference_mac_studio`](../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/reference_mac_studio.md)
 - Mac Studio Ollama auto-start gap (same host class issue): [`project_followup_ollama_macstudio_autostart`](../../../.claude/projects/-Users-mazdahewitt-projects-Radiobox/memory/project_followup_ollama_macstudio_autostart.md)
 - Wake loop dispatch paths (related architectural cleanup): the wake-loop dispatch-path refactor SHIPPED 2026-06-18 (4→2 paths)
+
+## Comments
+
+- 2026-09-20 (Maz, via Claude): **closed as `wontfix`** per the 2026-09-13 recommendation; no second consumer for a /listen transcript override in four months; /say covers transcript-driven tests. Archived to `.scratch/archive/listen-text-input-and-asr-placement/`.

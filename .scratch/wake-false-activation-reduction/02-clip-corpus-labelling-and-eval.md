@@ -148,7 +148,7 @@ labelled clips through the production detector (`hey_jarvis` @ 0.72, oww
 Cause: `wake_turn.py` saved the clip from `wake_detect_ns - preroll_ms`,
 i.e. **600 ms** of pre-detection audio — the ASR preroll. But OpenWakeWord
 classifies a **~1.4 s context window** and fires 96–700 ms *after* the
-phrase ends (`.scratch/openwakeword-late-fire-tuning/`), so the phrase
+phrase ends (`.scratch/archive/openwakeword-late-fire-tuning/`), so the phrase
 starts ~900–1500 ms before the fire and was systematically truncated out of
 the saved clip. Confirmed by peak position: on true clips that DO re-fire,
 the score peaks 640–1040 ms into the clip (median 880 ms, i.e. ~280 ms

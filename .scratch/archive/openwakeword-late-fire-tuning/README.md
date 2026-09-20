@@ -1,6 +1,6 @@
 # OpenWakeWord late-fire tuning — reduce post-wake preroll dependence
 
-Status: ready-for-human (re-triaged 2026-09-13) — the data it was waiting for exists and says "nothing to do" (see Comments); recommend closing as `wontfix`.
+Status: wontfix (closed 2026-09-20 — wake-to-fire gap p50 239 ms measured in prod, nothing to tune)
 
 ## What
 
@@ -122,3 +122,5 @@ the region where a late fire could eat the command onset. Separately, the
 `patience` — the knob that interacts with late-fire — is not worth its 160 ms.
 Recommendation: close; the wake-model swap (path B/C) stays a non-goal until
 there is a symptom.
+
+- 2026-09-20 (Maz, via Claude): **closed as `wontfix`** per the 2026-09-13 recommendation; wake-to-fire gap p50 239 ms measured in prod, nothing to tune. Archived to `.scratch/archive/openwakeword-late-fire-tuning/`.

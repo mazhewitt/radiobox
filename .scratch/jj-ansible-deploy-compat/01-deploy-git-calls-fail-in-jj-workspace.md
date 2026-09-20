@@ -1,6 +1,6 @@
 # Deploys can't run from a jj workspace — image_delivery shells out to git
 
-Status: ready-for-human (re-triaged 2026-09-13) — Option 1 (VCS-aware git shell-out) is DONE and proven on a real deploy (`source_rev.py` resolved `09cf798` from a fresh workspace, 2026-09-13). Two further blockers keep a fresh `jj workspace add` checkout from deploying, both laptop-side: the root `Cargo.lock` / `tts/Cargo.lock` are gitignored (`.gitignore:35`) so the orchestrator Containerfile's `COPY Cargo.lock` fails, and `resolver/node_modules` is absent so `tsc` is missing. Decision: commit the Cargo lockfiles (they are application lockfiles — the usual call) and have the resolver image build run `npm ci` inside the Containerfile. Loop-able once decided; the documented hotfix workflow in CLAUDE.md is misleading until then.
+Status: ready-for-agent — decided 2026-09-20: (a) un-ignore and commit `Cargo.lock` + `tts/Cargo.lock`; (b) delete the laptop-side `npm run build &&` from the "Build resolver image (arm64)" command in `deploy/ansible/roles/image_delivery/tasks/main.yml` — `resolver/Containerfile` already runs `npm ci` + `npm run build` in its builder stage, so the host step is redundant and is the only reason `node_modules` was needed. Prove it: fresh `jj workspace add --revision main` checkout → `make update-pi` (or at least the image-build tasks) with no manual copying. Then fix the CLAUDE.md hotfix recipe and memory `hotfix-workspace-deploy-prereqs`. Option 1 (VCS-aware git shell-out) shipped 2026-09-13.
 Reported: 2026-07-27
 Resolved: 2026-07-27 (implementation; see "Resolution" below)
 Reporter: agent (noticed while working in a `jj workspace add` checkout)
@@ -182,3 +182,10 @@ reasonable stopgap to land immediately even if 1 is the eventual answer.
   parallel sessions; worth a warning there that deploys must not be run from one.
 
 - 2026-09-13 (Claude): the git shell-out fix holds (`source_rev.py` resolved `09cf798` from a fresh workspace), but a fresh `jj workspace add` checkout still cannot deploy as-is for two other reasons: no `resolver/node_modules` (`sh: tsc: command not found` in the resolver image build) and no root `Cargo.lock` (untracked, so the orchestrator Containerfile's `COPY Cargo.toml Cargo.lock ./` fails). Both fail on the laptop before anything reaches the target. Workaround used for the bbc-episode-topic-and-list prod deploy: `npm ci` in the workspace and copy `Cargo.lock` + `tts/Cargo.lock` from the primary checkout. Proper fix: commit the Cargo lockfiles and have `update.yml` run `npm ci` (or build the resolver inside its Containerfile).
+
+- 2026-09-20 (Maz, via Claude): **decision — both.** Commit the Cargo lockfiles
+  (application crates; standard call) and drop the redundant host-side
+  `npm run build` from the resolver image task (the Containerfile's builder
+  stage does `npm ci` + `npm run build` itself). Check `deploy/test-all.sh:107`
+  separately — it also runs `npm run build` on the host, but that is for the
+  local test leg, not the image, and needs `node_modules` anyway for vitest.

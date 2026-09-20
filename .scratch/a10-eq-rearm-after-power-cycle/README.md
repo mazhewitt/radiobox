@@ -1,6 +1,6 @@
 # A10 EQ stays off after an A10 power-cycle until the content profile changes
 
-Status: ready-for-human — one decision closes this directory: build the WARN-throttled "A10 unreachable for N consecutive plays" signal, or drop it. Recommendation 2026-09-13: **build it** — the A10 went off-network again on 2026-09-12 (memory `a10-tts-clipping-investigation`) and, as in July, nothing surfaced. If yes, this is `ready-for-agent` as written (wiremock test surface, `crates/radiobox-orchestrator/src/eq.rs`). Everything else shipped 2026-07-21 (`openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`).
+Status: ready-for-agent — decided 2026-09-20: BUILD the "A10 unreachable for N consecutive plays" signal, as a throttled WARN **plus** an `a10` reachability block in `/health` (a log-only WARN was already there in July and nobody saw it). Test surface: wiremock in `crates/radiobox-orchestrator/src/eq.rs` tests + the `/health` JSON test. Everything else shipped 2026-07-21 (`openspec/changes/archive/2026-07-21-eq-reapply-on-every-play/`).
 Reported: 2026-07-08
 Reporter: agent (found during the audio wake-clipping diagnosis)
 
@@ -54,3 +54,21 @@ Still open (deliberately deferred):
 - Optional WARN-throttled "A10 unreachable for N consecutive plays" signal.
 - Critic noted a pre-existing test gap: no test asserts zero EQ calls when
   the active zone is living_room (spec scenario exists, unverified).
+
+- 2026-09-20 (Maz, via Claude): **decision — build it, `/health` + WARN.** Rationale:
+  the July outage already emitted per-call "A10 unreachable" WARNs and nothing
+  surfaced, so a log-only signal repeats that failure. Scope for the agent:
+  1. `eq.rs`: count consecutive failed EQ applies (reset on success); at N
+     (default 3, env-overridable e.g. `RADIOBOX_A10_UNREACHABLE_PLAYS`) emit
+     ONE `WARN a10 unreachable for N consecutive plays`, then stay quiet until
+     a success resets it.
+  2. `/health`: add `"a10": {"reachable": bool, "consecutive_failures": u32,
+     "last_ok_at": ts|null, "last_error": str|null}`, driven by the same counter.
+     `reachable` = false once the threshold is hit. Never affects overall status
+     (best-effort device).
+  3. Tests: wiremock — N failures → one WARN + `/health.a10.reachable=false`;
+     N+1 failures → still one WARN; a success → reset + `reachable=true`.
+     Also close the critic's noted gap: zero EQ calls when the zone is
+     living_room.
+  4. `health-check.sh` prints the block (follow `inference-liveness-probes/02`'s
+     pattern once it lands; not a blocker).

@@ -112,7 +112,7 @@ comments), the 05:00 cluster persists, and user experience remains
 "several boops per hour" on bad days, occasionally self-triggering
 voice-help.
 
-Related: `.scratch/openwakeword-late-fire-tuning/` (same detector, latency
+Related: `.scratch/archive/openwakeword-late-fire-tuning/` (same detector, latency
 angle — patience in 01 interacts with late-fire, see that issue before
 tuning). `.scratch/wake-corpus-workflows/` (2026-08-09) records which parts
 of this programme are worth multi-agent workflows (label adjudication,

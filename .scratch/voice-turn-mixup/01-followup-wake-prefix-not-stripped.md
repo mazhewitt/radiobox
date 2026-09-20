@@ -67,7 +67,7 @@ boop is reasonable, but at minimum it must not be routed as a command.
 ## Notes
 
 - Consider adding "hey jarvis, set volume N" (follow-up form) to the picker
-  classifier corpus (`.scratch/picker-classifier-corpus-growth/` is the
+  classifier corpus (`.scratch/archive/picker-classifier-corpus-growth/` is the
   ongoing effort) so the classifier is also robust when a prefix survives.
 
 ## Comments
@@ -88,4 +88,4 @@ on follow_up is silent (normal case). Tests: 10 new unit tests in
 `tests/http_listen_follow_up.rs` driving `/listen` through an in-process
 tonic gRPC ASR stub (first ASR stub in the integration suite — reusable).
 `make test-local` + `make test-all` green. Corpus note above remains open
-for `.scratch/picker-classifier-corpus-growth/`.
+for `.scratch/archive/picker-classifier-corpus-growth/`.

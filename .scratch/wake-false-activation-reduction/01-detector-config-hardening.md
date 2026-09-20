@@ -23,7 +23,7 @@ ones (sweep table in the 2026-07-11 analysis).
    (`model.predict(frame, patience={...})`, openwakeword ≥0.6). A real
    "hey jarvis" holds a high score across frames; a click/thud spike often
    doesn't. Costs N×80 ms wake latency — start with N=2–3. ⚠ Interacts with
-   `.scratch/openwakeword-late-fire-tuning/` (late fires already lose command
+   `.scratch/archive/openwakeword-late-fire-tuning/` (late fires already lose command
    audio; patience adds delay — the preroll buffer absorbs it, verify with
    the fixture e2e).
 2. **Pre-trigger VAD gate** — `Model(vad_threshold=0.5)` runs Silero VAD
@@ -137,7 +137,7 @@ Best achievable false/day within a true-wake loss budget:
 confidence 0.72, `vad_threshold=0.5` alone costs **2.2 % of true wakes and
 removes 59 % of false ones (9.0 -> 3.7/day)**, with no added latency. Patience=2
 alone buys the same 62 % reduction for 5.1 % true loss, and it adds 160 ms of
-wake latency on top (interacts with `.scratch/openwakeword-late-fire-tuning/`).
+wake latency on top (interacts with `.scratch/archive/openwakeword-late-fire-tuning/`).
 Raising confidence alone is near-useless, as the 2026-07-11 AUC analysis
 predicted: 0.72 -> 0.75 removes 6 % of false wakes.
 

@@ -1,6 +1,6 @@
 # Picker classifier needs more training data
 
-Status: ready-for-human (re-triaged 2026-09-13) — the `picker_kind` signal this was waiting on says the corpus is representative (see Comments); recommend closing.
+Status: done (closed 2026-09-20 — picker_kind signal shows 5.6 % LLM fallback in prod, corpus is representative)
 Reported: 2026-05-14
 Reporter: mazda (surfaced during S3.7 router-cleanup-and-classifier-picker)
 
@@ -107,3 +107,5 @@ claims, follow-ups, `llm_fallthrough`). Per this issue's own rule ("if most are
 Recommendation: close; new-tool corpus rows are covered case-by-case (see the
 `seek-relative-corpus` issue and the voice-help lesson that aggregator-only
 tools need picker rows).
+
+- 2026-09-20 (Maz, via Claude): **closed as `done`** per the 2026-09-13 recommendation; picker_kind signal shows 5.6 % LLM fallback in prod, corpus is representative. Archived to `.scratch/archive/picker-classifier-corpus-growth/`.

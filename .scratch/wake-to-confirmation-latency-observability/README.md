@@ -99,7 +99,7 @@ initial cut; the CLI above gives 80% of the value.
   schema this extends
 - `openspec/specs/activations-buffer/` — the spec that anchors the
   schema (would need a small ADDED block for `dispatch_path`)
-- `.scratch/openwakeword-late-fire-tuning/` — needs the
+- `.scratch/archive/openwakeword-late-fire-tuning/` — needs the
   `wake_to_command_gap_ms` attr; same observability work
 - wake-loop dispatch-path refactor — SHIPPED 2026-06-18 (collapsed the
   4 paths described above to 2). This issue should be re-triaged against
