@@ -194,16 +194,41 @@ check_orchestrator() {
     local resolver_reachable
     resolver_reachable="$(echo "$result" | python3 -c "import sys,json; print(bool(json.load(sys.stdin).get('resolver',{}).get('reachable',False)))" 2>/dev/null || echo "false")"
 
+    # On-demand ranker liveness, from the synthetic probe the orchestrator runs
+    # in the background and surfaces as a `ranker` block. Informational by spec
+    # ("A degraded ranker MUST NOT fail the orchestrator health response"), so a
+    # degraded probe is a WARN here (degraded, exit 1) and never `failed`. An
+    # orchestrator too old to carry the block reads as `unknown`, also not a
+    # failure. `unknown` is also the pre-first-probe state during the initial
+    # delay, so it must not WARN either.
+    local ranker_status ranker_last_probe_at ranker_reason ranker_detail
+    ranker_status="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('ranker',{}).get('status') or 'unknown')" 2>/dev/null || echo "unknown")"
+    ranker_last_probe_at="$(echo "$result" | python3 -c "import sys,json; print(json.dumps(json.load(sys.stdin).get('ranker',{}).get('last_probe_at')))" 2>/dev/null || echo "null")"
+    ranker_reason="$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin).get('ranker',{}).get('reason') or 'no reason reported')" 2>/dev/null || echo "no reason reported")"
+    ranker_detail="\"ranker_status\":\"$ranker_status\",\"ranker_last_probe_at\":$ranker_last_probe_at"
+
     if [[ "$resolver_reachable" != "True" ]]; then
         ORCHESTRATOR_STATUS="degraded"
         ORCHESTRATOR_MESSAGE="orchestrator healthy but resolver unreachable"
-        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":false}"
+        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":false,$ranker_detail}"
+        return
+    fi
+
+    if [[ "$ranker_status" == "degraded" ]]; then
+        ORCHESTRATOR_STATUS="degraded"
+        ORCHESTRATOR_MESSAGE="orchestrator healthy but on-demand ranker degraded: $ranker_reason"
+        ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail}"
         return
     fi
 
     ORCHESTRATOR_STATUS="healthy"
     ORCHESTRATOR_MESSAGE="orchestrator is running and healthy"
-    ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true}"
+    if [[ "$ranker_status" == "unknown" ]]; then
+        ORCHESTRATOR_MESSAGE="$ORCHESTRATOR_MESSAGE (ranker probe not yet run)"
+    else
+        ORCHESTRATOR_MESSAGE="$ORCHESTRATOR_MESSAGE (ranker ${ranker_status}, probed ${ranker_last_probe_at//\"/})"
+    fi
+    ORCHESTRATOR_DETAIL="{\"resolver_reachable\":true,$ranker_detail}"
 }
 
 # ---------------------------------------------------------------------------
