@@ -4,16 +4,14 @@
 //! resolvable vocabulary, then dispatch runs through the shared strict
 //! resolved path.
 
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     IntentVia, Skill, SkillFailure, SkillFailureKind, SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools, Input, ResolvedPlayable, VoiceConfig};
-use uuid::Uuid;
+use radiobox_voice::{ResolvedPlayable, VoiceError};
 
 use super::dispatch::dispatch_lights_resolved;
 use super::ControlLightsSkill;
+use crate::skills::scoped_extract::{classify_voice_error, scoped_extract};
 use crate::skills::OrchestratorContext;
 
 impl ControlLightsSkill {
@@ -28,34 +26,17 @@ impl ControlLightsSkill {
         ctx: &OrchestratorContext,
         utt: &Utterance,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = self.tool_subset();
-        let scoped_prompt = control_lights_scoped_prompt();
-
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        // Entity extraction (zone/colour slots), not disambiguation, so
-        // `think: false` to match the other scoped skills' latency budget.
-        let chat_result = ollama::chat(&input, &cfg, &scoped_prompt, &scoped_tools, false).await;
-        intent_span.end(chat_result.is_ok());
-
-        let tool_call = match chat_result {
-            Ok(c) => c,
-            Err(err) => {
-                return Err(SkillFailure::new(
-                    classify_voice_error(&err),
-                    err.to_string(),
-                ))
-            }
-        };
-        let command = tools::tool_call_to_command(&tool_call)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| resolve_error_to_skill_failure(&e))?;
+        // The shared scoped-call block (span + chat + command + resolve)
+        // lives in `skills::scoped_extract`. Lights' divergence is the
+        // ERROR policy, kept in `map_scoped_error` below.
+        let resolved = scoped_extract(
+            self.id(),
+            &control_lights_scoped_prompt(),
+            &self.tool_subset(),
+            &utt.text,
+        )
+        .await
+        .map_err(map_scoped_error)?;
         match &resolved.playable {
             ResolvedPlayable::ControlLightsZoneSet { .. } => {
                 dispatch_lights_resolved(ctx, &resolved, IntentVia::Llm).await
@@ -85,22 +66,31 @@ fn control_lights_scoped_prompt() -> String {
     )
 }
 
-/// Map a voice-pipeline error to a `SkillFailureKind` (Ollama reachability
-/// vs internal). Mirrors the per-skill helper in `bbc.rs` / `weather/mod.rs`.
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(VoiceError::OllamaUnreachable { .. }) = err.downcast_ref::<VoiceError>() {
-        SkillFailureKind::OllamaUnreachable
-    } else {
-        SkillFailureKind::Internal
+/// Lights' error policy over the shared helper's single `Result`, which
+/// covers all three extraction steps. Equivalent to the per-step split
+/// this skill used to write by hand, because each `VoiceError` variant is
+/// constructed in exactly one step:
+/// - `UnresolvedEntity` — only `radiobox_voice::resolve` — keeps lights'
+///   divergence: a spoken `UnknownEntity` refusal naming the tool
+///   ([`resolve_error_to_skill_failure`]).
+/// - `OllamaUnreachable` / `NoToolCall` — only `radiobox_voice::ollama`,
+///   i.e. the chat step, which used the (identical) shared
+///   [`classify_voice_error`]: `OllamaUnreachable` keeps its own kind,
+///   `NoToolCall` is `Internal`.
+/// - `UnknownTool` / `MissingArgument` / `BadArgument` — only
+///   `radiobox_voice::tools`, i.e. `tool_call_to_command`, which mapped
+///   to `Internal`; the shared classifier gives the same.
+fn map_scoped_error(err: anyhow::Error) -> SkillFailure {
+    if let Some(VoiceError::UnresolvedEntity { .. }) = err.downcast_ref::<VoiceError>() {
+        return resolve_error_to_skill_failure(&err);
     }
+    SkillFailure::new(classify_voice_error(&err), err.to_string())
 }
 
 /// Map a `resolve` error to a `SkillFailure`. An unresolved entity becomes
 /// a spoken UnknownEntity refusal (the model emitted a slot we can't map);
 /// anything else is internal.
 fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
-    use radiobox_voice::VoiceError;
     if let Some(VoiceError::UnresolvedEntity { tool, .. }) = err.downcast_ref::<VoiceError>() {
         return SkillFailure::new(SkillFailureKind::UnknownEntity, err.to_string())
             .with_tool(*tool);
@@ -111,6 +101,10 @@ fn resolve_error_to_skill_failure(err: &anyhow::Error) -> SkillFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use radiobox_voice::skill::Claim;
+
+    use super::super::intent::match_intent;
+    use super::super::tests_common::{fixture_zone, lights_ctx, runtime_with};
 
     /// The picker-overlay scoped prompt must force a single tool call (so a
     /// near-miss never falls through to a prose refusal on the scoped path)
@@ -133,5 +127,94 @@ mod tests {
             p.contains("heard_text"),
             "instructs the model to populate the required heard_text slot"
         );
+    }
+
+    /// Characterisation: an unreachable intent model on the near-miss
+    /// scoped path surfaces `OllamaUnreachable` (post_listen speaks a
+    /// kind-specific phrase for it), not the generic `Internal`. Pins the
+    /// behaviour across the migration onto the shared `scoped_extract`
+    /// helper, whose single `Result` covers chat + command + resolve.
+    #[tokio::test]
+    async fn scoped_path_unreachable_ollama_keeps_its_own_kind() {
+        // Port 1 is reserved and refuses instantly, so the chat RPC fails
+        // without a fixture server. Deliberately NOT removed afterwards:
+        // sibling tests in this binary set the same value concurrently.
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        let utt = Utterance::text("make the snug lamps aubergine");
+        let probe = runtime_with(vec![(vec!["kitchen"], fixture_zone("kitchen").0)]);
+        assert!(
+            match_intent(&probe, &utt.text).is_none(),
+            "fixture must miss the regex or the test never reaches the scoped path"
+        );
+        let skill = ControlLightsSkill::new(std::sync::Arc::new(probe));
+        let ctx = lights_ctx(runtime_with(vec![(
+            vec!["kitchen"],
+            fixture_zone("kitchen").0,
+        )]));
+
+        let err = skill
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect_err("an unreachable intent model fails the scoped dispatch");
+
+        assert_eq!(err.kind, SkillFailureKind::OllamaUnreachable, "err: {err:?}");
+    }
+
+    /// Lights' named divergence (`light-control` "LLM emits a zone that is
+    /// not configured" / "un-normalised colour word degrades to a safe
+    /// spoken refusal"): an `UnresolvedEntity` out of the resolve step is a
+    /// SPOKEN `UnknownEntity` refusal carrying the tool name — not the
+    /// `Internal` the shared classifier would give it.
+    #[test]
+    fn unresolved_entity_is_a_spoken_unknown_entity_refusal() {
+        let err: anyhow::Error = VoiceError::UnresolvedEntity {
+            kind: "zone",
+            name: "snug".to_string(),
+            tool: "control_lights_zone_set",
+        }
+        .into();
+
+        let failure = resolve_error_to_skill_failure(&err);
+
+        assert_eq!(failure.kind, SkillFailureKind::UnknownEntity);
+        assert_eq!(failure.tool.as_deref(), Some("control_lights_zone_set"));
+        assert!(failure.message.contains("snug"), "message: {failure:?}");
+    }
+
+    /// The other three arms of [`map_scoped_error`], pinned against the
+    /// per-step mapping they replace: a chat-step `NoToolCall` and a
+    /// `tool_call_to_command` argument error are both terminal-internal.
+    #[test]
+    fn non_entity_extraction_errors_stay_internal() {
+        for err in [
+            anyhow::Error::from(VoiceError::NoToolCall {
+                reply: "sorry, what?".to_string(),
+            }),
+            anyhow::Error::from(VoiceError::MissingArgument {
+                tool: "control_lights_zone_set".to_string(),
+                arg: "heard_text".to_string(),
+            }),
+            anyhow::anyhow!("not a VoiceError at all"),
+        ] {
+            let message = err.to_string();
+            let failure = map_scoped_error(err);
+            assert_eq!(failure.kind, SkillFailureKind::Internal, "{message}");
+            assert_eq!(failure.message, message);
+        }
+    }
+
+    /// The divergence, through the closure the migration actually uses.
+    #[test]
+    fn map_scoped_error_routes_unresolved_entity_to_the_refusal() {
+        let failure = map_scoped_error(
+            VoiceError::UnresolvedEntity {
+                kind: "zone",
+                name: "snug".to_string(),
+                tool: "control_lights_zone_set",
+            }
+            .into(),
+        );
+        assert_eq!(failure.kind, SkillFailureKind::UnknownEntity);
+        assert_eq!(failure.tool.as_deref(), Some("control_lights_zone_set"));
     }
 }
