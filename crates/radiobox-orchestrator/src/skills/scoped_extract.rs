@@ -7,7 +7,8 @@
 //! [`ollama::chat`] → `tool_call_to_command` → `resolve` — was copied into
 //! every scoped skill. It lives here once (design D7 of
 //! `bbc-episode-stepping`); `bbc.rs`, `shopping_list.rs`, `weather/mod.rs`,
-//! `timer.rs` and `maths/skill.rs` are migrated so far, the other scoped
+//! `timer.rs`, `maths/skill.rs` and `spotify/mod.rs` are migrated so far
+//! (spotify via the raw-tool-call entry point below), the other scoped
 //! skills still carry their copies.
 //!
 //! `llm_fallthrough.rs` is deliberately NOT a caller: it is the aggregator,
@@ -119,7 +120,6 @@ async fn scoped_intent_chat(
 /// (`heard_text` falls back to the utterance when the model omits it, and
 /// a non-`play_spotify` tool name is a silent `Internal`), both of which
 /// the command/resolve steps would turn into spoken failures.
-#[allow(dead_code)] // first caller lands with the spotify migration
 pub(crate) async fn scoped_extract_tool_call(
     skill_id: &'static str,
     system_prompt: &str,

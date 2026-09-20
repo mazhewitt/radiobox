@@ -38,18 +38,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{Input, VoiceConfig};
+use radiobox_voice::tools::ToolCall;
 use serde_json::Value;
 use tokio::sync::RwLock;
 use tracing::warn;
-use uuid::Uuid;
 
-use super::scoped_extract::classify_voice_error;
+use super::scoped_extract::{classify_voice_error, scoped_extract_tool_call};
 use super::OrchestratorContext;
 use crate::spotify::{Provider, SpotifyClient, StructuredQuery};
 
@@ -158,25 +155,17 @@ impl Skill<OrchestratorContext> for SpotifySkill {
             .await);
         }
 
-        // Scoped LLM call: `tools=[play_spotify]` only.
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
+        // Scoped LLM call: `tools=[play_spotify]` only. The raw-tool-call
+        // entry point — spotify reads the `ToolCall` itself (see
+        // `spotify_tool_call_to_dispatch_args`), so no command/resolve.
         let scoped_tools = spotify_tools();
-        // Scoped skill (1 tool): `think: false`.
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
+        let chat_result = scoped_extract_tool_call(
+            self.id(),
             SPOTIFY_SCOPED_SYSTEM_PROMPT,
             &scoped_tools,
-            false,
+            &utt.text,
         )
         .await;
-        intent_span.end(chat_result.is_ok());
         let tool_call = match chat_result {
             Ok(c) => c,
             Err(err) => {
@@ -185,26 +174,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
             }
         };
 
-        if tool_call.name != "play_spotify" {
-            // LLM returned a different tool name — silent (D7).
-            return Err(SkillFailure::new(
-                SkillFailureKind::Internal,
-                format!(
-                    "spotify scoped dispatch returned non-spotify tool: {}",
-                    tool_call.name
-                ),
-            )
-            .silent()
-            .with_tool("play_spotify"));
-        }
-
-        let q = extract_structured_query(&tool_call);
-        let heard_text = tool_call
-            .arguments
-            .get("heard_text")
-            .and_then(Value::as_str)
-            .unwrap_or(&utt.text)
-            .to_string();
+        let (q, heard_text) = spotify_tool_call_to_dispatch_args(&tool_call, &utt.text)?;
 
         self.play_spotify_handler(ctx, q, &heard_text).await
     }
@@ -244,6 +214,47 @@ impl SpotifySkill {
     }
 }
 
+/// The post-chat POLICY of spotify's scoped dispatch, kept out of the
+/// shared `scoped_extract_tool_call` helper because both halves of it
+/// diverge from every other scoped skill (issue
+/// `.scratch/architecture-debt-survey/03-scoped-skill-call-boilerplate.md`,
+/// iterations 4–5):
+///
+/// - a tool name that is NOT `play_spotify` is a SILENT `Internal` (D7 of
+///   `add-spotify-playback`), where the shared command/resolve path would
+///   raise a spoken `UnknownTool`;
+/// - `heard_text` falls back to the utterance when the model omits it
+///   (the tool schema marks it required, so the shared path would turn a
+///   still-playable turn into a hard failure — real, given gemma-nvfp4's
+///   field-dropping history).
+fn spotify_tool_call_to_dispatch_args(
+    tool_call: &ToolCall,
+    utt_text: &str,
+) -> Result<(StructuredQuery, String), SkillFailure> {
+    if tool_call.name != "play_spotify" {
+        // LLM returned a different tool name — silent (D7).
+        return Err(SkillFailure::new(
+            SkillFailureKind::Internal,
+            format!(
+                "spotify scoped dispatch returned non-spotify tool: {}",
+                tool_call.name
+            ),
+        )
+        .silent()
+        .with_tool("play_spotify"));
+    }
+
+    let q = extract_structured_query(tool_call);
+    let heard_text = tool_call
+        .arguments
+        .get("heard_text")
+        .and_then(Value::as_str)
+        .unwrap_or(utt_text)
+        .to_string();
+
+    Ok((q, heard_text))
+}
+
 #[cfg(test)]
 mod dispatch_tests {
     use super::*;
@@ -274,6 +285,50 @@ mod dispatch_tests {
         let inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         let skill = SpotifySkill::new(spotify, Arc::new(RwLock::new(Provider::Bbc)));
         (skill, OrchestratorContext::new(Arc::new(inner)))
+    }
+
+    /// D7: a tool name other than `play_spotify` must fail SILENTLY —
+    /// the model picked something spotify cannot serve, and speaking an
+    /// "unknown tool" error at the user is worse than saying nothing.
+    /// This is one of the two reasons spotify cannot use the shared
+    /// command/resolve path (which would raise a SPOKEN `UnknownTool`).
+    #[test]
+    fn non_spotify_tool_name_is_a_silent_internal_failure() {
+        let call = ToolCall {
+            name: "play_live_radio".to_string(),
+            arguments: serde_json::json!({"station": "radio 4"}),
+            ..Default::default()
+        };
+
+        let failure = spotify_tool_call_to_dispatch_args(&call, "play radio 4")
+            .expect_err("a non-spotify tool name must not dispatch");
+
+        assert_eq!(failure.kind, SkillFailureKind::Internal);
+        assert!(
+            !failure.speak_error_on_failure,
+            "the wrong-tool failure is silent (D7): {failure:?}"
+        );
+        assert_eq!(failure.tool.as_deref(), Some("play_spotify"));
+    }
+
+    /// The other divergence: `heard_text` is required by the tool schema,
+    /// but the intent model drops fields (gemma-nvfp4). When it is absent
+    /// the utterance stands in, so the turn still plays instead of
+    /// becoming a hard failure.
+    #[test]
+    fn missing_heard_text_falls_back_to_the_utterance() {
+        let call = ToolCall {
+            name: "play_spotify".to_string(),
+            arguments: serde_json::json!({"artist": "charli xcx"}),
+            ..Default::default()
+        };
+
+        let (q, heard_text) =
+            spotify_tool_call_to_dispatch_args(&call, "play charli xcx on spotify")
+                .expect("a play_spotify call without heard_text still dispatches");
+
+        assert_eq!(heard_text, "play charli xcx on spotify");
+        assert_eq!(q.artist.as_deref(), Some("charli xcx"));
     }
 
     /// The scoped LLM path's error mapping is the seam this skill shares
