@@ -218,8 +218,7 @@
 - name: Build resolver image (arm64)
   ansible.builtin.command:
     cmd: >
-      bash -lc 'cd resolver && npm run build && cd .. &&
-      podman build --platform=linux/arm64
+      bash -lc 'podman build --platform=linux/arm64
       -t "localhost/radiobox-resolver:{{ resolver_image_tag }}"
       -f resolver/Containerfile
       resolver/'

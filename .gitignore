@@ -32,7 +32,8 @@ deploy/ansible/inventory/**/*.decrypted.yaml
 
 # Rust
 target/
-Cargo.lock
+# Cargo.lock is COMMITTED (application crates): the orchestrator Containerfile
+# COPYs it, so a fresh jj workspace must carry it (.scratch/jj-ansible-deploy-compat).
 
 # Python
 __pycache__/

@@ -1,6 +1,6 @@
 # Deploys can't run from a jj workspace — image_delivery shells out to git
 
-Status: ready-for-agent — decided 2026-09-20: (a) un-ignore and commit `Cargo.lock` + `tts/Cargo.lock`; (b) delete the laptop-side `npm run build &&` from the "Build resolver image (arm64)" command in `deploy/ansible/roles/image_delivery/tasks/main.yml` — `resolver/Containerfile` already runs `npm ci` + `npm run build` in its builder stage, so the host step is redundant and is the only reason `node_modules` was needed. Prove it: fresh `jj workspace add --revision main` checkout → `make update-pi` (or at least the image-build tasks) with no manual copying. Then fix the CLAUDE.md hotfix recipe and memory `hotfix-workspace-deploy-prereqs`. Option 1 (VCS-aware git shell-out) shipped 2026-09-13.
+Status: ready-for-human (implemented 2026-09-20; verification owed: a fresh `jj workspace add --revision main` checkout runs the `image_delivery` build tasks with no manual copying — then close and fix the CLAUDE.md hotfix recipe + memory `hotfix-workspace-deploy-prereqs`)
 Reported: 2026-07-27
 Resolved: 2026-07-27 (implementation; see "Resolution" below)
 Reporter: agent (noticed while working in a `jj workspace add` checkout)
@@ -189,3 +189,10 @@ reasonable stopgap to land immediately even if 1 is the eventual answer.
   stage does `npm ci` + `npm run build` itself). Check `deploy/test-all.sh:107`
   separately — it also runs `npm run build` on the host, but that is for the
   local test leg, not the image, and needs `node_modules` anyway for vitest.
+- 2026-09-20 (Claude): **implemented.** `Cargo.lock` + `tts/Cargo.lock` tracked
+  (`.gitignore` rule removed with a comment); the host-side `npm run build &&`
+  dropped from "Build resolver image (arm64)" in `image_delivery/tasks/main.yml`
+  (the Containerfile builder stage does it). `ansible-playbook --syntax-check`
+  green. Side effect worth knowing: `image_service_paths.orchestrator` already
+  listed `Cargo.lock`, so the orchestrator image tag now really changes on a
+  dependency bump. Verification from a fresh workspace owed (below).
