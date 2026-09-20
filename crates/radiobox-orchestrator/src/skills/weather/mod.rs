@@ -17,15 +17,13 @@
 
 use async_trait::async_trait;
 use radiobox_common::skill_prompts::{weather_tools, WEATHER_PROMPT_FRAGMENT};
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools, Input, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::ResolvedPlayable;
 use serde_json::Value;
-use uuid::Uuid;
 
+use super::scoped_extract::{classify_voice_error, scoped_extract};
 use super::OrchestratorContext;
 
 #[cfg(test)]
@@ -130,35 +128,21 @@ impl Skill<OrchestratorContext> for WeatherSkill {
         utt: &Utterance,
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = weather_tools();
-        // Scoped skill: `think: false`.
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
+        // The shared scoped-call block (span + chat + command + resolve)
+        // lives in `skills::scoped_extract`. This skill has no clarify
+        // policy: every extraction error is terminal, classified by the
+        // shared `classify_voice_error` — byte-identical to the old
+        // per-step split here, since `OllamaUnreachable` can only come from
+        // the chat RPC and the command/resolve errors are the other
+        // `VoiceError` variants, i.e. `Internal` either way.
+        let resolved = scoped_extract(
+            self.id(),
             WEATHER_SCOPED_SYSTEM_PROMPT,
-            &scoped_tools,
-            false,
+            &weather_tools(),
+            &utt.text,
         )
-        .await;
-        intent_span.end(chat_result.is_ok());
-        let tool_call = match chat_result {
-            Ok(c) => c,
-            Err(err) => {
-                let kind = classify_voice_error(&err);
-                return Err(SkillFailure::new(kind, err.to_string()));
-            }
-        };
-        let command = tools::tool_call_to_command(&tool_call)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        .await
+        .map_err(|e| SkillFailure::new(classify_voice_error(&e), e.to_string()))?;
         match &resolved.playable {
             ResolvedPlayable::WeatherQuery { .. } => {}
             other => {
@@ -181,18 +165,6 @@ impl Skill<OrchestratorContext> for WeatherSkill {
 
     fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
         Some(&radiobox_common::help_topics::WEATHER)
-    }
-}
-
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
-        }
-    } else {
-        SkillFailureKind::Internal
     }
 }
 
@@ -232,6 +204,30 @@ mod tests {
         assert!(
             p.contains("'what's the weather'") && p.contains("'what's the weather here'"),
             "scoped prompt must enumerate the no-location example phrases; got:\n{p}"
+        );
+    }
+
+    /// Characterisation: on the scoped LLM path an unreachable intent
+    /// model must surface as its own `SkillFailureKind`, not `Internal` —
+    /// post_listen speaks a kind-specific phrase for it. Pins the error
+    /// mapping across the migration onto the shared `scoped_extract`.
+    #[tokio::test]
+    async fn scoped_llm_path_maps_unreachable_ollama_to_its_own_kind() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let ctx = OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"));
+        let utt = Utterance::text("what's the weather like tomorrow");
+        let failure = WeatherSkill::new()
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect_err("unreachable ollama must fail the dispatch");
+        std::env::remove_var("OLLAMA_BASE_URL");
+
+        assert_eq!(failure.kind, SkillFailureKind::OllamaUnreachable);
+        assert!(
+            failure.message.contains("127.0.0.1:1"),
+            "message must name the unreachable endpoint: {:?}",
+            failure.message
         );
     }
 
