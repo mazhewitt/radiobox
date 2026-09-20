@@ -41,7 +41,8 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
   pino span path; every resolver row in the NAS archive lacks it today.
 - `verify-pi-wipes-onbox-journal/01` — replace journal rotate+vacuum with a
   cursor in the three e2e scripts; probe gating stays a human decision.
-- `vm-test-suite-gaps/01` — environment-vs-code misreporting in the VM probes.
+- `vm-test-suite-gaps/01` — environment-vs-code misreporting in the VM probes;
+  `03` (filed 2026-09-20, needs-info): PipeWire engine wedge reds Z7/ZW6 — restart fixes it.
 - `courtesy-phrase-turns/01` — "thank you" turns fall through to a spoken error;
   deterministic pre-claim → silent `courtesy` outcome (filed 2026-09-20).
 - `wake-false-activation-reduction/03` — verifier training, unblocked by the

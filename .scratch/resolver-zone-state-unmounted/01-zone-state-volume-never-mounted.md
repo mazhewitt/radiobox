@@ -57,3 +57,13 @@ Adding or removing a `.volume` unit is a structural change per CLAUDE.md
   passed. Value-only existing-unit tweak: `update.yml` applies it, no
   `test-from-scratch-deployment`. Live proof: VM (`laptop_vms` has
   `pipewire_enabled: true`) via `make deploy-vm` + `test-all`; Pi on the next deploy.
+- 2026-09-20 (Claude, VM live check after `make deploy-vm`): mount is live
+  (`podman inspect`: `…/volumes/radiobox-zone-state/_data -> /data/zone-state`).
+  `POST /output/zone living_room` is refused on the VM (`zone_unreachable`, no
+  receiver) and persists kitchen, per spec. Seeding `{"zone":"living_room"}`
+  in the volume + `systemctl restart radiobox-resolver` → `GET /output/zone`
+  = `{"zone":"kitchen","preference":"living_room","active":true}`: the
+  preference was read back from the volume and startup reconciliation fell to
+  the only present sink without overwriting it — exactly the spec's two
+  scenarios. Reset to kitchen afterwards. Remaining: the Pi check with a real
+  receiver after the next Pi deploy, then close.
