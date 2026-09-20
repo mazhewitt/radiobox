@@ -1,6 +1,6 @@
 # Orchestrator: the scoped-LLM-call block is copy-pasted across 8 skills
 
-Status: ready-for-agent (re-triaged 2026-09-13) — the shared helper now EXISTS: `skills/scoped_extract.rs` (design D7 of `bbc-episode-stepping`), with `bbc.rs` migrated. Remaining is mechanical: migrate the seven other copies (`control_lights/scoped.rs`, `llm_fallthrough.rs`, `maths/skill.rs`, `shopping_list.rs`, `spotify/mod.rs`, `timer.rs`, `weather/mod.rs` — each still calls `VoiceConfig::for_intent()` directly) and collapse the 5 `classify_voice_error` copies. One skill per commit, existing skill tests as the gate, `make test-local` green per diff; preserve the per-skill divergences named below (timer's `state_change.salvaged`, bbc's clarify-on-failure, maths' template fallback, lights' `UnresolvedEntity` mapping) — they are the signal, not the boilerplate.
+Status: done (implemented 2026-09-20/21: six skills migrated — shopping_list, weather, timer, maths, control_lights, spotify — plus bbc earlier; llm_fallthrough deliberately NOT migrated, see iteration 6; all five classify_voice_error copies collapsed) — was: the shared helper now EXISTS: `skills/scoped_extract.rs` (design D7 of `bbc-episode-stepping`), with `bbc.rs` migrated. Remaining is mechanical: migrate the seven other copies (`control_lights/scoped.rs`, `llm_fallthrough.rs`, `maths/skill.rs`, `shopping_list.rs`, `spotify/mod.rs`, `timer.rs`, `weather/mod.rs` — each still calls `VoiceConfig::for_intent()` directly) and collapse the 5 `classify_voice_error` copies. One skill per commit, existing skill tests as the gate, `make test-local` green per diff; preserve the per-skill divergences named below (timer's `state_change.salvaged`, bbc's clarify-on-failure, maths' template fallback, lights' `UnresolvedEntity` mapping) — they are the signal, not the boilerplate.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high — the single biggest bloat source in the Rust workspace
@@ -110,3 +110,17 @@ and timer.rs both shed their copy on the next touch.
   aggregator's wider span arguably already violates. Also landed: `scoped_
   extract_tool_call(..) -> Result<ToolCall>` for spotify (span + config + chat
   shared; `#[allow(dead_code)]` until spotify's migration lands).
+- 2026-09-21 (scratch-loop, iteration 7 — close): **control_lights** migrated
+  (`map_scoped_error`: `UnresolvedEntity` → the spoken `UnknownEntity` refusal
+  kept as visible policy; mapping table per construction site in the doc
+  comment; 4 tests, 2 RED first) and **spotify** migrated via the new
+  `scoped_extract_tool_call` (post-chat policy — silent non-spotify tool,
+  `heard_text` fallback, `extract_structured_query` — now
+  `spotify_tool_call_to_dispatch_args`, 2 tests RED first). Correction from the
+  lights audit: `NoToolCall` is raised in the CHAT step (`ollama.rs:351`), not by
+  `tool_call_to_command`; maths' warn attribution fixed accordingly (53a30bf0).
+  Final state: helper entry points `scoped_extract`, `scoped_extract_with_salvage`,
+  `scoped_extract_tool_call` over one private span+chat body; ZERO private
+  `classify_voice_error` copies remain; llm_fallthrough keeps its own block on
+  purpose (span ends after resolve). Every iteration ran the full orchestrator
+  cargo suite green (1450 lib + integration binaries).
