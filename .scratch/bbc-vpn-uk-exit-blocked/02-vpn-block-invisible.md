@@ -1,6 +1,6 @@
 # VPN geo-block is invisible: everything reports healthy while all BBC audio is dead
 
-Status: ready-for-agent
+Status: ready-for-human (both signal options shipped 2026-09-20; live proof owed: point the resolver at a non-UK exit / observe the next geo-block, watch both rules; then close)
 Reported: 2026-08-06
 Reporter: agent (found while diagnosing `01-nord-uk-pool-blacklisted.md`)
 
@@ -101,3 +101,25 @@ point" as a reason to skip the rule.**
   blocker, and the nearest precedent for a silence/degradation alert
 - `.scratch/self-healing-unattended-operation/` — D1 (health probes must not
   restart on degraded-but-running) comes from that epic
+
+## Comments
+
+- 2026-09-20 (scratch-loop, opus-implementer + critic): **both options shipped.**
+  (1) `alerting/vpn-geo-blocked.yml`, group `radiobox-vpn-exit`, two rules:
+  `vpn-geo-blocked-impact-1h` — resolver tier spans with `"vpn_unavailable"` OR
+  `"degraded":true` in the last 1 h (since the 2026-08-08 degraded mode, live
+  radio substitutes the WW feed and marks `degraded:true` instead of skipping
+  with `vpn_unavailable`, so the second leg is what makes a live-radio
+  geo-block visible); `vpn-exit-not-uk-15m` — readiness lines with
+  `"connected":false` ≥1 and `"connected":true` ==0 in 15 m. (2)
+  `resolver/src/vpn.ts` `startVpnReadinessLog`: one pino line `vpn readiness`
+  per interval (default 60 s, `RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS`, 0
+  disables, timer unref'd) with `connected`/`detected_country`/`reason`,
+  started from `index.ts` `start()`. Cost (critic): each tick is a live
+  `userinfo` request ON TOP of the container healthcheck's existing ~15 s live
+  poll (`/health` → `getVpnReadiness`, TTL 10 s) — ~+1 req/min, accepted and
+  documented in vpn.ts/README/proposal. Tests: `vpnReadinessLog.test.ts` (5,
+  fake timers, RED first, mutation RED), `test_alert_rules_provisioned.py`;
+  vitest 620 passed, tsc clean, contracts unchanged. Spec: two ADDED
+  requirements in `openspec/changes/degradation-alerts/` (validate ok).
+  Delivery blocker unchanged (Grafana alert state only).

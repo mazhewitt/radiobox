@@ -1,0 +1,117 @@
+# Provisioned alert: the synthetic ranker liveness probe is reporting degraded.
+#
+# The orchestrator runs a synthetic two-candidate ranking through the REAL
+# `rank_candidates` every 15 minutes (`crates/radiobox-orchestrator/src/
+# ranker_probe.rs`) and caches the outcome on `/health.ranker`. That flips to
+# `degraded` within one interval of Ollama going wrong — but nothing watched
+# it (.scratch/inference-liveness-probes/01-grafana-alert-on-degraded-ranker-
+# probe.md). The companion 24 h `rank-fallback.yml` rule cannot close the gap:
+# it needs >= 3 LLM-branch outcomes in its window, so on a quiet day a totally
+# dead ranker is indistinguishable from no on-demand traffic. The two rules are
+# complementary — keep both.
+#
+# Why "count of degraded lines in 20 m", not "the most recent probe line":
+# the probe only logs on the FAILING path. `probe_once` logs its success at
+# `tracing::debug!` (ranker_probe.rs, `ranker liveness probe passed`), and the
+# orchestrator ships at `RUST_LOG=info` by default
+# (deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2), so no
+# healthy probe line ever reaches Loki. There is therefore no "B == 0
+# successes" leg available to express "the LATEST probe was degraded"; the
+# nearest faithful approximation is "at least one degraded probe in the last
+# probe interval plus slack".
+#
+# Window rationale: the probe interval is 900 s
+# (RADIOBOX_RANKER_PROBE_INTERVAL_SECS), so a 20 m window always contains the
+# most recent probe if the orchestrator is alive. Consequences of the
+# approximation, both acceptable and deliberate:
+#   - fires within one probe interval (<= ~15 min) of a degradation;
+#   - CLEARS 20 minutes after the last degraded probe rather than at the first
+#     healthy one, so a recovery reads as "still firing" for up to 20 min.
+# If an `info!(target: "ranker_probe", "ranker liveness probe ok")` line is
+# ever added on the healthy path, this rule should become the same
+# A >= 1 && B == 0 shape as rank-fallback.yml over a 30 m window, which
+# removes the lag on both edges.
+#
+# Matching note (same trap as rank-fallback.yml): the orchestrator's tracing
+# output is ANSI-coloured, so `reason=...` is NOT a contiguous string in the
+# raw line — escape codes sit around the `=`. Match the stable message text
+# instead, which is emitted as one uncoloured run.
+#
+# No contact point is configured in this stack (LAN-only, no SMTP), so the
+# delivery surface is Grafana alert state: the Alerting page and any dashboard
+# alert-list panel. If a push channel is ever added, wire this rule to it.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-ranker-liveness
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: ranker-probe-degraded-20m
+        title: Ranker liveness probe degraded
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The orchestrator's synthetic ranker liveness probe reported
+            DEGRADED within the last 20 minutes — i.e. the most recent probe
+            failed. Every ambiguous on-demand query is falling back to
+            deterministic scoring (resolver merge-order index 0) right now,
+            and no spoken surface says so. This fires with no on-demand
+            traffic at all, which is exactly what the 24 h fallback-rate rule
+            cannot do.
+          runbook: >-
+            Check Ollama on the Mac Studio, then read the `reason` field on the
+            `ranker liveness probe DEGRADED` lines (unreachable vs malformed
+            vs no-match) and `/health.ranker` on the orchestrator. Background:
+            deploy/nas/loki-grafana/README.md section "Ranker liveness probe
+            alert" and
+            .scratch/inference-liveness-probes/01-grafana-alert-on-degraded-ranker-probe.md
+        labels:
+          service: radiobox
+          surface: on-demand-ranking
+        data:
+          # A: degraded probe outcomes in the last 20 m (>= one probe interval).
+          - refId: A
+            relativeTimeRange:
+              from: 1200
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-orchestrator.service"}
+                |= `ranker liveness probe DEGRADED`
+                [20m]))
+          # Loki returns an empty result (NoData), not 0, when nothing matches
+          # — which is the HEALTHY case here. Reduce with replace-NoData-with-0
+          # so the comparison always has a number.
+          - refId: FA
+            relativeTimeRange:
+              from: 1200
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: fire on any degraded probe in the window.
+          - refId: C
+            relativeTimeRange:
+              from: 1200
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA >= 1

@@ -81,3 +81,81 @@ export async function getVpnReadiness(nowMs = Date.now()): Promise<VpnReadiness>
 export function clearVpnCache() {
   cache = null
 }
+
+// ── periodic readiness line ──────────────────────────────────────────────────
+//
+// Readiness above is computed ON DEMAND only, which is why a BBC-blacklisted
+// exit was invisible for 7.5 hours on 2026-08-06
+// (.scratch/bbc-vpn-uk-exit-blocked/02-vpn-block-invisible.md): `/health` knew
+// the whole time, but nothing periodically wrote that knowledge anywhere an
+// alert could see it. This emitter writes one structured line per interval so
+// Grafana can fire BEFORE anyone speaks to the box, and so the two known
+// failure modes are distinguishable in Loki:
+//
+//   connected:false, detected_country:"GB"  → exit IP re-scored by BBC
+//   connected:false, detected_country:null  → tunnel/auth down or check failed
+//
+// Cost note: the readiness cache TTL is 10 s, so at the default 60 s interval
+// every tick performs one real `bbc.co.uk/userinfo` request. This rides on top
+// of an already-continuous live poll: the resolver Quadlet's HealthCmd hits
+// `/health` every 15 s and `getServiceHealth` calls `getVpnReadiness`
+// unconditionally, so the cache is forced stale ~4×/min today regardless of
+// this emitter. The emitter adds ~1 request/min to that (accepted 2026-09-20,
+// critic review of degradation-alerts) in exchange for a line Loki can alert
+// on even if the healthcheck stops; a cached-only emitter would have nothing
+// to say exactly when nobody is listening. Set
+// RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS=0 to disable.
+
+const DEFAULT_READINESS_LOG_INTERVAL_MS = 60_000
+
+export interface ReadinessLog {
+  info(obj: object, msg?: string): void
+}
+
+export interface VpnReadinessLogHandle {
+  stop(): void
+}
+
+export function readinessLogIntervalMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS
+  if (raw === undefined || raw.trim() === '') return DEFAULT_READINESS_LOG_INTERVAL_MS
+  const parsed = Number(raw)
+  // Garbage must not silently disable the only proactive geo-block detector.
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_READINESS_LOG_INTERVAL_MS
+  return parsed
+}
+
+export function startVpnReadinessLog(
+  log: ReadinessLog,
+  opts: { intervalMs?: number; getReadiness?: () => Promise<VpnReadiness> } = {},
+): VpnReadinessLogHandle | null {
+  const intervalMs = opts.intervalMs ?? readinessLogIntervalMs()
+  if (intervalMs <= 0) return null
+
+  const read = opts.getReadiness ?? (() => getVpnReadiness())
+
+  const timer = setInterval(() => {
+    void (async () => {
+      try {
+        const readiness = await read()
+        log.info({
+          msg: 'vpn readiness',
+          connected: readiness.connected,
+          detected_country: readiness.detected_country,
+          reason: readiness.reason ?? null,
+        })
+      } catch {
+        // A failed check is itself a readiness fact, but `checkVpnReadiness`
+        // already turns every failure into a value — anything thrown past it
+        // is unexpected. Swallow it: this timer must outlive transient errors,
+        // because a dead emitter reads like a healthy exit.
+      }
+    })()
+  }, intervalMs)
+
+  // The resolver's shutdown and the test runner must not be held open by a
+  // background observability timer.
+  timer.unref?.()
+
+  return { stop: () => clearInterval(timer) }
+}

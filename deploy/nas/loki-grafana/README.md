@@ -283,6 +283,86 @@ Provisioned alert rules load at Grafana startup — restart the `grafana`
 container (or POST `/api/admin/provisioning/alerting/reload` as admin) after
 changing the YAML.
 
+## Ranker liveness probe alert (degraded synthetic probe)
+
+The 24 h fallback-rate rule above needs ≥ 3 LLM-branch outcomes before it may
+fire, so on a quiet day a totally dead ranker is indistinguishable from *no
+on-demand traffic*. The orchestrator's synthetic probe closes that gap: every
+15 min it runs a fixed two-candidate list through the real `rank_candidates`
+(`crates/radiobox-orchestrator/src/ranker_probe.rs`) and caches the outcome on
+`/health.ranker`. Nothing watched that cache
+(`.scratch/inference-liveness-probes/01-grafana-alert-on-degraded-ranker-probe.md`).
+
+- **Alert rule** `Ranker liveness probe degraded`
+  (`grafana/provisioning/alerting/ranker-probe-degraded.yml`, folder Radiobox,
+  group `radiobox-ranker-liveness`, evaluated every 5 min): fires when ≥ 1
+  `ranker liveness probe DEGRADED` line appeared in the last **20 min**
+  (one probe interval + slack). It is complementary to — not a replacement
+  for — the 24 h rule; keep both.
+
+> **Why a window count and not "the latest probe"?** The probe logs only on
+> the *failing* path: success is `tracing::debug!`, and the orchestrator ships
+> at `RUST_LOG=info`, so no healthy probe line ever reaches Loki. With no
+> success series there is no `A ≥ 1 && B == 0` leg to express "the most recent
+> probe was degraded". Consequence: the rule fires within one probe interval
+> (≤ ~15 min) of a degradation but **clears 20 min after the last degraded
+> probe**, not at the first recovery. Adding
+> `info!(target: "ranker_probe", "ranker liveness probe ok")` on the healthy
+> path would let this rule take the same shape as `rank-fallback.yml` over a
+> 30 min window and remove the lag on both edges.
+>
+> Same ANSI gotcha as above: the rule matches the message text, never
+> `reason=…`.
+
+**Delivery surface:** Grafana alert state only — see the note under the
+on-demand ranking alert.
+
+## VPN exit alerts (geo-block / tunnel down)
+
+When BBC blacklisted the VPN exit IP on 2026-08-06 nothing noticed for ~7.5
+hours: gluetun healthy (it probes its own control port), resolver `/health`
+healthy (200 whenever the process is alive — deliberate, design D1, so a VPN
+blip cannot restart-loop the browser), `systemctl --failed` empty. `/health`
+had `{"vpn":{"connected":false,"detected_country":"GB"}}` the whole time and
+nobody was reading it
+(`.scratch/bbc-vpn-uk-exit-blocked/02-vpn-block-invisible.md`).
+`grafana/provisioning/alerting/vpn-geo-blocked.yml` (folder Radiobox, group
+`radiobox-vpn-exit`, evaluated every 5 min) provisions two rules:
+
+- **`VPN geo-block hit a listener`** (impact, 1 h window): fires on ≥ 1
+  `resolver.tier*` span in the last hour carrying `skip_reason
+  "vpn_unavailable"` (on-demand audio refused) **or** `"degraded":true` on
+  `resolver.tier2` (live radio silently substituted with BBC's international
+  WW feed). The WW substitution says nothing to the listener by design, so
+  this alert is the only notice anyone gets — do not drop that leg.
+- **`VPN exit is not UK-usable`** (proactive, 15 m window): fires when ≥ 1
+  `vpn readiness` line reports `"connected":false` **and** zero report
+  `"connected":true`. The resolver emits one such line per interval (default
+  60 s, `RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS`, `0` disables; each tick is one live `bbc.co.uk/userinfo` request on top of the container healthcheck's existing ~15 s live poll, i.e. ~+1 request/min;
+  `resolver/src/vpn.ts`), so this fires about a minute after the exit goes bad
+  and clears about a minute after it recovers, whether or not anyone spoke to
+  the box. The lines distinguish the two known modes: `detected_country:"GB"`
+  with `connected:false` = BBC re-scored the exit IP; `detected_country:null`
+  = tunnel/auth down or the check failed.
+
+Resolver logs are pino JSON, so `key:value` *is* contiguous in the raw line —
+the ANSI gotcha applies to the orchestrator only.
+
+Do **not** promote either rule into a container healthcheck: that violates D1
+and restart-loops the resolver on every VPN blip.
+
+**Delivery surface — known blocker:** alert delivery is unresolved repo-wide.
+The channel was decided (ntfy) in
+`.scratch/pi-wifi-dropoff-and-silence-alert/README.md` but no ntfy instance
+exists anywhere in the repo for a Grafana webhook to point at. These rules
+inherit that blocker for the notification hop; they are still visible in
+Grafana and become wired up for free once the channel lands. "No contact
+point" is not a reason to skip a rule.
+
+**Reloading:** provisioned alert rules load at Grafana startup — restart the
+`grafana` container (or POST `/api/admin/provisioning/alerting/reload` as
+admin) after changing the YAML.
+
 ## Wake-clip corpus (wake-model evaluation surface)
 
 The `wake-clips` service is an HTTP PUT sink for the satellite's wake-clip

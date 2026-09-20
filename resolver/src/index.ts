@@ -19,7 +19,7 @@ import { registerProgrammesRoute } from './programmesRoute.js'
 import { EpisodeMemory } from './episodeMemory.js'
 import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
-import { getVpnReadiness } from './vpn.js'
+import { getVpnReadiness, startVpnReadinessLog } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { buildShimManifest } from './liveShim.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
@@ -332,6 +332,13 @@ async function start() {
   await programmesRefresher.warm()
   setProgrammesIndex(programmesRefresher.entries())
   programmesRefresher.start()
+
+  // Steady-state VPN readiness line, one per interval
+  // (RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS, 0 disables). Without it a
+  // BBC-blocked exit is only observable on a turn someone spoke — see
+  // .scratch/bbc-vpn-uk-exit-blocked/02-vpn-block-invisible.md and the
+  // vpn-geo-blocked.yml alert rule that consumes these lines.
+  startVpnReadinessLog(app.log)
 
   // Speaker-zone state (pipewire-airplay-zones). The PipeWire controller is
   // only wired when audio is routed through PipeWire; otherwise zone state is

@@ -1,0 +1,221 @@
+# Provisioned alerts: the VPN exit is not UK-usable.
+#
+# On 2026-08-06 BBC blacklisted the VPN exit IP and NOTHING noticed for ~7.5
+# hours: gluetun healthy (it probes its own control port), resolver healthy
+# (/health returns 200 whenever the process is alive — a deliberate decision,
+# D1, so a VPN blip cannot restart-loop the browser), `systemctl --failed`
+# empty. Meanwhile `/health` carried the answer the whole time:
+# {"vpn":{"connected":false,"detected_country":"GB"}}. See
+# .scratch/bbc-vpn-uk-exit-blocked/02-vpn-block-invisible.md. The gap is not a
+# broken probe — it is that no detector existed at the "degraded but correctly
+# running" layer. That is what these two rules are.
+#
+# Two rules, deliberately separate, because they answer different questions:
+#
+#   vpn-geo-blocked-impact-1h   "a user just hit the geo-block"
+#   vpn-exit-not-uk-15m         "the exit is not UK-usable, whether or not
+#                                anyone spoke"
+#
+# Impact signal (rule 1). Resolver logs are pino JSON in
+# radiobox-resolver.service, so `key:value` IS contiguous in the raw line
+# (unlike the ANSI-coloured orchestrator — see rank-fallback.yml). Two shapes
+# carry the geo-block:
+#   - `resolver.tier1/2/3` spans with attrs.skip_reason = "vpn_unavailable",
+#     emitted by resolveAudioBySearch's gate (resolver/src/resolver/cascade.ts)
+#     and by /play (resolver/src/playRoute.ts) — on-demand audio refused;
+#   - `resolver.tier2` with attrs.degraded = true, emitted by the LIVE RADIO
+#     path (cascade.ts resolveLiveRadio), which since 2026-08-08 no longer
+#     fails the turn: it silently substitutes BBC's international (WW) feed.
+#     That substitution is SILENT to the listener by design, so this attribute
+#     is the only trace it happened — do not drop this leg or live-radio
+#     geo-blocks become invisible again.
+#
+# Proactive signal (rule 2). The resolver emits one `vpn readiness` line per
+# interval (default 60 s, RADIOBOX_VPN_READINESS_LOG_INTERVAL_MS;
+# resolver/src/vpn.ts) carrying connected / detected_country / reason. "The
+# exit is currently not UK-usable" is expressed as: at least one
+# `"connected":false` readiness line in the last 15 m AND zero
+# `"connected":true` ones. With a 60 s emitter that fires about a minute after
+# the exit goes bad and clears about a minute after it recovers; the 15 m
+# window only exists to ride out a restart or a burst of failed checks. The
+# `connected:false` lines themselves distinguish the two known modes:
+# detected_country "GB" = exit IP re-scored by BBC; null = tunnel/auth down.
+#
+# Note: `connected:false` and `connected:true` are substrings of each other's
+# absence only — `|= '"connected":false'` cannot match a true line, because
+# pino writes booleans unquoted and without spaces.
+#
+# Do NOT turn either of these into a container healthcheck: that violates D1
+# and restart-loops the resolver on every VPN blip.
+#
+# Known blocker — notification delivery. Alert *delivery* is unresolved
+# repo-wide: the channel was decided (ntfy) in
+# .scratch/pi-wifi-dropoff-and-silence-alert/README.md but no ntfy instance
+# exists anywhere in the repo for a Grafana webhook to point at. These rules
+# inherit that blocker for the notification hop. The rules themselves are
+# still worth provisioning — they are visible in Grafana and become wired up
+# for free once the channel lands. "No contact point" is not a reason to skip
+# the rule.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-vpn-exit
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: vpn-geo-blocked-impact-1h
+        title: VPN geo-block hit a listener
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            A user just hit the geo-block: in the last hour the resolver
+            refused on-demand BBC audio with skip_reason "vpn_unavailable",
+            and/or served live radio from the international (WW) feed with
+            degraded=true. The WW substitution is silent to the listener by
+            design, so this alert is the only notice anyone gets.
+          runbook: >-
+            deploy/nas/loki-grafana/README.md section "VPN exit alerts";
+            incident .scratch/bbc-vpn-uk-exit-blocked/01-nord-uk-pool-blacklisted.md.
+            Check resolver /health vpn.detected_country — "GB" with
+            connected:false means the exit IP was re-scored by BBC (move the
+            pinned Nord server), null means the tunnel or its auth is down.
+        labels:
+          service: radiobox
+          surface: vpn-exit
+        data:
+          # A: turns that actually hit the geo-block in the last 1 h.
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-resolver.service"}
+                |= `resolver.tier`
+                |~ `"(vpn_unavailable)"|"degraded":true`
+                [1h]))
+          # Loki returns NoData, not 0, when nothing matches — which is the
+          # healthy case. Reduce with replace-NoData-with-0.
+          - refId: FA
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: C
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA >= 1
+
+      - uid: vpn-exit-not-uk-15m
+        title: VPN exit is not UK-usable
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The resolver's periodic `vpn readiness` line has reported
+            connected:false with no successful reading in the last 15 minutes.
+            The exit is not UK-usable RIGHT NOW, whether or not anyone spoke to
+            the box: on-demand BBC audio will be refused and live radio will be
+            silently substituted with the international feed. detected_country
+            "GB" on those lines means BBC re-scored the exit IP; null means the
+            tunnel or its auth is down.
+          runbook: >-
+            deploy/nas/loki-grafana/README.md section "VPN exit alerts". Query
+            {unit="radiobox-resolver.service"} |= `vpn readiness` to read
+            detected_country and reason, then follow
+            .scratch/bbc-vpn-uk-exit-blocked/01-nord-uk-pool-blacklisted.md.
+        labels:
+          service: radiobox
+          surface: vpn-exit
+        data:
+          # A: readiness lines reporting a non-UK-usable exit, last 15 m.
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-resolver.service"}
+                |= `vpn readiness`
+                |= `"connected":false`
+                [15m]))
+          # B: readiness lines reporting a healthy UK exit, last 15 m. Empty in
+          # the firing case, so it needs the same NoData->0 reduce.
+          - refId: B
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: B
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-resolver.service"}
+                |= `vpn readiness`
+                |= `"connected":true`
+                [15m]))
+          - refId: FA
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: FB
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FB
+              type: reduce
+              expression: B
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: fire only when the LATEST state is bad — at least one bad
+          # reading and no good one in the window.
+          - refId: C
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: ($FA >= 1) && ($FB == 0)
