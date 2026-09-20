@@ -45,3 +45,11 @@ then restart and watch it resolve.
   is Grafana alert state (no contact point exists — repo-wide blocker). Also
   owed: `deploy/nas/deploy-loki-grafana.sh:189` only post-verifies
   rank-fallback.yml; extend to the new files.
+- 2026-09-20 (scratch-loop, follow-up): healthy probe now logs
+  `info!("ranker liveness probe ok")` (was `debug!`, invisible under
+  `RUST_LOG=info`); rule reshaped to A(DEGRADED)≥1 && B(ok)==0 over [30m] —
+  fires within one probe interval of degradation, CLEARS at the first healthy
+  probe. Tests: tracing capture in `tests/ranker_liveness_probe.rs` (+2, RED
+  first, both literals mutation-checked), `test_alert_rules_provisioned.py`
+  (+1, guards both fragments and the math). cargo EXIT=0; validate ok; the
+  ADDED requirement in `degradation-alerts` updated to the new semantics.

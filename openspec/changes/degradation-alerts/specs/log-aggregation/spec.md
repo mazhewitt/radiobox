@@ -10,9 +10,11 @@ how much on-demand traffic occurred. This rule SHALL coexist with the rolling
 rule requires a minimum number of LLM-branch outcomes and therefore cannot
 distinguish a dead ranker from an idle box.
 
-Because the probe emits a log line only on the failing path, the rule's
-condition is "at least one degraded probe line in the window", which clears
-one window after the last degraded probe rather than at the first recovery.
+The probe SHALL emit a log line on BOTH outcomes at a severity the deployed
+log level ships, so the rule's condition is "at least one degraded probe line
+AND no healthy probe line in the window". The rule SHALL therefore return to
+the normal state within one probe interval of the first healthy probe, rather
+than one window after the last degraded one.
 
 #### Scenario: Ollama is dead and nobody has spoken to the box
 
@@ -24,9 +26,16 @@ one window after the last degraded probe rather than at the first recovery.
 #### Scenario: A healthy ranker does not fire the rule
 
 - **WHEN** every probe in the window succeeded, so no degraded probe line was
-  emitted and the Loki query returns no data
+  emitted and the degraded Loki query returns no data
 - **THEN** the rule stays in the normal state rather than alerting on the
   empty result
+
+#### Scenario: A recovered ranker clears the alert at the first healthy probe
+
+- **WHEN** the rule is firing and the very next probe succeeds, emitting a
+  healthy probe line while degraded lines are still inside the window
+- **THEN** the rule returns to the normal state on its next evaluation rather
+  than waiting for the degraded lines to age out of the window
 
 #### Scenario: Delivery is alert state until a contact point exists
 

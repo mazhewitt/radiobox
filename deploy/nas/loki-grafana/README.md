@@ -295,21 +295,23 @@ on-demand traffic*. The orchestrator's synthetic probe closes that gap: every
 
 - **Alert rule** `Ranker liveness probe degraded`
   (`grafana/provisioning/alerting/ranker-probe-degraded.yml`, folder Radiobox,
-  group `radiobox-ranker-liveness`, evaluated every 5 min): fires when ≥ 1
-  `ranker liveness probe DEGRADED` line appeared in the last **20 min**
-  (one probe interval + slack). It is complementary to — not a replacement
-  for — the 24 h rule; keep both.
+  group `radiobox-ranker-liveness`, evaluated every 5 min): fires when, over
+  the last **30 min** (two probe intervals), ≥ 1 `ranker liveness probe
+  DEGRADED` line appeared and **zero** `ranker liveness probe ok` lines did.
+  It is complementary to — not a replacement for — the 24 h rule; keep both.
 
-> **Why a window count and not "the latest probe"?** The probe logs only on
-> the *failing* path: success is `tracing::debug!`, and the orchestrator ships
-> at `RUST_LOG=info`, so no healthy probe line ever reaches Loki. With no
-> success series there is no `A ≥ 1 && B == 0` leg to express "the most recent
-> probe was degraded". Consequence: the rule fires within one probe interval
-> (≤ ~15 min) of a degradation but **clears 20 min after the last degraded
-> probe**, not at the first recovery. Adding
-> `info!(target: "ranker_probe", "ranker liveness probe ok")` on the healthy
-> path would let this rule take the same shape as `rank-fallback.yml` over a
-> 30 min window and remove the lag on both edges.
+> **Why two counts and not "the latest probe"?** Loki has no "latest line
+> wins" primitive, so "the most recent probe was degraded" is expressed the
+> same way `rank-fallback.yml` does it: count failures (A) and successes (B)
+> over one window and fire on `A ≥ 1 && B == 0`. The probe logs both outcomes
+> at a level prod ships — the healthy path is
+> `info!(target: "ranker_probe", …, "ranker liveness probe ok")` and the
+> orchestrator runs at `RUST_LOG=info` — so both series reach Loki. The rule
+> therefore fires within one probe interval (≤ ~15 min) of a degradation *and*
+> clears within one probe interval of a recovery: the first healthy probe
+> zeroes the `B == 0` leg. Don't shorten the window below two probe intervals;
+> a single missed scrape would leave both counts at 0, which reads as healthy
+> (deliberately — a dead orchestrator is a different alert's job).
 >
 > Same ANSI gotcha as above: the rule matches the message text, never
 > `reason=…`.

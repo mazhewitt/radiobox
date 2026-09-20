@@ -10,27 +10,25 @@
 # dead ranker is indistinguishable from no on-demand traffic. The two rules are
 # complementary — keep both.
 #
-# Why "count of degraded lines in 20 m", not "the most recent probe line":
-# the probe only logs on the FAILING path. `probe_once` logs its success at
-# `tracing::debug!` (ranker_probe.rs, `ranker liveness probe passed`), and the
-# orchestrator ships at `RUST_LOG=info` by default
-# (deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2), so no
-# healthy probe line ever reaches Loki. There is therefore no "B == 0
-# successes" leg available to express "the LATEST probe was degraded"; the
-# nearest faithful approximation is "at least one degraded probe in the last
-# probe interval plus slack".
+# Why "degraded lines AND no ok lines", not "the most recent probe line":
+# Loki has no "latest line wins" primitive, so the LATEST-probe-was-degraded
+# question is expressed the same way rank-fallback.yml does it — count the
+# failures (A) and the successes (B) over the same window and fire only when
+# there are failures and NO successes. The probe logs both outcomes at a level
+# prod actually ships: the healthy path is
+# `info!(target: "ranker_probe", ... "ranker liveness probe ok")`
+# (ranker_probe.rs) and the orchestrator runs at `RUST_LOG=info`
+# (deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2), so both
+# series reach Loki.
 #
 # Window rationale: the probe interval is 900 s
-# (RADIOBOX_RANKER_PROBE_INTERVAL_SECS), so a 20 m window always contains the
-# most recent probe if the orchestrator is alive. Consequences of the
-# approximation, both acceptable and deliberate:
-#   - fires within one probe interval (<= ~15 min) of a degradation;
-#   - CLEARS 20 minutes after the last degraded probe rather than at the first
-#     healthy one, so a recovery reads as "still firing" for up to 20 min.
-# If an `info!(target: "ranker_probe", "ranker liveness probe ok")` line is
-# ever added on the healthy path, this rule should become the same
-# A >= 1 && B == 0 shape as rank-fallback.yml over a 30 m window, which
-# removes the lag on both edges.
+# (RADIOBOX_RANKER_PROBE_INTERVAL_SECS), so a 30 m window always contains the
+# last one or two probes if the orchestrator is alive. Consequently the rule
+# fires within one probe interval (<= ~15 min) of a degradation AND clears
+# within one probe interval of a recovery — the first healthy probe zeroes the
+# B == 0 leg. Do not shorten the window below two probe intervals: a single
+# missed scrape would then leave both counts at 0 (which reads as healthy,
+# deliberately — the orchestrator being down is a different alert's job).
 #
 # Matching note (same trap as rank-fallback.yml): the orchestrator's tracing
 # output is ANSI-coloured, so `reason=...` is NOT a contiguous string in the
@@ -49,7 +47,7 @@ groups:
     folder: Radiobox
     interval: 5m
     rules:
-      - uid: ranker-probe-degraded-20m
+      - uid: ranker-probe-degraded-30m
         title: Ranker liveness probe degraded
         condition: C
         for: 0s
@@ -59,12 +57,12 @@ groups:
         annotations:
           summary: >-
             The orchestrator's synthetic ranker liveness probe reported
-            DEGRADED within the last 20 minutes — i.e. the most recent probe
-            failed. Every ambiguous on-demand query is falling back to
-            deterministic scoring (resolver merge-order index 0) right now,
-            and no spoken surface says so. This fires with no on-demand
-            traffic at all, which is exactly what the 24 h fallback-rate rule
-            cannot do.
+            DEGRADED in the last 30 minutes and has not reported ok since —
+            i.e. the ranker is failing right now. Every ambiguous on-demand
+            query is falling back to deterministic scoring (resolver
+            merge-order index 0), and no spoken surface says so. This fires
+            with no on-demand traffic at all, which is exactly what the 24 h
+            fallback-rate rule cannot do.
           runbook: >-
             Check Ollama on the Mac Studio, then read the `reason` field on the
             `ranker liveness probe DEGRADED` lines (unreachable vs malformed
@@ -76,10 +74,10 @@ groups:
           service: radiobox
           surface: on-demand-ranking
         data:
-          # A: degraded probe outcomes in the last 20 m (>= one probe interval).
+          # A: degraded probe outcomes in the last 30 m (>= two probe intervals).
           - refId: A
             relativeTimeRange:
-              from: 1200
+              from: 1800
               to: 0
             datasourceUid: radiobox-loki
             model:
@@ -88,13 +86,28 @@ groups:
               expr: >-
                 sum(count_over_time({unit="radiobox-orchestrator.service"}
                 |= `ranker liveness probe DEGRADED`
-                [20m]))
+                [30m]))
+          # B: healthy probe outcomes in the same window. B == 0 is what makes
+          # the rule clear at the FIRST recovery rather than one window later.
+          - refId: B
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: B
+              queryType: instant
+              expr: >-
+                sum(count_over_time({unit="radiobox-orchestrator.service"}
+                |= `ranker liveness probe ok`
+                [30m]))
           # Loki returns an empty result (NoData), not 0, when nothing matches
-          # — which is the HEALTHY case here. Reduce with replace-NoData-with-0
-          # so the comparison always has a number.
+          # — and B is empty precisely in the firing case (zero healthy
+          # probes). Reduce with replace-NoData-with-0 so the math below always
+          # has numbers on both sides.
           - refId: FA
             relativeTimeRange:
-              from: 1200
+              from: 1800
               to: 0
             datasourceUid: __expr__
             model:
@@ -105,13 +118,26 @@ groups:
               settings:
                 mode: replaceNN
                 replaceWithValue: 0
-          # C: fire on any degraded probe in the window.
+          - refId: FB
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FB
+              type: reduce
+              expression: B
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: fire on "a degraded probe AND not one healthy probe since".
           - refId: C
             relativeTimeRange:
-              from: 1200
+              from: 1800
               to: 0
             datasourceUid: __expr__
             model:
               refId: C
               type: math
-              expression: $FA >= 1
+              expression: ($FA >= 1) && ($FB == 0)

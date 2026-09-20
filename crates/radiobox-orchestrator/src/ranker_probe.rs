@@ -127,10 +127,17 @@ impl RankerProbeState {
 pub async fn probe_once(cfg: &VoiceConfig) -> RankerProbeResult {
     match rank_candidates(PROBE_QUERY, PROBE_CANDIDATES, cfg).await {
         Ok(RankResult::Picked { index, .. }) => {
-            tracing::debug!(
+            // INFO, not DEBUG: prod ships `RUST_LOG=info`
+            // (deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2),
+            // so a debug line never reaches Loki and the Grafana rule
+            // (ranker-probe-degraded.yml) had no "zero successes" leg to clear
+            // on. One line per probe — every 15 min by default — is negligible
+            // volume. The message text is the match target: orchestrator
+            // output is ANSI-coloured, so `key=value` pairs are not contiguous.
+            tracing::info!(
                 target: "ranker_probe",
                 index,
-                "ranker liveness probe passed"
+                "ranker liveness probe ok"
             );
             RankerProbeResult::healthy()
         }

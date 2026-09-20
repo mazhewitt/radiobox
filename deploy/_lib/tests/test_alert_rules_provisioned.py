@@ -121,6 +121,23 @@ class RankerProbeDegradedRule(unittest.TestCase):
         self.assertIn("ranker liveness probe DEGRADED", text)
         self.assertIn('{unit="radiobox-orchestrator.service"}', text)
 
+    def test_matches_both_probe_outcomes_so_the_alert_clears_on_recovery(self) -> None:
+        # The rule is `>= 1 degraded AND 0 ok` over one window (same shape as
+        # rank-fallback.yml). Without the healthy-probe leg it can only clear
+        # when the degraded lines age out, which is how it shipped first. Both
+        # literals come from crates/radiobox-orchestrator/src/ranker_probe.rs
+        # and are pinned there by tests/ranker_liveness_probe.rs.
+        text = logql_of(RANKER_RULE)
+        self.assertIn("ranker liveness probe DEGRADED", text)
+        self.assertIn("ranker liveness probe ok", text)
+        self.assertRegex(
+            RANKER_RULE.read_text(),
+            r"\$FA\s*>=\s*1\)?\s*&&\s*\(?\$FB\s*==\s*0",
+            "the firing condition must require zero healthy probes, else the "
+            "alert clears a full window after recovery instead of at the "
+            "first good probe",
+        )
+
     def test_does_not_match_on_a_keyvalue_pair(self) -> None:
         # ANSI escapes sit around the `=` in the orchestrator's output, so a
         # `field=value` matcher never fires. Same note as rank-fallback.yml.

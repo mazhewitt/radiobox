@@ -31,6 +31,6 @@
 
 ## Follow-ups (not in this change)
 
-- Add `info!(target: "ranker_probe", "ranker liveness probe ok")` on the healthy probe path, then reshape the ranker rule to `A ≥ 1 && B == 0` over 30 min. Not done here: `crates/radiobox-orchestrator/` was owned by another change in flight.
+- [x] Add `info!(target: "ranker_probe", "ranker liveness probe ok")` on the healthy probe path, then reshape the ranker rule to `A ≥ 1 && B == 0` over 30 min. Done 2026-09-20: `ranker_probe.rs` logs the healthy outcome at INFO, and `ranker-probe-degraded.yml` now counts both message texts over 30 min, so the alert clears at the first recovery.
 - `deploy/nas/deploy-loki-grafana.sh` only verifies `rank-fallback.yml` on the NAS after a deploy; extend it to the new files.
 - Alert delivery (ntfy) is still unimplemented repo-wide.

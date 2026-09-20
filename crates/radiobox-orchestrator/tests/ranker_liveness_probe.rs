@@ -174,3 +174,159 @@ async fn never_run_probe_is_distinguishable_from_a_passed_one() {
         "a passing probe carries no reason"
     );
 }
+
+// ── probe logging ───────────────────────────────────────────────────────────
+//
+// The Grafana rule `ranker-probe-degraded.yml` counts probe lines in Loki, and
+// prod ships `RUST_LOG=info` (orchestrator.env.j2). A healthy probe logged at
+// `debug!` is therefore invisible there, which is what forced the rule into a
+// "count degraded lines in a window" shape that cleared 20 min late. These
+// tests pin BOTH message texts the rule matches: change either literal and the
+// alert silently stops working.
+
+#[derive(Clone)]
+struct CaptureWriter(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CaptureWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureWriter {
+    type Writer = CaptureWriter;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+fn log_capture() -> Arc<std::sync::Mutex<Vec<u8>>> {
+    static CAPTURE: std::sync::OnceLock<Arc<std::sync::Mutex<Vec<u8>>>> =
+        std::sync::OnceLock::new();
+    CAPTURE
+        .get_or_init(|| {
+            let buf = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let subscriber = tracing_subscriber::fmt()
+                .with_writer(CaptureWriter(buf.clone()))
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .finish();
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            buf
+        })
+        .clone()
+}
+
+/// Lines captured so far that mention `needle` AND the stub's unique port, so
+/// the tests in this binary cannot see each other's output.
+fn captured_lines_for(needle: &str, port: &str) -> usize {
+    let buf = log_capture();
+    let guard = buf.lock().unwrap_or_else(|e| e.into_inner());
+    String::from_utf8_lossy(&guard)
+        .lines()
+        .filter(|l| l.contains(needle) && l.contains(port))
+        .count()
+}
+
+fn probe_cfg(base_url: &str) -> radiobox_voice::VoiceConfig {
+    radiobox_voice::VoiceConfig {
+        ollama_base_url: base_url.to_string(),
+        model: "gemma4:e4b".to_string(),
+        keep_alive: "1m".to_string(),
+        request_timeout_secs: 10,
+    }
+}
+
+/// An Ollama stub whose `/api/chat` answers with `content`, and which records
+/// its own base URL as a per-test discriminator in the log lines (the ranker
+/// logs the target URL on failure; on success we scope by the probe index
+/// instead — see below).
+async fn spawn_chat_stub(content: &'static str) -> TestServer {
+    let app = Router::new().route(
+        "/api/chat",
+        post(move || async move {
+            Json(json!({
+                "message": {"role": "assistant", "content": content},
+                "done": true
+            }))
+        }),
+    );
+    spawn_server(app).await
+}
+
+#[tokio::test]
+async fn a_passing_probe_logs_one_info_line_the_alert_rule_can_count() {
+    let _ = log_capture();
+    let stub = spawn_chat_stub("{\"index\": 1, \"reason\": \"exact\"}").await;
+
+    // The healthy path carries no unique field, so scope by counting the
+    // delta around our own probes rather than by a port.
+    let buf = log_capture();
+    let before = {
+        let guard = buf.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&guard)
+            .lines()
+            .filter(|l| l.contains("ranker liveness probe ok"))
+            .count()
+    };
+
+    for _ in 0..3 {
+        let result = radiobox_orchestrator::ranker_probe::probe_once(&probe_cfg(&stub.base_url))
+            .await;
+        assert!(result.ok, "stubbed ranker answers correctly: {result:?}");
+    }
+
+    let after = {
+        let guard = buf.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&guard)
+            .lines()
+            .filter(|l| l.contains("ranker liveness probe ok"))
+            .count()
+    };
+
+    assert_eq!(
+        after - before,
+        3,
+        "each passing probe must emit exactly one INFO line containing \
+         `ranker liveness probe ok` — prod runs at RUST_LOG=info, and the \
+         Grafana rule's \"B == 0 successes\" leg counts these lines. \
+         Captured:\n{}",
+        String::from_utf8_lossy(&buf.lock().unwrap_or_else(|e| e.into_inner()))
+    );
+}
+
+#[tokio::test]
+async fn the_degraded_message_text_the_alert_rule_matches_is_unchanged() {
+    let _ = log_capture();
+    // Port 1 is privileged and always refused; the refused URL appears in the
+    // `reason` field, which makes the line identifiable.
+    let state = Arc::new(radiobox_orchestrator::ranker_probe::RankerProbeState::default());
+    let handle = tokio::spawn(radiobox_orchestrator::ranker_probe::run_ranker_probe(
+        probe_cfg("http://127.0.0.1:1"),
+        state.clone(),
+        std::time::Duration::from_millis(10),
+        std::time::Duration::from_secs(3600),
+    ));
+
+    for _ in 0..50 {
+        if state.snapshot().await.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    handle.abort();
+
+    assert!(
+        captured_lines_for("ranker liveness probe DEGRADED", "127.0.0.1:1") >= 1,
+        "the degraded WARN must keep the literal message text \
+         `ranker liveness probe DEGRADED` — ranker-probe-degraded.yml matches \
+         it, and the orchestrator's coloured output makes `reason=` unmatchable"
+    );
+}
