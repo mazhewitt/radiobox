@@ -49,6 +49,7 @@ use tokio::sync::RwLock;
 use tracing::warn;
 use uuid::Uuid;
 
+use super::scoped_extract::classify_voice_error;
 use super::OrchestratorContext;
 use crate::spotify::{Provider, SpotifyClient, StructuredQuery};
 
@@ -66,7 +67,7 @@ mod query_tests;
 pub(crate) mod recovery;
 mod resume;
 
-use failure::{classify_voice_error, speak_silent_failure, SPOTIFY_NOT_AUTHORISED};
+use failure::{speak_silent_failure, SPOTIFY_NOT_AUTHORISED};
 use intent::{claim_regex_matches, extract_structured_query, SPOTIFY_SCOPED_SYSTEM_PROMPT};
 use play::resolve_and_play;
 
@@ -240,5 +241,95 @@ impl SpotifySkill {
             IntentVia::Llm,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+    use crate::server::ServerState;
+    use tempfile::TempDir;
+
+    /// A non-degraded `SpotifySkill` + context. No mock servers: the
+    /// scoped LLM call fails first, so Spotify itself is never reached —
+    /// all this needs is a token file that parses, so `is_degraded()`
+    /// returns `None` and `dispatch` does NOT take the auth fast-fail.
+    fn skill_and_ctx(dir: &TempDir) -> (SpotifySkill, OrchestratorContext) {
+        let token_path = dir.path().join("spotify-token.json");
+        std::fs::write(
+            &token_path,
+            serde_json::to_string(&serde_json::json!({
+                "refresh_token": "RT",
+                "client_id": "test_client_id",
+                "obtained_at": 0u64,
+                "scopes": "user-modify-playback-state",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let spotify = Arc::new(SpotifyClient::from_token_file(token_path));
+
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let base = ServerState::new(cfg).expect("state");
+        let inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+        let skill = SpotifySkill::new(spotify, Arc::new(RwLock::new(Provider::Bbc)));
+        (skill, OrchestratorContext::new(Arc::new(inner)))
+    }
+
+    /// The scoped LLM path's error mapping is the seam this skill shares
+    /// with every other scoped skill: an unreachable Ollama must surface
+    /// as `OllamaUnreachable` (post_listen speaks the kind-specific TTS),
+    /// NOT as a generic `Internal`. Pinned here so the migration onto
+    /// `scoped_extract` + the shared `classify_voice_error` cannot quietly
+    /// flatten it — and so spotify's extra `.with_tool("play_spotify")`
+    /// label on that failure cannot be dropped along the way.
+    ///
+    /// Port 1 is reserved and refuses instantly, so the chat RPC fails
+    /// without a fixture server — the same convention as
+    /// `skills::scoped_extract`'s span test (which sets the SAME value,
+    /// so the two cannot race each other into a different URL).
+    #[tokio::test]
+    async fn scoped_llm_path_maps_unreachable_ollama_to_its_own_kind() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        let dir = TempDir::new().unwrap();
+        let (skill, ctx) = skill_and_ctx(&dir);
+        let utt = Utterance::text("play charli xcx on spotify");
+
+        // Up-front guards that the LLM path is the one under test: the
+        // utterance really is regex-claimed (that is how dispatch is
+        // reached at all), and the client is NOT degraded, so the auth
+        // fast-fail above the LLM call does not short-circuit.
+        assert!(
+            claim_regex_matches(&utt.text),
+            "fixture must be claimable, or dispatch is never reached"
+        );
+        assert!(
+            skill.spotify.is_degraded().await.is_none(),
+            "a degraded client would return before the scoped LLM call"
+        );
+
+        let failure = skill
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect_err("unreachable ollama must fail the dispatch");
+        // `OLLAMA_BASE_URL` is deliberately NOT removed: sibling tests in
+        // this binary set the same value and run concurrently.
+
+        assert_eq!(failure.kind, SkillFailureKind::OllamaUnreachable);
+        assert_eq!(
+            failure.tool.as_deref(),
+            Some("play_spotify"),
+            "the LLM-path failure carries spotify's tool label: {failure:?}"
+        );
+        // `message` is `err.to_string()` — anyhow's outermost layer here is
+        // the request context ("POST http://127.0.0.1:1/api/chat"), with the
+        // typed `VoiceError::OllamaUnreachable` underneath it (which is what
+        // the downcast above classifies on). Pin the endpoint, which both
+        // layers carry.
+        assert!(
+            failure.message.contains("127.0.0.1:1"),
+            "message must name the unreachable endpoint: {:?}",
+            failure.message
+        );
     }
 }

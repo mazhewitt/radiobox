@@ -71,3 +71,25 @@ and timer.rs both shed their copy on the next touch.
   siblings in the same binary set that value and run concurrently. Remaining:
   spotify, maths (template fallback), llm_fallthrough, control_lights
   (`resolve_error_to_skill_failure` policy — do not fold).
+- 2026-09-20 (scratch-loop, iterations 4–5): **maths migrated** (both warn
+  messages preserved by downcasting the four `tool_call_to_command` variants;
+  the `resolve` step — new on maths' path — maps `UnresolvedEntity` to `Internal`
+  as the old catch-all did, not to a template). **spotify: migration STOPPED by
+  the implementer, correctly** — spotify consumes the raw `ToolCall`, never
+  `tool_call_to_command`/`resolve`: (a) `heard_text` falls back to `utt.text`
+  when the LLM omits it (`tools.rs:55` makes it required → a naive migration
+  turns a still-plays turn into a hard `Internal`; real given the gemma-nvfp4
+  field-dropping history); (b) a non-`play_spotify` tool name is a `.silent()`
+  Internal today, an `UnknownTool` through the helper would SPEAK. Decision:
+  add `scoped_extract_tool_call(skill_id, prompt, tools, text) ->
+  Result<ToolCall>` (span + config + chat shared; tool-name check, `heard_text`
+  fallback and `extract_structured_query` stay visible as policy) — being added
+  with the llm_fallthrough iteration, then spotify migrates. Landed meanwhile:
+  spotify's private `classify_voice_error` (5th copy) deleted; characterisation
+  test pins `OllamaUnreachable` + `.with_tool("play_spotify")`; and a REAL race
+  fix — the iteration-1–3 characterisation tests in timer/shopping_list/weather
+  called `remove_var("OLLAMA_BASE_URL")` in the shared lib binary, so a
+  concurrent sibling could reach the live laptop Ollama mid-test (it fired once
+  a fourth consumer existed). Noted, not fixed: `spotify/mod.rs:27` doc says a
+  `NoToolCall` is silent, but only the non-`play_spotify` branch is `.silent()`
+  (design D7 of `add-spotify-playback`) — doc or code is wrong.

@@ -1,6 +1,9 @@
 //! Spoken-failure mapping for the Spotify skill: `SpotifyError` →
-//! `SkillFailure` (silent, with the spoken error already emitted), the
-//! spoken-message constants, and the Ollama error classifier.
+//! `SkillFailure` (silent, with the spoken error already emitted) and the
+//! spoken-message constants.
+//!
+//! The Ollama error classifier that used to live here was byte-identical to
+//! the four other copies; it is now `skills::scoped_extract::classify_voice_error`.
 //!
 //! Extracted verbatim from the pre-split `skills/spotify.rs`.
 
@@ -211,18 +214,6 @@ pub(super) const SPOTIFY_EPISODE_NOT_FOUND: &str = "I couldn't find that episode
 /// precision — we can't honour a by-day request.
 pub(super) const SPOTIFY_EPISODE_COARSE_PRECISION: &str =
     "I can't pick an episode by day for that show.";
-
-pub(super) fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
-        }
-    } else {
-        SkillFailureKind::Internal
-    }
-}
 
 #[cfg(test)]
 mod tests {

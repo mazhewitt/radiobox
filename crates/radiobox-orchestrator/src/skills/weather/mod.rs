@@ -221,7 +221,8 @@ mod tests {
             .dispatch(&ctx, &utt, Claim::empty())
             .await
             .expect_err("unreachable ollama must fail the dispatch");
-        std::env::remove_var("OLLAMA_BASE_URL");
+        // `OLLAMA_BASE_URL` is deliberately NOT removed: sibling tests in
+        // this binary set the same value and run concurrently.
 
         assert_eq!(failure.kind, SkillFailureKind::OllamaUnreachable);
         assert!(
