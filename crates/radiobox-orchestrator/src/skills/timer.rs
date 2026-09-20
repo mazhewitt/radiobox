@@ -9,20 +9,18 @@
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
-use radiobox_common::span::{current_turn_id, SpanGuard};
-use radiobox_voice::ollama;
 use radiobox_voice::skill::{
     Claim, Confirmation, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest,
     SkillOutcome, Utterance,
 };
-use radiobox_voice::{tools, Input, ResolvedCommand, ResolvedPlayable, VoiceConfig};
+use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 use regex::Regex;
 use serde_json::{json, Value};
-use uuid::Uuid;
 
 use radiobox_common::skill_prompts::{timer_tools, TIMER_PROMPT_FRAGMENT};
 
 use super::duration::parse_duration;
+use super::scoped_extract::{classify_voice_error, scoped_extract_with_salvage};
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 
@@ -206,44 +204,22 @@ impl Skill<OrchestratorContext> for TimerSkill {
         if let Some(resolved) = claim.stored_resolved.take() {
             return dispatch_timer(ctx, &resolved, IntentVia::Regex, false).await;
         }
-        let input = Input::text(utt.text.clone());
-        let cfg = VoiceConfig::for_intent();
-        let scoped_tools = timer_tools();
-        // Scoped skill: `think: false`.
-        let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-        let mut intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
-            .attr("scope", "scoped")
-            .attr("skill", self.id())
-            .attr("model", cfg.model.as_str());
-        let chat_result = ollama::chat(
-            &input,
-            &cfg,
-            TIMER_SCOPED_SYSTEM_PROMPT,
-            &scoped_tools,
-            false,
-        )
-        .await;
         // `salvaged-state-change-announce-undo`: the low-trust provenance
         // signal (F4/F5 — a picker-classified "timer" utterance whose
         // scoped extraction fell back to prose-salvage) rides on the
-        // `ToolCall` itself. Record it on the span (nightly audit, issue
-        // 06) BEFORE ending the span, and thread it through to
-        // `dispatch_timer` so an armed `start_timer` gets the announce+undo
-        // confirmation instead of the trusted-path ack.
-        let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
-        intent_span.set_attr("state_change.salvaged", salvaged);
-        intent_span.end(chat_result.is_ok());
-        let tool_call = match chat_result {
-            Ok(c) => c,
-            Err(err) => {
-                let kind = classify_voice_error(&err);
-                return Err(SkillFailure::new(kind, err.to_string()));
-            }
-        };
-        let command = tools::tool_call_to_command(&tool_call)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
-        let resolved = radiobox_voice::resolve::resolve(command)
-            .map_err(|e| SkillFailure::new(SkillFailureKind::Internal, e.to_string()))?;
+        // `ToolCall` itself. `scoped_extract_with_salvage` records it on
+        // the `voice.intent` span (nightly audit, issue 06) before the
+        // span ends and hands it back here, so an armed `start_timer`
+        // gets the announce+undo confirmation instead of the
+        // trusted-path ack.
+        let (resolved, salvaged) = scoped_extract_with_salvage(
+            self.id(),
+            TIMER_SCOPED_SYSTEM_PROMPT,
+            &timer_tools(),
+            &utt.text,
+        )
+        .await
+        .map_err(|e| SkillFailure::new(classify_voice_error(&e), e.to_string()))?;
         match &resolved.playable {
             ResolvedPlayable::StartTimer { .. }
             | ResolvedPlayable::CancelTimer
@@ -271,18 +247,6 @@ impl Skill<OrchestratorContext> for TimerSkill {
 
     fn help_fragment(&self) -> Option<&'static radiobox_common::help_topics::HelpTopic> {
         Some(&radiobox_common::help_topics::TIMERS)
-    }
-}
-
-fn classify_voice_error(err: &anyhow::Error) -> SkillFailureKind {
-    use radiobox_voice::VoiceError;
-    if let Some(voice_error) = err.downcast_ref::<VoiceError>() {
-        match voice_error {
-            VoiceError::OllamaUnreachable { .. } => SkillFailureKind::OllamaUnreachable,
-            _ => SkillFailureKind::Internal,
-        }
-    } else {
-        SkillFailureKind::Internal
     }
 }
 
@@ -574,6 +538,36 @@ fn execute_query_timer(ctx: &OrchestratorContext) -> (Value, Confirmation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Characterisation for the shared-helper migration: an unreachable
+    /// intent model on the scoped LLM path keeps its own failure kind
+    /// (post_listen speaks a kind-specific phrase) rather than collapsing
+    /// to `Internal`.
+    #[tokio::test]
+    async fn scoped_llm_path_maps_unreachable_ollama_to_its_own_kind() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let ctx = OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"));
+        // Deliberately not regex-matchable, so `dispatch` takes the scoped
+        // LLM path rather than the regex fast path.
+        let utt = Utterance::text("could you get a countdown going for me");
+        assert!(
+            TimerSkill::match_regex(&utt).is_none(),
+            "fixture must not be regex-claimable, or this tests nothing"
+        );
+        let failure = TimerSkill::new()
+            .dispatch(&ctx, &utt, Claim::empty())
+            .await
+            .expect_err("unreachable ollama must fail the dispatch");
+        std::env::remove_var("OLLAMA_BASE_URL");
+
+        assert_eq!(failure.kind, SkillFailureKind::OllamaUnreachable);
+        assert!(
+            failure.message.contains("127.0.0.1:1"),
+            "message must name the unreachable endpoint: {:?}",
+            failure.message
+        );
+    }
 
     #[test]
     fn matches_set_timer() {

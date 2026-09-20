@@ -58,3 +58,16 @@ and timer.rs both shed their copy on the next touch.
   Pre-existing flake noted: `router_tests::index_probe_tests::confident_match_
   confirmation_speaks_the_title_not_the_pid` fails under the `--lib skills::`
   filter on the clean tree too; passes alone and in the full run.
+- 2026-09-20 (scratch-loop, iterations 2–3): **weather** (plain block, no
+  divergence) and **timer** migrated. Timer's `state_change.salvaged` needed a
+  helper extension: `scoped_extract_with_salvage(...) -> (ResolvedCommand, bool)`
+  built on a private `scoped_extract_inner(.., decorate: FnOnce(&mut SpanGuard,
+  &Result<ToolCall>))`; `scoped_extract` is the no-op-decorator case, byte-
+  identical. Set-before-end is structural (`SpanGuard::end` consumes the guard —
+  setting after does not compile). Tests: attr present on the emitted span with
+  the salvage entry point, absent with the plain one (RED by deleting the
+  set_attr), characterisation tests for both skills. Full cargo 1655 passed.
+  Reviewer fix: the helper tests no longer `remove_var("OLLAMA_BASE_URL")` —
+  siblings in the same binary set that value and run concurrently. Remaining:
+  spotify, maths (template fallback), llm_fallthrough, control_lights
+  (`resolve_error_to_skill_failure` policy — do not fold).

@@ -6,8 +6,8 @@
 //! `Input::text` → [`VoiceConfig::for_intent`] → `voice.intent` span →
 //! [`ollama::chat`] → `tool_call_to_command` → `resolve` — was copied into
 //! every scoped skill. It lives here once (design D7 of
-//! `bbc-episode-stepping`); `bbc.rs` and `shopping_list.rs` are migrated
-//! so far, the other scoped skills still carry their copies.
+//! `bbc-episode-stepping`); `bbc.rs`, `shopping_list.rs` and `timer.rs`
+//! are migrated so far, the other scoped skills still carry their copies.
 //!
 //! What stays with the caller is POLICY: whether an extraction error is
 //! recoverable by re-speaking (clarify window) or terminal. This helper is
@@ -36,16 +36,57 @@ pub(crate) async fn scoped_extract(
     tools: &[Value],
     text: &str,
 ) -> anyhow::Result<ResolvedCommand> {
+    let (resolved, _salvaged) =
+        scoped_extract_inner(skill_id, system_prompt, tools, text, |_span, _chat| {}).await?;
+    Ok(resolved)
+}
+
+/// [`scoped_extract`] for a skill that needs the extraction's PROVENANCE:
+/// returns the low-trust `salvaged` flag off the winning `ToolCall`
+/// alongside the resolved command, and records it on the `voice.intent`
+/// span as `state_change.salvaged` BEFORE the span ends (the nightly turn
+/// audit reads that attr; an attr set after the span is emitted would be
+/// silently dropped).
+///
+/// Only `timer.rs` needs this today — `salvaged-state-change-announce-undo`
+/// makes an armed `start_timer` speak announce+undo instead of the
+/// trusted-path ack. Skills that do not care keep the plain
+/// [`scoped_extract`], whose span attrs are unchanged.
+pub(crate) async fn scoped_extract_with_salvage(
+    skill_id: &'static str,
+    system_prompt: &str,
+    tools: &[Value],
+    text: &str,
+) -> anyhow::Result<(ResolvedCommand, bool)> {
+    scoped_extract_inner(skill_id, system_prompt, tools, text, |span, chat_result| {
+        let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
+        span.set_attr("state_change.salvaged", salvaged);
+    })
+    .await
+}
+
+/// The shared body of both entry points. `decorate` runs on the still-open
+/// span with the chat result in hand, so a caller can record a
+/// provenance attr before `end` emits the span.
+async fn scoped_extract_inner(
+    skill_id: &'static str,
+    system_prompt: &str,
+    tools: &[Value],
+    text: &str,
+    decorate: impl FnOnce(&mut SpanGuard, &anyhow::Result<tools::ToolCall>),
+) -> anyhow::Result<(ResolvedCommand, bool)> {
     let input = Input::text(text.to_string());
     let cfg = VoiceConfig::for_intent();
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
-    let intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
+    let mut intent_span = SpanGuard::start("orchestrator", "voice.intent", turn_id)
         .attr("scope", "scoped")
         .attr("skill", skill_id)
         .attr("model", cfg.model.as_str());
     let chat_result = ollama::chat(&input, &cfg, system_prompt, tools, false).await;
+    decorate(&mut intent_span, &chat_result);
     intent_span.end(chat_result.is_ok());
-    resolve_from_chat(chat_result)
+    let salvaged = chat_result.as_ref().map(|tc| tc.salvaged).unwrap_or(false);
+    Ok((resolve_from_chat(chat_result)?, salvaged))
 }
 
 /// Finish the scoped extraction from an already-awaited chat result:
@@ -104,7 +145,9 @@ mod tests {
         test_capture_start();
         let result = scoped_extract("bbc", "system", &[], "play radio 4").await;
         let lines = test_capture_take();
-        std::env::remove_var("OLLAMA_BASE_URL");
+        // Deliberately NOT removed: sibling tests in this binary set the same
+        // value and run concurrently; a removal landing mid-chat would send
+        // one of them to the real default URL (a live laptop Ollama).
 
         assert!(result.is_err(), "unreachable ollama must surface the error");
         let span = lines
@@ -118,6 +161,55 @@ mod tests {
         assert_eq!(
             span["ok"], false,
             "chat failed, so the span is not ok: {span}"
+        );
+    }
+
+    /// `salvaged-state-change-announce-undo`: the provenance attr must be
+    /// on the EMITTED span, i.e. set before `end`. Asserting on the
+    /// captured JSON line (what a real log consumer sees) is the only way
+    /// to catch a set-after-emit that an in-memory guard would hide.
+    #[tokio::test]
+    async fn with_salvage_records_state_change_salvaged_on_the_emitted_span() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        test_capture_start();
+        let result = scoped_extract_with_salvage("timer", "system", &[], "set a timer").await;
+        let lines = test_capture_take();
+        // Deliberately NOT removed: sibling tests in this binary set the same
+        // value and run concurrently; a removal landing mid-chat would send
+        // one of them to the real default URL (a live laptop Ollama).
+
+        assert!(result.is_err(), "unreachable ollama must surface the error");
+        let span = lines
+            .iter()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["stage"] == "voice.intent")
+            .unwrap_or_else(|| panic!("no voice.intent span emitted; lines={lines:?}"));
+        assert_eq!(span["attrs"]["skill"], "timer", "span: {span}");
+        assert_eq!(
+            span["attrs"]["state_change.salvaged"], false,
+            "the provenance attr must ride on the emitted span: {span}"
+        );
+    }
+
+    /// The plain entry point must stay byte-identical: no provenance attr.
+    #[tokio::test]
+    async fn plain_scoped_extract_does_not_record_the_salvage_attr() {
+        std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+        test_capture_start();
+        let _ = scoped_extract("bbc", "system", &[], "play radio 4").await;
+        let lines = test_capture_take();
+        // Deliberately NOT removed: sibling tests in this binary set the same
+        // value and run concurrently; a removal landing mid-chat would send
+        // one of them to the real default URL (a live laptop Ollama).
+
+        let span = lines
+            .iter()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["stage"] == "voice.intent")
+            .unwrap_or_else(|| panic!("no voice.intent span emitted; lines={lines:?}"));
+        assert!(
+            span["attrs"]["state_change.salvaged"].is_null(),
+            "plain scoped_extract must not gain timer's attr: {span}"
         );
     }
 
