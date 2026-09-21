@@ -163,14 +163,13 @@ genuinely needs an event that hasn't happened:
 - `spotify-refresh-token-revoked/01` — needs a captured recurrence; none in 60.
 - `librespot-connect-session-drift/README.md` — needs the next natural drift
   to fire signature C end-to-end.
-- `voice-reliability/01`–`05` — deployed + reconciled 2026-08-02; no re-reports.
 
 ## Long-running programmes
 
 - `search-improvements/` — the big one; has its own `README.md` with the state
   of play, the decision log (D1–D14) and a forwarding map. **Read that first.**
 - `self-healing-unattended-operation/` — epic, partly shipped
-- `voice-reliability/`, `voice-help/`, `timer-improvements/`,
+- `voice-help/`, `timer-improvements/`,
   `whatsapp-bridge-stability/`, `wake-false-activation-reduction/`,
   `bbc-vpn-uk-exit-blocked/` — each has a README staging its issues in
   dependency order, and **that order beats smallest-first**
@@ -184,6 +183,13 @@ closed; if one residual remains, the residual is hoisted into a live directory
 `xvf3800-pcm-resets-on-usb-enum` → `volume-set-perceptual-feel/02`; 2026-09-13
 for `span-archive-missing-orchestrator-spans` → `span-archive-resolver-rows-lack-ts/`
 and `bbc-episode-navigation` → `follow-up-window-real-command-discarded/`).
+
+Archived 2026-09-21: `courtesy-wake-only-strip`, `verify-pi-invasive-probes` (both done that
+morning, on the Pi), `list-turn-outlives-listen-watchdog` (done 2026-09-13, now on the Pi; its
+conditional residual — list TTS near the 10 s budget on slow Piper — stays in the file),
+`weather-icon-ch2-horizon-null` (done, deployed 2026-09-19) and `voice-reliability/` (all six
+landed 2026-07-25, deployed + reconciled 2026-08-02, all seven OpenSpec changes archived, no
+re-reports in seven weeks).
 
 Archived 2026-09-20: `openwakeword-late-fire-tuning`, `picker-classifier-corpus-growth`,
 `listen-text-input-and-asr-placement` (all three were 2026-09-13 recommend-closes).

@@ -9,7 +9,7 @@ Reporter: claude (two consecutive VM legs on 2026-09-13)
 Run 1 (`make test-all`, 13:2x–13:38 UTC): every verification probe passed
 (ZW2 "wakeword active", ZW3, ZW5, ZW6), the fixture e2e scripts passed, and
 the leg failed later in `episode-topic-e2e.sh` leg (c)
-(`.scratch/list-turn-outlives-listen-watchdog/01`).
+(`.scratch/archive/list-turn-outlives-listen-watchdog/01`).
 
 Run 2 (`make test-vm`, 13:39 UTC, nothing deployed in between): probes ZW2,
 ZW3 and ZW5 **failed** — `radiobox-wakeword.service` was inactive. On the VM
