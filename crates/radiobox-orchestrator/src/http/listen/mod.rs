@@ -318,6 +318,23 @@ pub(super) async fn post_listen(
                     let stripped = {
                         match strip_outcome {
                             crate::wake_phrase::StripOutcome::Stripped(t) => Some(t),
+                            crate::wake_phrase::StripOutcome::StrippedEmpty
+                                if source == "wakeword"
+                                    && crate::courtesy::is_courtesy_phrase(&raw_transcript) =>
+                            {
+                                // "thank you, jarvis." is a sign-off, not a
+                                // user waiting for a prompt — but the
+                                // wake-only rule strips it to empty (short
+                                // utterance ending in a j-word). Let the
+                                // courtesy pre-claim end the turn silently
+                                // instead of booping for a command
+                                // (`.scratch/courtesy-wake-only-strip/01`).
+                                tracing::info!(
+                                    raw_transcript = %raw_transcript,
+                                    "wake.stripped_empty_courtesy: courtesy phrase wins over the wake-only reprompt"
+                                );
+                                Some(raw_transcript.clone())
+                            }
                             crate::wake_phrase::StripOutcome::StrippedEmpty => {
                                 tracing::info!(
                                     raw_transcript = %raw_transcript,

@@ -100,10 +100,11 @@ fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
     let (asr_url, piper, piper_calls) = rt.block_on(async {
-        // NB deliberately NOT "thank you, jarvis." — a short utterance
-        // ending in a j-word is already claimed by the wake-only-utterance
-        // rule (`wake_phrase.rs`: whisper's rendering of "hey jarvis") and
-        // short-circuits to the late-boop before routing ever runs.
+        // The plain (un-addressed) courtesy phrase. The addressed form
+        // "Thank you, jarvis." is covered by
+        // `courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt`
+        // below: it strips to empty as a wake-only utterance, so the
+        // courtesy check has to win BEFORE the reprompt short-circuit.
         let asr_url = spawn_asr_stub("Thank you.").await;
         let (piper, calls) = spawn_piper_capturing_text().await;
         (asr_url, piper, calls)
@@ -155,6 +156,97 @@ fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
         "orch.recv must carry outcome=courtesy for the turn audit: {span}"
     );
     assert_eq!(span["attrs"]["route_path"], Value::String("claimed".into()));
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+/// "Thank you, jarvis." on the wakeword source: `wake_phrase`'s wake-only
+/// rule strips it to empty (a short utterance ending in a j-word is how
+/// Whisper renders "hey jarvis"), which used to buy the user a late boop
+/// and a second listen window after a sign-off
+/// (`.scratch/courtesy-wake-only-strip/01-...`). The courtesy check now
+/// runs first: silent, terminal, `outcome=courtesy`, no reprompt.
+#[test]
+fn courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt() {
+    let _guard = env_guard();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (asr_url, piper, piper_calls) = rt.block_on(async {
+        let asr_url = spawn_asr_stub("Thank you, jarvis.").await;
+        let (piper, calls) = spawn_piper_capturing_text().await;
+        (asr_url, piper, calls)
+    });
+
+    let mut cfg = test_config();
+    cfg.asr_url = asr_url;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let response = rt.block_on(async {
+        app.oneshot(multipart_listen_request(
+            "rb-courtesy-3",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.95"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response")
+    });
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = rt.block_on(async { to_bytes(response.into_body(), usize::MAX).await.unwrap() });
+    let json: Value = serde_json::from_slice(&body).expect("listen body JSON");
+    assert_eq!(json["ok"], Value::Bool(true));
+    assert_eq!(
+        json["tool"],
+        Value::String("courtesy".to_string()),
+        "an addressed courtesy phrase must terminate on the courtesy claim: {json}"
+    );
+    assert!(
+        json["result"].get("expecting_reprompt").is_none(),
+        "a sign-off must not re-prompt: {json}"
+    );
+    assert!(
+        json["result"].get("stripped_empty").is_none(),
+        "the turn must not take the wake-only short-circuit: {json}"
+    );
+
+    let calls = piper_calls.lock().unwrap().clone();
+    assert!(
+        calls.is_empty(),
+        "a courtesy turn must speak NOTHING — Piper was called with {calls:?}"
+    );
+
+    let span = recv_span(&test_capture_take());
+    assert_eq!(
+        span["attrs"]["outcome"],
+        Value::String("courtesy".to_string()),
+        "orch.recv must carry outcome=courtesy: {span}"
+    );
+    assert_eq!(span["attrs"]["route_path"], Value::String("claimed".into()));
+    assert!(
+        span["attrs"].get("reprompt").is_none(),
+        "no reprompt attr on a courtesy turn: {span}"
+    );
+    assert!(
+        span["attrs"].get("stripped_empty").is_none(),
+        "no stripped_empty attr on a courtesy turn: {span}"
+    );
 
     if let Some(prev) = previous_ollama {
         std::env::set_var("OLLAMA_BASE_URL", prev);
