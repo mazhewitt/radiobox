@@ -94,3 +94,6 @@ Still open (deliberately deferred):
   verified (warned flag set inside the same write-lock as the increment).
   Spec: ADDED requirement in `openspec/changes/a10-reachability-signal/`
   (validate ok; archive owed).
+- 2026-09-21 (Claude, Pi deploy): `/health.a10` is live on the Pi:
+  `{reachable: true, consecutive_failures: 0, last_ok_at: null, last_error: null}`
+  (no play since restart, as designed). Power-cycle proof still owed.

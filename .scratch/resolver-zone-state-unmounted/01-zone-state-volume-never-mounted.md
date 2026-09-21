@@ -67,3 +67,8 @@ Adding or removing a `.volume` unit is a structural change per CLAUDE.md
   the only present sink without overwriting it — exactly the spec's two
   scenarios. Reset to kitchen afterwards. Remaining: the Pi check with a real
   receiver after the next Pi deploy, then close.
+- 2026-09-21 (Claude, Pi live check after `make update-pi`): mount is live on the
+  Pi (`podman inspect radiobox-resolver` → `/data/zone-state`), `GET /output/zone`
+  = `{"zone":"kitchen","preference":"kitchen","active":true}`. Still owed for
+  close: pick a zone by voice, `systemctl restart radiobox-resolver`, `/output/zone`
+  keeps the preference (needs a daytime session with the living-room receiver on).

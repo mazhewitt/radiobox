@@ -50,3 +50,7 @@ Test surface: the deploy-lib text tests for `verify.yml` (precedent:
   the intended detection, but a new environmental red. Known gap (critic): a
   probe that never leaves `unknown` fails with Ansible's generic retry message,
   not the assert's hint.
+- 2026-09-21 (Claude, Pi deploy): the verification role's ranker wait + assert
+  passed live on the Pi (`update-pi` recap failed=0); `/health.ranker` =
+  `{status: ok, last_probe_at: 2026-09-21T01:14:29Z}` — the Studio Ollama is
+  reachable from prod and the probe fired within the wait window.

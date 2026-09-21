@@ -123,3 +123,7 @@ point" as a reason to skip the rule.**
   vitest 620 passed, tsc clean, contracts unchanged. Spec: two ADDED
   requirements in `openspec/changes/degradation-alerts/` (validate ok).
   Delivery blocker unchanged (Grafana alert state only).
+- 2026-09-21 (Claude, Pi deploy): the `vpn readiness` line is arriving in Loki
+  from prod (`{"msg":"vpn readiness","connected":true,"detected_country":"GB"}`),
+  so the proactive rule has its signal. Still owed: watch a real geo-block (or a
+  forced non-UK exit) fire both rules, then close.
