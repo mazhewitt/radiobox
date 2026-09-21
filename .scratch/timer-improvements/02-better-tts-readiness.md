@@ -78,4 +78,12 @@ factor that into the better-TTS prose story.
 
 ## Comments
 
-- 2026-09-21 (Maz, via scratch-loop): put this behind the Mac Studio (M5 Ultra) upgrade. Intent: move TTS off the Pi to a streaming model on the Studio. That makes traps 2 (mid-stream supersede gate) and 4 (warm strategy, timeout budget for a network hop) the design centre, and re-opens the keep-vs-retire canned question with real latency numbers instead of guesses.
+- 2026-09-21 (Maz, via scratch-loop): put this behind the Mac Studio (M5 Ultra)
+  upgrade. Intent: move TTS off the Pi to a streaming model on the Studio.
+  **The network hop is not the concern** — measured Pi → Studio over the
+  kitchen WiFi (2026-09-21, ICMP blocked so HTTP): GET round trip 6–25 ms
+  typical (one cold-connect outlier 216 ms); 64 KB POST (~2 s of 16 kHz audio)
+  55–86 ms. That is inside any human-noticeable budget, so the design centre
+  is (a) the model's first-token time on the Studio, (b) the mid-stream
+  supersede gate for barge-in, (c) the canned re-bake in the same change.
+  Keep-vs-retire canned gets decided with the measured first-token time.
