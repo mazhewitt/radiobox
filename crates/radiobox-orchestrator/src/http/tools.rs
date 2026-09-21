@@ -16,6 +16,33 @@ use super::errors::{skill_failure_to_app_error, AppError};
 use super::ok;
 use super::shopping::execute_add_to_shopping_list;
 
+/// The tools this orchestrator can actually run, and therefore exactly what
+/// `GET /mcp/tools` advertises (see
+/// `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`,
+/// option 2). `post_tool` rejects anything not in this list before it reaches
+/// the dispatch match, so the list — not the match — is the gate; the parity
+/// test in `tests/http_tool_schemas.rs` is the tripwire for a match arm added
+/// without a list entry.
+///
+/// `now_playing` is handled by `GET /mcp/tools/now_playing`, not by
+/// `post_tool`, but it is a runnable tool and so is advertised.
+const HANDLED_TOOLS: &[&str] = &[
+    "play_live_radio",
+    "play_audio",
+    "list_episodes",
+    "search_bbc_sounds",
+    "playback_control",
+    "now_playing",
+    "add_to_shopping_list",
+    "play_spotify",
+];
+
+/// Names of the tools with an MCP handler. Used by `get_tool_schemas` to
+/// filter the shared schema union, and by the parity test.
+pub fn handled_tool_names() -> &'static [&'static str] {
+    HANDLED_TOOLS
+}
+
 pub(super) async fn post_tool(
     State(state): State<Arc<ServerState>>,
     Path(tool): Path<String>,
@@ -24,6 +51,15 @@ pub(super) async fn post_tool(
     let body = payload
         .map_err(|err| AppError::validation(Some(tool.clone()), err.body_text()))?
         .0;
+
+    // Single gate: a tool absent from HANDLED_TOOLS is unknown, whether or not
+    // a match arm exists below.
+    if !HANDLED_TOOLS.contains(&tool.as_str()) {
+        return Err(AppError::Validation {
+            tool: Some(tool.clone()),
+            message: format!("unknown MCP tool: {tool}"),
+        });
+    }
 
     match tool.as_str() {
         "play_live_radio" => {
@@ -199,6 +235,11 @@ pub(super) async fn post_tool(
                 .map_err(skill_failure_to_app_error)?;
             Ok(ok(Some("play_spotify"), outcome.result))
         }
+        // Unreachable while every HANDLED_TOOLS entry has an arm above (the
+        // gate before this match already rejected everything else). Kept as a
+        // defensive backstop rather than `unreachable!()`: a list entry added
+        // without an arm must answer with the same validation error, not
+        // panic a request handler.
         other => Err(AppError::Validation {
             tool: Some(other.to_string()),
             message: format!("unknown MCP tool: {other}"),

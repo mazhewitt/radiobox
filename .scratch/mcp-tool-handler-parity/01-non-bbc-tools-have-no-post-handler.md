@@ -1,6 +1,6 @@
 # `GET /mcp/tools` advertises tools that `POST /mcp/tools/<name>` cannot run
 
-Status: ready-for-human (triaged 2026-09-13) — option 1 (widen the parity test, add ~14 thin handlers) vs option 2 (advertise only what has a handler, narrow the spec scenario). Either is loop-able once picked; option 2 is the smaller diff and matches how the surface is actually used.
+Status: done (implemented 2026-09-21)
 Reported: 2026-09-13
 Reporter: Claude (found by the `list_episodes` implementer in
 `bbc-episode-topic-and-list` task 4.4 while writing the handler-parity test)
@@ -38,3 +38,26 @@ against the real surface.
 - 2026-09-13 (Claude): filed from the 4.4 report; not a regression of that
   change.
 - 2026-09-13 (Claude, from the 5.3 whole-change critic): the `speech-understanding` scenario "Adding a tool surfaces in both places automatically" (in the archived main spec and repeated in the topic-and-list delta) was already false for the 14 handler-less tools before this change; whichever option is taken, narrow that scenario's wording to the tools the parity test actually enforces.
+
+- 2026-09-21 (Maz, via scratch-loop): decided option 2. Voice-bridge schemas and the MCP advertised set may differ; the MCP surface only lists what it can run.
+
+- 2026-09-21 (Claude, implementer): **done**, option 2 implemented.
+  `GET /mcp/tools` now serves `default_intent_tools()` filtered to
+  `http::tools::handled_tool_names()` — `play_live_radio`, `play_audio`,
+  `list_episodes`, `search_bbc_sounds`, `playback_control`, `now_playing`,
+  `add_to_shopping_list`, `play_spotify` (union order, entries retained
+  whole so the served schemas stay byte-identical to the shared module).
+  `post_tool` rejects any name absent from `HANDLED_TOOLS` before the
+  dispatch match, so the list is the gate. The parity test became
+  `every_advertised_tool_has_a_handler` (both directions: every advertised
+  tool answers a handler — `now_playing` on its GET route — and the
+  advertised set equals `handled_tool_names()`).
+  Evidence: written against the un-filtered union first, it went RED with
+  "tool `start_timer` is advertised by GET /mcp/tools but has no handler:
+  ... unknown MCP tool: start_timer", then GREEN once the filter landed;
+  re-reverting the filter reproduces the same RED. `weather_query`'s schema
+  test moved off the endpoint onto `default_intent_tools()`.
+  Spec delta: `openspec/changes/mcp-advertise-only-handled-tools/`
+  (`--strict` valid). No non-test consumer of the handler-less tools exists
+  (grep of `deploy/`, `docs/`, `scripts/`, `design/`); `design/DESIGN.md:321`
+  already described the surface as the handled subset.

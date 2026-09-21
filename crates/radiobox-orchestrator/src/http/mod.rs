@@ -29,6 +29,7 @@ pub use errors::{
 pub use listening::attempt_implicit_unpause;
 pub use playback::{execute_playback_control, record_last_bbc, record_playback_envelope};
 pub use shopping::execute_add_to_shopping_list;
+pub use tools::handled_tool_names;
 
 pub fn router(state: Arc<ServerState>) -> Router {
     Router::new()

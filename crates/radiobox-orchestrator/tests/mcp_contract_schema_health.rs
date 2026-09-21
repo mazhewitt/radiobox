@@ -25,10 +25,26 @@ async fn mcp_tools_schema_matches_common_source() {
 
     assert_eq!(status, StatusCode::OK);
     let actual = serde_json::to_string(&body).expect("serialize actual");
-    // /mcp/tools is exactly the aggregator's tool union — `play_spotify`
-    // now lives inside `default_intent_tools` (ASR-degraded safety net,
-    // see `feedback_add_play_spotify_to_aggregator`).
-    let expected_tools = default_intent_tools();
+    // /mcp/tools is the aggregator's tool union FILTERED to the tools with an
+    // MCP handler (option 2 of
+    // `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`).
+    // Comparing against the filtered union still proves the served schemas are
+    // byte-identical to the shared source — the endpoint may drop a tool, but
+    // it may never rewrite one.
+    let handled = radiobox_orchestrator::http::handled_tool_names();
+    let expected_tools: Vec<Value> = default_intent_tools()
+        .into_iter()
+        .filter(|tool| {
+            tool["function"]["name"]
+                .as_str()
+                .is_some_and(|name| handled.contains(&name))
+        })
+        .collect();
+    assert_eq!(
+        expected_tools.len(),
+        handled.len(),
+        "filter dropped a handled tool"
+    );
     let expected = serde_json::to_string(&expected_tools).expect("serialize expected");
     assert_eq!(actual, expected);
 }

@@ -70,3 +70,12 @@ consolidation proposed below, not before it.
 Leverage: one seam (the skill trait) instead of eight edit sites; locality for
 every future skill and for the mis-extraction class of bugs (cf. the
 gemma nvfp4 intent misfires) which today can hide in any of the copies.
+
+## Comments
+
+- 2026-09-21 (scratch-loop): a ninth coordination point was added knowingly —
+  `http/tools.rs::HANDLED_TOOLS` (the MCP advertised set, `mcp-advertise-only-
+  handled-tools`) must stay in lockstep with the `post_tool` match arms; the
+  parity test in `tests/http_tool_schemas.rs` is the tripwire. Fold it into
+  whatever per-skill registration seam this issue lands.
+

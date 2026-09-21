@@ -18,11 +18,30 @@ use super::errors::{map_resolver_error, AppError};
 use super::ok;
 
 pub(super) async fn get_tool_schemas() -> Json<Vec<Value>> {
-    // The MCP discovery surface is exactly the aggregator's tool
-    // union (`default_intent_tools`). `play_spotify` is included
-    // there since the aggregator now exposes it as an ASR-degraded
-    // safety net — see `feedback_add_play_spotify_to_aggregator`.
-    Json(default_intent_tools())
+    // The MCP discovery surface advertises exactly the tools this
+    // orchestrator can RUN (`http::tools::handled_tool_names`) — a subset of
+    // the aggregator's tool union (`default_intent_tools`), which also carries
+    // the timer/weather/maths/waste/lights/help tools that only the voice
+    // bridge dispatches. Advertising those here promised a `POST
+    // /mcp/tools/<name>` handler that answers "unknown MCP tool"; see
+    // `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`
+    // (option 2, decided 2026-09-21).
+    //
+    // This FILTERS the shared union; it never re-serialises or copies a
+    // definition, so every served schema stays byte-identical to the shared
+    // module's and the union's order is preserved. `play_spotify` is part of
+    // the union (ASR-degraded safety net) and has a handler, so it stays.
+    let handled = super::tools::handled_tool_names();
+    Json(
+        default_intent_tools()
+            .into_iter()
+            .filter(|tool| {
+                tool["function"]["name"]
+                    .as_str()
+                    .is_some_and(|name| handled.contains(&name))
+            })
+            .collect(),
+    )
 }
 
 pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<HealthResponse> {
