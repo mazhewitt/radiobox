@@ -1,6 +1,6 @@
 # Better-TTS readiness: single TTS seam + the canned re-bake story
 
-Status: ready-for-human (re-triaged 2026-07-21) — TTS engine choice is explicitly a user decision, and keep-vs-retire of the canned-WAV layer is open; promotes via /opsx:propose once the engine is chosen
+Status: ready-for-human (deferred 2026-09-21, Maz — sequenced BEHIND `m5-ultra-studio-upgrade/01`: the engine choice is likely a streaming TTS model served from the new Mac Studio, where the GPU headroom allows something far more sophisticated than the Pi-local Piper; revisit when the Ultra arrives)
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
@@ -74,3 +74,8 @@ deleted. So "single TTS seam to change" is now literally one function
 (`confirmation.rs`). Note the WhatsApp path previously fanned out prose from
 the dead `tts_fallback_phrase` field; it now fans out `Confirmation.text` —
 factor that into the better-TTS prose story.
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): put this behind the Mac Studio (M5 Ultra) upgrade. Intent: move TTS off the Pi to a streaming model on the Studio. That makes traps 2 (mid-stream supersede gate) and 4 (warm strategy, timeout budget for a network hop) the design centre, and re-opens the keep-vs-retire canned question with real latency numbers instead of guesses.

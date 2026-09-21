@@ -129,3 +129,6 @@ understanding; lowest priority here.
   (needs-info, query written). This note stays as the plan for the machine
   itself; items 1–2 (large-v3 benchmark, verifier training — see
   `wake-false-activation-reduction/03`) can be prepared on the M1 Max now.
+
+- 2026-09-21 (Maz, via scratch-loop): **`timer-improvements/02` (TTS engine swap) is now gated on this.** Plan is a streaming TTS model served from the Studio; its traps (canned re-bake in the same change, streaming supersede gate, cancel-ack suppression, network-hop timeout/warm strategy) are recorded in that file.
+
