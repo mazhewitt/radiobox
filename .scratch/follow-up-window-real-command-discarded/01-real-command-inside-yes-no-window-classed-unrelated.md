@@ -1,6 +1,6 @@
 # A real command spoken inside a yes/no offer window is classed `unrelated` and discarded
 
-Status: ready-for-human — a routing-policy decision (see "Options"), not a bug an agent can pick a side on
+Status: ready-for-agent (decided 2026-09-21, Maz: **option 1** — an `unrelated` verdict inside a yes/no offer window closes the window as a dismissal and the utterance falls through to normal routing (picker / regex claims) instead of being discarded)
 Reported: 2026-09-12 (inside `openspec/changes/archive/2026-09-12-bbc-episode-navigation`)
 Hoisted: 2026-09-13 from `.scratch/archive/bbc-episode-navigation/` at archive time
 Reporter: Claude (live decider row, task 4.7 of that change)
@@ -38,3 +38,8 @@ pre-check in `follow_up::precheck_in_window`.
 - `crates/radiobox-orchestrator/src/follow_up.rs` — `precheck_in_window`, the
   window decision
 - `crates/radiobox-orchestrator/src/skills/bbc_tests.rs` — the pinned live row
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): decided option 1 (fall through). Accepted risk: room cross-talk inside the short window may execute as a command; the window's brevity bounds it. Any spec scenario that says the utterance is discarded needs a delta in the same change.

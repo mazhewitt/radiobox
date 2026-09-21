@@ -1,6 +1,6 @@
 # Orchestrator tests hand-write every `Config` field — 4 duplicate literals and counting
 
-Status: ready-for-human (triaged 2026-09-13) — maintainability papercut, not a defect; needs the one decision recorded below (builder vs `Default` impl vs keep copying) before dispatch. Deferring is fine.
+Status: ready-for-agent (decided 2026-09-21, Maz: **`Config::test_default()` behind a `test-support` cargo feature** on `radiobox-orchestrator`, mirroring `radiobox-common`'s precedent; call sites become `Config { <fields that matter>, ..Config::test_default() }`; no `impl Default` on the production type)
 Reported: 2026-08-02
 Reporter: critic (surfaced reviewing the `.scratch/voice-help/05` TTS taxonomy split)
 
@@ -56,3 +56,8 @@ outcome; it is filed so the count doesn't keep climbing unnoticed.
   raised, and where the decision to follow existing precedent is recorded
 - `.scratch/archive/oversized-source-files/` — the same files are the
   ones too large for the free implementer to edit
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): decided the `test-support` feature route. Migrate the four in-crate copies first (one commit); the integration-test tail can follow in a second commit if the diff gets large. Loop-able now.

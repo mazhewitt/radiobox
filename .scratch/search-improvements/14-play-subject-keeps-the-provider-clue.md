@@ -1,6 +1,6 @@
 # `extract_play_subject` leaves "on the bbc" in the subject, costing the probe short-circuit
 
-Status: ready-for-human (triaged 2026-09-13) — needs the one decision it was filed for: should `extract_play_subject` strip provider clues ("on the bbc", "on spotify") before the index probe, at the cost of the regex growing towards eating title words? Pinned by a test; loop-able once decided.
+Status: wontfix (closed 2026-09-21, Maz — premise wrong, see Comments: the extractor only runs in phase 1.5 for UNCLAIMED turns, and every utterance containing `bbc` or `spotify` is claimed in phase 1, so the index probe never sees a provider clue)
 Reported: 2026-08-02
 Reporter: claude (found by writing the characterisation test the task asked for)
 
@@ -59,3 +59,22 @@ rules and can start eating real title words ("Live from the BBC").
 - [[README]] — the programme; task 2.1 is where this surfaced
 - [[11-bbc-intent-live-radio-misfire]] — also a "the extraction layer produced
   the wrong string" bug, but that one is the LLM and this one is a regex
+
+## Comments
+
+- 2026-09-21 (scratch-loop + Maz): **closed, premise wrong.** `extract_play_subject`
+  has exactly one runtime caller, `skills/mod.rs` phase 1.5, which runs only when
+  no skill claimed in phase 1. `SpotifySkill::claim` fires on `\bspotify\b` and
+  `BbcSkill::claim` on `\bbbc\b` (the `bbc-keyword` claim, deliberately ahead of
+  Spotify), so "play the archers on the bbc" is dispatched to the BBC scoped LLM
+  and "play Hard Fork on Spotify" to the Spotify skill — neither reaches the
+  probe. Stripping the clue inside the extractor changes nothing observable.
+  The pinning test `explicit_provider_clue_is_left_in_the_play_subject_today`
+  pins a function on an input the runtime never hands it; left in place as
+  documentation, harmless.
+  Measured while investigating (resolver `scoreTitle`, the probe's scorer): a
+  trailing clue does drop the score below the 0.9 short-circuit — "the archers"
+  1.00 vs "the archers on the bbc" 0.50; "more or less on the bbc" 0.75; "in our
+  time on radio 4" 0.60 — so IF anyone ever wants the keyword-claimed BBC path to
+  try the catalog probe before its scoped LLM call, that is a new issue with a
+  different mechanism (claim-side probe), not this one.

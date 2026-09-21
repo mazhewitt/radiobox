@@ -1,6 +1,6 @@
 # Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
 
-Status: ready-for-human (triaged 2026-09-13) — needs the recorded decision: is "resume in-progress playback after an autonomous librespot restart" a new requirement on `spotify-connect-drift-recovery`, or its own change? (Driftwatch itself is live: 147 lines in the last 30 days, latest 2026-09-13 09:56.)
+Status: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
 Reported: 2026-08-04
 Reporter: mazda ("spotify on the pi suddenly stopped playing")
 Epic: [[self-healing-unattended-operation]]
@@ -122,3 +122,5 @@ a change of its own. It needs (2) before (1) is implementable.
 - 2026-08-04 — Filed from a live diagnosis ~15 min after the stop. Nothing was
   restarted or reset by hand during the investigation; the Pi is in its
   post-incident state (librespot up since 22:27:41 CEST, idle).
+
+- 2026-09-21 (Maz, via scratch-loop): decided it belongs on the existing spec as an added requirement. Mechanism design (items 1–3 above) still open; promote via `/opsx:propose` with a human.

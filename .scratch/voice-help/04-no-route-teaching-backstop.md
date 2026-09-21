@@ -1,6 +1,6 @@
 # No-route teaching backstop: off-menu requests point at help instead of sounding like ASR failure
 
-Status: ready-for-human (re-triaged 2026-09-13) — UNBLOCKED since `voice-help` archived 2026-07-27; needs a go/no-go on promotion (`/opsx:propose`). Both were designed against the 01 spike results, so the remaining question is priority, not shape.
+Status: ready-for-agent (decided 2026-09-21, Maz: **go** — implement via OpenSpec promotion (`/opsx:ff` semantics from this file's design sketch); wording derived from the authored help overview, one source of truth; `suppress_wakeword_no_toolcall_error` and `no_route_wake_confidence` gating byte-identical — only the confident-wake, real-transcript no-route case changes wording)
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 
@@ -40,3 +40,8 @@ wording. This issue changes only the no-route response string selection.
   false-wake analytics (`analyse-logs` wake-confidence work) aren't
   polluted by the wording change.
 - `make test-all` green.
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): go for promotion. The loop's iteration = proposal + spec delta + tasks, then task group 1.

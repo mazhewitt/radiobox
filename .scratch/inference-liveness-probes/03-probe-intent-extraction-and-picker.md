@@ -1,6 +1,6 @@
 # Same liveness treatment for scoped intent extraction and the picker
 
-Status: ready-for-human (hoisted 2026-09-13 from `ranker-liveness-probe` task 2.3) — decide whether one shared probe or one per call shape
+Status: ready-for-agent (decided 2026-09-21, Maz: **one shared probe** — extend `ranker_probe.rs` with a single tool-call-shaped `ollama::chat` probe that asserts the tool name comes back; do not copy the probe per call shape; rename the `/health` block to `inference` if it grows past the ranker)
 Reported: 2026-07-28
 Reporter: claude (ranker-liveness-probe design)
 
@@ -29,3 +29,8 @@ ranker.
 
 Test surface: `crates/radiobox-orchestrator/src/ranker_probe.rs` tests
 (stub Ollama), same pattern as tasks 1.1–1.3 of the archived change.
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): decided the first option — one shared probe extending `ranker_probe.rs`. Per-call-shape probes rejected as three times the traffic for no outage class seen so far.

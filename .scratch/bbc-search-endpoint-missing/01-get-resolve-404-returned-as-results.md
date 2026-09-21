@@ -83,3 +83,5 @@ from somewhere the greps missed — say so and close it.
   change deleted a *different*, genuinely dead `/resolve` client
   (`legacy::resolve`, a 3-arg POST wrapper with no callers). `resolve::search`
   is live and was correctly left alone.
+
+- 2026-09-21 (Maz, via scratch-loop): asked to pick between repoint-at-`/resolve/candidates`, retire, or a real search route; answer was "leave it for now". Stays `ready-for-human`.

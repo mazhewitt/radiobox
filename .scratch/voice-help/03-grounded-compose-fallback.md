@@ -1,6 +1,6 @@
 # Grounded compose fallback: tailored answers for long-tail help questions
 
-Status: ready-for-human (re-triaged 2026-09-13) — UNBLOCKED since `voice-help` archived 2026-07-27; needs a go/no-go on promotion (`/opsx:propose`). Both were designed against the 01 spike results, so the remaining question is priority, not shape.
+Status: ready-for-human (no-go 2026-09-21, Maz — parked: a second nvfp4 think:false call with the known hallucination/latency history, default-off, is not worth building until 04's teaching backstop has shipped and someone wants to switch this on and watch it; revisit after)
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 
@@ -46,3 +46,8 @@ never recalls.
 - Fallback path (timeout/junk → authored answer) covered by tests.
 - `make test-all` green; corpus replay unaffected (this layer adds no new
   aggregator prompt surface — verify that claim in design).
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): no-go for now. Not deleted — the design sketch and gates stand; revisit once `04` is live.

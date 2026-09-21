@@ -1,6 +1,6 @@
 # WhatsApp bridge image build fails: pinned upstream commit is no longer on any branch
 
-Status: ready-for-human (triaged 2026-09-13) — build fixed 2026-09-11 (fetch by SHA); the open question is only where the pin should live (leave / move to upstream main / vendor). Option 1 is the do-nothing default and is what prod runs today.
+Status: ready-for-agent (decided 2026-09-21, Maz: **option 3 — vendor the pinned tree** (a tarball of upstream `ba18647`, or the checked-out source) under `deploy/whatsapp/` so the image build no longer clones upstream; keep the existing patch step; prove with a local `podman build` of `deploy/whatsapp/Containerfile` and a `make test-local` run)
 Reported: 2026-09-11
 Reporter: agent (hit during a `make deploy-vm` for an unrelated dependabot bump)
 
@@ -57,3 +57,8 @@ garbage-collection away from disappearing entirely. Options:
    longer depends on upstream at all.
 
 Not decided here.
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): decided option 3 (vendor). Record the upstream SHA and URL next to the vendored tree so a future upgrade knows where it came from.

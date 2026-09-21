@@ -1,6 +1,6 @@
 # False-wake taxonomy sweep: name what actually triggers us
 
-Status: ready-for-human (re-triaged 2026-09-13) — unblocked (`labels.csv` and the 01 adjudication both exist). Before dispatching, check whether the 2026-08-30 sweep already answered it: `01`'s comments record the taxonomy ("overwhelmingly daytime media and room speech, 182/188; overnight mechanical cluster gone"). If that is enough, close.
+Status: done (closed 2026-09-21, Maz — answered by the 2026-08-30 knob sweep recorded in `wake-false-activation-reduction/01`: 182/188 false wakes were daytime media or room speech, the overnight mechanical cluster is gone, VAD 0.5 shipped 2026-09-20; residual media-speech bleed is the verifier's job, `wake-false-activation-reduction/03`)
 
 ## Why agents here
 
@@ -74,3 +74,8 @@ per cluster, which is far more informative than one aggregate ROC.
 reclassifies noise-dispatches). 5 lens agents + 1 synthesis — small; the
 feature JSON (~136 × a few hundred bytes) fits every prompt. If the false
 set triples, sample per lens and log what was dropped.
+
+
+## Comments
+
+- 2026-09-21 (Maz, via scratch-loop): closed without running the multi-lens sweep — the cluster→knob question it existed to answer was settled by the single-lens 2026-08-30 sweep. If false wakes after the VAD-0.5 confirmation week (ends 2026-09-27) show a new cluster, reopen with that corpus.
