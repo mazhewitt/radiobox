@@ -19,11 +19,20 @@ landed on 2026-09-20 is deployed and pushed. Gates were green end to end
 (`test-local`, `deploy-vm`, `test-all` 121/0). Three OpenSpec changes archived
 that night; five `.scratch` dirs archived.
 
-**Ready for the loop (decided 2026-09-21, not yet built):**
-- `verify-pi-invasive-probes/01` — opt-in `RADIOBOX_VERIFY_INVASIVE=1`, set only by the deploy playbooks.
-- `bbc-vpn-uk-exit-blocked/03` — feed-aware degraded rewind across resolution, auto-swap, watchdog paths.
-- `courtesy-wake-only-strip/01` — "thank you, jarvis" ends silently instead of re-prompting.
-Start them with `/scratch-loop` (or `/loop /scratch-loop`); none needs a deploy to verify.
+**Scratch loop, 2026-09-21 morning — all three landed on main, NOT pushed, NOT on the Pi:**
+- `verify-pi-invasive-probes/01` — done (`107998e7`). Bare `verify-pi`/`verify-vm` read-only;
+  `verify-pi-full`/`verify-vm-full`, deploy.sh's verify and the test-all VM gate set
+  `RADIOBOX_VERIFY_INVASIVE=1`. Decision amended: the deploy playbooks never ran the
+  verification role, so they cannot set it. Effective immediately (verify.sh runs from the laptop).
+- `courtesy-wake-only-strip/01` — done (`c23b4cb7`). Needs a Pi deploy (orchestrator image).
+  Known gap recorded: a mis-heard NAME ("thank you, java.") still re-prompts.
+- `bbc-vpn-uk-exit-blocked/03` follow-on 1 — done (`5c8fa454`), WW rewind proven on the Fusion
+  VM (`a4786fb6`). Needs a Pi deploy (resolver image). Follow-on 2 still `ready-for-human`.
+- Also: Dependabot lockfile bump committed on its own (`6f9fe471`).
+- Gates: `make test-local` green per commit; `deploy-vm` + `make test-all` 121/0 (EXIT=0) after.
+- Three OpenSpec change dirs to archive after review: `verify-invasive-probes-opt-in`,
+  `courtesy-beats-wake-only-strip`, `degraded-rewind-feed-aware` (diff `openspec/specs/` after each).
+- `ready-for-agent` queue is now EMPTY.
 
 **Live proofs owed (daytime / in the room):**
 - Zone preference survives `systemctl restart radiobox-resolver` (`resolver-zone-state-unmounted/01`, living-room receiver on).
