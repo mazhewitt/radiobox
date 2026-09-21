@@ -12,6 +12,34 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
+## Where we are (handoff, 2026-09-21 ~02:30)
+
+Prod (Pi) runs `origin/main` as of the 2026-09-21 01:14 `update-pi` — everything
+landed on 2026-09-20 is deployed and pushed. Gates were green end to end
+(`test-local`, `deploy-vm`, `test-all` 121/0). Three OpenSpec changes archived
+that night; five `.scratch` dirs archived.
+
+**Ready for the loop (decided 2026-09-21, not yet built):**
+- `verify-pi-invasive-probes/01` — opt-in `RADIOBOX_VERIFY_INVASIVE=1`, set only by the deploy playbooks.
+- `bbc-vpn-uk-exit-blocked/03` — feed-aware degraded rewind across resolution, auto-swap, watchdog paths.
+- `courtesy-wake-only-strip/01` — "thank you, jarvis" ends silently instead of re-prompting.
+Start them with `/scratch-loop` (or `/loop /scratch-loop`); none needs a deploy to verify.
+
+**Live proofs owed (daytime / in the room):**
+- Zone preference survives `systemctl restart radiobox-resolver` (`resolver-zone-state-unmounted/01`, living-room receiver on).
+- A10 power-cycle → `/health.a10.reachable:false` + exactly one WARN, then recovery (`a10-eq-rearm-after-power-cycle/`).
+- VPN rules fire: a real geo-block, or point the VM resolver at the WW base for 20 min (`bbc-vpn-uk-exit-blocked/02`); ranker rule: stop the Studio Ollama ≥20 min (`inference-liveness-probes/01`).
+- Resolver span `ts` in the NAS archive after the next BBC turn (`archive/span-archive-resolver-rows-lack-ts/01`).
+- VAD 0.5 confirmation week ends 2026-09-27 (`wake-false-activation-reduction/01`).
+
+**Supervised session, not loop:** `wake-false-activation-reduction/03` verifier training.
+
+**Environment notes from the night:** Loki :3100 answers only from the Pi (memory
+`loki-unreachable-from-laptop-query-via-pi`); the laptop can stall 20–75 s on the
+first exec of a fresh temp executable, which fakes deploy-lib test timeouts
+(memory `macos-fresh-exec-stall-breaks-stub-tests`). Dependabot #30 (quinn-proto)
+is a lockfile-only bump, not reachable from our binaries.
+
 ## Loop-able now (`ready-for-agent`)
 
 These are the ones the scratch-loop can pick up without a human first.
