@@ -1,6 +1,6 @@
 # Degraded mode: serve globally-available BBC content when the VPN is geo-blocked
 
-Status: ready-for-human (re-triaged 2026-09-20: follow-on 1 needs a design decision on the swap/watchdog paths, follow-on 2 needs a frequency measurement — see Comments) — **live-radio half implemented, specced, verified
+Status: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified
 end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped
 follow-ons remain: degraded rewind, and catalog-miss on-demand search (much
 smaller than originally written — see follow-on 2). See "Implemented
@@ -257,3 +257,6 @@ disproved it.
   first ("re-measure how often a catalog miss while degraded actually happens")
   — no such data exists yet. The loop criteria (no open design decision; input
   data exists) fail for both.
+- 2026-09-21 (Maz, via Claude): **decision — fix degraded rewind across all three
+  paths** (resolution, auto-swap, watchdog respawn) in one change rather than
+  resolution-only or wontfix; scope in the Status line. Follow-on 2 unchanged.
