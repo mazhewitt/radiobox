@@ -2,22 +2,19 @@
 
 ## Purpose
 Resolve and play BBC live radio stations by name, using the simplest content tier available.
+
 ## Requirements
+
 ### Requirement: Play a live radio station by name
 The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback with a UK-eligible egress, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. When the egress is NOT UK-eligible the resolver SHALL instead return the international feed (`hls/nonuk/.../cfs`) so the station still plays; see the degraded-mode requirement below. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
 
-The rewind-capable variant SHALL target BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), not the international Cloudfront WW feed (`hls/nonuk/.../cfs`), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted.
+The rewind-capable variant SHALL be derived from the same feed the current session was resolved with, read back off the session's own URL rather than from a fresh readiness check (readiness can flip mid-session, and a session SHALL NOT mix the two feeds). For a UK-eligible session that is BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted. For a degraded session — already playing the international Cloudfront WW feed (`hls/nonuk/.../cfs`) — the rewind variant SHALL be the WW one, so rewind works in degraded mode at the same accepted substitution cost as degraded live playback.
 
-**Known limitation — rewind is UK-only, so it does not work in degraded mode.**
-The shim derives its rewind variant from the UK base (`liveShim.ts`, both
-`buildShimManifest` and the `masterUrlContentRef` swap base), so a rewind seek
-while the egress is not UK-eligible fetches a UK URL and receives 403. Live
-playback itself is unaffected — only rewind. This is a gap, not a design choice:
-the WW feed *does* serve an equivalent `.rewind.m3u8` variant (verified
-2026-08-06, HTTP 200 with a valid media sequence), so degraded rewind is
-implementable. It is deferred because the swap base is also consumed by the
-auto-swap and watchdog-respawn paths, which are riskier to change than the
-resolution path. Tracked in `.scratch/bbc-vpn-uk-exit-blocked/03`.
+The session's feed SHALL be carried on the local shim URL as a `?feed=ww`
+query for a degraded session and omitted entirely for a UK session, so that
+every swap back to BBC's master URL — the explicit "back to live" action, the
+proactive auto-swap and the watchdog EOF respawn — returns to that same feed,
+and so that a UK session's URLs are unchanged.
 
 #### Scenario: Play a station for live listening (happy path)
 - **WHEN** the user runs `radiobox play radio4`
@@ -89,6 +86,17 @@ loud 403 path. That path therefore remains specified, not removed.
 - **AND** the developer hears Radio 4 from the host's audio output
 - **AND** the played audio is the UK-broadcast feed
 - **AND** rewind operations work on the dev host the same way they do on the Pi (via the live-shim URL swap)
+
+#### Scenario: Rewind works while the egress is not UK-eligible
+- **WHEN** the user rewinds a live-radio session that was resolved on the international feed (`hls/nonuk/.../cfs`) because the egress is not UK-eligible
+- **THEN** the shim fetches the master and the derived `.rewind.m3u8` variant from the WW base, not the UK base
+- **AND** the rewind plays rather than failing with a 403
+- **AND** a subsequent swap back to live (explicit, auto-swap, or watchdog EOF respawn) returns to the WW master URL, not the UK one
+
+#### Scenario: A UK session never picks up the WW feed on rewind
+- **WHEN** the user rewinds a live-radio session that was resolved on the UK feed (`hls/uk/.../aks`)
+- **THEN** the shim URL carries no feed query and the rewind variant is derived from the UK base
+- **AND** every swap back to master returns exactly BBC's UK master URL, so no silent international substitution can enter the healthy path
 
 ### Requirement: Station name resolution
 The orchestrator SHALL map human-friendly names and aliases to BBC station identifiers.
@@ -229,4 +237,3 @@ This auto-swap fires only while mpv is on the shim URL. Master-URL playback has 
 - **THEN** the resolver retries the swap once
 - **AND** if the retry also fails, the existing `playback_stalled_repeatedly` error path fires
 - **AND** the failure is observable to the orchestrator via the existing `/state` polling path
-

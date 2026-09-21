@@ -3,7 +3,9 @@
 ## Purpose
 
 Defines the Raspberry Pi 5 satellite as a supported deployment target for the full Radiobox container stack. The Pi mirrors the UTM VM operationally — same Ansible role chain, same arm64 image build pipeline, same Quadlet templates — with only host-specific configuration differing (USB audio passthrough, audio-tee daemon, Mac-Studio-hosted Ollama as the sole off-Pi runtime dependency).
+
 ## Requirements
+
 ### Requirement: Pi runs the full Radiobox container stack
 
 The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (decommission record: the archived `pipewire-airplay-zones` change). The `kitchen` zone is **Pi-only** — it needs the physical XVF3800 DAC, which UTM lacks. The `living_room` AirPlay path needs only same-subnet mDNS to the Onkyo, and the UTM VM is bridged onto the Onkyo's `192.168.2.x` subnet, so the live AirPlay path IS validatable on UTM (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09) — UTM is not restricted to mocked zone logic. By default UTM deploys with `pipewire_enabled: false` (the zone feature is opt-in), but it can be enabled on UTM to exercise the real living-room path. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
@@ -115,7 +117,7 @@ The Pi orchestrator SHALL call out to the Ollama instance on the Mac Studio (the
 
 ### Requirement: Operator workflow on the Pi parallels the UTM workflow
 
-The system SHALL provide `make deploy-pi`, `make update-pi`, `make verify-pi`, and `make test-pi-connection` Makefile targets that operate on the Pi exactly the way `make deploy-utm` operates on the UTM. Each Pi target SHALL be a one-line wrapper around `ansible-playbook ... --limit pi`. `make verify-pi` SHALL exit non-zero if the Pi-specific audio loop, idempotency, or post-reboot health checks fail.
+The system SHALL provide `make deploy-pi`, `make update-pi`, `make verify-pi`, and `make test-pi-connection` Makefile targets that operate on the Pi exactly the way `make deploy-utm` operates on the UTM. Each Pi target SHALL be a one-line wrapper around `ansible-playbook ... --limit pi`. `make verify-pi` SHALL be a read-only health check: it SHALL exit non-zero if the Pi-specific audio loop, idempotency, or post-reboot health checks fail, and it SHALL NOT restart any Radiobox service. The probes that prove recovery by forcing a restart (the Gluetun restart and its netns/CDP/orphan-container recovery checks, and the fixture-mode wake round-trip that rewrites `wakeword.env` and restarts the wakeword service) SHALL run only when `RADIOBOX_VERIFY_INVASIVE=1` is set, which `make verify-pi-full` / `make verify-vm-full` (`-e verify_invasive=true`), the post-deploy verify run and the VM e2e gate do; a bare run SHALL report each of those probes as a pass marked skipped, naming the flag.
 
 #### Scenario: deploy-pi is idempotent
 
@@ -134,8 +136,16 @@ The system SHALL provide `make deploy-pi`, `make update-pi`, `make verify-pi`, a
 - **THEN** the playbook asserts `arecord -l` inside the wakeword container lists the USB device
 - **AND** asserts the `audio` GID is present in `podman inspect radiobox-wakeword`
 - **AND** issues a `POST /speak` to piper and asserts a 2xx response with no ALSA slave errors in the journal
-- **AND** exercises a wake-detection fixture (or scripted intent) and asserts the orchestrator records a span entry through to `voice.intent`
-- **AND** the playbook exits 0 only if all four assertions pass
+- **AND** no Radiobox service is restarted: the Gluetun-restart probes and the fixture wake round-trip report `PASS … skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)`
+- **AND** the playbook exits 0 only if every non-skipped assertion passes
+
+#### Scenario: verify-pi-full proves recovery end-to-end
+
+- **WHEN** `make verify-pi-full` (or the post-deploy verify run, or the VM e2e gate) runs
+- **THEN** every assertion of the read-only run is made
+- **AND** `radiobox-gluetun` is force-restarted and the bbc netns rebinds, CDP recovers and exactly one Chromium container remains
+- **AND** a wake-detection fixture is exercised and the orchestrator records a span entry through to `voice.intent`
+- **AND** the playbook exits 0 only if all assertions pass
 
 #### Scenario: Containers come back healthy after Pi reboot
 
@@ -507,4 +517,3 @@ The verification step SHALL assert single-ownership of the XVF3800 on hosts wher
 - **WHEN** a host-session PipeWire has re-claimed the XVF (e.g. masking was undone) and verification runs
 - **THEN** the verification step exits non-zero
 - **AND** it identifies the contending service-user process (PID + command) holding the XVF control device
-

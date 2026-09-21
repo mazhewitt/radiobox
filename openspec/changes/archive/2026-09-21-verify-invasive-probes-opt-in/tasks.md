@@ -9,4 +9,4 @@
 ## 2. Spec
 
 - [x] 2.1 MODIFIED `pi-deployment` operator-workflow requirement (this change dir)
-- [ ] 2.2 Archive with `openspec archive verify-invasive-probes-opt-in` and diff `openspec/specs/` afterwards (memory `openspec-archive-cli-regresses-prose`)
+- [x] 2.2 Archive with `openspec archive verify-invasive-probes-opt-in` and diff `openspec/specs/` afterwards (memory `openspec-archive-cli-regresses-prose`)

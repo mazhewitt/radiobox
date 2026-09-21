@@ -560,12 +560,21 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 #### Scenario: A short trailing-j-word utterance is the wake phrase whatever the ASR made of the "hey"
 
 - **WHEN** a `/listen` request arrives with `source=wakeword`
-- **AND** the ASR transcript is "happy jarvis." (or "stay jarvis.", "i'm dave jarvis.", "thank you, jarvis." — all observed in prod, 2026-07-24→31)
+- **AND** the ASR transcript is "happy jarvis." (or "stay jarvis.", "i'm dave jarvis." — all observed in prod, 2026-07-24→31)
 - **AND** neither the fuzzy table nor the regex matches, because the invented leading word is not one either pass knows
 - **THEN** the wake-only-utterance pass matches on shape (≤3 words, last word starts with `j`, nothing but punctuation after it) and yields an empty post-strip transcript
 - **AND** the LLM is NOT invoked
 - **AND** the turn takes the empty-post-strip short-circuit — boop, listen window held open, re-prompt (see "Empty post-strip transcript triggers a late-boop and short-circuits the pipeline")
 - **AND** the orchestrator logs `wake.strip_wake_only_utterance` at INFO
+
+#### Scenario: A courtesy phrase addressed to the wake name ends silently instead of re-prompting
+
+- **WHEN** a `/listen` request arrives with `source=wakeword`
+- **AND** the ASR transcript is "Thank you, jarvis." (observed in prod, 2026-07-24→31) — a sign-off that the wake-only-utterance pass also matches on shape (≤3 words, last word starts with `j`)
+- **THEN** the orchestrator SHALL test the RAW transcript against the closed courtesy set (see "Courtesy phrases are terminal non-command turns") BEFORE deciding the empty-post-strip short-circuit
+- **AND** because it matches, the turn SHALL end as a silent terminal courtesy turn: no boop, no re-prompt, no listen window held open, nothing spoken, and `outcome=courtesy` on the `orch.recv` span
+- **AND** the orchestrator logs `wake.stripped_empty_courtesy` at INFO
+- **AND** a genuine wake-only utterance ("happy jarvis.", "hey jarvis.") is unaffected and still takes the boop/re-prompt short-circuit
 
 #### Scenario: A j-word with content after it is a request, not a wake phrase
 
@@ -654,7 +663,7 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 
 ### Requirement: Empty post-strip transcript triggers a late-boop and short-circuits the pipeline
 
-When a `/listen` request has `source=wakeword` and the post-strip transcript is empty or whitespace-only (e.g. the captured WAV contained only the wake phrase, perhaps because the wake-phrase tail bled past capture-open and caused VAD to extend capture), the orchestrator SHALL short-circuit the voice pipeline. It SHALL:
+When a `/listen` request has `source=wakeword` and the post-strip transcript is empty or whitespace-only (e.g. the captured WAV contained only the wake phrase, perhaps because the wake-phrase tail bled past capture-open and caused VAD to extend capture), the orchestrator SHALL short-circuit the voice pipeline — EXCEPT when the raw (pre-strip) transcript matches the closed courtesy set (see "Courtesy phrases are terminal non-command turns" and the courtesy-precedence scenario under "Wake-phrase strip before LLM invocation"), in which case the turn ends as a silent courtesy turn and none of the following applies. Otherwise it SHALL:
 
 - POST `/play-canned/boop` to the satellite (fire-and-forget) so the user hears the late-boop "still listening?" cue.
 - SHALL NOT invoke the LLM.
@@ -692,6 +701,13 @@ The re-prompt SHALL be limited to `source=wakeword`. A `source=follow_up` captur
 - **AND** the strip yields "play radio 4"
 - **THEN** the orchestrator does NOT POST to `/play-canned/boop`
 - **AND** invokes the LLM with the stripped transcript as defined in "Wake-phrase strip before LLM invocation"
+
+#### Scenario: A courtesy sign-off that strips to empty is not short-circuited
+
+- **WHEN** a `/listen` request arrives with `source=wakeword`
+- **AND** the ASR transcript is "Thank you, jarvis." (empty after the wake-only-utterance pass)
+- **THEN** no boop is played, the listen window is not held open and the response does not carry `expecting_reprompt`
+- **AND** the turn ends as a courtesy turn (`outcome=courtesy` on `orch.recv`)
 
 ### Requirement: LLM intent prompt and tool list are assembled from per-skill registrations
 

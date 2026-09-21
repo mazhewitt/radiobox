@@ -7,4 +7,4 @@
 ## 2. Spec delta (this change directory)
 
 - [x] 2.1 MODIFIED "Wake-phrase strip before LLM invocation" — trailing-j-word scenario no longer names "thank you, jarvis."; new courtesy-precedence scenario
-- [ ] 2.2 Archive with `openspec archive courtesy-beats-wake-only-strip` and diff `openspec/specs/` afterwards (the archive CLI has regressed prose before)
+- [x] 2.2 Archive with `openspec archive courtesy-beats-wake-only-strip` and diff `openspec/specs/` afterwards (the archive CLI has regressed prose before)

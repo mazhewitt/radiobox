@@ -19,19 +19,19 @@ landed on 2026-09-20 is deployed and pushed. Gates were green end to end
 (`test-local`, `deploy-vm`, `test-all` 121/0). Three OpenSpec changes archived
 that night; five `.scratch` dirs archived.
 
-**Scratch loop, 2026-09-21 morning — all three landed on main, NOT pushed, NOT on the Pi:**
+**Scratch loop, 2026-09-21 morning — all three landed on main and DEPLOYED to the Pi at 10:35 (`update-pi` ok=184 failed=0; resolver `5c8fa45`, orchestrator `c23b4cb` healthy). Not pushed.**
 - `verify-pi-invasive-probes/01` — done (`107998e7`). Bare `verify-pi`/`verify-vm` read-only;
   `verify-pi-full`/`verify-vm-full`, deploy.sh's verify and the test-all VM gate set
   `RADIOBOX_VERIFY_INVASIVE=1`. Decision amended: the deploy playbooks never ran the
   verification role, so they cannot set it. Effective immediately (verify.sh runs from the laptop).
-- `courtesy-wake-only-strip/01` — done (`c23b4cb7`). Needs a Pi deploy (orchestrator image).
+- `courtesy-wake-only-strip/01` — done (`c23b4cb7`), on the Pi.
   Known gap recorded: a mis-heard NAME ("thank you, java.") still re-prompts.
 - `bbc-vpn-uk-exit-blocked/03` follow-on 1 — done (`5c8fa454`), WW rewind proven on the Fusion
-  VM (`a4786fb6`). Needs a Pi deploy (resolver image). Follow-on 2 still `ready-for-human`.
+  VM (`a4786fb6`), on the Pi. Follow-on 2 still `ready-for-human`.
 - Also: Dependabot lockfile bump committed on its own (`6f9fe471`).
 - Gates: `make test-local` green per commit; `deploy-vm` + `make test-all` 121/0 (EXIT=0) after.
-- Three OpenSpec change dirs to archive after review: `verify-invasive-probes-opt-in`,
-  `courtesy-beats-wake-only-strip`, `degraded-rewind-feed-aware` (diff `openspec/specs/` after each).
+- The three OpenSpec change dirs were archived 2026-09-21 (`2026-09-21-verify-invasive-probes-opt-in`,
+  `-courtesy-beats-wake-only-strip`, `-degraded-rewind-feed-aware`); main-spec diffs read and clean.
 - `ready-for-agent` queue is now EMPTY.
 
 **Live proofs owed (daytime / in the room):**
