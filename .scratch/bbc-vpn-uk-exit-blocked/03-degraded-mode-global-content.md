@@ -270,5 +270,18 @@ disproved it.
   lifted into `liveShimRoute.ts` so its test hits production. No contract
   change (`make test-contracts` clean). Spec delta
   `openspec/changes/degraded-rewind-feed-aware/` (live-radio; archive owed).
-  Outstanding: the VM run with the resolver pointed at the WW base (task 2.3),
-  and follow-on 2's catalog-miss-while-degraded measurement.
+  Outstanding: follow-on 2's catalog-miss-while-degraded measurement.
+- 2026-09-21 (scratch-loop): **VM proof of the WW rewind (task 2.3), Fusion VM
+  running `radiobox-resolver:debian-trixie-5c8fa45`.** (A) Real shim route
+  inside the container: `GET /live-shim/bbc_radio_fourfm.m3u8` → 200, VOD,
+  3375 segments on `as-hls-uk-live.akamaized.net/.../live/uk/`;
+  `?feed=ww` → 200, VOD, 3375 segments on
+  `as-hls-ww.live.cf.md.bbci.co.uk/.../live/ww/` (the WW `.rewind.m3u8`, fetched
+  and transformed for real); `?feed=banana` → UK. (B) Resolver pointed at the WW
+  base via `RADIOBOX_LIVE_HLS_BASE_URL`: play Radio 4 → mpv on
+  `hls/nonuk/.../cfs/bbc_radio_fourfm.m3u8`; `POST /seek {position_s:60,
+  mode:relative_back_from_live}` → `{ok:true, rewound_s:60, swapped:true}`,
+  mpv on the shim, `/state` duration 21600 / mediaTime 21538; `live_edge` →
+  `{ok:true, swapped:true}`, mpv back on the nonuk master. Env restored,
+  resolver healthy. (In B the shim URL carries no `?feed=` because the UK and
+  WW bases were collapsed — by design, and it still played the WW rewind.)

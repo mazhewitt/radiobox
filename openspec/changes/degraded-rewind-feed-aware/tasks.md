@@ -10,5 +10,5 @@
 
 - [x] 2.1 Unit tests for all three paths (resolution, auto-swap, watchdog respawn)
 - [x] 2.2 Unit test that a UK session's URLs are exactly today's
-- [ ] 2.3 VM run with the resolver pointed at the WW base directly (no VPN needed)
+- [x] 2.3 VM run with the resolver pointed at the WW base directly (no VPN needed) — 2026-09-21 on the Fusion VM, see the .scratch comment
 - [x] 1.x (loop follow-up) `/live-shim` route lifted into `src/liveShimRoute.ts` (`registerLiveShimRoute`) so `liveShimRoute.test.ts` exercises the production handler; `seekLiveEdgeBody` WW/UK cases added (fourth `masterUrlContentRef` consumer)
