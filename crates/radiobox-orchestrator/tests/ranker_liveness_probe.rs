@@ -311,6 +311,7 @@ async fn the_degraded_message_text_the_alert_rule_matches_is_unchanged() {
     let handle = tokio::spawn(radiobox_orchestrator::ranker_probe::run_ranker_probe(
         probe_cfg("http://127.0.0.1:1"),
         state.clone(),
+        Arc::new(radiobox_orchestrator::ranker_probe::ToolCallProbeState::default()),
         std::time::Duration::from_millis(10),
         std::time::Duration::from_secs(3600),
     ));

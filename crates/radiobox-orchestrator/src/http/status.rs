@@ -12,6 +12,7 @@ use crate::health::{
 use crate::resolve;
 use crate::server::{
     A10Health, HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth,
+    ToolCallHealth,
 };
 
 use super::errors::{map_resolver_error, AppError};
@@ -73,6 +74,10 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
     // Quadlet `HealthOnFailure=kill` with a 10s budget.
     let ranker: RankerHealth = state.ranker_probe.snapshot().await.into();
 
+    // Same cached-only read, same background task: one probe tick fills both
+    // blocks. Never a call from here — see the comment above.
+    let tool_call: ToolCallHealth = state.tool_call_probe.snapshot().await.into();
+
     // Same deal: an in-memory counter maintained by the EQ applies, never a
     // probe issued from here. Informational only — see `A10Health`.
     let a10: A10Health = state.a10_state.snapshot().await;
@@ -93,6 +98,7 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
             reason: spotify_reason,
         },
         ranker,
+        tool_call,
         a10,
     })
 }

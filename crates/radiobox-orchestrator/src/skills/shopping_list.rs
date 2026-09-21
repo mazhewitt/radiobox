@@ -29,7 +29,7 @@ use crate::http::{app_error_to_skill_failure, execute_add_to_shopping_list};
 /// when the picker routes here for paraphrases the `ADD_TO_LIST_RE`
 /// regex doesn't catch. With the picker off, this skill's contribution
 /// is via `system_prompt_fragment` to the aggregator.
-const SHOPPING_LIST_SCOPED_SYSTEM_PROMPT: &str = "\
+pub(crate) const SHOPPING_LIST_SCOPED_SYSTEM_PROMPT: &str = "\
 You are the shopping-list intent parser for a household voice assistant. The user wants to add something to the shopping list. Emit exactly one tool call to `add_to_shopping_list`.
 
 - `add_to_shopping_list` — when the user says 'add X to the shopping list' or close variants. The `item` is the X verbatim (e.g. 'spaghetti', 'olive oil', 'spaghetti and tomatoes'). Send conjunctions verbatim — do NOT split into multiple tool calls.

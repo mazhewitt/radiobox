@@ -184,6 +184,52 @@ async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
     );
 }
 
+/// The `tool_call` block is a SIBLING of `ranker`, not a replacement for it:
+/// `deploy/ansible/roles/verification/tasks/main.yml`, the provisioned
+/// Grafana rule and the `content-resolution` spec all key off `ranker`, so
+/// this test pins both blocks at once. A never-run probe reads `"unknown"` —
+/// never `"ok"` — and neither block may flip the overall response.
+#[tokio::test]
+async fn health_includes_tool_call_block_alongside_an_unchanged_ranker_block() {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let json: Value = serde_json::from_slice(&body).expect("json");
+
+    // The pre-existing block, untouched.
+    assert_eq!(json["ranker"]["status"], Value::String("unknown".into()));
+    assert_eq!(json["ranker"]["last_probe_at"], Value::Null);
+    assert!(json["ranker"].get("reason").is_none());
+
+    // The new sibling, same shape.
+    let tool_call = json
+        .get("tool_call")
+        .expect("/health must carry a top-level `tool_call` block");
+    assert_eq!(tool_call["status"], Value::String("unknown".into()));
+    assert!(
+        tool_call.get("last_probe_at").is_some(),
+        "last_probe_at must be serialised (null), not omitted: {tool_call}"
+    );
+    assert_eq!(tool_call["last_probe_at"], Value::Null);
+    assert!(
+        tool_call.get("reason").is_none(),
+        "a never-run probe carries no reason: {tool_call}"
+    );
+}
+
 /// Spec `mcp-tool-surface/play_audio schema declares name, heard_text and
 /// an optional episode` — the wire surface must carry the optional
 /// `episode` property with the verbatim-token rule in its description.

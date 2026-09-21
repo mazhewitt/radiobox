@@ -159,6 +159,11 @@ pub struct ServerState {
     /// `/health`. `None` until the first probe completes — a never-run
     /// probe must never read as healthy. See [`crate::ranker_probe`].
     pub ranker_probe: Arc<crate::ranker_probe::RankerProbeState>,
+    /// Cached outcome of the background synthetic tool-call liveness probe,
+    /// written by the SAME background task as `ranker_probe` (one tick runs
+    /// both) and read by `/health`. `None` until the first probe completes.
+    /// See [`crate::ranker_probe::probe_tool_call_once`].
+    pub tool_call_probe: Arc<crate::ranker_probe::ToolCallProbeState>,
     /// Rolling A10 reachability, fed by the EQ applies themselves (an EQ
     /// apply IS the probe — one runs on every play) and read by `/health`.
     /// See [`crate::eq::A10State`].
@@ -211,6 +216,10 @@ pub struct HealthResponse {
     pub whatsapp: WhatsAppHealth,
     pub spotify: SpotifyHealth,
     pub ranker: RankerHealth,
+    /// Tool-call liveness (scoped intent extraction / aggregator call shape),
+    /// from the same background probe task as `ranker`. Same shape, same
+    /// informational-only rule — see [`ToolCallHealth`].
+    pub tool_call: ToolCallHealth,
     pub a10: A10Health,
 }
 
@@ -274,6 +283,17 @@ impl From<Option<crate::ranker_probe::RankerProbeResult>> for RankerHealth {
         }
     }
 }
+
+/// Tool-call liveness on /health, from the background tool-call probe
+/// ([`crate::ranker_probe::probe_tool_call_once`]).
+///
+/// A structural alias of [`RankerHealth`] — identical wire shape
+/// (`status` / `last_probe_at` / optional `reason`), identical
+/// never-run-is-`"unknown"` rule, and identical informational-only rule: a
+/// model that has stopped emitting tool calls is not an orchestrator liveness
+/// failure, and flipping /health would turn it into a restart storm. Aliased
+/// rather than duplicated so the two blocks cannot drift.
+pub type ToolCallHealth = RankerHealth;
 
 /// Spotify token/client state on /health. Informational ONLY: /health drives
 /// Quadlet `HealthOnFailure=kill`, and a revoked token is not a liveness
@@ -756,6 +776,7 @@ impl ServerState {
             ),
             warmup_last_signal: std::sync::Mutex::new(None),
             ranker_probe: Arc::new(crate::ranker_probe::RankerProbeState::default()),
+            tool_call_probe: Arc::new(crate::ranker_probe::ToolCallProbeState::default()),
             a10_state: Arc::new(crate::eq::A10State::new(
                 eq_config_for_state.unreachable_plays,
             )),
@@ -864,6 +885,7 @@ pub async fn run_server(config: Config) -> Result<()> {
     tokio::spawn(crate::ranker_probe::run_ranker_probe(
         state.voice_config.as_ref().clone(),
         state.ranker_probe.clone(),
+        state.tool_call_probe.clone(),
         crate::ranker_probe::probe_initial_delay(),
         crate::ranker_probe::probe_interval(),
     ));

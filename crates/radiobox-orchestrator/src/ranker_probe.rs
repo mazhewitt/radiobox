@@ -37,7 +37,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use radiobox_common::skill_prompts::shopping_list_tools;
+use radiobox_voice::ollama;
 use radiobox_voice::ranker::{rank_candidates, RankResult};
+use radiobox_voice::types::{Input, VoiceError};
 use radiobox_voice::VoiceConfig;
 use tokio::sync::RwLock;
 
@@ -151,12 +154,112 @@ pub async fn probe_once(cfg: &VoiceConfig) -> RankerProbeResult {
     }
 }
 
+// ── Tool-call liveness ──────────────────────────────────────────────────
+//
+// The ranker probe above exercises `chat_text` (a prose completion parsed as
+// JSON). It says nothing about *tool calling*, which is the shape BOTH the
+// scoped per-skill intent extraction and the aggregator use, and which has its
+// own failure mode: Ollama 0.30.9 broke MLX tool calls outright while prose
+// completions kept working. One shared probe covers that class for every
+// tool-call site (decision 2026-09-21, Maz:
+// `.scratch/inference-liveness-probes/03-probe-intent-extraction-and-picker.md`)
+// — three per-call-shape probes would be three times the traffic for no
+// additional outage class seen so far.
+
+/// The synthetic utterance. Deliberately the most unambiguous request in the
+/// shipped shopping-list prompt (it is one of that prompt's own examples), so
+/// anything other than `add_to_shopping_list` coming back is evidence of a
+/// sick model rather than a defensible judgement call. The probe asserts the
+/// TOOL NAME only, never the arguments — argument drift is a quality question,
+/// not a liveness one.
+pub const TOOL_PROBE_UTTERANCE: &str = "add spaghetti to the shopping list";
+
+/// The only tool the probe's tool list contains, and therefore the only name a
+/// healthy reply can carry.
+pub const TOOL_PROBE_EXPECTED_TOOL: &str = "add_to_shopping_list";
+
+/// Cached last-outcome of the tool-call probe. Same shape and same
+/// "never-run is not healthy" rule as [`RankerProbeState`]; aliased rather
+/// than duplicated so the two blocks cannot drift apart.
+pub type ToolCallProbeState = RankerProbeState;
+
+/// The probe's system prompt is the shopping-list skill's REAL scoped
+/// prompt (`skills::shopping_list::SHOPPING_LIST_SCOPED_SYSTEM_PROMPT`), not
+/// a copy: a prompt change that breaks tool calling in production shows up
+/// here because there is only one prompt.
+fn tool_probe_system_prompt() -> &'static str {
+    crate::skills::shopping_list::SHOPPING_LIST_SCOPED_SYSTEM_PROMPT
+}
+
+/// The probe's request timeout is the scoped-extraction path's deadline
+/// (`VoiceConfig::for_intent`, `RADIOBOX_INTENT_LLM_DEADLINE_SECS`, default
+/// 15 s), not the caller's — a model that answers correctly in 40 s is a
+/// live-turn failure and must read degraded here too. Everything else
+/// (base URL, model) comes from the caller so tests can point at a stub.
+fn tool_probe_config(cfg: &VoiceConfig) -> VoiceConfig {
+    VoiceConfig {
+        request_timeout_secs: VoiceConfig::for_intent().request_timeout_secs,
+        ..cfg.clone()
+    }
+}
+
+/// Run the REAL scoped tool-call RPC once and classify the outcome.
+///
+/// This is `radiobox_voice::ollama::chat(.., think = false)` — byte for byte
+/// the call `skills::scoped_extract::scoped_intent_chat` makes on every scoped
+/// turn — with the skill's own prompt, its deadline, and a one-entry tool list. Healthy is "a tool
+/// call came back and its name is [`TOOL_PROBE_EXPECTED_TOOL`]". The reasons
+/// distinguish the three failures that matter: the transport is down, the
+/// model answered but emitted no tool call (the 0.30.9 class), and the model
+/// emitted the wrong tool.
+pub async fn probe_tool_call_once(cfg: &VoiceConfig) -> RankerProbeResult {
+    let input = Input::text(TOOL_PROBE_UTTERANCE);
+    let tools = shopping_list_tools();
+    let cfg = tool_probe_config(cfg);
+    match ollama::chat(&input, &cfg, tool_probe_system_prompt(), &tools, false).await {
+        Ok(call) if call.name == TOOL_PROBE_EXPECTED_TOOL => {
+            // INFO for the same reason the ranker's healthy line is: prod
+            // ships `RUST_LOG=info`, and a future Grafana rule needs a
+            // "zero successes" leg to clear on. The message text is the
+            // match target — coloured output makes `key=value` unmatchable.
+            tracing::info!(
+                target: "ranker_probe",
+                tool = %call.name,
+                "tool-call liveness probe ok"
+            );
+            RankerProbeResult::healthy()
+        }
+        Ok(call) => RankerProbeResult::degraded(format!(
+            "tool-call probe answered wrong: expected tool {TOOL_PROBE_EXPECTED_TOOL:?}, \
+             got {:?}",
+            call.name
+        )),
+        Err(err) => {
+            let reason = match err.downcast_ref::<VoiceError>() {
+                Some(VoiceError::OllamaUnreachable { .. }) => {
+                    format!("tool-call probe unreachable: {err:#}")
+                }
+                Some(VoiceError::NoToolCall { .. }) => {
+                    format!("tool-call probe answered wrong: no tool call in the reply ({err:#})")
+                }
+                _ => format!("tool-call probe returned a malformed reply: {err:#}"),
+            };
+            RankerProbeResult::degraded(reason)
+        }
+    }
+}
+
 /// Background probe loop. Sleeps `initial_delay`, then probes every `interval`
 /// forever, recording each outcome. Every tick is non-fatal by construction —
 /// a degradation is data, not an error, and the loop never terminates.
+///
+/// One tick runs the ranker probe and then the tool-call probe, sequentially
+/// and on the same schedule — one cadence, one pair of env vars, and two
+/// independent `/health` blocks.
 pub async fn run_ranker_probe(
     cfg: VoiceConfig,
     state: Arc<RankerProbeState>,
+    tool_call_state: Arc<ToolCallProbeState>,
     initial_delay: Duration,
     interval: Duration,
 ) {
@@ -176,6 +279,17 @@ pub async fn run_ranker_probe(
             );
         }
         state.record(result).await;
+
+        let tool_result = probe_tool_call_once(&cfg).await;
+        if !tool_result.ok {
+            tracing::warn!(
+                target: "ranker_probe",
+                reason = %tool_result.reason.as_deref().unwrap_or("unknown"),
+                "tool-call liveness probe DEGRADED — scoped intent extraction \
+                 and the aggregator cannot get a tool call out of the model"
+            );
+        }
+        tool_call_state.record(tool_result).await;
     }
 }
 
@@ -329,6 +443,7 @@ mod tests {
         let handle = tokio::spawn(run_ranker_probe(
             cfg(&base),
             state.clone(),
+            Arc::new(ToolCallProbeState::default()),
             Duration::from_millis(150),
             Duration::from_secs(3600),
         ));
@@ -409,6 +524,156 @@ mod tests {
             assert_eq!(probe_interval(), Duration::from_secs(30));
             assert_eq!(probe_initial_delay(), Duration::from_secs(30));
         });
+    }
+
+    fn tool_call_reply(name: &str) -> Value {
+        json!({
+            "message": {
+                "role": "assistant",
+                "tool_calls": [{
+                    "function": {"name": name, "arguments": {"item": "spaghetti", "heard_text": TOOL_PROBE_UTTERANCE}}
+                }]
+            },
+            "done": true
+        })
+    }
+
+    /// One body both probes accept: `message.content` carries the ranker's
+    /// JSON index (`chat_text` ignores `tool_calls`) while `message.tool_calls`
+    /// carries the tool call `ollama::chat` parses.
+    fn both_probes_reply() -> Value {
+        let mut body = tool_call_reply(TOOL_PROBE_EXPECTED_TOOL);
+        body["message"]["content"] = json!("{\"index\": 1, \"reason\": \"exact\"}");
+        body
+    }
+
+    #[tokio::test]
+    async fn tool_call_probe_healthy_when_the_expected_tool_comes_back() {
+        let base = spawn_stub(tool_call_reply(TOOL_PROBE_EXPECTED_TOOL)).await;
+        let result = probe_tool_call_once(&cfg(&base)).await;
+        assert!(result.ok, "expected ok tool-call probe, got {result:?}");
+        assert!(result.reason.is_none(), "healthy probe carries no reason");
+        assert!(!result.checked_at.is_empty());
+    }
+
+    #[tokio::test]
+    async fn tool_call_probe_degraded_on_transport_error() {
+        // Port 1 is privileged and always refused.
+        let result = probe_tool_call_once(&cfg("http://127.0.0.1:1")).await;
+        assert!(!result.ok, "unreachable Ollama must be degraded");
+        let reason = result.reason.expect("degraded probe carries a reason");
+        assert!(
+            reason.contains("unreachable"),
+            "transport failure must name the transport problem; got: {reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_call_probe_degraded_answered_wrong_on_a_different_tool_name() {
+        let base = spawn_stub(tool_call_reply("play_live_radio")).await;
+        let result = probe_tool_call_once(&cfg(&base)).await;
+        assert!(!result.ok, "a wrong tool name must be degraded");
+        let reason = result.reason.expect("degraded probe carries a reason");
+        assert!(
+            reason.contains("answered wrong") && reason.contains("play_live_radio"),
+            "a wrong tool name must be distinguishable from a transport failure \
+             and must name what came back; got: {reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_call_probe_degraded_when_the_model_replies_with_prose() {
+        // No `tool_calls` and nothing call-shaped to salvage: exactly the
+        // Ollama 0.30.9 tool-calling regression this probe exists to catch.
+        let base = spawn_stub(chat_reply("Sure, I have added that for you.")).await;
+        let result = probe_tool_call_once(&cfg(&base)).await;
+        assert!(!result.ok, "a reply with no tool call must be degraded");
+        let reason = result.reason.expect("degraded probe carries a reason");
+        assert!(
+            reason.contains("answered wrong") && reason.contains("no tool call"),
+            "a missing tool call must be distinguishable from both a transport \
+             failure and a wrong tool name; got: {reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_shared_loop_records_both_probes_on_one_tick() {
+        let base = spawn_stub(both_probes_reply()).await;
+        let ranker = Arc::new(RankerProbeState::default());
+        let tool_call = Arc::new(ToolCallProbeState::default());
+        let handle = tokio::spawn(run_ranker_probe(
+            cfg(&base),
+            ranker.clone(),
+            tool_call.clone(),
+            Duration::from_millis(50),
+            Duration::from_secs(3600),
+        ));
+
+        let mut snap = None;
+        for _ in 0..100 {
+            if let Some(s) = tool_call.snapshot().await {
+                snap = Some(s);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        handle.abort();
+
+        let snap = snap.expect("the shared loop must run the tool-call probe too");
+        assert!(
+            snap.ok,
+            "stubbed Ollama returns the expected tool: {snap:?}"
+        );
+        let ranker_snap = ranker
+            .snapshot()
+            .await
+            .expect("the same tick still runs the ranker probe");
+        assert!(
+            ranker_snap.ok,
+            "ranker probe still healthy: {ranker_snap:?}"
+        );
+    }
+
+    /// The probe must send the skill's REAL prompt, not a copy. The wake-phrase
+    /// rule is the line the first hand-copied version had already dropped, so
+    /// it is the discriminating check.
+    #[test]
+    fn tool_call_probe_uses_the_shopping_list_skills_real_scoped_prompt() {
+        let prompt = tool_probe_system_prompt();
+        assert_eq!(
+            prompt,
+            crate::skills::shopping_list::SHOPPING_LIST_SCOPED_SYSTEM_PROMPT
+        );
+        assert!(
+            prompt.contains("ignore the wake phrase"),
+            "the real scoped prompt carries the wake-phrase rule; a copy that lacks it has drifted"
+        );
+    }
+
+    /// A slow-but-correct model is a live-turn failure at the intent deadline,
+    /// so the probe must run under that deadline, not the caller's 60 s.
+    #[test]
+    fn tool_call_probe_runs_under_the_intent_path_deadline() {
+        let caller = VoiceConfig {
+            request_timeout_secs: 60,
+            ..cfg("http://127.0.0.1:1")
+        };
+        let probe_cfg = tool_probe_config(&caller);
+        assert_eq!(
+            probe_cfg.request_timeout_secs,
+            VoiceConfig::for_intent().request_timeout_secs
+        );
+        assert_ne!(probe_cfg.request_timeout_secs, 60);
+        assert_eq!(probe_cfg.ollama_base_url, caller.ollama_base_url);
+    }
+
+    #[tokio::test]
+    async fn a_never_run_tool_call_probe_has_no_snapshot() {
+        let state = ToolCallProbeState::default();
+        assert!(
+            state.snapshot().await.is_none(),
+            "a tool-call probe that has never run must not read as healthy"
+        );
     }
 
     #[tokio::test]
