@@ -17,8 +17,10 @@ import {
   initAudioOut,
   __setPlaybackStateForTests,
   __setContentRefForTests,
+  currentContentRef,
   type ContentRef,
 } from '../../src/playback.js'
+import { deterministicLiveDashUrl } from '../../src/tiers/tier2MediaSelector.js'
 import { __setKillMpvForTests } from '../../src/mpvProcess.js'
 import {
   __setSendIpcCommandForTests,
@@ -33,6 +35,8 @@ import {
   __performLiveShimReopenForTests,
   __getLiveShimReopenInFlightForTests,
   __resetLiveShimReopenStateForTests,
+  swapMasterToShimAndSeekBody,
+  seekLiveEdgeBody,
 } from '../../src/liveShimReopen.js'
 
 // ── Fixture content refs ──────────────────────────────────────────────────────
@@ -249,4 +253,137 @@ describe('maybeTriggerLiveShimReopen — synchronous burst is coalesced', () => 
     await new Promise<void>((resolve) => setTimeout(resolve, 50))
     expect(killTimes).toHaveLength(1)
   })
+})
+
+// ── Degraded-mode rewind: the session's feed rides on the shim URL ───────────
+//
+// .scratch/bbc-vpn-uk-exit-blocked/03 follow-on 1. All three paths that build
+// a shim or master URL must honour the feed the CURRENT session was resolved
+// with: the resolution path (master→shim), the auto-swap, and the watchdog EOF
+// respawn. A UK session must keep producing bare shim URLs and UK masters —
+// a WW leak into the healthy path is inaudible.
+
+const WW_MASTER_URL = deterministicLiveDashUrl('bbc_radio_fourfm', 'ww')
+const UK_MASTER_URL = deterministicLiveDashUrl('bbc_radio_fourfm', 'uk')
+
+const WW_SHIM_REF: ContentRef = {
+  ...LIVE_SHIM_REF,
+  url: 'http://127.0.0.1:3001/live-shim/bbc_radio_fourfm.m3u8?feed=ww',
+}
+
+const WW_MASTER_REF: ContentRef = {
+  url: WW_MASTER_URL,
+  title: 'BBC Radio 4',
+  source: 'tier2',
+  tier: 'tier2',
+  stationId: 'bbc_radio_fourfm',
+}
+
+const UK_MASTER_REF: ContentRef = { ...WW_MASTER_REF, url: UK_MASTER_URL }
+
+// Settle window before the respawn (WATCHDOG_RESPAWN_SETTLE_MS = 1500ms).
+const AFTER_RESPAWN_MS = 1800
+
+describe('swapMasterToShimAndSeekBody — resolution path carries the feed', () => {
+  it('starts playback on a ?feed=ww shim URL for a WW master ref', async () => {
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(WW_MASTER_REF)
+    __setPlaybackStateForTests('playing')
+
+    const p = swapMasterToShimAndSeekBody(WW_MASTER_REF, 60)
+    await new Promise<void>((r) => setTimeout(r, AFTER_RESPAWN_MS))
+    expect(currentContentRef?.url).toBe(
+      `http://127.0.0.1:${parseInt(process.env.PORT ?? '3000', 10)}/live-shim/bbc_radio_fourfm.m3u8?feed=ww`,
+    )
+    __triggerHandleDurationChangeForTests(5400)
+    await p
+  }, 15000)
+
+  it('starts playback on a bare shim URL (no query) for a UK master ref', async () => {
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(UK_MASTER_REF)
+    __setPlaybackStateForTests('playing')
+
+    const p = swapMasterToShimAndSeekBody(UK_MASTER_REF, 60)
+    await new Promise<void>((r) => setTimeout(r, AFTER_RESPAWN_MS))
+    expect(currentContentRef?.url).toBe(
+      `http://127.0.0.1:${parseInt(process.env.PORT ?? '3000', 10)}/live-shim/bbc_radio_fourfm.m3u8`,
+    )
+    __triggerHandleDurationChangeForTests(5400)
+    await p
+  }, 15000)
+})
+
+describe('performLiveShimReopen — auto_swap honours the shim URL feed', () => {
+  it('probes and restarts on the WW master for a ?feed=ww shim ref', async () => {
+    const probed: string[] = []
+    __setProbeMasterReachableForTests(async (url) => { probed.push(url); return true })
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(WW_SHIM_REF)
+    __setPlaybackStateForTests('playing')
+
+    await __performLiveShimReopenForTests('auto_swap')
+
+    expect(probed).toEqual([WW_MASTER_URL])
+    expect(currentContentRef?.url).toBe(WW_MASTER_URL)
+  }, 15000)
+
+  it('probes and restarts on the UK master for a bare shim ref', async () => {
+    const probed: string[] = []
+    __setProbeMasterReachableForTests(async (url) => { probed.push(url); return true })
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(LIVE_SHIM_REF)
+    __setPlaybackStateForTests('playing')
+
+    await __performLiveShimReopenForTests('auto_swap')
+
+    expect(probed).toEqual([UK_MASTER_URL])
+    expect(currentContentRef?.url).toBe(UK_MASTER_URL)
+  }, 15000)
+})
+
+describe('handleEofReached — watchdog respawn honours the shim URL feed', () => {
+  it('re-opens on the WW master when the stale shim ref carries ?feed=ww', async () => {
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(WW_SHIM_REF)
+    __setPlaybackStateForTests('playing')
+
+    __triggerHandleDurationChangeForTests(5400)
+    __triggerHandlePlaybackTimeChangeForTests(5400 - 10)
+    __triggerHandleEofReachedForTests(true)
+
+    await new Promise<void>((r) => setTimeout(r, AFTER_RESPAWN_MS))
+    expect(currentContentRef?.url).toBe(WW_MASTER_URL)
+  }, 15000)
+})
+
+describe('seekLiveEdgeBody — live_edge swap honours the shim URL feed', () => {
+  it('restarts on the WW master for a ?feed=ww shim ref', async () => {
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(WW_SHIM_REF)
+    __setPlaybackStateForTests('playing')
+
+    const result = await seekLiveEdgeBody()
+
+    expect(result).toMatchObject({ ok: true, swapped: true })
+    expect(currentContentRef?.url).toBe(WW_MASTER_URL)
+  }, 15000)
+
+  it('restarts on the UK master for a bare shim ref', async () => {
+    __setKillMpvForTests(async () => {})
+    __setSendIpcCommandForTests(async () => {})
+    __setContentRefForTests(LIVE_SHIM_REF)
+    __setPlaybackStateForTests('playing')
+
+    const result = await seekLiveEdgeBody()
+
+    expect(result).toMatchObject({ ok: true, swapped: true })
+    expect(currentContentRef?.url).toBe(UK_MASTER_URL)
+  }, 15000)
 })

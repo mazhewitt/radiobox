@@ -7,7 +7,8 @@
  * buildShimManifest is covered by task 2.4 integration tests on UTM.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { transformRewindManifest, buildShimManifest } from '../../src/liveShim.js'
+import { transformRewindManifest, buildShimManifest, masterUrlContentRef } from '../../src/liveShim.js'
+import { deterministicLiveDashUrl } from '../../src/tiers/tier2MediaSelector.js'
 
 // ── Fixture ───────────────────────────────────────────────────────────────────
 //
@@ -200,5 +201,101 @@ https://as-hls-uk-live.akamaized.net/pool_904/live/uk/bbc_radio_fourfm/bbc_radio
       expect(line).toMatch(/^https:\/\//)
       expect(line.match(/^https?:\/\//g)).toHaveLength(1)
     }
+  })
+})
+
+// ── Degraded-mode rewind: feed-aware shim base ───────────────────────────────
+// .scratch/bbc-vpn-uk-exit-blocked/03 follow-on 1. A rewind while the egress
+// is not UK-eligible must fetch the WW .rewind.m3u8, and — the higher-value
+// half — a UK session must keep fetching the UK one, because a WW leak is
+// inaudible (the WW feed silently substitutes rights-restricted content).
+
+describe('buildShimManifest — feed-aware base', () => {
+  let originalFetch: typeof globalThis.fetch
+  beforeEach(() => { originalFetch = globalThis.fetch })
+  afterEach(() => { globalThis.fetch = originalFetch })
+
+  it('fetches the master and the derived rewind variant from the WW base when feed=ww', async () => {
+    const WW_MASTER_BODY = `#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=339200
+https://ww.example/nonuk/bbc_radio_fourfm-audio=320000.norewind.m3u8
+`
+    const stub = makeFetchStub([
+      () => ({ status: 200, body: WW_MASTER_BODY }),
+      () => ({ status: 200, body: VALID_REWIND_BODY }),
+    ])
+    globalThis.fetch = stub as any
+
+    const result = await buildShimManifest('test_station_ww_base', 'ww')
+
+    const firstUrl = String(stub.mock.calls[0][0])
+    expect(firstUrl).toContain('/hls/nonuk/')
+    expect(firstUrl).not.toContain('/hls/uk/')
+    expect(String(stub.mock.calls[1][0])).toBe('https://ww.example/nonuk/bbc_radio_fourfm-audio=320000.rewind.m3u8')
+    expect(result).toContain('#EXT-X-PLAYLIST-TYPE:VOD')
+  })
+
+  it('keys the variant cache per feed — a ww call after a uk call re-fetches the WW master', async () => {
+    const station = 'test_station_cache_per_feed'
+    const UK_MASTER_BODY = `#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=339200
+https://uk.example/uk/${station}-audio=320000.norewind.m3u8
+`
+    const WW_MASTER_BODY = `#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=339200
+https://ww.example/nonuk/${station}-audio=320000.norewind.m3u8
+`
+    const ukStub = makeFetchStub([
+      () => ({ status: 200, body: UK_MASTER_BODY }),
+      () => ({ status: 200, body: VALID_REWIND_BODY }),
+    ])
+    globalThis.fetch = ukStub as any
+    await buildShimManifest(station, 'uk')
+
+    const wwStub = makeFetchStub([
+      () => ({ status: 200, body: WW_MASTER_BODY }),
+      () => ({ status: 200, body: VALID_REWIND_BODY }),
+    ])
+    globalThis.fetch = wwStub as any
+    await buildShimManifest(station, 'ww')
+
+    // Two fetches: the WW master was re-derived, not served from the uk entry.
+    expect(wwStub.mock.calls).toHaveLength(2)
+    expect(String(wwStub.mock.calls[0][0])).toContain('/hls/nonuk/')
+    expect(String(wwStub.mock.calls[1][0])).toBe(`https://ww.example/nonuk/${station}-audio=320000.rewind.m3u8`)
+  })
+})
+
+describe('masterUrlContentRef — feed carried on the shim URL', () => {
+  const baseRef = {
+    url: '',
+    title: 'BBC Radio 4',
+    source: 'tier2',
+    tier: 'tier2',
+    stationId: 'bbc_radio_fourfm',
+  }
+
+  it('returns the WW master URL for a shim ref carrying ?feed=ww', () => {
+    const ref = masterUrlContentRef({
+      ...baseRef,
+      url: 'http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8?feed=ww',
+    } as any)
+    expect(ref?.url).toBe(deterministicLiveDashUrl('bbc_radio_fourfm', 'ww'))
+  })
+
+  it('returns exactly the UK master URL for a shim ref with no query (no WW leak into the healthy path)', () => {
+    const ref = masterUrlContentRef({
+      ...baseRef,
+      url: 'http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8',
+    } as any)
+    expect(ref?.url).toBe(deterministicLiveDashUrl('bbc_radio_fourfm', 'uk'))
+  })
+
+  it('returns the UK master URL for an unrecognised feed query', () => {
+    const ref = masterUrlContentRef({
+      ...baseRef,
+      url: 'http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8?feed=banana',
+    } as any)
+    expect(ref?.url).toBe(deterministicLiveDashUrl('bbc_radio_fourfm', 'uk'))
   })
 })

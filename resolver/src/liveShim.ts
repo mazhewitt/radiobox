@@ -1,9 +1,13 @@
-import { deterministicLiveDashUrl } from './tiers/tier2MediaSelector.js'
+import { deterministicLiveDashUrl, type LiveFeed } from './tiers/tier2MediaSelector.js'
 import type { ContentRef } from './playback.js'
 
 // ── Variant URL cache ─────────────────────────────────────────────────────────
 //
-// Maps stationId → the derived .rewind.m3u8 variant URL.
+// Maps `<stationId>:<feed>` → the derived .rewind.m3u8 variant URL. The feed
+// is part of the key because the UK and WW bases publish different variant
+// URLs for the same station; sharing one entry would serve a UK variant to a
+// degraded session (403) or, worse, a WW variant to a UK one (silent
+// rights-restricted substitution).
 // Process-lifetime only, no TTL.  Cleared on non-2xx so a transient BBC blip
 // doesn't permanently poison the entry for a station.
 
@@ -89,14 +93,15 @@ function looksLikeValidRewindBody(body: string): boolean {
 //   - .norewind. is not present in the variant URL (not a BBC live-HLS station)
 //   - the .rewind. variant returns a non-2xx response
 
-export async function buildShimManifest(stationId: string): Promise<string> {
-  const masterUrl = deterministicLiveDashUrl(stationId)
+export async function buildShimManifest(stationId: string, feed: LiveFeed = 'uk'): Promise<string> {
+  const masterUrl = deterministicLiveDashUrl(stationId, feed)
+  const cacheKey = `${stationId}:${feed}`
 
   // ── Step 1: derive the rewind variant URL ──────────────────────────────────
 
   let rewindVariantUrl: string
 
-  const cached = liveShimCache.get(stationId)
+  const cached = liveShimCache.get(cacheKey)
   if (cached) {
     rewindVariantUrl = cached.variantUrl
   } else {
@@ -129,7 +134,7 @@ export async function buildShimManifest(stationId: string): Promise<string> {
     }
 
     rewindVariantUrl = variantUrl.replace('.norewind.', '.rewind.')
-    liveShimCache.set(stationId, { variantUrl: rewindVariantUrl })
+    liveShimCache.set(cacheKey, { variantUrl: rewindVariantUrl })
   }
 
   // ── Step 2: fetch the .rewind. variant and transform ──────────────────────
@@ -139,7 +144,7 @@ export async function buildShimManifest(stationId: string): Promise<string> {
   if (!rewindResp.ok || !looksLikeValidRewindBody(rewindBody)) {
     // Either a non-2xx or BBC returned 200 with truncated/empty content.
     // Clear cache so the next request re-derives, then fall back to master.
-    liveShimCache.delete(stationId)
+    liveShimCache.delete(cacheKey)
     const fallbackResp = await fetch(masterUrl)
     if (!fallbackResp.ok) {
       throw new Error(`Master m3u8 fallback fetch failed for ${stationId}: HTTP ${fallbackResp.status}`)
@@ -195,17 +200,17 @@ export function isLiveShimUrl(contentRef: ContentRef | null): boolean {
 
 // Build a contentRef for BBC's master live URL from a shim-URL contentRef.
 // Used by the auto-swap and the live_edge mode to restart mpv on the master.
+// The session's feed rides on the shim URL as `?feed=ww` (see
+// swapMasterToShimAndSeekBody); a bare shim URL is a UK session, so the
+// healthy path keeps producing exactly the URLs it always did. Anything other
+// than the literal `ww` is read as uk — a WW leak into a UK session would be
+// inaudible (the WW feed silently substitutes rights-restricted content).
 export function masterUrlContentRef(shimRef: ContentRef): ContentRef | null {
   const stationId = shimRef.stationId
   if (!stationId) return null
+  const feed: LiveFeed = /[?&]feed=ww(?:&|$)/.test(shimRef.url) ? 'ww' : 'uk'
   return {
     ...shimRef,
-    url: `${LIVE_HLS_BASE_URL_FOR_SWAP}/${stationId}.m3u8`,
+    url: deterministicLiveDashUrl(stationId, feed),
   }
 }
-
-// Mirror of LIVE_HLS_BASE_URL in tier2MediaSelector.ts. We avoid an import
-// loop here by hard-coding the same canonical UK Akamai base.
-const LIVE_HLS_BASE_URL_FOR_SWAP =
-  process.env.RADIOBOX_LIVE_HLS_BASE_URL
-    ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'

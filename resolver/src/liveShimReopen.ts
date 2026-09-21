@@ -23,6 +23,7 @@ import {
   setCurrentStateInternal,
   type ContentRef,
 } from './playback.js'
+import { liveFeedOfUrl } from './tiers/tier2MediaSelector.js'
 import { sendIpcCommand } from './mpvIpc.js'
 import { killMpvInternal } from './mpvProcess.js'
 import { startPlaybackBody } from './spawnPlayback.js'
@@ -104,9 +105,14 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
     return { ok: false, error: { kind: 'validation', message: 'no stationId on contentRef' } }
   }
   const port = parseInt(process.env.PORT ?? '3000', 10)
+  // Carry the session's feed on the shim URL so the shim endpoint and every
+  // later swap back to master stay on the feed this session was resolved with
+  // (degraded sessions are on the WW base; see .scratch/bbc-vpn-uk-exit-blocked/03).
+  // UK sessions get no query at all, so their URLs are unchanged.
+  const feedQuery = liveFeedOfUrl(masterRef.url) === 'ww' ? '?feed=ww' : ''
   const shimRef: ContentRef = {
     ...masterRef,
-    url: `http://127.0.0.1:${port}/live-shim/${masterRef.stationId}.m3u8`,
+    url: `http://127.0.0.1:${port}/live-shim/${masterRef.stationId}.m3u8${feedQuery}`,
   }
   liveShimReopenInFlight = true
   const attrs: Record<string, unknown> = {

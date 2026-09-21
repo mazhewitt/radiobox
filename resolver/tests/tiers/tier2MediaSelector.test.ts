@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import {
   deterministicLiveDashUrl,
+  liveFeedOfUrl,
   pickLiveStreamUrl,
   resolveLiveRadio,
   resolveOnDemand,
@@ -249,5 +250,31 @@ describe('tier2MediaSelector', () => {
     await expect(resolveOnDemand(vpid, 'PM')).rejects.toThrow(
       `MediaSelector(mediaset=pc,result=selectionunavailable) for vpid=${vpid}`,
     )
+  })
+})
+
+// ── liveFeedOfUrl — read the feed back off a resolved live URL ───────────────
+// The feed a rewind must use is the feed the CURRENT SESSION was resolved
+// with, not a fresh readiness check (readiness can flip mid-session and mixing
+// feeds inside one session is the thing to avoid). See
+// .scratch/bbc-vpn-uk-exit-blocked/03 follow-on 1.
+
+describe('liveFeedOfUrl', () => {
+  it('reports uk for a URL on the UK base', () => {
+    expect(liveFeedOfUrl(deterministicLiveDashUrl('bbc_radio_fourfm', 'uk'))).toBe('uk')
+  })
+
+  it('reports ww for a URL on the WW base', () => {
+    expect(liveFeedOfUrl(deterministicLiveDashUrl('bbc_radio_fourfm', 'ww'))).toBe('ww')
+  })
+
+  it('tolerates a trailing slash on the base', () => {
+    const wwBase = deterministicLiveDashUrl('x', 'ww').replace(/\/x\.m3u8$/, '')
+    expect(liveFeedOfUrl(`${wwBase}//bbc_radio_two.m3u8`)).toBe('ww')
+  })
+
+  it('reports uk for an unrelated URL (default, never a WW leak)', () => {
+    expect(liveFeedOfUrl('https://podcast.example.com/episode.mp3')).toBe('uk')
+    expect(liveFeedOfUrl('http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8')).toBe('uk')
   })
 })

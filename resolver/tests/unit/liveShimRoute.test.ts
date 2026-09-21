@@ -1,20 +1,20 @@
 /**
  * Unit tests for the `/live-shim/:stationId.m3u8` Fastify route.
  *
- * Pattern mirrors routes.test.ts — build a Fastify app inline with the same
- * handler shape as src/index.ts, mock buildShimManifest, exercise via
- * fastify.inject(). The handler logic is small enough to mirror inline; if it
- * grows, lift the registration into its own function (like registerPlayRoute).
+ * Registers the PRODUCTION route (`registerLiveShimRoute` from
+ * src/liveShimRoute.ts) on a bare Fastify app, mocks buildShimManifest, and
+ * exercises it via fastify.inject() — so a drift in the real handler (e.g.
+ * the `?feed=` parse) fails here rather than staying green against a mirror.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Fastify from 'fastify'
 
 // ── Mock buildShimManifest ────────────────────────────────────────────────────
 
-const buildShimManifest = vi.fn<(stationId: string) => Promise<string>>()
+const buildShimManifest = vi.fn<(stationId: string, feed: 'uk' | 'ww') => Promise<string>>()
 
 vi.mock('../../src/liveShim.js', () => ({
-  buildShimManifest: (stationId: string) => buildShimManifest(stationId),
+  buildShimManifest: (stationId: string, feed: 'uk' | 'ww') => buildShimManifest(stationId, feed),
 }))
 
 beforeEach(() => {
@@ -24,30 +24,9 @@ beforeEach(() => {
 // ── Build a Fastify app with just the live-shim route ─────────────────────────
 
 async function buildApp() {
-  const { buildShimManifest: importedBuilder } = await import('../../src/liveShim.js')
+  const { registerLiveShimRoute } = await import('../../src/liveShimRoute.js')
   const app = Fastify()
-  const STATION_ID_RE = /^[a-z0-9_]+$/
-
-  app.get('/live-shim/:stationId.m3u8', async (req, reply) => {
-    const ip = req.ip
-    if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
-      return reply.status(403).send({ error: 'forbidden' })
-    }
-    const { stationId } = req.params as { stationId: string }
-    if (!STATION_ID_RE.test(stationId)) {
-      return reply.status(404).send({ error: 'not found' })
-    }
-    try {
-      const manifest = await importedBuilder(stationId)
-      return reply
-        .status(200)
-        .header('Content-Type', 'application/vnd.apple.mpegurl')
-        .send(manifest)
-    } catch (err: any) {
-      return reply.status(502).send({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-
+  registerLiveShimRoute(app)
   await app.ready()
   return app
 }
@@ -67,7 +46,7 @@ describe('/live-shim/:stationId.m3u8', () => {
     expect(res.headers['content-type']).toContain('application/vnd.apple.mpegurl')
     expect(res.body).toContain('#EXT-X-PLAYLIST-TYPE:VOD')
     expect(res.body).toContain('#EXT-X-ENDLIST')
-    expect(buildShimManifest).toHaveBeenCalledWith('bbc_radio_fourfm')
+    expect(buildShimManifest).toHaveBeenCalledWith('bbc_radio_fourfm', 'uk')
   })
 
   it('returns 403 for off-loopback requests', async () => {
@@ -102,6 +81,32 @@ describe('/live-shim/:stationId.m3u8', () => {
     })
     expect(res.statusCode).toBe(502)
     expect(res.json().error).toContain('master fetch failed')
+  })
+
+  // Degraded-mode rewind (.scratch/bbc-vpn-uk-exit-blocked/03 follow-on 1):
+  // the session's feed rides on the shim URL as ?feed=ww.
+  it('passes feed=ww through to buildShimManifest when the query says ww', async () => {
+    buildShimManifest.mockResolvedValueOnce('#EXTM3U\n#EXT-X-ENDLIST\n')
+    const app = await buildApp()
+    const res = await app.inject({
+      method: 'GET',
+      url: '/live-shim/bbc_radio_fourfm.m3u8?feed=ww',
+      remoteAddress: '127.0.0.1',
+    })
+    expect(res.statusCode).toBe(200)
+    expect(buildShimManifest).toHaveBeenCalledWith('bbc_radio_fourfm', 'ww')
+  })
+
+  it('passes uk for an unrecognised feed query', async () => {
+    buildShimManifest.mockResolvedValueOnce('#EXTM3U\n#EXT-X-ENDLIST\n')
+    const app = await buildApp()
+    const res = await app.inject({
+      method: 'GET',
+      url: '/live-shim/bbc_radio_fourfm.m3u8?feed=banana',
+      remoteAddress: '127.0.0.1',
+    })
+    expect(res.statusCode).toBe(200)
+    expect(buildShimManifest).toHaveBeenCalledWith('bbc_radio_fourfm', 'uk')
   })
 
   it('accepts ::1 (IPv6 loopback) as a loopback caller', async () => {

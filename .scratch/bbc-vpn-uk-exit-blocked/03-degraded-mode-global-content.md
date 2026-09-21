@@ -1,6 +1,6 @@
 # Degraded mode: serve globally-available BBC content when the VPN is geo-blocked
 
-Status: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified
+Status: ready-for-human — follow-on 1 (degraded rewind) implemented 2026-09-21, VM WW-base proof + follow-on 2 measurement outstanding — was: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified
 end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped
 follow-ons remain: degraded rewind, and catalog-miss on-demand search (much
 smaller than originally written — see follow-on 2). See "Implemented
@@ -260,3 +260,15 @@ disproved it.
 - 2026-09-21 (Maz, via Claude): **decision — fix degraded rewind across all three
   paths** (resolution, auto-swap, watchdog respawn) in one change rather than
   resolution-only or wontfix; scope in the Status line. Follow-on 2 unchanged.
+- 2026-09-21 (scratch-loop, opus-implementer + critic): **follow-on 1 landed.**
+  The session's feed is read back from its URL (`liveFeedOfUrl`); a WW session's
+  shim URL carries `?feed=ww`; `buildShimManifest(stationId, feed)` fetches the
+  WW master/`.rewind.m3u8` and `liveShimCache` is keyed `(stationId, feed)`;
+  `masterUrlContentRef` is feed-aware, so the resolution (master→shim),
+  auto-swap, live-edge and watchdog-EOF paths all stay on the session's feed.
+  UK sessions produce byte-identical URLs (pinned by test). `/live-shim` route
+  lifted into `liveShimRoute.ts` so its test hits production. No contract
+  change (`make test-contracts` clean). Spec delta
+  `openspec/changes/degraded-rewind-feed-aware/` (live-radio; archive owed).
+  Outstanding: the VM run with the resolver pointed at the WW base (task 2.3),
+  and follow-on 2's catalog-miss-while-degraded measurement.

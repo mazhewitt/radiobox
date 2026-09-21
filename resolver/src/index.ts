@@ -21,7 +21,7 @@ import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
 import { getVpnReadiness, startVpnReadinessLog } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
-import { buildShimManifest } from './liveShim.js'
+import { registerLiveShimRoute } from './liveShimRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 import { attachEpisodeMemory } from './episodeMemoryHooks.js'
 
@@ -269,42 +269,7 @@ app.get('/status', async (_req, reply) => {
   return { session, page: { url: page.url(), title: await page.title() }, playback }
 })
 
-// ── /live-shim/:stationId.m3u8 ───────────────────────────────────────────────
-// Loopback-only endpoint. Returns a VOD-shaped rewrite of BBC's .rewind.m3u8
-// so that mpv can seek through ~6 h of broadcast history.
-// Loopback guard limits callers to the resolver-network namespace (mpv in
-// this container, plus any sibling container joined via `container:` netns —
-// notably the chromium browser). External hosts cannot reach this URL.
-// Fastify trustProxy is unset, so req.ip resolves to the socket peer and
-// cannot be spoofed via X-Forwarded-For.
-
-// All current catalog station IDs match this regex (underscores + lowercase
-// only; see resolver/src/catalog.ts). Extend to include hyphens if a future
-// BBC station ID introduces one.
-const STATION_ID_RE = /^[a-z0-9_]+$/
-
-app.get('/live-shim/:stationId.m3u8', async (req, reply) => {
-  const ip = req.ip
-  if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
-    return reply.status(403).send({ error: 'forbidden' })
-  }
-
-  const { stationId } = req.params as { stationId: string }
-  if (!STATION_ID_RE.test(stationId)) {
-    return reply.status(404).send({ error: 'not found' })
-  }
-
-  try {
-    const manifest = await buildShimManifest(stationId)
-    return reply
-      .status(200)
-      .header('Content-Type', 'application/vnd.apple.mpegurl')
-      .send(manifest)
-  } catch (err: any) {
-    req.log.error(err)
-    return reply.status(502).send({ error: err instanceof Error ? err.message : String(err) })
-  }
-})
+registerLiveShimRoute(app)
 
 // ── startup ───────────────────────────────────────────────────────────────────
 

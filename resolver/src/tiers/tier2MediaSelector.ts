@@ -22,6 +22,9 @@ import { currentTurnId } from '../span.js'
 // If the dedicated IP loses UK eligibility, Akamai will 403 segments and
 // mpv will exit non-zero — a loud, observable failure rather than the
 // silent international-catalog substitution of the WW feed.
+// Neither env var is set by deploy/ today (Pi or Fusion VM), so the defaults
+// below are what prod runs; the shim/swap base (liveShim.ts) derives from
+// this same constant via deterministicLiveDashUrl, so they cannot disagree.
 const LIVE_HLS_BASE_URL = process.env.RADIOBOX_LIVE_HLS_BASE_URL
   ?? process.env.RADIOBOX_LIVE_DASH_BASE_URL
   ?? 'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks'
@@ -123,6 +126,24 @@ export function pickLiveStreamUrl(payload: MediaSelectorResponse): string | null
 export function deterministicLiveDashUrl(stationId: string, feed: LiveFeed = 'uk'): string {
   const base = feed === 'ww' ? LIVE_HLS_BASE_URL_WW : LIVE_HLS_BASE_URL
   return `${base.replace(/\/$/, '')}/${stationId}.m3u8`
+}
+
+/**
+ * Read the feed back off an already-resolved live URL.
+ *
+ * The feed a rewind must use is the feed the CURRENT SESSION was resolved
+ * with, not a fresh readiness check: readiness can flip mid-session and mixing
+ * the two feeds inside one session is the thing to avoid. Defaults to 'uk' for
+ * anything unrecognised, so a WW base can never leak into the healthy path by
+ * accident. When an operator points RADIOBOX_LIVE_HLS_BASE_URL at the WW base
+ * for a regression run, both bases are equal and everything reports 'uk' by
+ * name while being WW by value — which is the correct answer for that setup.
+ */
+export function liveFeedOfUrl(url: string): LiveFeed {
+  const ww = LIVE_HLS_BASE_URL_WW.replace(/\/$/, '')
+  const uk = LIVE_HLS_BASE_URL.replace(/\/$/, '')
+  if (ww !== uk && url.startsWith(ww)) return 'ww'
+  return 'uk'
 }
 
 /**
