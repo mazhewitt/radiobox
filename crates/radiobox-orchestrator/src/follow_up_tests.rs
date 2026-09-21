@@ -157,7 +157,11 @@ fn affirmative_is_not_an_answer_on_a_multi_candidate_window() {
         label: "Another one".to_string(),
     });
     assert_eq!(precheck_in_window(&pending, "yes"), PreCheck::Continue);
-    // Even a stray Accept can never pick from two.
+    // Even a stray Accept can never pick from two — and because the decider
+    // never ran for a pre-check hit, the `Unrelated` passed here is a
+    // placeholder, not a verdict: it must be discarded outright, never routed
+    // through the command arm (`.scratch/follow-up-window-real-command-
+    // discarded/01` changes only a REAL `unrelated` verdict).
     assert_eq!(
         classify(
             &pending,
@@ -269,13 +273,21 @@ fn classify_non_dismissal_reply_still_reaches_the_decider_path() {
             },
         }
     );
+    // FLIPPED (`.scratch/follow-up-window-real-command-discarded/01`): an
+    // `unrelated` verdict is no longer terminal — the reply falls through to
+    // the class-2 command arm, whose guardrail decides.
     let b = classify(
         &with_fallback(),
         "what's the weather",
         PreCheck::Continue,
         Ok(FollowUpDecision::Unrelated),
     );
-    assert_eq!(b, FollowUpAction::Discard);
+    assert_eq!(
+        b,
+        FollowUpAction::RunCommand {
+            utterance: "what's the weather".into()
+        }
+    );
 }
 
 // ---- classify: answer arm (9.1 / 9.2 / 9.3) ----
@@ -350,15 +362,31 @@ fn classify_command_routes_raw_utterance() {
     );
 }
 
+/// FLIPPED from `classify_unrelated_is_discarded`
+/// (`.scratch/follow-up-window-real-command-discarded/01`, decided
+/// 2026-09-21): the decider's `unrelated` verdict is NOT terminal. A real
+/// command the decider mislabels must still reach the class-2 routing
+/// guardrail, so `classify` hands the RAW utterance to the command arm and
+/// only the guardrail (`decide_command_arm`) may discard it.
 #[test]
-fn classify_unrelated_is_discarded() {
+fn classify_unrelated_falls_through_to_the_command_arm_with_the_raw_utterance() {
     let a = classify(
         &closed(&[("radio4", "Radio 4")]),
         "the weather is nice",
         PreCheck::Continue,
         Ok(FollowUpDecision::Unrelated),
     );
-    assert_eq!(a, FollowUpAction::Discard);
+    assert_eq!(
+        a,
+        FollowUpAction::RunCommand {
+            utterance: "the weather is nice".into()
+        }
+    );
+    // …and the cross-talk protection the old discard provided now lives in
+    // the guardrail: an unroutable one is dropped, window left OPEN.
+    let arm = decide_command_arm(false, false);
+    assert_eq!(arm, CommandArmAction::Discard);
+    assert_eq!(command_arm_window_effect(arm), WindowEffect::Leave);
 }
 
 #[test]
@@ -793,6 +821,10 @@ fn bare_one_is_not_an_ordinal() {
 #[test]
 fn classify_guards_a_stray_ordinal_against_the_candidate_count() {
     let pending = three_candidate_pick();
+    // Out of range ⇒ the Ordinal arm resolves nothing, and the decision
+    // value is a placeholder (the decider never ran on a pre-check hit), so
+    // the reply is discarded outright — never an out-of-set RunAnswer, and
+    // never routed through the command arm on a verdict that was never given.
     assert_eq!(
         classify(
             &pending,

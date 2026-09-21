@@ -97,8 +97,28 @@ pub(super) async fn resolve_follow_up(
     };
     let decision =
         crate::follow_up::resolve_decision(&decider, &pending, utterance_text, pre).await;
+    // The decider's raw verdict, recorded BEFORE `classify` folds it into an
+    // action. `unrelated` and `command` both resolve to the class-2 command
+    // arm now (`.scratch/follow-up-window-real-command-discarded/01`), so
+    // without this the false-wake/cross-talk analytics could not tell a
+    // mislabelled real command from one the decider recognised. Only
+    // meaningful when the decider actually ran (a pre-check short-circuit
+    // makes `resolve_decision` return a placeholder).
+    let decider_label = if pre == crate::follow_up::PreCheck::Continue {
+        Some(match &decision {
+            Ok(crate::follow_up::FollowUpDecision::Answer { .. }) => "answer",
+            Ok(crate::follow_up::FollowUpDecision::Command) => "command",
+            Ok(crate::follow_up::FollowUpDecision::Unrelated) => "unrelated",
+            Err(_) => "error",
+        })
+    } else {
+        None
+    };
     let action = crate::follow_up::classify(&pending, utterance_text, pre, decision);
     recv_span.set_attr("source", "follow_up".to_string());
+    if let Some(label) = decider_label {
+        recv_span.set_attr("follow_up_decider", label.to_string());
+    }
     recv_span.set_attr(
         "follow_up_action",
         follow_up_action_label(&action).to_string(),

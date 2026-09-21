@@ -23,7 +23,15 @@
 //!      picker; the executor applies the open-mic guardrail
 //!      ([`decide_command_arm`]) — picker-confident-or-discard, NO
 //!      aggregator net.
-//!    - `unrelated` (class 4): discard, leave the window open.
+//!    - `unrelated` (class 4): NOT terminal. The reply falls through to
+//!      the SAME class-2 command arm (raw utterance → picker + the
+//!      [`decide_command_arm`] guardrail), because the decider mislabels
+//!      real commands spoken into a yes/no window as `unrelated`
+//!      (`.scratch/follow-up-window-real-command-discarded/01`). A routable
+//!      command runs as a new same-session turn (window closes); genuine
+//!      cross-talk fails the guardrail and is discarded with the window
+//!      left open, exactly as before. The span attr `follow_up_decider`
+//!      keeps the two origins ("unrelated" vs "command") distinguishable.
 //!
 //! A decider error (LLM unreachable / unparseable) fails SAFE to a discard.
 //!
@@ -98,7 +106,8 @@ pub enum FollowUpAction {
     /// picker is unsure or scoped dispatch yields no tool, the command is
     /// DISCARDED (never escalated to the aggregator).
     RunCommand { utterance: String },
-    /// Class 4 / invalid answer id / answer-on-open-prompt / decider error:
+    /// Invalid answer id / answer-on-open-prompt / decider error / a
+    /// class-2 command the guardrail could not route:
     /// discard without dispatch; the window stays open until its deadline.
     Discard,
 }
@@ -371,6 +380,9 @@ pub fn classify(
                     candidate: candidate.clone(),
                 };
             }
+            // The decider never ran for a pre-check hit, so `decision` is a
+            // placeholder — never read it as a verdict. Discard outright.
+            return FollowUpAction::Discard;
         }
         PreCheck::Ordinal(pos) => {
             // Guard again (as for `Accept`) so a stray out-of-range ordinal
@@ -381,6 +393,9 @@ pub fn classify(
                     candidate: candidate.clone(),
                 };
             }
+            // As for `Accept`: no verdict exists, so discard rather than
+            // route the placeholder through the command arm.
+            return FollowUpAction::Discard;
         }
         PreCheck::Continue => {}
     }
@@ -411,7 +426,16 @@ pub fn classify(
         FollowUpDecision::Command => FollowUpAction::RunCommand {
             utterance: reply.to_string(),
         },
-        FollowUpDecision::Unrelated => FollowUpAction::Discard,
+        // `unrelated` is NOT terminal. A real command the decider mislabels
+        // must still reach the class-2 routing guardrail
+        // (`.scratch/follow-up-window-real-command-discarded/01`, decided
+        // 2026-09-21): the utterance falls through to normal routing. The
+        // window closes only if that routing runs something; when the
+        // guardrail (`decide_command_arm`) cannot route it — genuine
+        // cross-talk — it is discarded there and the window stays open.
+        FollowUpDecision::Unrelated => FollowUpAction::RunCommand {
+            utterance: reply.to_string(),
+        },
     }
 }
 

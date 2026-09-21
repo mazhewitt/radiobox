@@ -70,9 +70,14 @@ async fn result_json(response: axum::response::Response) -> Value {
     serde_json::from_slice(&body).expect("json")
 }
 
-/// An `unrelated` reply into an open window is DISCARDED: the window stays
-/// open (round not consumed), the duck is held, and the response tells the
-/// satellite to keep listening for the remaining window.
+/// An `unrelated` reply the class-2 command arm CANNOT route is discarded:
+/// the window stays open (round not consumed), the duck is held, and the
+/// response tells the satellite to keep listening for the remaining window.
+///
+/// Since `.scratch/follow-up-window-real-command-discarded/01` the
+/// `unrelated` verdict itself is not terminal — the protection asserted here
+/// is now the command arm's guardrail (nothing claims this utterance, no
+/// picker is configured in `test_config`), not a terminal discard.
 #[tokio::test]
 async fn follow_up_unrelated_reply_keeps_window_open() {
     let _guard = env_guard();
@@ -123,6 +128,214 @@ async fn follow_up_unrelated_reply_keeps_window_open() {
     } else {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
+}
+
+/// `.scratch/follow-up-window-real-command-discarded/01` — a REAL command
+/// spoken into an open yes/no window, which the decider mislabels
+/// `unrelated`, must fall through to normal routing and RUN as a new
+/// same-session turn; the window closes.
+///
+/// The decider stub answers `unrelated` for every `/api/chat` call. The
+/// utterance ("bbc radio 4") is claimed by the BBC skill's REGEX claim, so
+/// phase 1 of `route_picker_only` routes it without any further LLM call —
+/// which also proves the fall-through does not double-charge the decider.
+#[tokio::test]
+async fn an_unrelated_verdict_on_a_real_command_runs_it_and_closes_the_window() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let ollama = spawn_ollama_returning_text("unrelated").await;
+    let asr_url = spawn_asr_stub("bbc radio 4").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            closed_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            "rb-fu-fallthrough",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_ne!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "a routable command must not be discarded just because the decider \
+         called it unrelated: {body}"
+    );
+    assert_eq!(
+        probe.legacy_plays.load(Ordering::SeqCst),
+        1,
+        "the mislabelled command must actually run (one live /play): {body}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "a resolved fall-through closes the window: {body}"
+    );
+}
+
+/// The cross-talk guarantee that `.scratch/follow-up-window-real-command-
+/// discarded/01` now leans on, proven through a REAL configured picker rather
+/// than a hand-fed `decide_command_arm(false, false)`: the decider says
+/// `unrelated`, the utterance is not regex-claimed by any skill, and the
+/// picker LLM answers with junk (`InvalidResponse`) — the command arm must
+/// discard it, keep the window open, and run nothing.
+///
+/// One Ollama stub serves both LLM calls: "unrelated" is the decider's
+/// verdict, and — because it is not a skill id — the picker's invalid token.
+#[tokio::test]
+async fn cross_talk_the_picker_cannot_route_is_discarded_through_the_real_guardrail() {
+    cross_talk_is_discarded_with(
+        "unrelated",
+        "rb-fu-crosstalk-invalid",
+        "the picker answered with an invalid token",
+    )
+    .await;
+}
+
+/// Same guardrail, other arm: the picker confidently picks the AGGREGATOR
+/// (`llm_fallthrough`), which the no-wake path must never run.
+#[tokio::test]
+async fn cross_talk_the_picker_sends_to_the_aggregator_is_discarded() {
+    cross_talk_is_discarded_with(
+        "llm_fallthrough",
+        "rb-fu-crosstalk-aggregator",
+        "the picker picked the aggregator id",
+    )
+    .await;
+}
+
+async fn cross_talk_is_discarded_with(
+    ollama_reply: &'static str,
+    turn_id: &'static str,
+    case: &str,
+) {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    // Decider: for "llm_fallthrough" the decider's parser sees no known
+    // verdict → DeciderError → fail-safe discard, which would short-circuit
+    // the command arm we want to exercise. So route the decider call to a
+    // real "unrelated" and only the picker call (no `tools` key) to the
+    // configured reply.
+    let picker_calls = Arc::new(AtomicUsize::new(0));
+    let ollama = spawn_ollama_decider_unrelated_picker(ollama_reply, picker_calls.clone()).await;
+    let asr_url = spawn_asr_stub("did you remember to feed the cat this morning").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            closed_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let app = router(state.clone());
+    let response = app
+        .oneshot(multipart_listen_request(
+            turn_id,
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "cross-talk must be discarded by the command arm when {case}: {body}"
+    );
+    assert_eq!(
+        probe.legacy_plays.load(Ordering::SeqCst),
+        0,
+        "cross-talk must run nothing ({case}): {body}"
+    );
+    assert!(
+        state.conversation.is_awaiting_follow_up().await,
+        "a discard leaves the window open ({case}): {body}"
+    );
+    assert_eq!(
+        picker_calls.load(Ordering::SeqCst),
+        1,
+        "the discard must come from the REAL picker having been consulted once, \
+         not from an earlier short-circuit ({case}): {body}"
+    );
+}
+
+/// Ollama stub that answers the follow-up DECIDER call with "unrelated" and
+/// every other `/api/chat` call (the skill picker, which sends no `tools`
+/// and whose prompt is not the decider's) with `picker_reply`. The decider
+/// is recognised by its prompt naming the verdict vocabulary.
+async fn spawn_ollama_decider_unrelated_picker(
+    picker_reply: &'static str,
+    picker_calls: Arc<AtomicUsize>,
+) -> TestServer {
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let picker_calls = picker_calls.clone();
+                async move {
+                    let is_decider = body["messages"]
+                        .as_array()
+                        .map(|m| {
+                            m.iter().any(|msg| {
+                                msg["content"].as_str().is_some_and(|c| {
+                                    c.contains("unrelated — the reply is none of the above")
+                                })
+                            })
+                        })
+                        .unwrap_or(false);
+                    if !is_decider {
+                        picker_calls.fetch_add(1, Ordering::SeqCst);
+                    }
+                    let content = if is_decider {
+                        "unrelated"
+                    } else {
+                        picker_reply
+                    };
+                    Json(json!({
+                        "message": { "role": "assistant", "content": content },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    spawn_server(app).await
 }
 
 /// A `source=follow_up` request with NO open window (10.1) is handled as an

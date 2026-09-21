@@ -2035,14 +2035,27 @@ mod episode_offer_window {
         assert_eq!(action, FollowUpAction::Discard);
     }
 
+    /// FLIPPED at the `classify` layer, UNCHANGED in outcome
+    /// (`.scratch/follow-up-window-real-command-discarded/01`): an
+    /// `unrelated` verdict now falls through to the class-2 command arm,
+    /// so the cross-talk protection is the arm's guardrail rather than a
+    /// terminal discard. Genuine cross-talk still cannot be routed
+    /// (picker unsure / no tool) → discarded, window left OPEN.
     #[tokio::test]
-    async fn cross_talk_row_is_discarded_and_leaves_the_window_open() {
+    async fn cross_talk_row_is_discarded_by_the_command_arm_and_leaves_the_window_open() {
         let (action, consulted, _) =
             route("the cat wants feeding", FollowUpDecision::Unrelated).await;
         assert!(consulted);
-        assert_eq!(action, FollowUpAction::Discard);
         assert_eq!(
-            crate::follow_up::window_effect(&action),
+            action,
+            FollowUpAction::RunCommand {
+                utterance: "the cat wants feeding".to_string()
+            }
+        );
+        let arm = crate::follow_up::decide_command_arm(false, false);
+        assert_eq!(arm, crate::follow_up::CommandArmAction::Discard);
+        assert_eq!(
+            crate::follow_up::command_arm_window_effect(arm),
             crate::follow_up::WindowEffect::Leave
         );
     }
@@ -2101,14 +2114,21 @@ mod episode_offer_window {
     ///     `unrelated`, so it is DISCARDED (window left open) instead of
     ///     playing the offered episode;
     ///   - "what's the weather" — a real cross-talk COMMAND — also comes
-    ///     back `unrelated`, so it is discarded rather than routed
-    ///     through the picker.
+    ///     back `unrelated`. The VERDICT is still `unrelated` (that is what
+    ///     this test pins), but as of
+    ///     `.scratch/follow-up-window-real-command-discarded/01` (decided
+    ///     2026-09-21) the verdict is no longer terminal: `classify` routes
+    ///     an `unrelated` reply through the class-2 command arm, so this row
+    ///     now RUNS if the picker can route it and is discarded (window left
+    ///     open) only if it cannot.
     /// "yes" / "yes please" are correct (see the test above). Both rows
     /// are genuine model gaps, not test artefacts. The first is now
     /// closed upstream of the decider by the deterministic `AFFIRMATIVES`
     /// pre-check in `follow_up::precheck_in_window` (so "go on then" never
     /// reaches the model on a yes/no offer); the second (a real command
-    /// classed `unrelated`) is still open and pinned here.
+    /// classed `unrelated`) is closed DOWNSTREAM of the decider by the
+    /// fall-through to the command arm. The model gap itself remains, and
+    /// is still pinned here.
     #[tokio::test]
     #[ignore = "requires Ollama daemon with gemma4:e4b-nvfp4 pulled"]
     async fn live_decider_gaps_on_this_window_observed_2026_09_12() {
