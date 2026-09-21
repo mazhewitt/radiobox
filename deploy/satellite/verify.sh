@@ -641,38 +641,53 @@ assert d.get('state') in ('playing', 'loading', 'error'), f'unexpected state: {d
     probe_fail "Probe S11: pause/stop transition failed — check: $RESOLVER_LOG_HINT"
   fi
 
-if [[ "$VM_PROVIDER" == "lima" ]] && ! run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
-  probe_pass "Probe J: forced Gluetun restart skipped on Lima vz fixture target"
-  probe_pass "Probe K: CDP restart recovery skipped on Lima vz fixture target"
-  probe_pass "Probe L: orphan-container restart probe skipped on Lima vz fixture target"
-elif run_remote_root "systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true; systemctl restart radiobox-gluetun"; then
-  if wait_for_bbc_rebind; then
-    probe_pass "Probe J: bbc netns helper recovered automatically after a Gluetun restart"
-  else
-    probe_fail "Probe J: bbc netns helper did not rebind to the live Gluetun container after restart"
+# Probes J/K/L force-restart radiobox-gluetun (and with it bbc-netns, chromium,
+# resolver and both relays). That is a recovery proof, not a health check, so a
+# bare `make verify-pi` / `verify-vm` leaves it out; `make verify-pi-full` /
+# `verify-vm-full` and the post-deploy verify run set RADIOBOX_VERIFY_INVASIVE=1.
+run_gluetun_restart_probes() {
+  if [[ "${RADIOBOX_VERIFY_INVASIVE:-0}" != "1" ]]; then
+    probe_pass "Probe J: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)"
+    probe_pass "Probe K: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1); CDP restart recovery is only meaningful after the forced Gluetun restart"
+    probe_pass "Probe L: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1); the orphan-container count is only meaningful after the forced Gluetun restart"
+    return 0
   fi
 
-  if cdp_json_after_restart="$(wait_for_cdp_recovery)"; then
-    probe_pass "Probe K: CDP became reachable again within 30 seconds after a Gluetun restart"
-  else
-    probe_fail "Probe K: CDP did not recover on 127.0.0.1:9222 within 30 seconds after a Gluetun restart"
-  fi
+  if [[ "$VM_PROVIDER" == "lima" ]] && ! run_remote_root "test -c /dev/snd/controlC0" 2>/dev/null; then
+    probe_pass "Probe J: forced Gluetun restart skipped on Lima vz fixture target"
+    probe_pass "Probe K: CDP restart recovery skipped on Lima vz fixture target"
+    probe_pass "Probe L: orphan-container restart probe skipped on Lima vz fixture target"
+  elif run_remote_root "systemctl reset-failed radiobox-gluetun.service radiobox-bbc-netns.service radiobox-bbc-chromium.service >/dev/null 2>&1 || true; systemctl restart radiobox-gluetun"; then
+    if wait_for_bbc_rebind; then
+      probe_pass "Probe J: bbc netns helper recovered automatically after a Gluetun restart"
+    else
+      probe_fail "Probe J: bbc netns helper did not rebind to the live Gluetun container after restart"
+    fi
 
-  if ! wait_for_gluetun_ready; then
-    echo "NOTE: Gluetun did not re-emit its tunnel-readiness log line within 30 seconds after restart, but CDP recovery succeeded." >&2
-  fi
+    if cdp_json_after_restart="$(wait_for_cdp_recovery)"; then
+      probe_pass "Probe K: CDP became reachable again within 30 seconds after a Gluetun restart"
+    else
+      probe_fail "Probe K: CDP did not recover on 127.0.0.1:9222 within 30 seconds after a Gluetun restart"
+    fi
 
-  chromium_container_total="$(chromium_container_count)"
-  if [[ "$chromium_container_total" == "1" ]]; then
-    probe_pass "Probe L: forced restart left exactly one Chromium container"
+    if ! wait_for_gluetun_ready; then
+      echo "NOTE: Gluetun did not re-emit its tunnel-readiness log line within 30 seconds after restart, but CDP recovery succeeded." >&2
+    fi
+
+    chromium_container_total="$(chromium_container_count)"
+    if [[ "$chromium_container_total" == "1" ]]; then
+      probe_pass "Probe L: forced restart left exactly one Chromium container"
+    else
+      probe_fail "Probe L: expected exactly one Chromium container after forced restart, found ${chromium_container_total:-0}"
+    fi
   else
-    probe_fail "Probe L: expected exactly one Chromium container after forced restart, found ${chromium_container_total:-0}"
+    probe_fail "Probe J: failed to restart radiobox-gluetun.service"
+    probe_fail "Probe K: skipped because radiobox-gluetun.service restart failed"
+    probe_fail "Probe L: skipped because radiobox-gluetun.service restart failed"
   fi
-else
-  probe_fail "Probe J: failed to restart radiobox-gluetun.service"
-  probe_fail "Probe K: skipped because radiobox-gluetun.service restart failed"
-  probe_fail "Probe L: skipped because radiobox-gluetun.service restart failed"
-fi
+}
+
+run_gluetun_restart_probes
 
 wait_for_resolver_vpn_ready || true
 
@@ -1048,19 +1063,31 @@ else
   probe_pass "Probe ZW5: skipped on null-audio host (no /dev/snd); audible boop playback is not expected"
 fi
 
-set +e
-wakeword_fixture_roundtrip_probe
-wakeword_fixture_status=$?
-set -e
-if [[ "$wakeword_fixture_status" == "0" ]]; then
-  probe_pass "Probe ZW6: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
-elif [[ "$wakeword_fixture_status" == "2" ]]; then
-  probe_fail "Probe ZW6: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
-elif [[ "$wakeword_fixture_status" == "3" ]]; then
-  probe_pass "Probe ZW6: skipped — RADIOBOX_ASR_URL is unreachable from this host; ASR is mandatory on /listen so the round-trip requires a live ASR backend. Validate end-to-end on a real Pi/Fusion VM via 'make verify-pi-asr' + 'make verify-vm' (or 'make verify-pi')."
-else
-  probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
-fi
+# Probe ZW6 rewrites /etc/radiobox/wakeword.env into fixture mode and restarts
+# the wakeword service (the remote script restores the file via an EXIT trap).
+# Gated with Probes J/K/L behind RADIOBOX_VERIFY_INVASIVE=1.
+run_wakeword_fixture_probe() {
+  if [[ "${RADIOBOX_VERIFY_INVASIVE:-0}" != "1" ]]; then
+    probe_pass "Probe ZW6: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)"
+    return 0
+  fi
+
+  set +e
+  wakeword_fixture_roundtrip_probe
+  wakeword_fixture_status=$?
+  set -e
+  if [[ "$wakeword_fixture_status" == "0" ]]; then
+    probe_pass "Probe ZW6: fixture-mode wakeword round-trip triggered /listen and reached resolver playing state"
+  elif [[ "$wakeword_fixture_status" == "2" ]]; then
+    probe_fail "Probe ZW6: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
+  elif [[ "$wakeword_fixture_status" == "3" ]]; then
+    probe_pass "Probe ZW6: skipped — RADIOBOX_ASR_URL is unreachable from this host; ASR is mandatory on /listen so the round-trip requires a live ASR backend. Validate end-to-end on a real Pi/Fusion VM via 'make verify-pi-asr' + 'make verify-vm' (or 'make verify-pi')."
+  else
+    probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
+  fi
+}
+
+run_wakeword_fixture_probe
 
 # ── XVF3800 firmware-rate probe ──────────────────────────────────────────────
 # The xvf_audio_profile machinery (tee-16k/tee-48k/direct-48k) was collapsed to

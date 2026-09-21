@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-vm test-from-scratch-deployment podman-check deploy-vm verify-vm test-pi-connection deploy-pi update-pi verify-pi verify-pi-asr verify-vm-asr trace-pi trace-vm canned list-whatsapp-groups-pi list-whatsapp-groups-vm pair-whatsapp-pi pair-whatsapp-vm stop-whatsapp-pi stop-whatsapp-vm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
+.PHONY: help test-all test-local test-vm test-from-scratch-deployment podman-check deploy-vm verify-vm test-pi-connection deploy-pi update-pi verify-pi verify-pi-full verify-vm-full verify-pi-asr verify-vm-asr trace-pi trace-vm canned list-whatsapp-groups-pi list-whatsapp-groups-vm pair-whatsapp-pi pair-whatsapp-vm stop-whatsapp-pi stop-whatsapp-vm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -39,8 +39,11 @@ deploy-vm: podman-check ## Deploy latest local build to the Fusion dev VM. Image
 	 VM_USER="$${VM_USER:-mazhewitt}" \
 	 ./deploy/fusion/deploy.sh
 
-verify-vm: ## Verify the Radiobox stack on the Fusion dev VM (mirrors verify-pi).
+verify-vm: ## Verify the Radiobox stack on the Fusion dev VM (mirrors verify-pi). read-only: no service is restarted.
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=laptop_vms --limit radiobox-vm
+
+verify-vm-full: ## Verify the Fusion dev VM including the recovery probes. INVASIVE: restarts the gluetun/bbc/resolver slice and wakeword in fixture mode.
+	@cd deploy/ansible && ansible-playbook verify.yml -e target=laptop_vms -e verify_invasive=true --limit radiobox-vm
 
 test-pi-connection: ## Verify SSH/Ansible connectivity to the Pi 5 satellite (no sudo required).
 	@cd deploy/ansible && ansible pi -m ping --timeout 10 -i inventory/hosts.yml -e ansible_become=false
@@ -51,8 +54,11 @@ deploy-pi: podman-check ## Bootstrap the full Radiobox Podman/Quadlet stack on t
 update-pi: podman-check ## Push the latest local build to the Pi 5 satellite (skips bootstrap-only steps).
 	@cd deploy/ansible && ansible-playbook update.yml -e target=pi --limit pi
 
-verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy). INVASIVE: restarts the gluetun/bbc/resolver slice and wakeword in fixture mode — not a read-only check.
+verify-pi: ## Verify the Radiobox stack on the Pi 5 satellite (all six containers healthy). read-only: no service is restarted.
 	@cd deploy/ansible && ansible-playbook verify.yml -e target=pi --limit pi
+
+verify-pi-full: ## Verify the Pi 5 satellite including the recovery probes. INVASIVE: restarts the gluetun/bbc/resolver slice and wakeword in fixture mode — not for a live household.
+	@cd deploy/ansible && ansible-playbook verify.yml -e target=pi -e verify_invasive=true --limit pi
 
 verify-pi-asr: ## Preflight: confirm the Pi can TCP-connect to the Mac Studio ASR endpoint. MUST pass before deploy-pi (ASR is now mandatory — see openspec/changes/remove-voice-intent-audio-path/).
 	@cd deploy/ansible && ansible-playbook verify-asr.yml -i inventory/hosts.yml --limit radiobox-pi

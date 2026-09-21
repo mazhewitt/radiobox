@@ -94,13 +94,14 @@ export VM_USER="$user"
 
 run_playbook() {
   local playbook="$1"
+  shift
 
   (
     cd "$ANSIBLE_DIR"
     if [[ -n "$ollama_base_url" ]]; then
-      ansible-playbook "$playbook" --limit "$limit" -e "ollama_base_url=$ollama_base_url"
+      ansible-playbook "$playbook" --limit "$limit" -e "ollama_base_url=$ollama_base_url" "$@"
     else
-      ansible-playbook "$playbook" --limit "$limit"
+      ansible-playbook "$playbook" --limit "$limit" "$@"
     fi
   )
 }
@@ -122,7 +123,8 @@ post_deploy_checks() {
   fi
 
   if is_truthy "${DEPLOY_VM_RUN_VERIFY:-0}"; then
-    run_playbook verify.yml
+    # a post-deploy run is exactly what should prove recovery
+    run_playbook verify.yml -e verify_invasive=true
   fi
 }
 
@@ -161,6 +163,6 @@ case "$mode" in
     run_health_check
     ;;
   verify)
-    run_playbook verify.yml
+    run_playbook verify.yml -e verify_invasive=true
     ;;
 esac

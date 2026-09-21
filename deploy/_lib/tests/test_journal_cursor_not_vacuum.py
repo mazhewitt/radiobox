@@ -105,17 +105,29 @@ class JournalCursorNotVacuumTests(unittest.TestCase):
                     f"instead of --after-cursor: {line.strip()}",
                 )
 
-    def test_makefile_marks_verify_pi_as_invasive(self):
+    def test_makefile_marks_the_invasive_verify_target(self):
+        # The invasiveness moved off `verify-pi` onto `verify-pi-full` when the
+        # restart probes were gated behind RADIOBOX_VERIFY_INVASIVE=1
+        # (`.scratch/verify-pi-invasive-probes/01-...`, guarded in
+        # test_verify_invasive_flag.py). The help text must still say INVASIVE
+        # on whichever target actually restarts prod units.
         lines = MAKEFILE.read_text().splitlines()
-        help_lines = [l for l in lines if l.startswith("verify-pi:")]
-        self.assertEqual(len(help_lines), 1, "expected exactly one verify-pi: target")
-        help_line = help_lines[0]
-        self.assertIn("##", help_line, "verify-pi must keep the ## help convention")
+        for target in ("verify-pi", "verify-pi-full"):
+            help_lines = [l for l in lines if l.startswith(f"{target}:")]
+            self.assertEqual(
+                len(help_lines), 1, f"expected exactly one {target}: target"
+            )
+            self.assertIn("##", help_lines[0], f"{target} must keep the ## help convention")
         self.assertIn(
             "INVASIVE",
-            help_line,
-            "verify-pi restarts prod units and runs a fixture wake probe — the "
-            "help text must say so",
+            [l for l in lines if l.startswith("verify-pi-full:")][0],
+            "verify-pi-full restarts prod units and runs a fixture wake probe — "
+            "the help text must say so",
+        )
+        self.assertNotIn(
+            "INVASIVE",
+            [l for l in lines if l.startswith("verify-pi:")][0],
+            "a bare verify-pi is read-only now",
         )
 
 

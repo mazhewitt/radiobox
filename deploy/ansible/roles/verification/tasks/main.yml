@@ -306,6 +306,10 @@
     VM_HOST: "{{ ansible_host }}"
     VM_PORT: "{{ ansible_port | default('22') }}"
     VM_USER: "{{ ansible_user }}"
+    # Probes J/K/L (forced Gluetun restart) and ZW6 (fixture-mode wakeword
+    # restart) only run when asked for: `make verify-pi-full` / `verify-vm-full`
+    # and the post-deploy verify run pass `-e verify_invasive=true`.
+    RADIOBOX_VERIFY_INVASIVE: "{{ '1' if (verify_invasive | default(false) | bool) else '0' }}"
   register: verify_result
   failed_when: verify_result.rc != 0
   changed_when: false
