@@ -108,7 +108,7 @@ class JournalCursorNotVacuumTests(unittest.TestCase):
     def test_makefile_marks_the_invasive_verify_target(self):
         # The invasiveness moved off `verify-pi` onto `verify-pi-full` when the
         # restart probes were gated behind RADIOBOX_VERIFY_INVASIVE=1
-        # (`.scratch/verify-pi-invasive-probes/01-...`, guarded in
+        # (`.scratch/archive/verify-pi-invasive-probes/01-...`, guarded in
         # test_verify_invasive_flag.py). The help text must still say INVASIVE
         # on whichever target actually restarts prod units.
         lines = MAKEFILE.read_text().splitlines()

@@ -1,5 +1,5 @@
 //! Wiremock coverage for F6 — the structured-search fallback ladder.
-//! `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md` /
+//! `.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md` /
 //! `openspec/changes/spotify-search-fallback-ladder/`.
 //!
 //! Loki evidence (2026-07-25): a title-only extraction ("play music fashion

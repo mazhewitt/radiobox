@@ -1,5 +1,5 @@
 # 800-line crossing tripwire — grandfathered files.
-# Governing issue: .scratch/oversized-source-files/01-decompose-oversized-source-files.md
+# Governing issue: .scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md
 #
 # Format: <lines> TAB <repo-relative path>, LC_ALL=C sorted by path.
 # <lines> is the raw `wc -l` count at the moment the size was ACCEPTED — it is

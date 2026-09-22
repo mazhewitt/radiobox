@@ -134,7 +134,7 @@ pub(super) fn attach_follow_up_signal(result: &mut Value, window_ms: u64) {
 /// Signal the satellite to open its after-boop capture window for THIS
 /// turn: the orchestrator has played the late-boop and the turn produced
 /// nothing to act on, so the boop's "go ahead, I'm listening" promise has
-/// to be honoured by a real window (`.scratch/boop-then-nothing-listens/01`).
+/// to be honoured by a real window (`.scratch/archive/boop-then-nothing-listens/01`).
 ///
 /// Unlike [`attach_follow_up_signal`] this carries no duration — the
 /// satellite already owns the after-boop window's patience (it runs the

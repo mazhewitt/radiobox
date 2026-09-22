@@ -27,7 +27,7 @@
 //! - LLM emits no tool call OR a non-`play_spotify` tool call → silent.
 //! - LLM emits `play_spotify` with an empty structured query AND no
 //!   freeform query (bare "play spotify") → F10
-//!   (`.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`):
+//!   (`.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md`):
 //!   resume the last/active Spotify session if one exists (same
 //!   warm-resume / cold-replay client calls as provider-named "resume
 //!   Spotify"); with nothing to resume, open a spoken clarify follow-up

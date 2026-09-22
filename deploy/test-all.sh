@@ -220,7 +220,7 @@ run_vm() {
   # The VM gate keeps the invasive probes (J/K/L gluetun restart, ZW6 fixture
   # wake round-trip): restarts are free on the dev VM and this is the only
   # automated place that proves recovery. A bare `make verify-vm`/`verify-pi`
-  # stays read-only (.scratch/verify-pi-invasive-probes/01). This is the direct
+  # stays read-only (.scratch/archive/verify-pi-invasive-probes/01). This is the direct
   # shell path; the Ansible path derives the same env var from `verify_invasive`
   # in roles/verification/tasks/main.yml.
   RADIOBOX_VERIFY_INVASIVE=1 VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/verify.sh"

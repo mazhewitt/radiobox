@@ -176,7 +176,7 @@
 # often left at the previous value → louder AND L/R-asymmetric) at the TAIL
 # end of USB enumeration — after every synchronous restorer (a plain udev RUN,
 # alsa-restore) has already run, so those fixes were disproven on hardware
-# 2026-06-06 (.scratch/xvf3800-pcm-resets-on-usb-enum/). A settled value is
+# 2026-06-06 (.scratch/archive/xvf3800-pcm-resets-on-usb-enum/). A settled value is
 # stable (only enumeration clobbers it), so the robust fix is a delayed,
 # decoupled, RETRIED apply: re-write the baseline every 2 s for ~12 s; the
 # last write lands after the firmware's late reset, where it sticks.

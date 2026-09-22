@@ -25,7 +25,7 @@ LOG = logging.getLogger("radiobox.wakeword")
 # the late-boop, which means "go ahead, I'm listening". The window is the
 # same after-boop capture a no-speech window 1 would have opened, and what it
 # hears is an ordinary command (`source=wakeword`). See
-# `.scratch/boop-then-nothing-listens/01`.
+# `.scratch/archive/boop-then-nothing-listens/01`.
 KIND_CLARIFICATION = "clarification"
 KIND_REPROMPT = "reprompt"
 

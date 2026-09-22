@@ -43,7 +43,7 @@ use self::ingest::{parse_listen_multipart, ListenFields};
 ///
 /// True only for a WAKE turn whose transcript was the wake phrase ALONE.
 /// There, a human demonstrably spoke to the box (window 1 dispatched on the
-/// wake word's own trailing decay, `.scratch/boop-then-nothing-listens/01`)
+/// wake word's own trailing decay, `.scratch/archive/boop-then-nothing-listens/01`)
 /// and simply hasn't said the command yet, so the boop's "go ahead, I'm
 /// listening" promise must be honoured. The other two cases must NOT:
 ///
@@ -328,7 +328,7 @@ pub(super) async fn post_listen(
                                 // utterance ending in a j-word). Let the
                                 // courtesy pre-claim end the turn silently
                                 // instead of booping for a command
-                                // (`.scratch/courtesy-wake-only-strip/01`).
+                                // (`.scratch/archive/courtesy-wake-only-strip/01`).
                                 tracing::info!(
                                     raw_transcript = %raw_transcript,
                                     "wake.stripped_empty_courtesy: courtesy phrase wins over the wake-only reprompt"

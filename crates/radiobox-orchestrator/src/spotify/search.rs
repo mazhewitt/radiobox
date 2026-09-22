@@ -119,7 +119,7 @@ impl SpotifyClient {
     }
 
     /// Structured-field search with a single free-text fallback rung
-    /// (F6 — `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`
+    /// (F6 — `.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md`
     /// / `openspec/changes/spotify-search-fallback-ladder/`). Serialises the
     /// populated fields into Spotify's `q=field:"value"` syntax (per the Web
     /// API docs) and selects `type=` from the dominant field:

@@ -1,7 +1,7 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_verify_invasive_flag
 
 Guard for
-`.scratch/verify-pi-invasive-probes/01-gate-probe-j-and-fixture-probe-behind-a-flag.md`.
+`.scratch/archive/verify-pi-invasive-probes/01-gate-probe-j-and-fixture-probe-behind-a-flag.md`.
 
 `deploy/satellite/verify.sh` was not read-only on prod: Probe J force-restarted
 radiobox-gluetun (and with it bbc-netns, chromium, resolver and both relays),

@@ -871,7 +871,7 @@ async fn spawn_asr_stub(transcript: &'static str) -> String {
 /// the actual `/listen` handler wiring for `source=wakeword`, not just the
 /// pure `wake_phrase` unit tests. A real ASR stub returns the exact small.en
 /// mis-rendering from F2 ("my job is resume." — see
-/// `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md`), and the test
+/// `.scratch/archive/voice-reliability/03-fuzzy-wake-prefix-strip.md`), and the test
 /// proves the downstream route saw the fuzzy-stripped remainder ("resume."),
 /// not the raw transcript, WITHOUT needing to capture an outgoing LLM
 /// prompt: "resume." normalizes to "resume", which the closed-vocab

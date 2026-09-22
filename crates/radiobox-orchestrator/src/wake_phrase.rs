@@ -128,7 +128,7 @@ fn compile(pattern: &str) -> Result<Regex, regex::Error> {
 /// Data table of known ASR mis-renderings of the wake phrase, tried BEFORE
 /// the regex pass for `source=wakeword` only. See
 /// `openspec/changes/fuzzy-wake-prefix-strip/` and
-/// `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md`.
+/// `.scratch/archive/voice-reliability/03-fuzzy-wake-prefix-strip.md`.
 ///
 /// Each entry is a start-anchored, case-insensitive, punctuation-tolerant
 /// sequence of normalized word tokens. Corpus source: the 2026-07-24/25
@@ -241,7 +241,7 @@ const WAKE_ONLY_MAX_WORDS: usize = 3;
 /// j-word. "play jarvis cocker" keeps its content word. The residual edge
 /// is a bare two-word request that ends in the name (e.g. "play jarvis"),
 /// which becomes a boop; with the re-prompt window behind that boop
-/// (`.scratch/boop-then-nothing-listens/01`) the user is asked again rather
+/// (`.scratch/archive/boop-then-nothing-listens/01`) the user is asked again rather
 /// than dropped, which is why the trade is worth taking. Seven days of prod
 /// contained no such request.
 fn strip_wake_only_utterance(transcript: &str) -> Option<(StripOutcome, String)> {
@@ -701,7 +701,7 @@ mod tests {
     }
 
     // --- fuzzy wake-prefix table (issue 03) --------------------------------
-    // `.scratch/voice-reliability/03-fuzzy-wake-prefix-strip.md` — small.en
+    // `.scratch/archive/voice-reliability/03-fuzzy-wake-prefix-strip.md` — small.en
     // and medium.en both render "hey jarvis" as content words ("my job is",
     // "great jarvis", "your job is", ...) that survive the literal-ish
     // regex pass and poison routing. `strip_wakeword` tries a start-anchored

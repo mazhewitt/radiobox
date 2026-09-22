@@ -49,7 +49,7 @@ pub(super) async fn resolve_and_play(
         // No structured field AND no freeform query — bare "play spotify"
         // (F10). Resume the last/active session rather than treating this
         // as a validation error (D7 superseded — see
-        // `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md`
+        // `.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md`
         // and `openspec/changes/spotify-bare-play-resume/`).
         return match try_resume_bare_play(ctx, spotify).await {
             Ok(Some(_name)) => {
@@ -83,7 +83,7 @@ pub(super) async fn resolve_and_play(
     //    match the dominant field. resolve_outcome then picks per the
     //    cascade (track → album → playlist → fallback heuristic).
     //    `search_structured` itself runs the fallback ladder (F6 —
-    //    `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md` /
+    //    `.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md` /
     //    `openspec/changes/spotify-search-fallback-ladder/`): a structured
     //    Empty is retried once as a free-text search against the same
     //    `type=` before this call returns Empty, so this site stays a

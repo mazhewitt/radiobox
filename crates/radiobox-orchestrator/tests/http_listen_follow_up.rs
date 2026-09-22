@@ -503,7 +503,7 @@ async fn wakeword_non_speech_only_transcript_short_circuits_to_stripped_empty() 
     );
 }
 
-/// `.scratch/boop-then-nothing-listens/01`, prod turn `b4e891f9`: window 1
+/// `.scratch/archive/boop-then-nothing-listens/01`, prod turn `b4e891f9`: window 1
 /// dispatched the bare wake phrase, so the transcript strips to empty and the
 /// turn short-circuits to the late-boop. That boop means "go ahead, I'm
 /// listening" everywhere else in the system — so the turn must NOT end there.

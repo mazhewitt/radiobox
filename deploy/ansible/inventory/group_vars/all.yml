@@ -140,7 +140,7 @@ wake_speex_ns: "false"
 # so it is tunable from group_vars without a satellite image rebuild, which was
 # the point of wiring the env var. Cost of the raise: a silent false wake holds
 # the audio duck ~3 s longer before "I didn't catch that".
-# See .scratch/boop-then-nothing-listens/02-after-boop-window-too-short.md.
+# See .scratch/archive/boop-then-nothing-listens/02-after-boop-window-too-short.md.
 wake_second_window_no_speech_ms: "6000"
 
 # Journald retention. Persistent storage keeps ~30 days of host logs (incl. the

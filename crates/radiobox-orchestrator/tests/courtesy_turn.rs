@@ -168,7 +168,7 @@ fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
 /// rule strips it to empty (a short utterance ending in a j-word is how
 /// Whisper renders "hey jarvis"), which used to buy the user a late boop
 /// and a second listen window after a sign-off
-/// (`.scratch/courtesy-wake-only-strip/01-...`). The courtesy check now
+/// (`.scratch/archive/courtesy-wake-only-strip/01-...`). The courtesy check now
 /// runs first: silent, terminal, `outcome=courtesy`, no reprompt.
 #[test]
 fn courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt() {

@@ -33,7 +33,7 @@ DEFAULT_VAD_NO_SPEECH_MS = 500
 # tighter 500 ms, which is tuned to fire the boop quickly when nothing
 # follows the wake word.
 #
-# Raised 3000 → 6000 (.scratch/boop-then-nothing-listens/02). At 3000 ms,
+# Raised 3000 → 6000 (.scratch/archive/boop-then-nothing-listens/02). At 3000 ms,
 # 20 of 46 second windows in a week of prod timed out — every one of them
 # inside a 90 ms band at the ceiling, which is the signature of a clock
 # running out rather than of users who said nothing. The window is also
@@ -43,7 +43,7 @@ DEFAULT_VAD_NO_SPEECH_MS = 500
 # before the spoken "I didn't catch that".
 DEFAULT_SECOND_WINDOW_NO_SPEECH_MS = 6000
 # How long an orchestrator-triggered RE-PROMPT arm stays fresh
-# (`.scratch/boop-then-nothing-listens/01`). The arm is written by the
+# (`.scratch/archive/boop-then-nothing-listens/01`). The arm is written by the
 # dispatch thread when the `/listen` response lands and read by the detect
 # loop on its next iteration — normally one frame (~80 ms) later — so this is
 # only a staleness bound for the case where the loop is busy elsewhere. It is

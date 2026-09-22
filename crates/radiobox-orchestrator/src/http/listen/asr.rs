@@ -81,7 +81,7 @@ fn is_deadline_miss(err: &AsrClientError) -> bool {
 /// Rescues the shared-host GPU contention case (Mac Studio re-warming
 /// gemma stalls whisper pre-compute long enough to blow the fast-path
 /// deadline, but the transcript is ready fractionally later — see
-/// .scratch/asr-deadline-miss-during-ollama-rewarm/README.md).
+/// .scratch/archive/asr-deadline-miss-during-ollama-rewarm/README.md).
 ///
 /// Deliberately does NOT retry `Unavailable`, a non-`Cancelled` `ServerError`,
 /// or `InvalidResponse`. Retrying `Unavailable` is a real and adjacent
@@ -264,7 +264,7 @@ mod transcribe_with_retry_tests {
     //! Drives a REAL `AsrClient` against a REAL in-process gRPC stub — the
     //! point of the retry-on-deadline-miss behaviour is what happens under
     //! an actual timed-out RPC, not a hand-constructed `AsrClientError`.
-    //! See .scratch/asr-deadline-miss-during-ollama-rewarm/README.md.
+    //! See .scratch/archive/asr-deadline-miss-during-ollama-rewarm/README.md.
     use super::*;
     use radiobox_asr_client::proto::asr_server::{Asr, AsrServer};
     use radiobox_asr_client::proto::{TranscribeRequest, TranscribeResponse};

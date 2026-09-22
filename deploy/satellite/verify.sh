@@ -1181,7 +1181,7 @@ fi
 # The XVF firmware resets its PCM playback level (numids 5/6) to the UAC
 # default (~37, L/R-asymmetric) at the TAIL of every USB enumeration — after
 # every synchronous udev restorer has run (proven on hardware 2026-06-06,
-# .scratch/xvf3800-pcm-resets-on-usb-enum/). Fix: the same udev add rule as
+# .scratch/archive/xvf3800-pcm-resets-on-usb-enum/). Fix: the same udev add rule as
 # XVF2 fires radiobox-xvf3800-pcm-restore.service, a oneshot that re-applies
 # the baseline every 2 s for ~12 s so the last write lands after the late
 # reset. A synthetic `udevadm trigger --action=add` does NOT reproduce the

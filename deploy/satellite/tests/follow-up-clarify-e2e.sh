@@ -117,7 +117,7 @@ stop_playback
 # and (observed 2026-07-14) the follow-up DECIDER flips a valid "BBC
 # Radio 4" reply from command → unrelated, discarding it (verified by
 # exact-path A/B on 0.30.8 and 0.31.1 — see
-# .scratch/clarify-vague-request-ollama-0311/). Unloading the model
+# .scratch/archive/clarify-vague-request-ollama-0311/). Unloading the model
 # (keep_alive:0) kills the runner and its KV cache; the next turn reloads
 # it. So: flush before each window-opening turn AND again before each
 # reply, so the decider also runs from a fresh runner. The reload fits

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test_check_source_file_size.sh — hardware-free proof of the 800-line crossing
-# tripwire (.scratch/oversized-source-files/01-decompose-oversized-source-files.md,
+# tripwire (.scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md,
 # Decision 2 item 2 + Decision 3). Exercises scripts/check-source-file-size.sh
 # against throwaway git fixture repos via --root/--bound/--slack, plus one
 # self-check against the real working tree that asserts COUNTS, not just exit 0.

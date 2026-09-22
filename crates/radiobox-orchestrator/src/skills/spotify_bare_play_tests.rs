@@ -1,6 +1,6 @@
 //! Wiremock coverage for F10 — bare "play spotify" (empty structured query,
 //! no freeform query) maps to resume-session, not a validation error.
-//! `.scratch/voice-reliability/05-spotify-entity-and-bare-play.md` /
+//! `.scratch/archive/voice-reliability/05-spotify-entity-and-bare-play.md` /
 //! `openspec/changes/spotify-bare-play-resume/`.
 //!
 //! Same harness shape as `spotify_drift_tests.rs`: drives the real

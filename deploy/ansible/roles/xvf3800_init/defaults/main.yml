@@ -56,7 +56,7 @@ xvf3800_init_masked_pipewire_units:
 # device flash — the firmware re-asserts its UAC default (~37, sometimes
 # asymmetric L/R) on every USB enumeration, so the role applies it at deploy
 # time AND installs a retried udev-fired re-apply for re-enumerations
-# (.scratch/xvf3800-pcm-resets-on-usb-enum/). Values > 60 are clamped by
+# (.scratch/archive/xvf3800-pcm-resets-on-usb-enum/). Values > 60 are clamped by
 # amixer; keep host_var overrides within 0–60.
 xvf3800_init_pcm_baseline: 30
 

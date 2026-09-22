@@ -53,7 +53,7 @@ def _run_reprompt_window(
 ) -> None:
     """Drive the after-boop window for a turn the ORCHESTRATOR short-circuited.
 
-    `.scratch/boop-then-nothing-listens/01`: window 1 latched on the wake
+    `.scratch/archive/boop-then-nothing-listens/01`: window 1 latched on the wake
     word's own trailing decay and dispatched the bare wake phrase, so the
     transcript stripped to empty and the orchestrator played the late-boop.
     That boop means "go ahead, I'm listening" — the same thing it means when

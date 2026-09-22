@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-source-file-size.sh — the 800-line crossing tripwire.
 #
-# Governing issue: .scratch/oversized-source-files/01-decompose-oversized-source-files.md
+# Governing issue: .scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md
 #   Decision 2 item 2 — fire when a diff pushes a production source file from
 #     under 800 lines to over 800. Pre-existing over-bound files are
 #     grandfathered by scripts/source-file-size-baseline.txt.
@@ -217,7 +217,7 @@ if [[ "$UPDATE" -eq 1 ]]; then
     else
       cat <<EOF
 # ${BOUND}-line crossing tripwire — grandfathered files.
-# Governing issue: .scratch/oversized-source-files/01-decompose-oversized-source-files.md
+# Governing issue: .scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md
 #
 # Format: <lines> TAB <repo-relative path>, LC_ALL=C sorted by path.
 # <lines> is the line count at the moment the size was ACCEPTED — it is an
@@ -251,7 +251,7 @@ if grep -q '^FAIL	' "$WORK/verdicts"; then
   cat >&2 <<EOF
 
 A production source file crossed the ${BOUND}-line tripwire
-(.scratch/oversized-source-files/01-decompose-oversized-source-files.md).
+(.scratch/archive/oversized-source-files/01-decompose-oversized-source-files.md).
 
 Preferred fix: extract the seam you are working in as part of this diff
 (shrink-on-touch). If the size is deliberate, accept it explicitly so it lands

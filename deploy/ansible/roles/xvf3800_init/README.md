@@ -119,4 +119,4 @@ chain is attenuated below every volume control (2026-07-12).
 Verified by `verify.sh` Probe XVF3 (mechanism only — the firmware race
 itself needs a physical replug). Note this restores the *baseline*, not a
 user-set volume level (the resolver keeps no volume state). History in
-`.scratch/xvf3800-pcm-resets-on-usb-enum/`.
+`.scratch/archive/xvf3800-pcm-resets-on-usb-enum/`.
