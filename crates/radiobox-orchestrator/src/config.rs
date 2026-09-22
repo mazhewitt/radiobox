@@ -97,7 +97,8 @@ pub struct Config {
     pub skill_picker_confidence_threshold: f32,
     /// Minimum `wake_confidence` for a wakeword turn that produces no route
     /// (no closed-vocab skill claimed it and the LLM aggregator picked no
-    /// tool) to receive the spoken "Sorry, I didn't get that." apology.
+    /// tool) to receive the spoken capability-teaching backstop
+    /// (`radiobox_common::help_topics::no_route_teaching()`).
     /// Below this, accidental low-confidence wakes stay silent. Absent
     /// confidence fails open (speaks). Override via
     /// `RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE`. Default 0.80.

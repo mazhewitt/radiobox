@@ -702,8 +702,9 @@ pub(super) async fn post_listen(
                 // No-route = the LLM aggregator picked no tool (gemma replied
                 // with prose — typically an empty/unintelligible transcript).
                 // This is a graceful USER non-event, not an orchestrator fault:
-                // we speak a gentle apology ("Sorry, I didn't get that.", gated
-                // on a confident-enough wake so accidental wakes stay silent),
+                // we speak the capability-teaching backstop
+                // (`help_topics::no_route_teaching()`, gated on a
+                // confident-enough wake so accidental wakes stay silent),
                 // resume any ducked playback, and return 200 OK with a
                 // `no_speech` refused outcome — so the satellite doesn't log a
                 // dispatch failure and dashboards don't count it as `internal`.
@@ -722,20 +723,40 @@ pub(super) async fn post_listen(
                     let err_msg = failure.message.clone();
                     let (_confirmation_tts, existing_error_tts) =
                         take_skill_failure_tts_diagnostics(&failure);
-                    // Speak the apology (unless a lower layer already voiced one,
-                    // or the wake was too weak to speak). Mirrors the tts slot
-                    // `voice_error_response_with_policy` would have populated.
-                    let apology_tts = match existing_error_tts {
-                        Some(tts) => Some(tts),
-                        None if should_speak => {
-                            speak_error(&state, "Sorry, I didn't get that.").await
-                        }
-                        None => None,
+                    // Speak the teaching backstop (unless a lower layer already
+                    // voiced something, or the wake was too weak to speak).
+                    // Mirrors the tts slot `voice_error_response_with_policy`
+                    // would have populated.
+                    //
+                    // `.scratch/voice-help/04-no-route-teaching-backstop.md`:
+                    // the old apology ("Sorry, I didn't get that.") sounded
+                    // like a mishearing, so users repeated themselves louder.
+                    // An off-menu request instead hears what IS on the menu —
+                    // wording composed from the authored voice-help categories
+                    // (one source of truth), still via `speak_error` (no new
+                    // canned asset).
+                    let (apology_tts, no_route_response) = match existing_error_tts {
+                        // A lower layer already voiced its own wording; the
+                        // backstop does not speak over it.
+                        Some(tts) => (Some(tts), "skill_voiced"),
+                        None if should_speak => (
+                            speak_error(
+                                &state,
+                                &radiobox_common::help_topics::no_route_teaching(),
+                            )
+                            .await,
+                            "teaching",
+                        ),
+                        None => (None, "silent"),
                     };
                     let mut result_value = json!({ "state": "no_speech" });
                     attach_tts_diagnostic(&mut result_value, apology_tts);
                     recv_span.set_attr("outcome", "no_speech");
                     recv_span.set_attr("route_path", route_path.as_str().to_string());
+                    // Keep the no-route outcomes distinguishable for the
+                    // wake-confidence analytics that used to key off the spoken
+                    // apology (issue 04 gate): teaching / silent / skill_voiced.
+                    recv_span.set_attr("no_route_response", no_route_response);
                     recv_span.end(true);
                     // Resume any ducked playback (state-aware: only a
                     // `ListenDucked` window resumes), mirroring the prior

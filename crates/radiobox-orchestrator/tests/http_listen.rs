@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use http_common::*;
 use radiobox_asr_client::proto::asr_server::{Asr, AsrServer};
 use radiobox_asr_client::proto::{TranscribeRequest, TranscribeResponse};
+use radiobox_common::span::{test_capture_start, test_capture_take};
 use radiobox_orchestrator::config::AsrFallback;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
@@ -324,11 +325,13 @@ async fn listen_volume_command_resumes_ducked_bbc() {
     }
 }
 
-/// `audible-no-route-feedback`: a confident wakeword turn that the LLM
-/// declines (no tool call) speaks the dedicated apology — not the generic
+/// `audible-no-route-feedback` + `.scratch/voice-help/04-no-route-teaching-backstop.md`:
+/// a confident wakeword turn that the LLM declines (no tool call) speaks the
+/// capability-teaching backstop — not the old "Sorry, I didn't get that."
+/// (which sounded like a mishearing) and not the generic
 /// "Sorry, something went wrong." — exactly once via the Piper path.
 #[tokio::test]
-async fn listen_confident_no_route_speaks_apology() {
+async fn listen_confident_no_route_speaks_the_teaching_line() {
     let _guard = env_guard();
     let previous = std::env::var("OLLAMA_BASE_URL").ok();
     let ollama = spawn_prose_ollama_stub().await;
@@ -363,11 +366,10 @@ async fn listen_confident_no_route_speaks_apology() {
         1,
         "Piper should be called exactly once with the apology, got {calls:?}"
     );
-    assert!(
-        calls[0].to_lowercase().contains("didn't get that")
-            || calls[0].to_lowercase().contains("did not get that"),
-        "Piper phrase was not the no-route apology: {:?}",
-        calls[0]
+    assert_eq!(
+        calls[0],
+        radiobox_common::help_topics::no_route_teaching(),
+        "Piper phrase was not the no-route teaching backstop"
     );
 
     if let Some(previous) = previous {
@@ -506,6 +508,174 @@ async fn listen_playback_stop_during_chime_overrides_to_silence() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["tool"], Value::String("silence_chime".into()));
+}
+
+/// `.scratch/voice-help/04-no-route-teaching-backstop.md` (gate: "keep the
+/// no-route reason distinguishable in logs"): the `orch.recv` span carries
+/// `no_route_response=teaching` when the backstop is spoken, so wake-confidence
+/// analytics can still separate spoken from suppressed no-route turns after the
+/// wording change.
+#[tokio::test(flavor = "multi_thread")]
+async fn listen_confident_no_route_span_marks_the_teaching_response() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (piper_url, _piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let app2 = app.clone();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            app2.oneshot(multipart_listen_request(
+                "radiobox-noroute-span-hi",
+                "RIFFfakeWAVE",
+                Some("wakeword"),
+                Some("4000"),
+                Some("0.92"),
+                Some("hey_jarvis"),
+            ))
+            .await
+            .expect("listen response");
+        });
+    });
+    let lines = test_capture_take();
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let recv = recv_span(&lines);
+    assert_eq!(
+        recv["attrs"]["outcome"],
+        json!("no_speech"),
+        "recv span outcome must stay no_speech; span: {recv}"
+    );
+    assert_eq!(
+        recv["attrs"]["no_route_response"],
+        json!("teaching"),
+        "confident no-route must be logged as the teaching response; span: {recv}"
+    );
+}
+
+/// Counterpart to the above: a low-confidence wake stays silent AND is logged
+/// as `no_route_response=silent`, so the false-wake analytics split survives.
+#[tokio::test(flavor = "multi_thread")]
+async fn listen_low_confidence_no_route_span_marks_silent() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let app2 = app.clone();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            app2.oneshot(multipart_listen_request(
+                "radiobox-noroute-span-lo",
+                "RIFFfakeWAVE",
+                Some("wakeword"),
+                Some("4000"),
+                Some("0.55"),
+                Some("hey_jarvis"),
+            ))
+            .await
+            .expect("listen response");
+        });
+    });
+    let lines = test_capture_take();
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    assert!(
+        piper_calls.lock().unwrap().is_empty(),
+        "a low-confidence no-route wake must stay silent (no capabilities pitch to an empty room)"
+    );
+    let recv = recv_span(&lines);
+    assert_eq!(
+        recv["attrs"]["no_route_response"],
+        json!("silent"),
+        "suppressed no-route must be logged as silent; span: {recv}"
+    );
+}
+
+/// Spec (`speech-understanding`, "Non-wakeword source always speaks"): a CLI
+/// turn has no wake confidence to gate on, so the teaching backstop is spoken.
+#[tokio::test]
+async fn listen_non_wakeword_source_no_route_speaks_the_teaching_line() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-noroute-cli",
+            "RIFFfakeWAVE",
+            Some("cli"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let calls = piper_calls.lock().unwrap().clone();
+    assert_eq!(
+        calls,
+        vec![radiobox_common::help_topics::no_route_teaching()],
+        "a CLI no-route turn must speak the teaching backstop exactly once"
+    );
+}
+
+/// The single `orch.recv` span from a captured span-line batch.
+fn recv_span(lines: &[String]) -> Value {
+    let spans: Vec<Value> = lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["stage"] == "orch.recv")
+        .collect();
+    assert_eq!(
+        spans.len(),
+        1,
+        "expected exactly one orch.recv span, got {}: lines={lines:?}",
+        spans.len()
+    );
+    spans[0].clone()
 }
 
 async fn spawn_piper_stub() -> (String, Arc<Mutex<Vec<String>>>) {

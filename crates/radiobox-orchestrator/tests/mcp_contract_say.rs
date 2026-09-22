@@ -207,10 +207,12 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
 
 /// `audible-no-route-feedback`: a wakeword no-route turn that omits
 /// `wake_confidence` (older satellite / this helper sends none) fails open and
-/// speaks the apology, rather than the old blanket suppression. Low-confidence
-/// suppression and confident-speaks are covered in `http_listen.rs`.
+/// speaks, rather than the old blanket suppression. Low-confidence suppression
+/// and confident-speaks are covered in `http_listen.rs`. The spoken wording is
+/// the capability-teaching backstop since
+/// `.scratch/voice-help/04-no-route-teaching-backstop.md`.
 #[tokio::test]
-async fn listen_wakeword_no_toolcall_missing_confidence_speaks_apology() {
+async fn listen_wakeword_no_toolcall_missing_confidence_speaks_the_teaching_line() {
     let _guard = lock_env();
 
     let log = event_log();
@@ -240,11 +242,15 @@ async fn listen_wakeword_no_toolcall_missing_confidence_speaks_apology() {
         body["result"]["state"],
         Value::String("no_speech".to_string())
     );
-    // Fail-open: the apology is spoken via Piper (not the generic error phrase).
+    // Fail-open: the teaching backstop is spoken via Piper (not the generic
+    // error phrase).
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert_eq!(
         events(&log),
-        vec!["tts:Sorry, I didn't get that.".to_string()]
+        vec![format!(
+            "tts:{}",
+            radiobox_common::help_topics::no_route_teaching()
+        )]
     );
 }
 

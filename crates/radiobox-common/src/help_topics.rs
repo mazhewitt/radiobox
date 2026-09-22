@@ -55,6 +55,39 @@ impl HelpTopic {
     }
 }
 
+/// The capability categories the spoken help surface names, in the order the
+/// overview names them. Single source of truth for BOTH the authored
+/// [`OVERVIEW`] (which expands each into a full phrase) and the short no-route
+/// teaching backstop ([`no_route_teaching`]) — a doc-shape test asserts every
+/// entry here appears verbatim in `OVERVIEW`, so the two cannot drift.
+pub const CATEGORIES: &[&str] = &[
+    "radio and podcasts",
+    "music",
+    "timers",
+    "weather",
+    "the shopping list",
+    "maths",
+    "the lights",
+];
+
+/// The spoken backstop for a confident-wake turn the LLM could not route to
+/// any tool (`.scratch/voice-help/04-no-route-teaching-backstop.md`): tell the
+/// user this is off-menu, name the categories that ARE on the menu, and invite
+/// the capability question — instead of the old "Sorry, I didn't get that.",
+/// which sounded like a mishearing and made people repeat themselves louder.
+///
+/// Composed from [`CATEGORIES`] so a category can never be present in the
+/// overview and missing here. Deliberately ≤ 30 words: it is spoken on a path
+/// that may fire on a marginal wake, so it must stay brief.
+pub fn no_route_teaching() -> String {
+    let list = match CATEGORIES {
+        [] => String::new(),
+        [only] => (*only).to_string(),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+    };
+    format!("I can't do that. I can help with {list}. Ask me what I can do.")
+}
+
 /// Category-level overview for a bare "what can you do?". ~15 s spoken;
 /// names capability categories, never the tool list, and ends with the
 /// teaching invitation.
@@ -296,6 +329,41 @@ mod doc_shape_tests {
                     );
                 }
             }
+        }
+    }
+
+    /// `.scratch/voice-help/04-no-route-teaching-backstop.md`: the no-route
+    /// teaching backstop line is short, tool-name-free, invites the capability
+    /// question, and is composed from the SAME category list the authored
+    /// overview names — one source of truth for the spoken wording.
+    #[test]
+    fn no_route_teaching_is_short_and_derived_from_the_overview() {
+        let line = no_route_teaching();
+        assert!(
+            line.split_whitespace().count() <= 30,
+            "teaching backstop has grown past the 30-word budget: {line}"
+        );
+        // Tool identifiers must not leak into spoken text (same list as the
+        // overview test).
+        for tool in ["play_live_radio", "start_timer", "weather_query"] {
+            assert!(!line.contains(tool), "teaching line leaks tool '{tool}'");
+        }
+        // Ends with the invitation to ask what it can do.
+        assert!(
+            line.trim_end().ends_with("Ask me what I can do."),
+            "teaching line must end with the capability invitation: {line}"
+        );
+        // One source of truth: every category it names is also named by the
+        // authored overview.
+        for category in CATEGORIES {
+            assert!(
+                line.contains(category),
+                "teaching line omits category '{category}'"
+            );
+            assert!(
+                OVERVIEW.contains(category),
+                "category '{category}' is not named by the authored OVERVIEW"
+            );
         }
     }
 

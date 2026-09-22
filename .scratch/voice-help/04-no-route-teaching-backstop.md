@@ -1,6 +1,6 @@
 # No-route teaching backstop: off-menu requests point at help instead of sounding like ASR failure
 
-Status: ready-for-agent (decided 2026-09-21, Maz: **go** — implement via OpenSpec promotion (`/opsx:ff` semantics from this file's design sketch); wording derived from the authored help overview, one source of truth; `suppress_wakeword_no_toolcall_error` and `no_route_wake_confidence` gating byte-identical — only the confident-wake, real-transcript no-route case changes wording)
+Status: done (implemented 2026-09-22; live Pi listen check outstanding: say an off-menu request after a confident wake and hear the teaching line)
 Reported: 2026-07-22
 Reporter: mazda (from the voice-help explore session)
 
@@ -45,3 +45,17 @@ wording. This issue changes only the no-route response string selection.
 ## Comments
 
 - 2026-09-21 (Maz, via scratch-loop): go for promotion. The loop's iteration = proposal + spec delta + tasks, then task group 1.
+- 2026-09-22 (implementer): promoted to `openspec/changes/no-route-teaching-backstop/` (validated `--strict`) and implemented.
+  Wording: **"I can't do that. I can do radio and podcasts, music, timers, weather, shopping list, maths and lights. Ask me what I can do."** (24 words), composed at runtime from the new `radiobox_common::help_topics::CATEGORIES` — the shared category spine the authored `OVERVIEW` also names; a doc-shape test fails if the teaching line names a category `OVERVIEW` does not.
+  Gating untouched: `suppress_wakeword_no_toolcall_error`, `no_route_wake_confidence` and `src/http/listen/suppress_no_route_tests.rs` are byte-identical; a low-confidence wake still speaks nothing (test asserts Piper is never called). The "ASR heard nothing" mode is structurally separate — the `stripped_empty` wake-only short-circuit (`http/listen/mod.rs` ~line 138) returns its own late-boop shape long before the no-route `Err(..)` arm, so it was not touched and did not need a variant.
+  Observability gate: new `orch.recv` span attr `no_route_response` = `teaching` | `silent` (`outcome=no_speech` and `route_path` unchanged), so wake-confidence analytics keep the spoken/suppressed split without keying off the phrase.
+  Tests: `listen_confident_no_route_speaks_the_teaching_line`, `listen_confident_no_route_span_marks_the_teaching_response`, `listen_low_confidence_no_route_span_marks_silent`, `listen_non_wakeword_source_no_route_speaks_the_teaching_line` (all RED first), plus `listen_wakeword_no_toolcall_missing_confidence_speaks_the_teaching_line` flipped; `cargo test -p radiobox-orchestrator` green. Piper length risk checked: prod `tts_timeout_secs: 30` and the ~60-word help overview already speaks on this path.
+  The `make test-all` gate above is the dispatch loop's, not this change's; `make test-local` was run here.
+- 2026-09-22 (scratch-loop, post-critic): wording changed from "I can do radio
+  and podcasts, …" to "I can help with radio and podcasts, music, timers,
+  weather, the shopping list, maths and the lights" (27 words, budget now 30);
+  `no_route_response` gained a third value `skill_voiced` for the case a lower
+  layer already spoke; the voice-help delta is MODIFIED not ADDED (the archive
+  CLI throws on an ADDED collision). `make test-local` EXIT=0 after the fixes.
+  Whether the line SOUNDS right is the live Pi check still owed.
+

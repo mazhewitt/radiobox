@@ -96,7 +96,7 @@ fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
 
     let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
     // Nothing is listening here: if the turn reached the LLM aggregator at
-    // all, it would fail and speak the no-route apology through Piper.
+    // all, it would fail and speak the no-route teaching backstop through Piper.
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
     let (asr_url, piper, piper_calls) = rt.block_on(async {
@@ -115,7 +115,7 @@ fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
     cfg.tts_enabled = true;
     cfg.tts_url = piper.base_url.clone();
     // Well above the no-route threshold: a confident wake would otherwise
-    // be exactly the case that DOES speak the apology.
+    // be exactly the case that DOES speak the teaching backstop.
     cfg.no_route_wake_confidence = 0.80;
 
     let app = router(ServerState::new(cfg).expect("server state"));
