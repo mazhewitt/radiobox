@@ -21,17 +21,16 @@ Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
 
 - `mcp-tool-handler-parity/01` — done (`5dd58ea3`): `GET /mcp/tools` advertises
   only the 8 handled tools; parity test both directions.
-  OpenSpec `mcp-advertise-only-handled-tools` — **archive owed**; after archiving,
-  rename the stale scenario heading "GET /mcp/tools returns all seven schemas"
-  by hand and strip its blockquote (the CLI refuses scenario renames).
+  OpenSpec `mcp-advertise-only-handled-tools` archived 2026-09-22; the stale
+  scenario heading was renamed by hand in the same commit.
 - `inference-liveness-probes/03` — done (`7749e64a`): shared tool-call probe on
   `/health.tool_call` (shopping-list skill's real prompt, intent deadline, same
-  tick as the ranker). OpenSpec `tool-call-liveness-probe` — archive owed.
+  tick as the ranker). OpenSpec `tool-call-liveness-probe` archived 2026-09-22.
   Follow-ups owed: Grafana rule + `health-check.sh` read for `tool_call`.
 - `follow-up-window-real-command-discarded/01` — done (`c738391e`): decider
   `unrelated` falls through to the class-2 command arm; cross-talk proven
   discarded through a real picker. OpenSpec `follow-up-unrelated-falls-through`
-  — archive owed.
+  archived 2026-09-22.
 - `config-test-builder` — done (`69894bda` + `b540f3cd`): `Config::test_default()`
   behind `test-support`; 38 literal sites, −1.5k lines, pure refactor.
   Side-fix `4c6da020`: size-gate self-test literal (22 → 21).
@@ -42,7 +41,7 @@ Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
 - `voice-help/04` — done (`29acff28`): confident-wake no-route speaks "I can't do
   that. I can help with radio and podcasts, music, timers, weather, the
   shopping list, maths and the lights. Ask me what I can do." OpenSpec
-  `no-route-teaching-backstop` — archive owed. **Live Pi check owed: does it
+  `no-route-teaching-backstop` archived 2026-09-22. **Live Pi check owed: does it
   SOUND right?** Wording is a one-line change in `help_topics.rs`.
 - Closed by decision: `search-improvements/14` (wontfix — keyword claims run
   before the index probe, so the extractor never sees a provider clue; measured
@@ -51,9 +50,8 @@ Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
   `m5-ultra-studio-upgrade/01` (Pi→Studio LAN measured 6–25 ms, not a concern).
   Decided-but-undesigned: `librespot-connect-session-drift/01` (requirement on
   `spotify-connect-drift-recovery`; mechanism via `/opsx:propose`).
-- `ready-for-agent` queue is EMPTY again. Four OpenSpec change dirs await
-  archive; diff `openspec/specs/` after each (memory
-  `openspec-archive-cli-regresses-prose`).
+- `ready-for-agent` queue is EMPTY again. All four OpenSpec changes archived
+  2026-09-22 (main-spec diffs read: only the intended rewrites removed).
 - Memories added: `concurrent-test-local-runs-collide`,
   `size-gate-update-baseline-selftest-literal`.
 
