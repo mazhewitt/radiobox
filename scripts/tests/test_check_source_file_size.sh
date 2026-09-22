@@ -339,11 +339,12 @@ fi
 # The literal is the committed baseline's entry count; it moves whenever a
 # grandfathered file is decomposed below the bound (bbc-episode-navigation
 # split the inline test modules out of follow_up.rs and on_demand.rs: 25 → 23;
-# bbc-episode-stepping lifted the selector out of spotify/episodes.rs: 23 → 22).
-if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 22 ]]; then
-  ok "the gate reports $expected_grand grandfathered entries (baseline has 22)"
+# bbc-episode-stepping lifted the selector out of spotify/episodes.rs: 23 → 22;
+# config-test-builder shrank whatsapp_inbound.rs under the bound: 22 → 21).
+if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 21 ]]; then
+  ok "the gate reports $expected_grand grandfathered entries (baseline has 21)"
 else
-  bad "expected '$expected_grand grandfathered' and 22 baseline entries; out=$out"
+  bad "expected '$expected_grand grandfathered' and 21 baseline entries; out=$out"
 fi
 
 # ── 16. jj WORKSPACE — enumeration must not depend on .git ─────────────────
