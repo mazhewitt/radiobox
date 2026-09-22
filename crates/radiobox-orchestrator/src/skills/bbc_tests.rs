@@ -7,7 +7,6 @@ use super::*;
 // These were reached through `bbc.rs`'s own imports until the scoped-call
 // block moved to `skills::scoped_extract`; named directly now.
 use radiobox_voice::{ollama, Input, VoiceConfig};
-use uuid::Uuid;
 
 // ---- Index-probe play-command gate (provider-routing-index-probe §3.2) ----
 
@@ -283,49 +282,20 @@ fn station_patterns_still_win_over_generic_vocab() {
 // `spotify_bare_play_tests::test_config` field-for-field.
 fn dispatch_test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> OrchestratorContext {
     let cfg = crate::config::Config {
-        http_listen: "127.0.0.1:0".to_string(),
         resolver_url,
-        socks_proxy: None,
-        vm_ssh: None,
         dry_run: false,
-        tts_url: "http://127.0.0.1:9".to_string(),
-        tts_enabled: false,
-        tts_timeout_secs: 1,
         whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
-        shopping_list_group_jid: String::new(),
-        control_group_jid: String::new(),
-        whatsapp_inbound_lru_size: 256,
         timer_state_path: dir.path().join("timers.json"),
-        satellite_url: "http://127.0.0.1:9".to_string(),
-        chime_file: "timer-fire.wav".to_string(),
-        timers_enabled: false,
-        asr_url: "http://127.0.0.1:9".to_string(),
-        asr_timeout_ms: 100,
-        asr_fallback: crate::config::AsrFallback::GemmaText,
-        activations_enabled: false,
         activations_dir: dir.path().join("activations"),
-        activations_cap: 10,
-        activations_max_wav_bytes: 1024,
-        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: dir.path().join("prefs.json"),
-        skill_picker_enabled: false,
-        skill_picker_kind: crate::skills::PickerKind::Llm,
         skill_picker_weights_path: dir.path().join("picker-weights.json"),
-        skill_picker_confidence_threshold: 0.7,
-        no_route_wake_confidence: 0.80,
         spotify_token_path: dir.path().join("spotify-token-unused.json"),
         lights_config_path: dir.path().join("lights.yaml"),
         hue_app_key_path: dir.path().join("hue-app-key.json"),
         hue_groups_cache_path: dir.path().join("hue-groups.json"),
-        listen_watchdog_ms: 20_000,
-        reclaim_enabled: false,
         reclaim_sentinel_path: dir.path().join("reclaim.request"),
-        reclaim_timeout_ms: 12_000,
-        reclaim_poll_interval_ms: 750,
-        reclaim_cooldown_ms: 30_000,
-        forcestop_enabled: false,
         forcestop_sentinel_path: dir.path().join("forcestop.request"),
-        forcestop_cooldown_ms: 30_000,
+        ..crate::config::Config::test_default()
     };
     let state = crate::server::ServerState::new(cfg).expect("state");
     OrchestratorContext::new(state)
@@ -479,52 +449,12 @@ fn clarify_outcome_opens_an_open_prompt_window() {
 /// network, no files touched. Mirrors `playback_control::tests_common`.
 fn pick_from_test_config() -> crate::config::Config {
     crate::config::Config {
-        http_listen: "127.0.0.1:0".to_string(),
-        resolver_url: "http://127.0.0.1:9".to_string(),
-        socks_proxy: None,
-        vm_ssh: None,
-        dry_run: true,
-        tts_url: "http://127.0.0.1:9".to_string(),
-        tts_enabled: false,
-        tts_timeout_secs: 1,
-        whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
-        shopping_list_group_jid: String::new(),
-        control_group_jid: String::new(),
         whatsapp_inbound_lru_size: 16,
-        timer_state_path: std::env::temp_dir()
-            .join(format!("radiobox-pickfrom-{}.json", Uuid::new_v4())),
-        satellite_url: "http://127.0.0.1:9".to_string(),
-        chime_file: "timer-fire.wav".to_string(),
-        timers_enabled: false,
-        asr_url: "http://127.0.0.1:9".to_string(),
-        asr_timeout_ms: 100,
-        asr_fallback: crate::config::AsrFallback::GemmaText,
-        activations_enabled: false,
-        activations_dir: std::env::temp_dir()
-            .join(format!("radiobox-pickfrom-act-{}", Uuid::new_v4())),
-        activations_cap: 10,
-        activations_max_wav_bytes: 1024,
-        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
-        preferences_path: std::env::temp_dir()
-            .join(format!("radiobox-pickfrom-prefs-{}.json", Uuid::new_v4())),
-        skill_picker_enabled: false,
-        skill_picker_kind: crate::skills::PickerKind::Llm,
         skill_picker_weights_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-w.json"),
-        skill_picker_confidence_threshold: 0.7,
-        no_route_wake_confidence: 0.80,
         spotify_token_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-no-token.json"),
-        lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
-        hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
-        hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
-        listen_watchdog_ms: 20_000,
-        reclaim_enabled: false,
         reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-reclaim"),
-        reclaim_timeout_ms: 12_000,
-        reclaim_poll_interval_ms: 750,
-        reclaim_cooldown_ms: 30_000,
-        forcestop_enabled: false,
         forcestop_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-pickfrom-forcestop"),
-        forcestop_cooldown_ms: 30_000,
+        ..crate::config::Config::test_default()
     }
 }
 

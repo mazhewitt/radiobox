@@ -625,6 +625,9 @@ impl Config {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+mod test_default;
+
 pub(crate) fn normalize_socks_proxy_url(proxy_url: &str) -> Cow<'_, str> {
     if let Some(rest) = proxy_url.strip_prefix("socks5://") {
         Cow::Owned(format!("socks5h://{rest}"))

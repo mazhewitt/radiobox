@@ -32,6 +32,5 @@
 892	crates/radiobox-orchestrator/src/wake_phrase.rs
 895	crates/radiobox-orchestrator/src/waste_schedule.rs
 1182	crates/radiobox-orchestrator/src/weather_client.rs
-804	crates/radiobox-orchestrator/src/whatsapp_inbound.rs
 852	crates/radiobox-voice/src/ollama.rs
 1062	crates/radiobox-voice/src/tools.rs

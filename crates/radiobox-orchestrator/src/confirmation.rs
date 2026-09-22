@@ -215,60 +215,18 @@ mod tests {
 
     fn cfg_with_satellite(satellite_url: String, tts_url: String) -> Config {
         Config {
-            http_listen: "127.0.0.1:0".to_string(),
-            resolver_url: "http://127.0.0.1:9".to_string(),
-            socks_proxy: None,
-            vm_ssh: None,
             dry_run: false,
             tts_url,
             tts_enabled: true,
             tts_timeout_secs: 5,
-            whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
-            shopping_list_group_jid: String::new(),
-            control_group_jid: String::new(),
-            whatsapp_inbound_lru_size: 256,
-            timer_state_path: std::env::temp_dir()
-                .join(format!("radiobox-test-timer-{}.json", uuid::Uuid::new_v4())),
             satellite_url,
-            chime_file: "timer-fire.wav".to_string(),
             timers_enabled: true,
             asr_url: "http://127.0.0.1:8645".to_string(),
             asr_timeout_ms: 500,
-            asr_fallback: crate::config::AsrFallback::GemmaText,
-            activations_enabled: false,
-            activations_dir: std::env::temp_dir().join(format!(
-                "radiobox-test-activations-{}",
-                uuid::Uuid::new_v4()
-            )),
             activations_cap: 100,
             activations_max_wav_bytes: 400_000,
             wake_phrase_strip_regex: String::new(),
-            preferences_path: std::env::temp_dir().join(format!(
-                "radiobox-test-preferences-{}.json",
-                uuid::Uuid::new_v4()
-            )),
-            skill_picker_enabled: false,
-            skill_picker_kind: crate::skills::PickerKind::Llm,
-            skill_picker_weights_path: std::path::PathBuf::from(
-                "/tmp/radiobox-test-picker-weights.json",
-            ),
-            skill_picker_confidence_threshold: 0.7,
-            no_route_wake_confidence: 0.80,
-            spotify_token_path: std::path::PathBuf::from("/tmp/test-spotify-token.json"),
-            lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
-            hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
-            hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
-            listen_watchdog_ms: 20_000,
-            reclaim_enabled: false,
-            reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),
-            reclaim_timeout_ms: 12_000,
-            reclaim_poll_interval_ms: 750,
-            reclaim_cooldown_ms: 30_000,
-            forcestop_enabled: false,
-            forcestop_sentinel_path: std::path::PathBuf::from(
-                "/tmp/radiobox-test-forcestop.request",
-            ),
-            forcestop_cooldown_ms: 30_000,
+            ..Config::test_default()
         }
     }
 

@@ -27,6 +27,10 @@ path = "src/bin/mock_spotify.rs"
 # Exposes `resolve::contracts` (repo-root `contracts/resolver/**` fixtures) to
 # `tests/*.rs`. The crate enables it on itself as a dev-dependency below.
 contract-fixtures = []
+# Exposes `Config::test_default()` (inert test baseline) to `tests/*.rs`,
+# mirroring `radiobox-common`'s `test-support`. Never enabled in production
+# builds. The crate enables it on itself as a dev-dependency below.
+test-support = []
 
 [dependencies]
 sha2 = "0.10"
@@ -57,7 +61,7 @@ csscolorparser = "0.8"
 percent-encoding = "2"
 
 [dev-dependencies]
-radiobox-orchestrator = { path = ".", features = ["contract-fixtures"] }
+radiobox-orchestrator = { path = ".", features = ["contract-fixtures", "test-support"] }
 radiobox-common = { path = "../radiobox-common", features = ["test-support"] }
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }

@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use wiremock::matchers::{body_partial_json, body_string, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::config::{AsrFallback, Config};
+use crate::config::Config;
 use crate::server::{LastSpotify, ServerState};
 use crate::skills::spotify::aggregator::dispatch_play_spotify;
 use crate::skills::OrchestratorContext;
@@ -24,41 +24,16 @@ use radiobox_voice::{ResolvedCommand, ResolvedPlayable};
 
 fn test_config(dir: &TempDir) -> Config {
     Config {
-        http_listen: "127.0.0.1:0".to_string(),
-        resolver_url: "http://127.0.0.1:9".to_string(),
-        socks_proxy: None,
-        vm_ssh: None,
         dry_run: false,
-        tts_url: "http://127.0.0.1:9".to_string(),
-        tts_enabled: false,
-        tts_timeout_secs: 1,
         whatsapp_bridge_url: "http://127.0.0.1:9".to_string(),
-        shopping_list_group_jid: String::new(),
-        control_group_jid: String::new(),
-        whatsapp_inbound_lru_size: 256,
         timer_state_path: dir.path().join("timers.json"),
-        satellite_url: "http://127.0.0.1:9".to_string(),
-        chime_file: "timer-fire.wav".to_string(),
-        timers_enabled: false,
-        asr_url: "http://127.0.0.1:9".to_string(),
-        asr_timeout_ms: 100,
-        asr_fallback: AsrFallback::GemmaText,
-        activations_enabled: false,
         activations_dir: dir.path().join("activations"),
-        activations_cap: 10,
-        activations_max_wav_bytes: 1024,
-        wake_phrase_strip_regex: r"^\s*(hey|hi|ok|okay|ay)?\s*jarvis[,.!?\s-]*".to_string(),
         preferences_path: dir.path().join("prefs.json"),
-        skill_picker_enabled: false,
-        skill_picker_kind: crate::skills::PickerKind::Llm,
         skill_picker_weights_path: dir.path().join("picker-weights.json"),
-        skill_picker_confidence_threshold: 0.7,
-        no_route_wake_confidence: 0.80,
         spotify_token_path: dir.path().join("spotify-token-unused.json"),
         lights_config_path: dir.path().join("lights.yaml"),
         hue_app_key_path: dir.path().join("hue-app-key.json"),
         hue_groups_cache_path: dir.path().join("hue-groups.json"),
-        listen_watchdog_ms: 20_000,
         // Reclaim/force-stop enabled (matching `spotify_drift_tests.rs`) so
         // the cold-replay leg's device-lookup-miss and transfer-5xx recovery
         // tests below exercise the real trigger/wait machinery. Tests that
@@ -73,6 +48,7 @@ fn test_config(dir: &TempDir) -> Config {
         forcestop_enabled: true,
         forcestop_sentinel_path: dir.path().join("reclaim/forcestop.request"),
         forcestop_cooldown_ms: 50,
+        ..Config::test_default()
     }
 }
 

@@ -1,6 +1,6 @@
 # Orchestrator tests hand-write every `Config` field — 4 duplicate literals and counting
 
-Status: ready-for-agent (decided 2026-09-21, Maz: **`Config::test_default()` behind a `test-support` cargo feature** on `radiobox-orchestrator`, mirroring `radiobox-common`'s precedent; call sites become `Config { <fields that matter>, ..Config::test_default() }`; no `impl Default` on the production type)
+Status: done (implemented 2026-09-21; decided 2026-09-21, Maz: **`Config::test_default()` behind a `test-support` cargo feature** on `radiobox-orchestrator`, mirroring `radiobox-common`'s precedent; call sites become `Config { <fields that matter>, ..Config::test_default() }`; no `impl Default` on the production type)
 Reported: 2026-08-02
 Reporter: critic (surfaced reviewing the `.scratch/voice-help/05` TTS taxonomy split)
 
@@ -61,3 +61,24 @@ outcome; it is filed so the count doesn't keep climbing unnoticed.
 ## Comments
 
 - 2026-09-21 (Maz, via scratch-loop): decided the `test-support` feature route. Migrate the four in-crate copies first (one commit); the integration-test tail can follow in a second commit if the diff gets large. Loop-able now.
+- 2026-09-21 (implementer): done. `Config::test_default()` added behind a new
+  `test-support` cargo feature (`#[cfg(any(test, feature = "test-support"))]`),
+  which the crate enables on itself as a dev-dependency, exactly like the
+  existing `contract-fixtures` feature. It lives in
+  `crates/radiobox-orchestrator/src/config/test_default.rs` (a cfg-gated
+  submodule of `config.rs`) rather than inline, because inline it pushed
+  `config.rs` from 713 to 825 lines and tripped the 800-line source-size gate;
+  `config.rs` itself gains only the 3-line `mod test_default;` declaration.
+  All **38** hand-written full `Config` literals migrated to
+  `Config { <only the overrides that matter>, ..Config::test_default() }` —
+  26 in `src/`, 12 in `tests/`. Net **-1531 lines** over 35 files
+  (69 insertions / 1600 deletions) plus the new 123-line helper file.
+  No assertion, fixture or effective test config changed; the only new test is
+  `config::test_default::tests::test_default_is_inert`.
+  Evidence: `cargo test -p radiobox-orchestrator` = 1681 passed / 0 failed
+  (the diff adds exactly one `#[test]` and removes none);
+  `make test-local` EXIT=0 (1868 Rust tests passed, 0 failed);
+  `cargo check -p radiobox-orchestrator --lib --bins` (no test cfg, no feature)
+  green, while a temporary production-path call to `Config::test_default()`
+  fails with `E0599: no associated function ... test_default` — that is the
+  compile-time proof the helper is unreachable from production builds.
