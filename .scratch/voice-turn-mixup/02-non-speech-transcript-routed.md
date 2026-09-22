@@ -1,6 +1,6 @@
 # Bug: Whisper non-speech annotations ("(beep)") are routed as real commands
 
-Status: fixed (2026-07-11, orchestrator guard; deployed); residual 1 **ready-for-agent** (decided 2026-09-22, Maz: build the satellite boop-tail suppression); residual 2 (dashboard check) stays ready-for-human — was: fixed (2026-07-11, orchestrator guard; deployed) — two residuals stay open here (re-triaged 2026-09-13, `ready-for-human`): satellite-side boop-tail suppression in `boop_then_listen`, and a dashboard check for wake self-triggers right after canned-ack playback. Neither has been re-reported since; decide whether they are worth doing.
+Status: ready-for-human (escalated 2026-09-22, scratch-loop: two attempts failed) — was: fixed (2026-07-11, orchestrator guard; deployed); residual 1 **ready-for-agent** (decided 2026-09-22, Maz: build the satellite boop-tail suppression); residual 2 (dashboard check) stays ready-for-human — was: fixed (2026-07-11, orchestrator guard; deployed) — two residuals stay open here (re-triaged 2026-09-13, `ready-for-human`): satellite-side boop-tail suppression in `boop_then_listen`, and a dashboard check for wake self-triggers right after canned-ack playback. Neither has been re-reported since; decide whether they are worth doing.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`)
@@ -75,6 +75,8 @@ clustered just after canned-ack playback before treating it as real.
 - `make test-local`, then `make test-all`.
 
 ## Comments
+
+- **2026-09-22 (scratch-loop, escalation):** Two unattended loop attempts at residual 1 (satellite boop-tail suppression) both failed. In each attempt the implementer returned null: no output — no diff, no test run, no explanation. Nothing was committed either time and the working tree was restored to clean. Escalated to ready-for-human; a human needs to either implement the boop-tail suppression directly or narrow the task before re-queueing.
 
 **2026-07-11 — orchestrator guard FIXED.** New `non_speech::scrub` module
 (`crates/radiobox-orchestrator/src/non_speech.rs`): strips `(...)`/`[...]`
