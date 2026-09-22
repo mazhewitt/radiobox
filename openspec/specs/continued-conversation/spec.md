@@ -31,7 +31,7 @@ The first cut opens the window **only after a recoverable failure**, not after a
 A reply captured in the follow-up window SHALL be resolved by the following order, short-circuiting at the first class that matches:
 
 1. **Dismissal** — the reply is a rejection ("nothing", "not that", "never mind", and similar). The system SHALL close the window and run nothing.
-2. **Confident complete command** — the reply independently parses as a complete, unambiguous command (a full tool call with all required arguments resolved), even if it does not answer the outstanding question. The system SHALL run it as a new turn that supersedes the outstanding clarification. This is required because a clarification prompt such as *"what would you like to play?"* is an open question whose answer space is any play intent, so a full command (e.g. "play Billie Eilish on Spotify", spoken without re-waking) is a legitimate answer and SHALL NOT be silently dropped.
+2. **Confident complete command** — the reply independently parses as a complete, unambiguous command (a full tool call with all required arguments resolved), even if it does not answer the outstanding question. The system SHALL run it as a new turn that supersedes the outstanding clarification. This is required because a clarification prompt such as *"what would you like to play?"* is an open question whose answer space is any play intent, so a full command (e.g. "play Billie Eilish on Spotify", spoken without re-waking) is a legitimate answer and SHALL NOT be silently dropped. A classifier verdict of "unrelated" SHALL NOT be terminal: the reply SHALL still be offered to the class-2 routing guardrail, and only what that guardrail cannot route confidently SHALL be discarded.
 3. **In-context fragment** — the reply is a bare answer the outstanding clarification disambiguates (e.g. "Radio 4" answering "which station?"). The system SHALL run the implied action.
 4. **None of the above** — the reply does not match any class (cross-talk, unparseable, or low-confidence). The system SHALL silently DISCARD it (no dispatch to the general pipeline, no spoken response) and the window SHALL remain open until its deadline.
 
@@ -97,6 +97,15 @@ A class-2 command that cannot be routed to a definite action — the system cann
 - **WHEN** the follow-up window reaches its deadline with no reply that matches any class
 - **THEN** the window closes and the conversation returns to idle
 - **AND** the closure is silent (no TTS, no chime), distinct from the acknowledged close of an explicit dismissal
+
+#### Scenario: A real command the classifier mislabels as unrelated still runs
+
+- **WHEN** the follow-up window is open with a yes/no offer ("want one you haven't heard?")
+- **AND** the user says, without re-waking, "what's the weather" — a real command
+- **AND** the classifier returns a verdict of "unrelated"
+- **THEN** the reply is still routed through the class-2 routing guardrail
+- **AND** because the guardrail confidently routes it, it runs as a new turn in the same conversation
+- **AND** the follow-up window closes
 
 ### Requirement: A continued conversation is capped at one follow-up round
 
