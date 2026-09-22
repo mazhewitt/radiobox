@@ -45,6 +45,12 @@ Each skill that offers help SHALL contribute its help content (topic, subtopics,
 - **THEN** every topic comes from a registered skill's help contribution
 - **AND** no topic exists for a capability that is not registered
 
+#### Scenario: The no-route teaching backstop reuses the authored capability categories
+
+- **WHEN** the orchestrator needs the spoken wording for an off-menu request it could not route to any tool
+- **THEN** that wording is composed from the same authored capability-category list the voice-help overview speaks, not a forked copy
+- **AND** a test fails if it names a category the authored overview does not name
+
 ### Requirement: Taught phrasings must parse
 
 Every example phrasing taught in authored help content SHALL parse through the real intent-extraction surface to the tool the doc claims it triggers, enforced by an automated test so docs cannot rot as prompts evolve. Until the multi-timer intent surface lands (`.scratch/timer-improvements/05`), the timers "multiple" doc SHALL only teach the "set a new timer …" phrasing.

@@ -909,9 +909,9 @@ On the orchestrator path the zone roster SHALL come from the skill's live `Light
 
 ### Requirement: Confident wakeword no-route turns receive spoken feedback
 
-When a `/listen` turn falls through every registered skill and the LLM aggregator produces no tool call (`NoToolCall`), the orchestrator SHALL decide whether to speak a short apology based on the request source and the wake confidence, rather than unconditionally suppressing it for `source=wakeword`.
+When a `/listen` turn falls through every registered skill and the LLM aggregator produces no tool call (`NoToolCall`), the orchestrator SHALL decide whether to speak based on the request source and the wake confidence, rather than unconditionally suppressing it for `source=wakeword`.
 
-The orchestrator SHALL speak a short apology through the existing `speak_error()` Piper path (the canonical phrase is "Sorry, I didn't get that." — exact wording MAY be tuned during implementation; no new canned asset SHALL be baked) in all of the following cases:
+The orchestrator SHALL speak a short capability-teaching line through the existing `speak_error()` Piper path (the canonical phrase is the no-route teaching backstop derived from the authored voice-help capability overview — "I can't do that. I can do radio and podcasts, music, timers, weather, shopping list, maths and lights. Ask me what I can do." — at most 25 words; exact wording MAY be tuned during implementation, but it SHALL be composed from the same authored category list the voice-help overview names, so the two spoken surfaces cannot drift, and no new canned asset SHALL be baked) in all of the following cases:
 
 - the request `source` is not `wakeword` (e.g. CLI or push-to-talk), OR
 - `wake_confidence` is absent (older satellite build, or a source that omits it), OR
@@ -926,7 +926,7 @@ This requirement applies only to the no-tool-call ("did not pick any tool") fall
 #### Scenario: Confident wakeword miss speaks an apology
 
 - **WHEN** a `/listen` request arrives with `source=wakeword`, `wake_confidence=0.92`, the transcript has real words beyond the wake phrase, no closed-vocab skill claims it, and the aggregator returns no tool call
-- **THEN** the orchestrator speaks "Sorry, I didn't get that." via the Piper `speak_error` path
+- **THEN** the orchestrator speaks the capability-teaching backstop ("I can't do that. I can do … Ask me what I can do.") via the Piper `speak_error` path
 - **AND** the listen window duck is released
 
 #### Scenario: Low-confidence wakeword miss stays silent
@@ -938,12 +938,12 @@ This requirement applies only to the no-tool-call ("did not pick any tool") fall
 #### Scenario: Missing wake_confidence fails open
 
 - **WHEN** a `/listen` request arrives with `source=wakeword`, no `wake_confidence` field, and the aggregator returns no tool call
-- **THEN** the orchestrator speaks the apology (fail-open)
+- **THEN** the orchestrator speaks the teaching backstop (fail-open)
 
 #### Scenario: Non-wakeword source always speaks
 
 - **WHEN** a `/listen` request arrives with `source=cli` (or any non-wakeword source) and the aggregator returns no tool call
-- **THEN** the orchestrator speaks the apology regardless of any `wake_confidence` value
+- **THEN** the orchestrator speaks the teaching backstop regardless of any `wake_confidence` value
 
 #### Scenario: Threshold is env-tunable
 
@@ -953,7 +953,19 @@ This requirement applies only to the no-tool-call ("did not pick any tool") fall
 #### Scenario: Tool-call turns are unaffected
 
 - **WHEN** a `/listen` request resolves to a tool call (any skill produces an outcome)
-- **THEN** this requirement does not apply and no apology is spoken on the success path
+- **THEN** this requirement does not apply and no teaching backstop is spoken on the success path
+
+#### Scenario: The teaching line is derived from the authored capability overview
+
+- **WHEN** the spoken no-route line is assembled
+- **THEN** it is composed from the same authored capability-category list the voice-help overview names (one source of truth), and every category it speaks is also named by that overview
+- **AND** it names no tool identifier, is at most 30 words, and ends with an invitation to ask what the system can do
+
+#### Scenario: The two no-route outcomes stay distinguishable in logs
+
+- **WHEN** a no-route turn is decided either way
+- **THEN** the turn's `orch.recv` span carries an attribute distinguishing the spoken teaching response from the suppressed silent one
+- **AND** the `outcome` and `route_path` span attributes are unchanged
 
 ### Requirement: Follow-up utterances are understood as a command first, then in context
 
