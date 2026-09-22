@@ -12,7 +12,52 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
-## Where we are (handoff, 2026-09-21 ~02:30)
+## Where we are (handoff, 2026-09-22 ~05:30)
+
+**Scratch loop, 2026-09-21 → 22 — six iterations landed on main, NOT pushed, NOT
+deployed to the Pi.** Final gate: `make deploy-vm` (ok=163 failed=0, VM
+orchestrator `29acff2`) then `make test-all` EXIT=0 (local + VM e2e green).
+Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
+
+- `mcp-tool-handler-parity/01` — done (`5dd58ea3`): `GET /mcp/tools` advertises
+  only the 8 handled tools; parity test both directions.
+  OpenSpec `mcp-advertise-only-handled-tools` — **archive owed**; after archiving,
+  rename the stale scenario heading "GET /mcp/tools returns all seven schemas"
+  by hand and strip its blockquote (the CLI refuses scenario renames).
+- `inference-liveness-probes/03` — done (`7749e64a`): shared tool-call probe on
+  `/health.tool_call` (shopping-list skill's real prompt, intent deadline, same
+  tick as the ranker). OpenSpec `tool-call-liveness-probe` — archive owed.
+  Follow-ups owed: Grafana rule + `health-check.sh` read for `tool_call`.
+- `follow-up-window-real-command-discarded/01` — done (`c738391e`): decider
+  `unrelated` falls through to the class-2 command arm; cross-talk proven
+  discarded through a real picker. OpenSpec `follow-up-unrelated-falls-through`
+  — archive owed.
+- `config-test-builder` — done (`69894bda` + `b540f3cd`): `Config::test_default()`
+  behind `test-support`; 38 literal sites, −1.5k lines, pure refactor.
+  Side-fix `4c6da020`: size-gate self-test literal (22 → 21).
+- `whatsapp-bridge-stability/05` — done (`3caa3312`): upstream `ba18647`
+  vendored under `deploy/whatsapp/upstream/`; local arm64 podman build proven;
+  `scripts/check_whatsapp_vendor.sh` tripwire in `test-local`. Next Pi deploy
+  rebuilds the WhatsApp image (tag advances) — expect a longer `update-pi`.
+- `voice-help/04` — done (`29acff28`): confident-wake no-route speaks "I can't do
+  that. I can help with radio and podcasts, music, timers, weather, the
+  shopping list, maths and the lights. Ask me what I can do." OpenSpec
+  `no-route-teaching-backstop` — archive owed. **Live Pi check owed: does it
+  SOUND right?** Wording is a one-line change in `help_topics.rs`.
+- Closed by decision: `search-improvements/14` (wontfix — keyword claims run
+  before the index probe, so the extractor never sees a provider clue; measured
+  scores recorded), `wake-corpus-workflows/02` (answered by the 08-30 sweep).
+  Parked: `voice-help/03`. Deferred: `timer-improvements/02` behind
+  `m5-ultra-studio-upgrade/01` (Pi→Studio LAN measured 6–25 ms, not a concern).
+  Decided-but-undesigned: `librespot-connect-session-drift/01` (requirement on
+  `spotify-connect-drift-recovery`; mechanism via `/opsx:propose`).
+- `ready-for-agent` queue is EMPTY again. Four OpenSpec change dirs await
+  archive; diff `openspec/specs/` after each (memory
+  `openspec-archive-cli-regresses-prose`).
+- Memories added: `concurrent-test-local-runs-collide`,
+  `size-gate-update-baseline-selftest-literal`.
+
+### Previous handoff (2026-09-21 ~02:30)
 
 Prod (Pi) runs `origin/main` as of the 2026-09-21 01:14 `update-pi` — everything
 landed on 2026-09-20 is deployed and pushed. Gates were green end to end
