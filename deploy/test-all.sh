@@ -175,6 +175,13 @@ run_local() {
     cd "$REPO_ROOT"
     bash scripts/check_single_quadlet_source.sh
     bash scripts/tests/test_check_single_quadlet_source.sh
+    # Vendored WhatsApp bridge drift: the SHA in deploy/whatsapp/upstream.yml
+    # must be the one PROVENANCE.md says was vendored, and the Radiobox patch
+    # must still apply to the vendored tree (.scratch/whatsapp-bridge-
+    # stability/05). Catches a value bump without a re-vendor, or a re-vendor
+    # without a patch re-check, here instead of at image-build time.
+    bash scripts/check_whatsapp_vendor.sh
+    bash scripts/tests/test_check_whatsapp_vendor.sh
   )
   ok "local isolated and mocked tests passed"
 }

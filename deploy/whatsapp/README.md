@@ -111,15 +111,66 @@ upstream version:
 > upstream 0.3.x, whose REST layer requires bearer-token auth the
 > orchestrator does not send.
 
-1. Edit `deploy/whatsapp/upstream.yml`, replacing the SHA with the new one
-   (full 40-char SHA from `verygoodplugins/whatsapp-mcp`).
-2. Commit. **The commit itself becomes part of the image tag** — the
+> **The build no longer fetches upstream.** Since 2026-09-22 the pinned tree is
+> **vendored** at `deploy/whatsapp/upstream/whatsapp-bridge/` and the
+> Containerfile just `COPY`s it. `whatsapp_bridge_commit_sha` is now
+> *provenance* for that vendored tree (plus an image-tag input) — editing it
+> alone changes nothing about what gets compiled, it only mislabels the
+> unchanged source. A bump is a **re-vendor**. Background:
+> `deploy/whatsapp/upstream/PROVENANCE.md` and
+> `.scratch/whatsapp-bridge-stability/05-upstream-pin-orphaned-by-history-rewrite.md`.
+
+1. **Fetch the new commit into a scratch directory** outside the repo. Use
+   fetch-by-SHA, not clone-then-checkout: upstream rewrites `main`, so a pin
+   may not be reachable from any branch or tag.
+   ```bash
+   mkdir -p /tmp/wa-upstream && cd /tmp/wa-upstream
+   git init -q .
+   git fetch -q --depth 1 https://github.com/verygoodplugins/whatsapp-mcp.git <NEW_SHA>
+   git checkout -q FETCH_HEAD
+   ```
+2. **Replace the vendored tree** — only the bridge subdirectory and the
+   licence; never `.git`, the `whatsapp-mcp-server/` Python half, or docs.
+   ```bash
+   cd <repo>
+   rm -rf deploy/whatsapp/upstream/whatsapp-bridge
+   cp -R /tmp/wa-upstream/whatsapp-bridge deploy/whatsapp/upstream/whatsapp-bridge
+   cp    /tmp/wa-upstream/LICENSE         deploy/whatsapp/upstream/LICENSE
+   ```
+3. **Re-check the Radiobox patch still applies.** The patch paths are relative
+   to `/src`, i.e. `whatsapp-bridge/...`, and `git apply` runs *outside* a git
+   repo in the build — so check it the same way, in a non-repo scratch tree:
+   ```bash
+   rm -rf /tmp/wa-check && mkdir -p /tmp/wa-check/patches
+   cp -R deploy/whatsapp/upstream/whatsapp-bridge /tmp/wa-check/whatsapp-bridge
+   cp deploy/whatsapp/patches/0001-radiobox-hooks.patch /tmp/wa-check/patches/
+   (cd /tmp/wa-check && git apply --check patches/0001-radiobox-hooks.patch) && echo "patch OK"
+   ```
+   If it no longer applies, regenerate the patch against the new `main.go` /
+   `webhook.go` — do **not** hand-edit the vendored files. Also re-read
+   `deploy/whatsapp/patches/radiobox_*.go` for upstream API drift.
+4. **Update the provenance**: the SHA in `deploy/whatsapp/upstream.yml`
+   (full 40-char) and the commit / date / size table in
+   `deploy/whatsapp/upstream/PROVENANCE.md`.
+5. **Prove it builds locally** before deploying — the build runs `go vet` and
+   the Radiobox Go tests, so patch breakage surfaces here rather than mid-deploy:
+   ```bash
+   podman build --platform=linux/arm64 \
+     --build-arg WHATSAPP_BRIDGE_COMMIT=<NEW_SHA> \
+     -t localhost/radiobox-whatsapp:bump-proof \
+     -f deploy/whatsapp/Containerfile deploy/whatsapp/
+   podman rmi localhost/radiobox-whatsapp:bump-proof
+   ```
+   Expect 10–25 minutes (arm64 Go build under emulation on an Apple-silicon
+   laptop). Then re-verify the pairing/logout behaviour in
+   `.scratch/whatsapp-bridge-stability/01`–`03`.
+6. **Commit.** **The commit itself becomes part of the image tag** — the
    `image_delivery` role resolves `whatsapp_image_tag` as
    `v0.2.0-<bridge-short>-<local-short>[-dirty-<epoch>]`, where
    `<local-short>` is `git log -1 --format=%h -- deploy/whatsapp/`. The commit
-   that bumps `upstream.yml` is what advances `<local-short>`, so a fresh
-   tarball builds on the next `make deploy-{pi,utm}`.
-3. Deploy. The end-of-deploy summary shows
+   that re-vendors and bumps `upstream.yml` is what advances `<local-short>`,
+   so a fresh image builds on the next `make deploy-{pi,vm}`.
+7. **Deploy.** The end-of-deploy summary shows
    `whatsapp tag=v0.2.0-<new-bridge>-<new-local> action=built`.
 
 Why the pin is in `deploy/whatsapp/upstream.yml` and not `group_vars/all.yml`:

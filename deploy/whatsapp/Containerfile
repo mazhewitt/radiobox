@@ -1,6 +1,9 @@
 # Radiobox WhatsApp bridge image
 #
-# Builds the verygoodplugins/whatsapp-mcp Go bridge from a pinned commit.
+# Builds the verygoodplugins/whatsapp-mcp Go bridge from the pinned upstream
+# tree VENDORED at deploy/whatsapp/upstream/ (see its PROVENANCE.md for the
+# commit, the URL and how to re-vendor). The bridge source is never fetched;
+# whatsmeow still is (go get below), so the build is not hermetic.
 # Source: https://github.com/verygoodplugins/whatsapp-mcp (v0.2.0)
 # The bridge exposes a small REST API: GET /api/health, POST /api/send,
 # POST /api/download, POST /api/typing. Group enumeration is via the
@@ -18,14 +21,15 @@ WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates patch \
     && rm -rf /var/lib/apt/lists/*
-# Fetch the pinned commit by SHA rather than clone-then-checkout: upstream rewrote
-# history on 2026-08-28 and the pin is no longer reachable from any branch or tag,
-# so a plain clone fails with "reference is not a tree". GitHub still serves any
-# existing SHA on fetch, which is exactly what a pin should depend on.
-RUN git init -q . \
-    && git remote add origin https://github.com/verygoodplugins/whatsapp-mcp.git \
-    && git fetch -q --depth 1 origin "$WHATSAPP_BRIDGE_COMMIT" \
-    && git checkout -q FETCH_HEAD
+# The pinned upstream tree is VENDORED at deploy/whatsapp/upstream/ instead of
+# fetched at build time: upstream rewrote history on 2026-08-28 and the pin is no
+# longer reachable from any branch or tag, so the build depended on GitHub
+# continuing to serve an orphaned SHA -- one upstream gc away from unbuildable.
+# See deploy/whatsapp/upstream/PROVENANCE.md for the SHA, URL and re-vendor steps.
+# WHATSAPP_BRIDGE_COMMIT is now informational: it still feeds whatsapp_image_tag
+# from the Ansible role, and is recorded on the image as the revision label.
+COPY upstream/whatsapp-bridge /src/whatsapp-bridge
+COPY upstream/LICENSE         /src/LICENSE
 # Radiobox patches: POST /api/react + WHATSAPP_INBOUND_WEBHOOK_URL.
 # See deploy/whatsapp/patches/ and openspec/changes/add-whatsapp-control/.
 COPY patches/0001-radiobox-hooks.patch /src/patches/0001-radiobox-hooks.patch
@@ -34,6 +38,11 @@ COPY patches/radiobox_inbound.go       /src/whatsapp-bridge/radiobox_inbound.go
 COPY patches/radiobox_react_test.go    /src/whatsapp-bridge/radiobox_react_test.go
 COPY patches/radiobox_inbound_test.go  /src/whatsapp-bridge/radiobox_inbound_test.go
 COPY patches/radiobox_webhook_gate_test.go /src/whatsapp-bridge/radiobox_webhook_gate_test.go
+# `git apply` works outside a git repository as long as the paths resolve
+# relative to the cwd, which they do (patch paths are whatsapp-bridge/...).
+# `git` is installed for this one call; `patch -p1` would let it go but the
+# git-apply build is the one proven end to end, so it stays. `patch` is kept
+# as the documented fallback (README §bumping) — same file, `patch -p1`.
 RUN git apply /src/patches/0001-radiobox-hooks.patch
 WORKDIR /src/whatsapp-bridge
 RUN go get "go.mau.fi/whatsmeow@${WHATSMEOW_VERSION}" && go mod tidy
@@ -48,6 +57,9 @@ FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates sqlite3 \
     && rm -rf /var/lib/apt/lists/*
+ARG WHATSAPP_BRIDGE_COMMIT
+LABEL org.opencontainers.image.source="https://github.com/verygoodplugins/whatsapp-mcp"
+LABEL org.opencontainers.image.revision="$WHATSAPP_BRIDGE_COMMIT"
 COPY --from=build /out/whatsapp-bridge /usr/local/bin/whatsapp-bridge
 WORKDIR /app
 # The bridge writes ./store/whatsapp.db (auth) and ./store/messages.db (chats).

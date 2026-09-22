@@ -1,6 +1,16 @@
 ---
 # Upstream whatsmeow bridge pin for verygoodplugins/whatsapp-mcp.
-# Bump this value (and commit it) to take a new upstream version. The commit
-# itself becomes part of `whatsapp_image_tag` via _service_rev_map['whatsapp'].commit,
-# so the tag changes and the build cache is invalidated.
+#
+# Since 2026-09-22 the build does NOT fetch this commit: the pinned tree is
+# vendored at deploy/whatsapp/upstream/ (see its PROVENANCE.md). This value is
+# therefore *provenance* -- it records which upstream commit the vendored tree
+# came from -- and it still feeds `whatsapp_image_tag` via
+# _service_rev_map['whatsapp'].commit, so editing it changes the tag and
+# invalidates the build cache.
+#
+# Taking a new upstream version means RE-VENDORING (replace
+# deploy/whatsapp/upstream/whatsapp-bridge/, re-check the patch applies, update
+# PROVENANCE.md) and then updating this value -- not editing this value alone,
+# which would only mislabel the unchanged vendored tree. Steps:
+# deploy/whatsapp/README.md, "Bumping the upstream bridge pin".
 whatsapp_bridge_commit_sha: "ba186471a057da8fa9c908e2e3edfcf9f483acc1"
