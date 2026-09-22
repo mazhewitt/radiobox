@@ -1,11 +1,6 @@
 # Degraded mode: serve globally-available BBC content when the VPN is geo-blocked
 
-Status: ready-for-human — follow-on 1 (degraded rewind) implemented 2026-09-21, VM WW-base proof + follow-on 2 measurement outstanding — was: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified
-end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped
-follow-ons remain: degraded rewind, and catalog-miss on-demand search (much
-smaller than originally written — see follow-on 2). See "Implemented
-2026-08-08" and "Verified end-to-end". Concept, feasibility and behaviour
-settled by mazda 2026-08-06 — see "Decisions".
+Status: ready-for-agent for the follow-on 2 **measurement only** (decided 2026-09-22, Maz); follow-on 1 shipped 2026-09-21 and VM-proved — was: ready-for-human — follow-on 1 (degraded rewind) implemented 2026-09-21, VM WW-base proof + follow-on 2 measurement outstanding — was: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped follow-ons remain: degraded rewind, and catalog-miss on-demand search (much smaller than originally written — see follow-on 2). See "Implemented 2026-08-08" and "Verified end-to-end". Concept, feasibility and behaviour settled by mazda 2026-08-06 — see "Decisions".
 Reported: 2026-08-06
 Reporter: mazda (proposed as the third option alongside `01`'s provider choices)
 
@@ -285,3 +280,5 @@ disproved it.
   `{ok:true, swapped:true}`, mpv back on the nonuk master. Env restored,
   resolver healthy. (In B the shim URL carries no `?feed=` because the UK and
   WW bases were collapsed — by design, and it still played the WW rewind.)
+
+- 2026-09-22 (Maz, via Claude, batch triage): **decision — the loop runs the follow-on 2 measurement.** Query Loki via the Pi (`ssh radiobox-pi curl …`, the laptop cannot reach :3100 — see memory) over the last 60 days: (1) the `degraded:true` / `connected:false` windows from the resolver's `vpn readiness` line; (2) on-demand (`play_audio` / `audio_search`, non-live) turns inside those windows; (3) of those, how many hit the catalog-miss refusal (503 `vpn_unavailable` / the spoken podcast refusal) vs played from tier 1. Record the counts and the windows in this file's Comments, then relabel `ready-for-human` for the build/wontfix call. No code in this iteration. If there were zero degraded windows in 60 days, say so — that is itself the answer.

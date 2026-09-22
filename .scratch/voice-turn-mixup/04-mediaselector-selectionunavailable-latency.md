@@ -1,6 +1,6 @@
 # Issue: transient BBC MediaSelector `selectionunavailable` added 11 s to /play
 
-Status: ready-for-human (re-triaged 2026-09-13) — the frequency data it was blocked on now exists (see Comments); mitigation choice (parallel mediaset fallback vs last-known-good stream cache vs progress filler) is the decision.
+Status: ready-for-agent (decided 2026-09-22, Maz: **last-known-good stream URL cache per live station**) — was: ready-for-human (re-triaged 2026-09-13) — the frequency data it was blocked on now exists (see Comments); mitigation choice (parallel mediaset fallback vs last-known-good stream cache vs progress filler) is the decision.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `a3578406-ffc7-471c-be50-b6cb0862fb10`)
@@ -65,3 +65,5 @@ live-radio fallback changed on 2026-08-08 (`bbc-vpn-uk-exit-blocked/03`), so
 the next step is to join a few of these turn_ids to their `orch.resolve`
 `dur_ms`. If they do, the last-known-good stream-URL cache is the cheapest of
 the three directions and directly targets this pattern.
+
+- 2026-09-22 (Maz, via Claude, batch triage): **decision — build the last-known-good stream-URL cache.** In `resolver/src/tiers/tier2MediaSelector.ts` (or the live-radio resolve path that calls it), keep the last successful stream URL per station in memory; on a MediaSelector non-success (`selectionunavailable` or any error/timeout) serve the cached URL at once and refresh the cache on the next success. A cold cache falls through to the existing ladder unchanged. Emit a span attr/log marker (e.g. `live.stream_source=cached|fresh`) so the hit rate is countable in Loki. Tests: unit tests on the cache (miss → cached URL, cold miss → existing behaviour, success refreshes), `make test-contracts` (no contract change expected), `make test-local`. Not required first: the `orch.resolve` duration join — the 04:30–06:00 UTC daily pattern is enough to justify the cheapest fix. Parallel mediasets and the progress filler stay out of scope.

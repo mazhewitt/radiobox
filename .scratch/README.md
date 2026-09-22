@@ -98,6 +98,22 @@ is a lockfile-only bump, not reachable from our binaries.
 ## Loop-able now (`ready-for-agent`)
 
 These are the ones the scratch-loop can pick up without a human first.
+
+**Batch-decided 2026-09-22 (Maz, five questions) — suggested order:**
+
+1. `voice-turn-mixup/04` — last-known-good live stream URL cache per station in the
+   resolver; serve it on a MediaSelector miss, refresh on success, count hits in a span attr.
+2. `voice-turn-mixup/02` residual 1 — satellite boop-tail suppression in `boop_then_listen`
+   (`satellite/src/windows.py`); residual 2 (dashboard) stays human.
+3. `bbc-vpn-uk-exit-blocked/03` follow-on 2 — **measurement only** (Loki via the Pi:
+   on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.
+4. `satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
+   at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.
+5. `architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
+   `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.
+   04 and 06–11 stay parked.
+
+**Earlier list (all landed):**
 **Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
 five OpenSpec changes were archived that evening; `needs-triage` is empty):
 

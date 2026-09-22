@@ -1,6 +1,6 @@
 # Bug: Whisper non-speech annotations ("(beep)") are routed as real commands
 
-Status: fixed (2026-07-11, orchestrator guard; deployed) — two residuals stay open here (re-triaged 2026-09-13, `ready-for-human`): satellite-side boop-tail suppression in `boop_then_listen`, and a dashboard check for wake self-triggers right after canned-ack playback. Neither has been re-reported since; decide whether they are worth doing.
+Status: fixed (2026-07-11, orchestrator guard; deployed); residual 1 **ready-for-agent** (decided 2026-09-22, Maz: build the satellite boop-tail suppression); residual 2 (dashboard check) stays ready-for-human — was: fixed (2026-07-11, orchestrator guard; deployed) — two residuals stay open here (re-triaged 2026-09-13, `ready-for-human`): satellite-side boop-tail suppression in `boop_then_listen`, and a dashboard check for wake self-triggers right after canned-ack playback. Neither has been re-reported since; decide whether they are worth doing.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `6ca378f0-ea8a-4695-9b7d-7074770c8d76`)
@@ -96,3 +96,5 @@ Still open (do NOT close this file's remaining items):
   separate change.
 - Dashboard check for wake self-triggers clustered just after canned-ack
   playback (the 0.992 wake ~3s after `will_do.wav`).
+
+- 2026-09-22 (Maz, via Claude, batch triage): **decision — build residual 1, satellite-side boop-tail suppression** in the `boop_then_listen` path (`satellite/src/windows.py`): do not feed the listening-boop's own playback tail into the second capture window — either start capture after the boop finishes plus a short settle, or discard the first N ms matching the boop duration, whichever the existing code makes cleaner. The orchestrator `non_speech` guard stays as the backstop. TDD in `satellite/tests/` (window/turn-policy tests, no audio device), then `make test-local` and `make test-all`. Residual 2 (Grafana panel for wake fires within ~3 s of canned-ack playback) is not part of this task.
