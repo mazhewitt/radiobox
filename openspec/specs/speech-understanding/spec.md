@@ -175,14 +175,14 @@ The system SHALL provide an automated evaluation that runs a user-supplied corpu
 
 ### Requirement: Tool schema is the single source of truth
 
-The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. The two consumers SHALL produce byte-identical JSON (after deterministic field ordering). The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text, episode?)`, and one listing tool: `list_episodes(name, heard_text)` for "what episodes of X are there" / "what X episodes haven't I heard" questions, which never plays. The optional `episode` argument names WHICH episode of the programme to play and SHALL be extracted by the same rule as `play_spotify.episode`: the selector token verbatim, stripped of the filler words "the", "episode" and "one" ("play the previous More or Less" → `name = "More or Less", episode = "previous"`; "play last Saturday's More or Less" → `episode = "last saturday"`; "More or Less from yesterday" → `episode = "yesterday"`), and left unset for a plain programme request. A topic phrase ("play the More or Less about card shuffles" → `name = "More or Less", episode = "about card shuffles"`; "the one with the seagulls" → `episode = "with the seagulls"`) SHALL be passed through as the selector verbatim, with the programme name left out of it. The scoped BBC extraction and the aggregator path SHALL apply the same rule.
+The same function definitions bound to Gemma SHALL be exposed verbatim by the MCP server. The schemas live in a single module that both `radiobox-voice` (model side) and `radiobox-orchestrator` (MCP HTTP side at `GET /mcp/tools`) consume. For every tool it advertises, the MCP server SHALL serve JSON byte-identical (after deterministic field ordering) to the shared module's definition of that tool — it filters the shared schemas, it never restates them. `GET /mcp/tools` SHALL advertise exactly the tools that have an MCP handler, which MAY be a proper subset of the tool union the voice bridge binds to Gemma; a tool the orchestrator cannot run SHALL NOT be advertised. The unified on-demand surface SHALL expose exactly one play tool for non-live audio: `play_audio(name, heard_text, episode?)`, and one listing tool: `list_episodes(name, heard_text)` for "what episodes of X are there" / "what X episodes haven't I heard" questions, which never plays. The optional `episode` argument names WHICH episode of the programme to play and SHALL be extracted by the same rule as `play_spotify.episode`: the selector token verbatim, stripped of the filler words "the", "episode" and "one" ("play the previous More or Less" → `name = "More or Less", episode = "previous"`; "play last Saturday's More or Less" → `episode = "last saturday"`; "More or Less from yesterday" → `episode = "yesterday"`), and left unset for a plain programme request. A topic phrase ("play the More or Less about card shuffles" → `name = "More or Less", episode = "about card shuffles"`; "the one with the seagulls" → `episode = "with the seagulls"`) SHALL be passed through as the selector verbatim, with the programme name left out of it. The scoped BBC extraction and the aggregator path SHALL apply the same rule.
 
 #### Scenario: A test asserts schema parity between voice bridge and MCP surface
 
 - **WHEN** the test suite serialises tool definitions via the voice-bridge code path
 - **AND** independently fetches `GET /mcp/tools` from a running orchestrator
-- **THEN** the two JSON arrays compare equal (after deterministic field ordering)
-- **AND** the test fails if a new tool, parameter, or description is added to one consumer and not the other
+- **THEN** the fetched array compares equal (after deterministic field ordering) to the voice-bridge array filtered to the tools with an MCP handler
+- **AND** the test fails if a parameter or description is added to one consumer and not the other, or if a tool the MCP surface advertises differs in any byte from the shared module's definition
 
 #### Scenario: The voice-bridge tool list contains play_audio and not the legacy on-demand tools
 
@@ -212,8 +212,8 @@ The same function definitions bound to Gemma SHALL be exposed verbatim by the MC
 
 - **WHEN** a developer adds a new tool definition to the shared schema module
 - **THEN** the voice bridge ships the new tool to Gemma without further code changes
-- **AND** the MCP `GET /mcp/tools` endpoint includes it on the next orchestrator restart
-- **AND** the contract tests fail until a corresponding `POST /mcp/tools/<name>` handler is implemented (forcing the developer to wire the handler before merging)
+- **AND** the MCP `GET /mcp/tools` endpoint includes it only once a corresponding `POST /mcp/tools/<name>` handler is wired and the tool is added to the orchestrator's handled-tool list
+- **AND** the parity test fails if a handled tool is missing from the advertised list, or if an advertised tool has no handler
 
 ### Requirement: Stop utterances resolve source-independently while playback is active
 

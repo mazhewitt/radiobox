@@ -136,20 +136,22 @@ For `playback_control`, the `result` shape varies by action:
 
 ### Requirement: Tool schemas are discoverable and source-of-truth identical
 
-The orchestrator SHALL serve `GET /mcp/tools` returning the canonical tool-schema array. The JSON returned SHALL be byte-identical (after deterministic field ordering) to the schemas shipped to the Gemma function-calling adapter in the voice bridge.
+The orchestrator SHALL serve `GET /mcp/tools` returning the tool-schema array for exactly the tools it can run. For every tool listed, the JSON returned SHALL be byte-identical (after deterministic field ordering) to the schema shipped to the Gemma function-calling adapter in the voice bridge; the endpoint filters the shared schemas and never restates them. The listed set MAY be a proper subset of the voice bridge's tool union.
 
-#### Scenario: GET /mcp/tools returns all seven schemas
+#### Scenario: GET /mcp/tools returns exactly the handled schemas
 
 - **WHEN** an MCP client GETs `/mcp/tools`
-- **THEN** the response is HTTP 200 with a JSON array of seven tool-definition objects
+- **THEN** the response is HTTP 200 with a JSON array of eight tool-definition objects
 - **AND** each object has the OpenAI-compat `{ "type": "function", "function": { "name": ..., "description": ..., "parameters": ... } }` shape
-- **AND** the names are exactly `play_live_radio`, `play_audio`, `list_episodes`, `play_spotify`, `search_bbc_sounds`, `playback_control`, `now_playing`
+- **AND** the names are exactly `play_live_radio`, `play_audio`, `list_episodes`, `search_bbc_sounds`, `playback_control`, `now_playing`, `add_to_shopping_list`, `play_spotify`
+- **AND** that set is exactly the set of tools with an MCP handler (`POST /mcp/tools/<name>`, or `GET /mcp/tools/now_playing`); tools the voice bridge dispatches but the orchestrator cannot run over HTTP are not listed
 
 #### Scenario: Schemas served match the schemas shipped to Gemma
 
 - **WHEN** the test suite calls `GET /mcp/tools` against a running orchestrator
 - **AND** independently calls the in-process voice-bridge code path that serialises tool definitions for Ollama
-- **THEN** the two JSON arrays compare equal (after deterministic field ordering)
+- **THEN** the served array compares equal (after deterministic field ordering) to that code path's array filtered to the tools with an MCP handler
+- **AND** the test fails if any served schema differs from the shared module's definition of the same tool
 
 #### Scenario: play_audio schema declares name, heard_text and an optional episode
 
