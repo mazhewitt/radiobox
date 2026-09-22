@@ -5,6 +5,13 @@ description: One iteration of the unattended agentic loop over ready-for-agent .
 
 # Scratch loop — one iteration
 
+> **Ultracode variant:** `.claude/workflows/scratch-loop.js` is a saved Workflow that runs
+> the whole queue in one go with the same steps below, fanned out per iteration (parallel
+> dispatch package, five-lens critic panel with two refuters per finding, an independent
+> mutation tester, two reconciled measurers for report-only items). Invoke with
+> `Workflow({name: "scratch-loop", args: {today: "YYYY-MM-DD", scope?: "<subdir>", max?: N, finalGate?: false}})`.
+> Iterations are serial (each lands a commit on main); this skill remains the manual /loop path.
+
 Each invocation performs ONE iteration: pick one issue, implement it, verify it, land it. The `/loop` harness (dynamic pacing) re-invokes this skill until the queue is empty.
 
 ## 0. Scope
