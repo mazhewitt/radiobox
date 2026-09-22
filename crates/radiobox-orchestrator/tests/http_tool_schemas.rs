@@ -38,7 +38,7 @@ async fn get_tool_schemas_returns_contract_names() {
 
     // The MCP surface advertises only what it can RUN: the aggregator's tool
     // union filtered to the tools with an MCP handler (option 2 of
-    // `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`,
+    // `.scratch/archive/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`,
     // decided 2026-09-21). The timer, weather, maths, waste-collection, lights
     // and help tools stay in the union for the voice bridge but are no longer
     // advertised here — they answered "unknown MCP tool" on POST. Order is the

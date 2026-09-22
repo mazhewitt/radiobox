@@ -27,7 +27,7 @@
 //!      the SAME class-2 command arm (raw utterance → picker + the
 //!      [`decide_command_arm`] guardrail), because the decider mislabels
 //!      real commands spoken into a yes/no window as `unrelated`
-//!      (`.scratch/follow-up-window-real-command-discarded/01`). A routable
+//!      (`.scratch/archive/follow-up-window-real-command-discarded/01`). A routable
 //!      command runs as a new same-session turn (window closes); genuine
 //!      cross-talk fails the guardrail and is discarded with the window
 //!      left open, exactly as before. The span attr `follow_up_decider`
@@ -428,7 +428,7 @@ pub fn classify(
         },
         // `unrelated` is NOT terminal. A real command the decider mislabels
         // must still reach the class-2 routing guardrail
-        // (`.scratch/follow-up-window-real-command-discarded/01`, decided
+        // (`.scratch/archive/follow-up-window-real-command-discarded/01`, decided
         // 2026-09-21): the utterance falls through to normal routing. The
         // window closes only if that routing runs something; when the
         // guardrail (`decide_command_arm`) cannot route it — genuine

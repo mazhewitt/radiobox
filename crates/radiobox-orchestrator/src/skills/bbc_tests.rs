@@ -1966,7 +1966,7 @@ mod episode_offer_window {
     }
 
     /// FLIPPED at the `classify` layer, UNCHANGED in outcome
-    /// (`.scratch/follow-up-window-real-command-discarded/01`): an
+    /// (`.scratch/archive/follow-up-window-real-command-discarded/01`): an
     /// `unrelated` verdict now falls through to the class-2 command arm,
     /// so the cross-talk protection is the arm's guardrail rather than a
     /// terminal discard. Genuine cross-talk still cannot be routed
@@ -2046,7 +2046,7 @@ mod episode_offer_window {
     ///   - "what's the weather" — a real cross-talk COMMAND — also comes
     ///     back `unrelated`. The VERDICT is still `unrelated` (that is what
     ///     this test pins), but as of
-    ///     `.scratch/follow-up-window-real-command-discarded/01` (decided
+    ///     `.scratch/archive/follow-up-window-real-command-discarded/01` (decided
     ///     2026-09-21) the verdict is no longer terminal: `classify` routes
     ///     an `unrelated` reply through the class-2 command arm, so this row
     ///     now RUNS if the picker can route it and is discarded (window left

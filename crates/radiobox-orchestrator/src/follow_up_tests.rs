@@ -273,7 +273,7 @@ fn classify_non_dismissal_reply_still_reaches_the_decider_path() {
             },
         }
     );
-    // FLIPPED (`.scratch/follow-up-window-real-command-discarded/01`): an
+    // FLIPPED (`.scratch/archive/follow-up-window-real-command-discarded/01`): an
     // `unrelated` verdict is no longer terminal — the reply falls through to
     // the class-2 command arm, whose guardrail decides.
     let b = classify(
@@ -363,7 +363,7 @@ fn classify_command_routes_raw_utterance() {
 }
 
 /// FLIPPED from `classify_unrelated_is_discarded`
-/// (`.scratch/follow-up-window-real-command-discarded/01`, decided
+/// (`.scratch/archive/follow-up-window-real-command-discarded/01`, decided
 /// 2026-09-21): the decider's `unrelated` verdict is NOT terminal. A real
 /// command the decider mislabels must still reach the class-2 routing
 /// guardrail, so `classify` hands the RAW utterance to the command arm and

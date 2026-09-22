@@ -99,7 +99,7 @@ pub(super) async fn resolve_follow_up(
         crate::follow_up::resolve_decision(&decider, &pending, utterance_text, pre).await;
     // The decider's raw verdict, recorded BEFORE `classify` folds it into an
     // action. `unrelated` and `command` both resolve to the class-2 command
-    // arm now (`.scratch/follow-up-window-real-command-discarded/01`), so
+    // arm now (`.scratch/archive/follow-up-window-real-command-discarded/01`), so
     // without this the false-wake/cross-talk analytics could not tell a
     // mislabelled real command from one the decider recognised. Only
     // meaningful when the decider actually ran (a pre-check short-circuit

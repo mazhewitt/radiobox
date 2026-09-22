@@ -22,7 +22,7 @@ reachable).** Final gate: `make deploy-vm` (ok=163 failed=0, VM
 orchestrator `29acff2`) then `make test-all` EXIT=0 (local + VM e2e green).
 Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
 
-- `mcp-tool-handler-parity/01` — done (`5dd58ea3`): `GET /mcp/tools` advertises
+- `mcp-tool-handler-parity/01` — done (`5dd58ea3`), dir archived 2026-09-22: `GET /mcp/tools` advertises
   only the 8 handled tools; parity test both directions.
   OpenSpec `mcp-advertise-only-handled-tools` archived 2026-09-22; the stale
   scenario heading was renamed by hand in the same commit.
@@ -30,11 +30,11 @@ Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
   `/health.tool_call` (shopping-list skill's real prompt, intent deadline, same
   tick as the ranker). OpenSpec `tool-call-liveness-probe` archived 2026-09-22.
   Follow-ups owed: Grafana rule + `health-check.sh` read for `tool_call`.
-- `follow-up-window-real-command-discarded/01` — done (`c738391e`): decider
+- `follow-up-window-real-command-discarded/01` — done (`c738391e`), dir archived 2026-09-22: decider
   `unrelated` falls through to the class-2 command arm; cross-talk proven
   discarded through a real picker. OpenSpec `follow-up-unrelated-falls-through`
   archived 2026-09-22.
-- `config-test-builder` — done (`69894bda` + `b540f3cd`): `Config::test_default()`
+- `config-test-builder` — done (`69894bda` + `b540f3cd`), dir archived 2026-09-22: `Config::test_default()`
   behind `test-support`; 38 literal sites, −1.5k lines, pure refactor.
   Side-fix `4c6da020`: size-gate self-test literal (22 → 21).
 - `whatsapp-bridge-stability/05` — done (`3caa3312`): upstream `ba18647`

@@ -25,7 +25,7 @@ pub(super) async fn get_tool_schemas() -> Json<Vec<Value>> {
     // the timer/weather/maths/waste/lights/help tools that only the voice
     // bridge dispatches. Advertising those here promised a `POST
     // /mcp/tools/<name>` handler that answers "unknown MCP tool"; see
-    // `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`
+    // `.scratch/archive/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`
     // (option 2, decided 2026-09-21).
     //
     // This FILTERS the shared union; it never re-serialises or copies a

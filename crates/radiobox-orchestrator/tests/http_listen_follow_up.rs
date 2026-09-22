@@ -74,7 +74,7 @@ async fn result_json(response: axum::response::Response) -> Value {
 /// the window stays open (round not consumed), the duck is held, and the
 /// response tells the satellite to keep listening for the remaining window.
 ///
-/// Since `.scratch/follow-up-window-real-command-discarded/01` the
+/// Since `.scratch/archive/follow-up-window-real-command-discarded/01` the
 /// `unrelated` verdict itself is not terminal — the protection asserted here
 /// is now the command arm's guardrail (nothing claims this utterance, no
 /// picker is configured in `test_config`), not a terminal discard.
@@ -130,7 +130,7 @@ async fn follow_up_unrelated_reply_keeps_window_open() {
     }
 }
 
-/// `.scratch/follow-up-window-real-command-discarded/01` — a REAL command
+/// `.scratch/archive/follow-up-window-real-command-discarded/01` — a REAL command
 /// spoken into an open yes/no window, which the decider mislabels
 /// `unrelated`, must fall through to normal routing and RUN as a new
 /// same-session turn; the window closes.

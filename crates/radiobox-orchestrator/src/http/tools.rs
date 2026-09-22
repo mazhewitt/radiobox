@@ -18,7 +18,7 @@ use super::shopping::execute_add_to_shopping_list;
 
 /// The tools this orchestrator can actually run, and therefore exactly what
 /// `GET /mcp/tools` advertises (see
-/// `.scratch/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`,
+/// `.scratch/archive/mcp-tool-handler-parity/01-non-bbc-tools-have-no-post-handler.md`,
 /// option 2). `post_tool` rejects anything not in this list before it reaches
 /// the dispatch match, so the list — not the match — is the gate; the parity
 /// test in `tests/http_tool_schemas.rs` is the tripwire for a match arm added
