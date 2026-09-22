@@ -14,8 +14,11 @@ grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive
 
 ## Where we are (handoff, 2026-09-22 ~05:30)
 
-**Scratch loop, 2026-09-21 → 22 — six iterations landed on main, NOT pushed, NOT
-deployed to the Pi.** Final gate: `make deploy-vm` (ok=163 failed=0, VM
+**Scratch loop, 2026-09-21 → 22 — six iterations landed on main, PUSHED and
+DEPLOYED to the Pi at 2026-09-22 ~07:05 (`update-pi` ok=184 failed=0; orchestrator
+`29acff2`, WhatsApp image rebuilt from the vendored tree `v0.2.0-ba18647-3caa331`,
+resolver unchanged `5c8fa45`; `/health` ranker + tool_call both `ok`, WhatsApp
+reachable).** Final gate: `make deploy-vm` (ok=163 failed=0, VM
 orchestrator `29acff2`) then `make test-all` EXIT=0 (local + VM e2e green).
 Every iteration ran `make test-local` alone (EXIT=0) plus a critic pass.
 
