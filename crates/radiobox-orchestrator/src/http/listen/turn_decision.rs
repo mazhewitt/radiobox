@@ -4,7 +4,8 @@
 //! here performs I/O.
 //!
 //! Seam 1 (`.scratch/architecture-debt-survey/05`): the empty-transcript /
-//! non-speech / courtesy short-circuit decision.
+//! non-speech / courtesy short-circuit decision. Seam 2: follow-up
+//! resolution. Seam 3: Ok/Err shaping of the routed outcome.
 use crate::wake_phrase::StripOutcome;
 
 /// `recv_span` attribute + log marker for a wake-phrase-only transcript.
@@ -185,5 +186,102 @@ pub(super) fn decide_keep_listening(deadline: Instant, now: Instant) -> KeepList
         KeepListening::Expired
     } else {
         KeepListening::Remaining((deadline - now).as_millis() as u64)
+    }
+}
+
+// ---- Seam 3: routing outcome shaping (Ok / Err) ----------------------------
+//
+// The routing choice itself stays inline in `post_listen`: a follow-up RUN
+// route is used as-is, otherwise the only pure part is `turn_epoch > 0`
+// gating `try_coalesce` / `begin_resolving` — extracting that would add
+// nothing but a tautological test.
+
+/// What the Ok branch speaks after (optionally) completing the listen window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OkSpeech {
+    /// The follow-up's `clarification.prompt_spoken` (opening a window).
+    FollowUpPrompt,
+    /// The skill's structured confirmation.
+    Confirmation,
+    /// Nothing — the skill voiced itself (or stays silent), or its follow-up
+    /// was suppressed by the one-hop cap (the prompt is dropped).
+    Nothing,
+}
+
+/// How a successful route is enacted. The driver's order is fixed:
+/// `complete` (if `complete_listen`) → speech → `open_follow_up` (if
+/// `opening_window`) → `mark_turn_outcome`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct OkPlan {
+    /// One-hop cap (3.6): open a window only on an ORIGINAL turn whose
+    /// outcome requested one.
+    pub opening_window: bool,
+    /// End the listen window now — never while opening a follow-up window
+    /// (Group 5.1 duck-hold).
+    pub complete_listen: bool,
+    pub speak: OkSpeech,
+    /// `recv_span` `outcome` attribute: only a courtesy turn is stamped.
+    pub outcome_attr: Option<&'static str>,
+}
+
+pub(super) fn decide_ok_plan(
+    is_follow_up_turn: bool,
+    has_follow_up: bool,
+    has_confirmation: bool,
+    is_courtesy: bool,
+) -> OkPlan {
+    let opening_window = !is_follow_up_turn && has_follow_up;
+    let speak = if opening_window {
+        OkSpeech::FollowUpPrompt
+    } else if has_confirmation {
+        OkSpeech::Confirmation
+    } else {
+        OkSpeech::Nothing
+    };
+    OkPlan {
+        opening_window,
+        complete_listen: !opening_window,
+        speak,
+        outcome_attr: is_courtesy.then_some(crate::skills::courtesy::COURTESY_TOOL),
+    }
+}
+
+/// No-route = the LLM aggregator picked no tool (its failure message carries
+/// the "did not pick any tool" marker, case-insensitive).
+pub(super) fn is_no_route_message(message: &str) -> bool {
+    message.to_lowercase().contains("did not pick any tool")
+}
+
+/// How a no-route turn responds; `label()` is the `no_route_response` attr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoRouteResponse {
+    /// A lower layer already voiced its own wording; don't speak over it.
+    SkillVoiced,
+    /// Speak the capability-teaching backstop.
+    Teaching,
+    /// Stay silent (weak wake / speaking disabled).
+    Silent,
+}
+
+impl NoRouteResponse {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            NoRouteResponse::SkillVoiced => "skill_voiced",
+            NoRouteResponse::Teaching => "teaching",
+            NoRouteResponse::Silent => "silent",
+        }
+    }
+}
+
+pub(super) fn decide_no_route_response(
+    has_existing_error_tts: bool,
+    should_speak: bool,
+) -> NoRouteResponse {
+    if has_existing_error_tts {
+        NoRouteResponse::SkillVoiced
+    } else if should_speak {
+        NoRouteResponse::Teaching
+    } else {
+        NoRouteResponse::Silent
     }
 }

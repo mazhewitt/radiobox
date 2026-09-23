@@ -228,3 +228,105 @@ fn keep_listening_table() {
         assert_eq!(decide_keep_listening(deadline, now), want);
     }
 }
+
+// ---- Seam 3: Ok/Err shaping ------------------------------------------------
+
+use super::turn_decision::{
+    decide_no_route_response, decide_ok_plan, is_no_route_message, NoRouteResponse, OkPlan,
+    OkSpeech,
+};
+
+#[test]
+fn ok_plan_table() {
+    // (is_follow_up_turn, has_follow_up, has_confirmation, is_courtesy) → plan
+    let plan = |opening_window, speak, outcome_attr| OkPlan {
+        opening_window,
+        complete_listen: !opening_window,
+        speak,
+        outcome_attr,
+    };
+    let cases: Vec<((bool, bool, bool, bool), OkPlan)> = vec![
+        // Original turn requesting a follow-up: hold the window, speak the prompt.
+        (
+            (false, true, false, false),
+            plan(true, OkSpeech::FollowUpPrompt, None),
+        ),
+        // The prompt replaces — never doubles — a confirmation: an opening
+        // window speaks the prompt even when a confirmation is also present.
+        (
+            (false, true, true, false),
+            plan(true, OkSpeech::FollowUpPrompt, None),
+        ),
+        // One-hop cap: a follow-up turn never opens a second window, so the
+        // outcome's follow_up is ignored and the window completes.
+        (
+            (true, true, false, false),
+            plan(false, OkSpeech::Nothing, None),
+        ),
+        (
+            (true, true, true, false),
+            plan(false, OkSpeech::Confirmation, None),
+        ),
+        // Plain confirmation.
+        (
+            (false, false, true, false),
+            plan(false, OkSpeech::Confirmation, None),
+        ),
+        (
+            (true, false, true, false),
+            plan(false, OkSpeech::Confirmation, None),
+        ),
+        // Skill voiced itself.
+        (
+            (false, false, false, false),
+            plan(false, OkSpeech::Nothing, None),
+        ),
+        // Courtesy is the only Ok-branch outcome attr.
+        (
+            (false, false, false, true),
+            plan(false, OkSpeech::Nothing, Some("courtesy")),
+        ),
+        (
+            (true, false, false, true),
+            plan(false, OkSpeech::Nothing, Some("courtesy")),
+        ),
+    ];
+    for ((fu_turn, has_fu, has_conf, courtesy), want) in cases {
+        assert_eq!(
+            decide_ok_plan(fu_turn, has_fu, has_conf, courtesy),
+            want,
+            "fu_turn={fu_turn} has_fu={has_fu} has_conf={has_conf} courtesy={courtesy}"
+        );
+    }
+}
+
+#[test]
+fn no_route_message_table() {
+    let cases = [
+        ("model did not pick any tool — it replied with prose", true),
+        ("Model DID NOT PICK ANY TOOL", true),
+        ("resolver unreachable", false),
+        ("did not pick a tool", false),
+        ("", false),
+    ];
+    for (msg, want) in cases {
+        assert_eq!(is_no_route_message(msg), want, "{msg:?}");
+    }
+}
+
+#[test]
+fn no_route_response_table() {
+    // (existing skill-voiced tts present, should_speak) → response
+    let cases = [
+        ((true, true), NoRouteResponse::SkillVoiced),
+        ((true, false), NoRouteResponse::SkillVoiced),
+        ((false, true), NoRouteResponse::Teaching),
+        ((false, false), NoRouteResponse::Silent),
+    ];
+    for ((existing, speak), want) in cases {
+        assert_eq!(decide_no_route_response(existing, speak), want);
+    }
+    assert_eq!(NoRouteResponse::SkillVoiced.label(), "skill_voiced");
+    assert_eq!(NoRouteResponse::Teaching.label(), "teaching");
+    assert_eq!(NoRouteResponse::Silent.label(), "silent");
+}

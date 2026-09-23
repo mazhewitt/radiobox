@@ -40,7 +40,8 @@ use self::asr::{try_asr_fast_path, AsrOutcome};
 use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
 use self::turn_decision::{
-    decide_non_speech, decide_strip, should_reprompt, NonSpeechDecision, StripDecision,
+    decide_no_route_response, decide_non_speech, decide_ok_plan, decide_strip, is_no_route_message,
+    should_reprompt, NoRouteResponse, NonSpeechDecision, OkSpeech, StripDecision,
 };
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
@@ -574,8 +575,14 @@ pub(super) async fn post_listen(
                 // than infer it from the transcript, and so it is never
                 // mistaken for a clean command turn. The only Ok-branch
                 // outcome attr — every other success stays unstamped.
-                if outcome.tool.as_deref() == Some(crate::skills::courtesy::COURTESY_TOOL) {
-                    recv_span.set_attr("outcome", crate::skills::courtesy::COURTESY_TOOL);
+                let plan = decide_ok_plan(
+                    is_follow_up_turn,
+                    outcome.follow_up.is_some(),
+                    outcome.confirmation.is_some(),
+                    outcome.tool.as_deref() == Some(crate::skills::courtesy::COURTESY_TOOL),
+                );
+                if let Some(outcome_attr) = plan.outcome_attr {
+                    recv_span.set_attr("outcome", outcome_attr);
                 }
                 let mut result_value = outcome.result;
                 // A follow-up-opening outcome carries its spoken prompt in
@@ -594,7 +601,7 @@ pub(super) async fn post_listen(
                 // outcome would otherwise offer one — `is_follow_up_turn`
                 // suppresses it. So we open a window only on an ORIGINAL turn
                 // whose outcome requested one.
-                let opening_window = !is_follow_up_turn && follow_up.is_some();
+                let opening_window = plan.opening_window;
                 // End-of-listen is state-aware: end_listen routes the
                 // resume only on `ListenDucked`, leaving `UserStopped`
                 // and `Idle` alone. The `listen_token` from the multipart
@@ -611,17 +618,19 @@ pub(super) async fn post_listen(
                 // can never outlive its window. In every other case (incl. a
                 // resolved follow-up turn, which closed its window via
                 // `begin_follow_up_turn`) we `complete` to restore the duck.
-                if !opening_window {
+                if plan.complete_listen {
                     state.conversation.complete(&state, listen_token).await;
                 }
-                if opening_window {
+                if plan.speak == OkSpeech::FollowUpPrompt {
                     // The clarify prompt IS the turn's utterance; the router
                     // owns speaking it (the skill returns `confirmation: None`),
                     // so it replaces — never doubles — the confirmation.
-                    let fu = follow_up.as_ref().expect("opening_window ⇒ Some");
+                    let fu = follow_up.as_ref().expect("FollowUpPrompt ⇒ Some");
                     let tts = dispatch_confirmation(&state, &fu.clarification.prompt_spoken).await;
                     attach_tts_diagnostic(&mut result_value, tts);
-                } else if let Some(confirmation) = outcome.confirmation {
+                } else if let (OkSpeech::Confirmation, Some(confirmation)) =
+                    (plan.speak, outcome.confirmation)
+                {
                     // Speak the skill's structured confirmation (canned-WAV-
                     // first with Piper fallback) when present, and attach the
                     // diagnostic to the result envelope. Skills that drive TTS
@@ -693,11 +702,7 @@ pub(super) async fn post_listen(
                 // resume any ducked playback, and return 200 OK with a
                 // `no_speech` refused outcome — so the satellite doesn't log a
                 // dispatch failure and dashboards don't count it as `internal`.
-                let is_no_route = failure
-                    .message
-                    .to_lowercase()
-                    .contains("did not pick any tool");
-                if is_no_route {
+                if is_no_route_message(&failure.message) {
                     let should_speak = failure.speak_error_on_failure
                         && !suppress_wakeword_no_toolcall_error(
                             &source,
@@ -720,19 +725,20 @@ pub(super) async fn post_listen(
                     // wording composed from the authored voice-help categories
                     // (one source of truth), still via `speak_error` (no new
                     // canned asset).
-                    let (apology_tts, no_route_response) = match existing_error_tts {
+                    let no_route_response =
+                        decide_no_route_response(existing_error_tts.is_some(), should_speak);
+                    let apology_tts = match no_route_response {
                         // A lower layer already voiced its own wording; the
                         // backstop does not speak over it.
-                        Some(tts) => (Some(tts), "skill_voiced"),
-                        None if should_speak => (
+                        NoRouteResponse::SkillVoiced => existing_error_tts,
+                        NoRouteResponse::Teaching => {
                             speak_error(
                                 &state,
                                 &radiobox_common::help_topics::no_route_teaching(),
                             )
-                            .await,
-                            "teaching",
-                        ),
-                        None => (None, "silent"),
+                            .await
+                        }
+                        NoRouteResponse::Silent => None,
                     };
                     let mut result_value = json!({ "state": "no_speech" });
                     attach_tts_diagnostic(&mut result_value, apology_tts);
@@ -741,7 +747,7 @@ pub(super) async fn post_listen(
                     // Keep the no-route outcomes distinguishable for the
                     // wake-confidence analytics that used to key off the spoken
                     // apology (issue 04 gate): teaching / silent / skill_voiced.
-                    recv_span.set_attr("no_route_response", no_route_response);
+                    recv_span.set_attr("no_route_response", no_route_response.label());
                     recv_span.end(true);
                     // Resume any ducked playback (state-aware: only a
                     // `ListenDucked` window resumes), mirroring the prior
@@ -844,9 +850,6 @@ fn suppress_wakeword_no_toolcall_error(
     threshold: f32,
 ) -> bool {
     source == "wakeword"
-        && failure
-            .message
-            .to_lowercase()
-            .contains("did not pick any tool")
+        && is_no_route_message(&failure.message)
         && wake_confidence.is_some_and(|c| c < threshold)
 }
