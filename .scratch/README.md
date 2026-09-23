@@ -107,8 +107,8 @@ These are the ones the scratch-loop can pick up without a human first.
    (`satellite/src/windows.py`); residual 2 (dashboard) stays human.
 3. ~~`bbc-vpn-uk-exit-blocked/03` follow-on 2 — **measurement only** (Loki via the Pi:
    on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.~~ measured 2026-09-22
-4. `satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
-   at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.
+4. ~~`satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
+   at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.~~ blocked 2026-09-22 (clips end at the bail; needs-info)
 5. `architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
    `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.
    04 and 06–11 stay parked.
