@@ -98,6 +98,12 @@ requirement — that half was caught only by diffing.
 - `13-spotify-response-model.md` — **done 2026-08-02** (Gate 2 landed: `artists`/`album`
   kept through deserialisation, Release Radar characterisation test). Moved to
   `archive/` 2026-09-13.
+- **`16-spotify-soundalike-artist-names.md`**: `needs-triage` (2026-09-23).
+  "love cat" played something else instead of Luvcat, and "wren" instead of Ren: the artist path
+  only accepts an exact match on `artists.first()`. Proposal: a Double Metaphone
+  sound-alike match plus logging what was picked. It's a narrow slice of §A that
+  doesn't wait on Gate 1. Blocked on one decision: does D2 (confirm sound-alikes)
+  apply to music?
 - **`04-spotify-side.md`** — still `ready-for-human`, and now gated on **Gate 1
   alone**: the activations pull. A's thresholds, B's tier-1 scope and C's whole
   premise all need that sample; none is answerable from the code.

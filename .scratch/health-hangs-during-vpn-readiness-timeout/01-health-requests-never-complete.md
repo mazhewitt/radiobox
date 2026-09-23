@@ -44,3 +44,10 @@ is least healthy — an alive-but-dead probe gap (memory `bug-storm-2026-07-asse
   restarts (possibly the Quadlet HealthCmd timing out on exactly this inline check and
   restarting the unit). Still needs the VM repro (step 2) before sizing a fix; the likely
   fix shape is "`/health` returns last-known readiness, refresh in the background".
+
+- 2026-09-23 (Claude): another data point, this one without a container restart.
+  18:47:14–18:47:56 CEST on the Pi: `/health` took 1.7 s and then exactly 5.0 s
+  (req-1q3/1q5/1q6), with `vpn readiness connected:false reason:check_timeout`
+  at 18:47:53. These requests *did* complete. They ran into the 5 s readiness
+  bound instead of hanging. The trigger was lossy Pi Wi-Fi, not a geo-block.
+  See `.scratch/bbc-live-stall-recovery/`.

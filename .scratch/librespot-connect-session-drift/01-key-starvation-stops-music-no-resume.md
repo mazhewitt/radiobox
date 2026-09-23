@@ -1,6 +1,6 @@
 # Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
 
-Status: ready-for-agent (decided 2026-09-23, Maz — mechanism settled, see Comments: driftwatch POSTs a `restarted` event → orchestrator resumes via Web API transfer play:true when Spotify was playing ≤2 min before; ADDED requirement on `spotify-connect-drift-recovery`) — was: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
+Status: ready-for-agent (pause-guard mechanism decided 2026-09-23, Maz — orchestrator tracks its OWN wake-window pauses, see last Comment) — was: ready-for-agent (decided 2026-09-23, Maz — mechanism settled, see Comments: driftwatch POSTs a `restarted` event → orchestrator resumes via Web API transfer play:true when Spotify was playing ≤2 min before; ADDED requirement on `spotify-connect-drift-recovery`) — was: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
 Reported: 2026-08-04
 Reporter: mazda ("spotify on the pi suddenly stopped playing")
 Epic: [[self-healing-unattended-operation]]
@@ -154,3 +154,41 @@ a change of its own. It needs (2) before (1) is implementable.
     Then `make test-local` + `make test-all`. Emit a span/log marker
     (`spotify.autoresume=ok|skipped_guard|device_timeout`) so recurrences are countable in Loki.
 
+
+- 2026-09-23 (Claude, Spotify-failure sweep): **fresh prod evidence. It's still the top
+  Spotify failure.** Driftwatch restarted librespot 10 times in the 14 days to 09-23
+  (9× signature C, 1× B). Most were overnight and harmless, but two hit active
+  listening:
+  - **09-20 18:57:10** (sig C): playing since 18:34. At 18:59:31 the voice turn's
+    implicit unpause failed with `spotify device "Radiobox" not found`, and the
+    music stayed stopped.
+  - **09-21 18:26:48** (sig B, key starvation mid-track, the exact mechanism in this
+    file): the music stopped, and mazda said "resume spotify" by hand at 18:27:23
+    (it worked; the 403 was the benign kind).
+  Both are the case this issue's decided mechanism covers (Spotify was playing
+  ≤2 min before the restart). No new design input, just more reason to build it
+  next.
+
+- 2026-09-23 (Maz, via Claude, after the scratch-loop skipped this item): **pause-guard
+  mechanism decided: the orchestrator tracks its own pauses.**
+  - Why the loop skipped it: `post_spotify_event` (`crates/radiobox-orchestrator/src/http/listening.rs:153`)
+    deliberately ignores `paused`/`stopped`, because it can't tell its own wake-window
+    Web-API pause from a user pause. So after a user pause the orchestrator's state reads
+    `playing` indefinitely. Built as written above, the guard would resume music the user had
+    paused on the next (usually overnight) driftwatch restart.
+  - Decision: the orchestrator records every Spotify pause it issues itself (the
+    listening-window pause in `/listening/start` and any voice pause). A `paused`/`stopped`
+    event from librespot that it did not cause (not within a short correlation window after its
+    own pause call) counts as a **user pause**. That blocks auto-resume and stamps a
+    "left playing at T" time. Every `paused`/`stopped` event stamps that time; the 2 min window
+    in point 2 is measured from it. A later `playing` event clears it. The end-of-listen resume
+    stays unchanged: its own pause must never count as a user pause (test this explicitly).
+    No Spotify-side `GET /me/player` check.
+  - Tests to add to the list above: own wake-window pause, then `restarted` → resumes (and
+    end-of-listen resume still works); app pause (event with no preceding own call), then
+    `restarted` → `skipped_guard`; app pause 3 min ago → `skipped_guard`; SIGKILL case (no
+    event, state `playing`) → resumes.
+  - Loop-ability criterion 4: the driftwatch POST reuses the existing loopback
+    `/spotify/event` endpoint, which already accepts any `event` string. Adding the
+    `restarted` value touches only the Pi host script, not the satellite, orchestrator or
+    resolver services. Promote via `/opsx:propose` as the first task group, as recorded above.
