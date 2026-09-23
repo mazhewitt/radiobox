@@ -1,6 +1,6 @@
 # Spotify plays the wrong thing for artist names that sound right but are spelled differently
 
-Status: needs-triage (one decision blocks `ready-for-agent`: confirm or play on a sound-alike hit, see "Decision needed")
+Status: ready-for-agent (decided 2026-09-23, Maz — play a phonetic artist match and say its name; no confirm; strict exact-wins first) — was: needs-triage (one decision blocks `ready-for-agent`: confirm or play on a sound-alike hit, see "Decision needed")
 Reported: 2026-09-23
 Reporter: mazda (symptom, confirmed "luvcat") / Claude (diagnosis)
 Parent: `04-spotify-side.md` §A. This is a narrow, offline-testable slice of it that
@@ -117,3 +117,11 @@ and others). Red cases:
 - `crates/radiobox-orchestrator/src/spotify/search.rs:71-77`: `RawArtist` (popularity unread)
 - `crates/radiobox-orchestrator/src/spotify/types.rs`: `SearchOutcome`
 - `resolver/src/resolver/candidatePick.ts`: the BBC phonetic precedent and `PHONETIC_SCORE_CAP`
+
+## Comments
+
+
+- 2026-09-23 (Maz, via Claude, batch triage): **decision: play, then say the name.** BBC's D2 ("a sound-alike never plays without a yes") does **not** carry over to music. A phonetic artist pick plays immediately and the ack names the artist ("Playing Luvcat"), so a wrong guess costs one "stop".
+  - Keep it strict for now: an exact match wins over a phonetic one. The Ren-vs-obscure-Wren popularity threshold waits for part 2's logs.
+  - Part 2 (log picked `name`/`kind`/`uri` plus top artist) is in scope for the same change.
+  - The caveat still applies: capture the first fixture from a real Spotify response on the dev VM. If Luvcat/Ren aren't in the top 5, stop and escalate, because the plan changes (second query).

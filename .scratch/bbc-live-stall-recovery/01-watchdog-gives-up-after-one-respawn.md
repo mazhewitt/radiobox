@@ -1,6 +1,6 @@
 # Stall watchdog respawns once into a still-dead network, then stops trying
 
-Status: needs-triage
+Status: ready-for-agent (decided 2026-09-23, Maz — backoff 5/10/20/30 s then every 30 s, 10 min ceiling, give up silently; see Comments) — was: needs-triage
 Reported: 2026-09-23
 Reporter: Claude (from the 2026-09-23 Radio 4 incident, see README)
 
@@ -62,3 +62,14 @@ tracker)` takes no I/O, so a respawn-schedule test is straightforward. Red cases
   Check that a fresh `/play` of the same station resets the backoff.
 - Interplay with `.scratch/bbc-live-stall-recovery/03` (feed choice on respawn):
   the respawn reuses the session's URL/feed. That's fine for this issue.
+
+## Comments
+
+
+- 2026-09-23 (Maz, via Claude, batch triage): **decision: back off, 10 min ceiling, give up silently.**
+  - Live radio: after a stall, respawn at 5 s, 10 s, 20 s, 30 s, then every 30 s while the content is still wanted. Stop retrying when playback advances, the user stops/pauses, or the content changes.
+  - Ceiling 10 min from the first stall. After that, end in `error`/stopped with a `playback_stalled_repeatedly` span carrying the attempt count. **No spoken notice** (Maz chose silent over "Lost the radio stream").
+  - "Playing but no `playback-time`" is a stall: bound it at 10 s from entering `playing` (the same budget as `first_playing`'s `no_playback_time_advance` timeout). That stall feeds the same backoff.
+  - Each attempt emits `resolver.mpv.respawn` with `consecutive` incremented. A fresh `/play` of the same station resets the ledger.
+  - On-demand keeps its resume-at-position behaviour. The backoff schedule applies to it too, since it's the same watchdog, but nothing more is decided for on-demand here.
+  - Loop-able: the whole change goes through the pure `evaluateWatchdogTick` core, and the red cases are listed under Test surface.

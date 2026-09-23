@@ -1,6 +1,6 @@
 # BBC live radio: a short network blip means silence until someone says "resume"
 
-Status: needs-triage (folder of 3 issues, filed 2026-09-23)
+Status: triaged 2026-09-23 (Maz) — 01 + 03 ready-for-agent (03 bundles health-hangs-during-vpn-readiness-timeout/01); 02 deferred until the Wi-Fi fix settles
 Reported: 2026-09-23
 Reporter: mazda (symptom) / Claude (diagnosis)
 

@@ -1,6 +1,6 @@
 # gluetun runs OpenVPN over TCP, which turns a few seconds of Wi-Fi loss into a BBC stall
 
-Status: needs-triage (likely ready-for-human: needs a download from the Nord account plus a prod deploy)
+Status: deferred (decided 2026-09-23, Maz — park until the Wi-Fi fix has settled, then re-check whether stalls persist) — was: needs-triage (likely ready-for-human: needs a download from the Nord account plus a prod deploy)
 Reported: 2026-09-23
 Reporter: Claude (from the 2026-09-23 Radio 4 incident, see README)
 
@@ -47,3 +47,8 @@ After the switch, compare `resolver.mpv.respawn reason:stall` counts and
 Loki against the pre-switch baseline. The Wi-Fi fix is going in at the same
 time, so the two changes will be confounded. If possible, ship them a few days
 apart.
+
+## Comments
+
+
+- 2026-09-23 (Maz, via Claude, batch triage): **parked.** Maz is fixing the Pi Wi-Fi physically (wine rack). Let that settle, then compare `resolver.mpv.respawn reason:stall` and `check_timeout` rates. Pick this up again only if stalls continue. Parking also avoids confounding the two changes.

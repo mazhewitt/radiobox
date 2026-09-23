@@ -1,6 +1,6 @@
 # One transient VPN readiness timeout pins the whole live session to the degraded WW feed
 
-Status: needs-triage
+Status: ready-for-agent (decided 2026-09-23, Maz — option 1, bundled with the `/health` fix from health-hangs-during-vpn-readiness-timeout/01; see Comments) — was: needs-triage
 Reported: 2026-09-23
 Reporter: Claude (from the 2026-09-23 Radio 4 incident, see README)
 
@@ -50,3 +50,11 @@ Suggest option 1 first.
 with a stubbed readiness of `{connected:false, reason:'check_timeout'}` plus a
 last-known GB answer can pin the feed choice. The resolver contract fixtures
 don't change, since the feed is internal to the resolver.
+
+## Comments
+
+
+- 2026-09-23 (Maz, via Claude, batch triage): **decision: option 1, a timeout is not the same as not-UK.** Option 2 (background upgrade from WW back to UK) is not being done.
+  - `check_timeout` with a last good answer of GB that is still recent resolves **UK**. Only a positive non-GB answer, or N consecutive timeouts, resolves WW. The agent picks N and the recency window and records the constants in the commit. Suggested: N=3, 10 min.
+  - If the UK URL then fails to play (403 or no first-playing), fall back to WW on that play error instead of going silent.
+  - **Bundled:** `.scratch/health-hangs-during-vpn-readiness-timeout/01` goes in the same change, because it touches the same `getVpnReadiness()` path. Readiness gets a cached last-known result, single-flight refresh, and `/health` returning the last known answer immediately while the refresh runs in the background. The "last good GB" state above is the same cache.
