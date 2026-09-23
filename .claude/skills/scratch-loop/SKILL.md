@@ -6,10 +6,15 @@ description: One iteration of the unattended agentic loop over ready-for-agent .
 # Scratch loop — one iteration
 
 > **Ultracode variant:** `.claude/workflows/scratch-loop.js` is a saved Workflow that runs
-> the whole queue in one go with the same steps below, fanned out per iteration (parallel
-> dispatch package, five-lens critic panel with two refuters per finding, an independent
-> mutation tester, two reconciled measurers for report-only items). Invoke with
-> `Workflow({name: "scratch-loop", args: {today: "YYYY-MM-DD", scope?: "<subdir>", max?: N, finalGate?: false}})`.
+> the whole queue in one go with the same steps below. It refuses to start on a dirty tree.
+> Verify is: the gate and two `adversarial-critic` lenses (spec-and-tests, couplings-and-deploy)
+> in parallel, all read-only; findings de-duplicated; each blocker/major gets one refuter (a
+> second only when the first is not confident); then the mutation test runs alone on the tree.
+> An environment-caused red gate is re-run once and otherwise stops the loop instead of spending
+> the item's retry. The retry re-verifies with the gate, a check that each round-1 finding was
+> fixed or rebutted, and the mutation test — not a fresh panel. Report-only items get one
+> measurer; a second plus a reconciler only when the first produced numbers.
+> Invoke with `Workflow({name: "scratch-loop", args: {today: "YYYY-MM-DD", scope?: "<subdir>", max?: N, finalGate?: false, coAuthor?: "Claude <model> <noreply@anthropic.com>"}})`.
 > Iterations are serial (each lands a commit on main); this skill remains the manual /loop path.
 
 Each invocation performs ONE iteration: pick one issue, implement it, verify it, land it. The `/loop` harness (dynamic pacing) re-invokes this skill until the queue is empty.
