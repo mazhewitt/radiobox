@@ -1,0 +1,46 @@
+# Resolver `/health` requests never complete while the VPN readiness check times out
+
+Status: needs-info (filed 2026-09-23) — one Loki observation from the 60-day
+`bbc-vpn-uk-exit-blocked/03` measurement; not yet known whether requests really hang
+or only their completion line is missing.
+Reported: 2026-09-23
+Reporter: Claude (side finding of the follow-on 2 measurement, see
+`.scratch/archive/bbc-vpn-uk-exit-blocked/03-degraded-mode-global-content.md` → Comments)
+
+## Evidence
+
+During two of the three September `connected:false` windows — all
+`reason:check_timeout`, two lining up with resolver container restarts
+(09-21 10:36:44, 09-22 07:05:20 / 08:08:39) — about 23 % of resolver `/health`
+requests logged an `incoming` line with no matching `request completed`:
+
+| Window | `/health` in | completed |
+|---|---|---|
+| B | 340 | 261 |
+| D | 457 | 323 |
+
+Consequence if real: anything polling `/health` (orchestrator deep-health,
+`health-check.sh`, verify) stalls to its own timeout exactly when the resolver
+is least healthy — an alive-but-dead probe gap (memory `bug-storm-2026-07-assessment`).
+
+## What decides it
+
+1. Does `/health` await the VPN readiness check inline? Read the handler in
+   `resolver/src/index.ts` — if it awaits a fresh check (with the check's own
+   timeout) rather than returning the last cached readiness, the hang is by design.
+2. Reproduce on the Fusion VM: point the readiness check at an unreachable
+   target (or stop gluetun) and `curl -m 10 -w '%{time_total}' :3000/health`
+   in a loop; compare against the resolver log's completion lines.
+
+## Comments
+
+- 2026-09-23 (Claude, filing): question 1 answered from code — `/health`
+  (`resolver/src/index.ts:254`) → `getServiceHealth` (`health.ts:26`) **awaits**
+  `getVpnReadiness()` (`vpn.ts:71`), which runs a fresh `bbc.co.uk/userinfo` check
+  inline whenever the 10 s cache is stale, with no single-flight (concurrent stale callers
+  each start their own check). So a slow check does block `/health` by design. But a
+  bounded check should still *complete*; "never logged a completion" fits requests in
+  flight when the container was killed better — and windows B/D line up with resolver
+  restarts (possibly the Quadlet HealthCmd timing out on exactly this inline check and
+  restarting the unit). Still needs the VM repro (step 2) before sizing a fix; the likely
+  fix shape is "`/health` returns last-known readiness, refresh in the background".

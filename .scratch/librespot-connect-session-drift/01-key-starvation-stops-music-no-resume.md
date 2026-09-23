@@ -1,6 +1,6 @@
 # Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
 
-Status: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
+Status: ready-for-agent (decided 2026-09-23, Maz — mechanism settled, see Comments: driftwatch POSTs a `restarted` event → orchestrator resumes via Web API transfer play:true when Spotify was playing ≤2 min before; ADDED requirement on `spotify-connect-drift-recovery`) — was: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
 Reported: 2026-08-04
 Reporter: mazda ("spotify on the pi suddenly stopped playing")
 Epic: [[self-healing-unattended-operation]]
@@ -124,3 +124,33 @@ a change of its own. It needs (2) before (1) is implementable.
   post-incident state (librespot up since 22:27:41 CEST, idle).
 
 - 2026-09-21 (Maz, via scratch-loop): decided it belongs on the existing spec as an added requirement. Mechanism design (items 1–3 above) still open; promote via `/opsx:propose` with a human.
+
+- 2026-09-23 (Maz, via Claude, triage Q&A): **mechanism decided — now ready-for-agent.**
+  1. **Behaviour: resume where it was.** After an autonomous driftwatch restart, the
+     orchestrator transfers playback back to `Radiobox` with `play:true`
+     (`PUT /v1/me/player {device_ids:[<Radiobox id>], play:true}`, existing surface in
+     `spotify/playback.rs`). Spotify's server-side state carries context + position; the
+     orchestrator does NOT need to remember the context_uri and does NOT restart it from the top.
+  2. **Guard: only if you were still listening.** Resume only when the orchestrator's Spotify
+     state at the time of the signal is `playing`, or left `playing` ≤2 min before the signal
+     — and never when the last transition was a user pause/stop (voice or app `paused`/`stopped`
+     event). NB the 08-04 case: SIGKILL meant no `stopped` event, so state still read `playing`
+     at restart time (last track load 4 min earlier) — that MUST qualify; the 2 min window is
+     measured from leaving `playing`, not from the last track start. No quiet-hours rule.
+  3. **Signal: driftwatch pushes.** After a successful `systemctl restart radiobox-librespot`,
+     the driftwatch curls the existing orchestrator loopback endpoint
+     `POST http://127.0.0.1:8080/spotify/event` with
+     `{"event":"restarted","cause":"driftwatch"}` (same path `librespot-onevent.sh` uses;
+     `--max-time 5`, fire-and-forget — a lost POST just means no resume). The orchestrator
+     waits for `Radiobox` to re-appear in the device list (reuse the reclaim probe polling),
+     then transfers. Also fixes the stale-`current_provider` consequence (3): the resume either
+     succeeds (state stays playing) or gives up and clears to stopped.
+  - Scope: ADDED requirement on `openspec/specs/spotify-connect-drift-recovery` via `/opsx:propose`
+    (one change: driftwatch script + orchestrator handler). Tests: orchestrator — `restarted`
+    event with state playing → transfer issued once device listed; paused-by-user → no call;
+    left playing >2 min ago → no call; device never re-lists → gives up, state cleared, one WARN.
+    Driftwatch — script test (deploy/_lib style, stub curl as exported bash fn per the
+    macOS-fresh-exec memory) asserts the POST after restart and not on a failed restart.
+    Then `make test-local` + `make test-all`. Emit a span/log marker
+    (`spotify.autoresume=ok|skipped_guard|device_timeout`) so recurrences are countable in Loki.
+

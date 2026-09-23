@@ -181,3 +181,11 @@ green no-op test or invents a fix nobody chose.
   existing precedent, and task 4.7's "what does a probe hit mean" question is
   entangled with fix option 3
 - `04-spotify-side.md` §C — same class, other provider
+
+- 2026-09-23 (Claude, triage sweep): left at needs-info — the evidence gate is a **re-repro**,
+  not a decision. Since this was filed the scoped BBC extraction got the verbatim-copy prompt
+  rule (memory `gemma-nvfp4-think-false-hallucination`) and moved onto `skills::scoped_extract`
+  (`architecture-debt-survey/03`, done 2026-09-21), so "play the world at one" may already
+  extract correctly. Next step: say it to the VM (or `POST /listen` text input) a few times and
+  read the `voice.intent` span's `kind`. Still misfires → pick layer 1 + corpus row vs layer 3;
+  plays The World at One → close as fixed-by-03.

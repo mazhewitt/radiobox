@@ -99,6 +99,23 @@ is a lockfile-only bump, not reachable from our binaries.
 
 These are the ones the scratch-loop can pick up without a human first.
 
+**Triage Q&A 2026-09-23 (Maz) — newly ready-for-agent:**
+
+- `librespot-connect-session-drift/01` — auto-resume after a driftwatch restart: driftwatch
+  POSTs `{"event":"restarted"}` to the orchestrator's `/spotify/event`; orchestrator transfers
+  back with `play:true` if Spotify was playing ≤2 min before. ADDED requirement on
+  `spotify-connect-drift-recovery` (`/opsx:propose` first).
+- `whatsapp-bridge-stability/03` — "needs re-pairing" reply on a *failed WhatsApp action*
+  (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.
+- `timer-improvements/06` — starting a timer silences a ringing chime; fix the stale
+  "`i-didnt-catch-that` is unused" notes (the satellite DOES play it — keep the bake).
+
+Also closed that day: `voice-turn-mixup/02` residual 1 (wontfix), `bbc-vpn-uk-exit-blocked/03`
+(follow-on 2 wontfix, archived). Back to needs-info: `voice-turn-mixup/04` (the
+`selectionunavailable` fallback was already immediate — the ~10 s is elsewhere). New:
+`health-hangs-during-vpn-readiness-timeout/01` (needs-info). 24 done files archived to
+`archive/<slug>/` (search-improvements to its own `archive/`).
+
 **Batch-decided 2026-09-22 (Maz, five questions) — suggested order:**
 
 1. `voice-turn-mixup/04` — last-known-good live stream URL cache per station in the

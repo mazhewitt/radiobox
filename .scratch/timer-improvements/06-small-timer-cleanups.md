@@ -1,6 +1,7 @@
 # Small timer cleanups
 
-Status: ready-for-human (relabelled 2026-08-05) — nothing here is loop-able.
+Status: ready-for-agent (decided 2026-09-23, Maz — item 3: starting a timer silences a ringing chime; `i-didnt-catch-that`: NOT dead, keep the bake, fix the stale notes; see Comments). Items 2/4/5 still belong to issues 01/03/05.
+Was: ready-for-human (relabelled 2026-08-05) — nothing here is loop-able.
 Item 1 is DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into
 issues 01/03/05 and should be done there, not here; item 3 and the
 `i-didnt-catch-that` manifest item each need a one-line decision first. The
@@ -89,3 +90,26 @@ should drop that implementation mention wholesale.
 
 Remaining in this file: item 3 + `i-didnt-catch-that` need one-line
 decisions; items 2/4/5 belong to issues 01/03/05.
+
+- 2026-09-23 (Maz, via Claude, triage Q&A): **both remaining decisions made → ready-for-agent.**
+  - **Item 3: starting a timer while the chime rings silences it**, same rationale as cancel
+    (you spoke to the box about timers, so you heard it). In `execute_start_timer`
+    (`skills/timer.rs:369`, cancel's check is at `:422`) stop the chime when
+    `ctx.state.chime.is_active()`, then start the new timer; keep the start ack (no extra
+    phrase). Duck/restore must stay balanced. ADDED scenario on `openspec/specs/voice-timers`
+    ("Starting a timer while the chime rings silences it") via a small `/opsx:propose`, or a
+    direct spec edit if the loop's convention allows. Tests: chime active + start → chime
+    stopped + new timer running; chime idle + start → unchanged. Independent of issue 04's
+    overlap policy (04 is deferred behind 02/m5-ultra); 04 can revisit if multi-ring changes it.
+  - **`i-didnt-catch-that`: the "dead weight" premise is WRONG — keep the bake.** Maz chose
+    "drop the bake" on the premise above, but the WAV *is* played: by the satellite on the
+    double no-speech bail (`satellite/src/canned.py:172`, `openspec/specs/wake-word-loop/spec.md:410,445`).
+    Dropping it would silently remove that cue. So the action is the opposite cleanup: correct
+    the stale notes that call it unused — the exemption comment in
+    `crates/radiobox-orchestrator/src/canned_lookup.rs:172-181` (say it is exempt because the
+    *satellite*, not the orchestrator, dispatches it) and the note in
+    `openspec/specs/spoken-response/spec.md:139` ("no code path emits this WAV" / "remove it from
+    the manifest in a follow-up"). Comment/spec-prose only; no behaviour change.
+  - After both land this file has nothing of its own left → archive it (items 2/4/5 already
+    live in 01/03/05).
+

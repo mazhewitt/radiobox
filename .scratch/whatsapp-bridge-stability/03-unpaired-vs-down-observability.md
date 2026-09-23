@@ -1,6 +1,6 @@
 # "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
 
-Status: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
+Status: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod)
@@ -78,3 +78,31 @@ verify probe from the Recommended-fix list still apply; the always-on Go
 health endpoint is largely mooted by the ExecCondition approach. Remains
 ready-for-human: the unprompted-speech pathway through orchestrator→satellite
 is a new design surface (likely an OpenSpec promotion).
+
+- 2026-09-23 (Maz, via Claude, triage Q&A): **delivery point narrowed — supersedes the
+  "at the next wake interaction" part of the 2026-07-21 decision.** The notice is spoken
+  **only when a WhatsApp action fails** (send / react / whatever voice path hits the bridge and
+  gets `BridgeError::Unreachable`): instead of the generic "can't reach WhatsApp" reply, say
+  "WhatsApp is logged out and needs re-pairing" when the host says unpaired. No unprompted
+  speech, no pending-notice slot, no once-per-episode bookkeeping — so no OpenSpec-level new
+  surface; a small ADDED scenario on the WhatsApp capability spec is enough.
+  **Signal (Claude's design, recorded so the agent needn't choose):**
+  - `roles/env_rendering/files/radiobox-whatsapp-paired-check.sh` already decides
+    paired vs unpaired on every start attempt (and a clean logout exit → `Restart=always` →
+    re-runs it). Make it also maintain a sentinel in a host state dir, e.g.
+    `/var/lib/radiobox/whatsapp-state/unpaired` — touch on 0 device rows, remove on paired.
+    The fail-safe branch (probe error → permit start) must NOT write the sentinel.
+  - Mount that dir read-only into the orchestrator Quadlet (edit
+    `quadlet_install/templates/*.j2`, NOT `deploy/satellite/quadlets`; add the Ansible
+    `file:` task creating the host dir — rootful podman won't — see memory
+    `quadlet-source-of-truth-landmine`). Adding a Volume to an existing unit is not a
+    structural change; `make test-all` suffices, no from-scratch run.
+  - Orchestrator: new config path for the sentinel; on `Unreachable`, check it and pick the
+    reply. Sentinel present → re-pair phrase; absent → existing reply unchanged. Emit a marker
+    (`whatsapp.failure=unpaired|down`) so Loki can count them.
+  - Tests: paired-check script tests in `deploy/_lib/tests` (0 rows → sentinel written;
+    rows → removed; probe error → untouched; stubs as exported bash fns per memory
+    `macos-fresh-exec-stall-breaks-stub-tests`); orchestrator unit tests for both replies
+    driven by a temp sentinel path; then `make test-local` + `make test-all`.
+  - Out of scope: the always-on Go health endpoint (mooted by ExecCondition, per 07-21), Grafana.
+
