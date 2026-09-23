@@ -173,3 +173,52 @@ async fn add_to_shopping_list_validation_when_jid_unset() {
     let json: Value = serde_json::from_slice(&body).expect("json");
     assert_eq!(json["error"]["kind"], Value::String("validation".into()));
 }
+
+// whatsapp-bridge-stability/03: on a bridge-Unreachable failure, the spoken
+// reply depends on the host `unpaired` sentinel written by the paired-check.
+// Driven end-to-end through `/say` so a missing sentinel check at the
+// shopping.rs construction site, or the flag dropped across the
+// AppError -> SkillFailure -> AppError round-trip, both show up in the
+// exact text Piper is asked to speak.
+async fn say_add_milk_with_unreachable_bridge(
+    sentinel_present: bool,
+) -> (StatusCode, Value, Vec<String>) {
+    let (bridge, _calls) = spawn_whatsapp_bridge_stub(BridgeMode::Unreachable5xx).await;
+    let (sat, _sat_calls) = spawn_canned_satellite().await;
+    let (piper, piper_texts) = spawn_piper_capturing_text().await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sentinel = dir.path().join("unpaired");
+    if sentinel_present {
+        std::fs::write(&sentinel, "").expect("write sentinel");
+    }
+    let mut cfg = config_with_tts_satellite(&piper.base_url, &sat.base_url);
+    cfg.whatsapp_bridge_url = bridge.base_url.clone();
+    cfg.shopping_list_group_jid = "fam-jid@g.us".to_string();
+    cfg.whatsapp_unpaired_sentinel = sentinel;
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let (status, json) = post_say_text(app, "add milk to the shopping list").await;
+    let spoken = piper_texts.lock().expect("piper texts").clone();
+    (status, json, spoken)
+}
+
+#[tokio::test]
+async fn say_shopping_list_unreachable_while_unpaired_speaks_repair_notice() {
+    let (status, json, spoken) = say_add_milk_with_unreachable_bridge(true).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(json["error"]["kind"], Value::String("whatsapp_unreachable".into()));
+    assert_eq!(
+        spoken,
+        vec!["WhatsApp is logged out and needs re-pairing.".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn say_shopping_list_unreachable_without_sentinel_keeps_generic_reply() {
+    let (status, json, spoken) = say_add_milk_with_unreachable_bridge(false).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+    assert_eq!(json["error"]["kind"], Value::String("whatsapp_unreachable".into()));
+    assert_eq!(
+        spoken,
+        vec!["I couldn't reach WhatsApp, please try again.".to_string()]
+    );
+}

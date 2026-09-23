@@ -41,6 +41,11 @@ Volume=/var/lib/radiobox/reclaim:/var/lib/radiobox/reclaim:Z
 # file is absent the orchestrator boots without lighting capability.
 Volume=/var/lib/radiobox/lights.yaml:/var/lib/radiobox/lights.yaml:ro,Z
 Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue:Z
+# whatsapp-bridge-stability/03: host state dir holding the `unpaired`
+# sentinel maintained by radiobox-whatsapp-paired-check.sh. Read-only — the
+# orchestrator only checks for the file to pick "WhatsApp is logged out and
+# needs re-pairing" over the generic can't-reach reply.
+Volume=/var/lib/radiobox/whatsapp-state:/var/lib/radiobox/whatsapp-state:ro,Z
 Pull=never
 # --ipc=host for dmix SysV-SHM sharing if the orchestrator ever writes to the
 # shared XVF dmix directly (currently canned ack is played by the wakeword

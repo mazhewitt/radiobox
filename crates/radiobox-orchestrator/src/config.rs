@@ -20,6 +20,12 @@ pub struct Config {
     /// `add_to_shopping_list` handler returns a typed validation error in
     /// that case, surfaced via spoken TTS.
     pub shopping_list_group_jid: String,
+    /// Host sentinel written by `radiobox-whatsapp-paired-check.sh` when the
+    /// bridge's store has 0 linked devices (logged out). Present on a
+    /// bridge-Unreachable failure → speak the re-pair notice instead of the
+    /// generic can't-reach reply. Env `RADIOBOX_WHATSAPP_UNPAIRED_SENTINEL`,
+    /// default `/var/lib/radiobox/whatsapp-state/unpaired`.
+    pub whatsapp_unpaired_sentinel: PathBuf,
     /// Per-host JID for the dedicated Jarvis WhatsApp control group.
     /// Empty if unset → `POST /whatsapp/inbound` drops every webhook with
     /// reason `control_jid_unset`. See `add-whatsapp-control` design D3.
@@ -260,6 +266,10 @@ impl Config {
                 "shopping-list group JID configured"
             );
         }
+
+        let whatsapp_unpaired_sentinel = std::env::var("RADIOBOX_WHATSAPP_UNPAIRED_SENTINEL")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/whatsapp-state/unpaired"));
 
         // Per-host control-group JID for inbound WhatsApp commands. Empty
         // means inbound dispatch is disabled — `POST /whatsapp/inbound` will
@@ -552,6 +562,7 @@ impl Config {
             tts_timeout_secs,
             whatsapp_bridge_url,
             shopping_list_group_jid,
+            whatsapp_unpaired_sentinel,
             control_group_jid,
             whatsapp_inbound_lru_size,
             timer_state_path,

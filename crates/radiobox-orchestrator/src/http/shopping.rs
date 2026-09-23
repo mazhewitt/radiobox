@@ -42,10 +42,22 @@ pub async fn execute_add_to_shopping_list(
                 "tier": "wa_send",
             }))
         }
-        Err(BridgeError::Unreachable(msg)) => Err(AppError::WhatsAppUnreachable {
-            tool: Some("add_to_shopping_list".to_string()),
-            message: msg,
-        }),
+        Err(BridgeError::Unreachable(msg)) => {
+            // whatsapp-bridge-stability/03: the host paired-check leaves a
+            // sentinel when the bridge's store has 0 devices (logged out).
+            let unpaired = state.config.whatsapp_unpaired_sentinel.exists();
+            let failure = if unpaired { "unpaired" } else { "down" };
+            tracing::warn!(
+                whatsapp.failure = failure,
+                error = %msg,
+                "WhatsApp bridge unreachable",
+            );
+            Err(AppError::WhatsAppUnreachable {
+                tool: Some("add_to_shopping_list".to_string()),
+                message: msg,
+                unpaired,
+            })
+        }
         Err(BridgeError::SendFailed(msg)) => Err(AppError::WhatsAppSendFailed {
             tool: Some("add_to_shopping_list".to_string()),
             message: msg,

@@ -54,7 +54,9 @@ class WhatsAppPairedCheckTests(TestCase):
         self._fake_log = Path(self._tmpdir.name) / "fake.log"
         self._fake_log.touch()
         self._flag = Path(self._tmpdir.name) / "pairing-flag"
+        self._sentinel = Path(self._tmpdir.name) / "whatsapp-state" / "unpaired"
         self._env = {
+            "WHATSAPP_UNPAIRED_SENTINEL": str(self._sentinel),
             "PATH": f"{self._bin}:/usr/bin:/bin",
             "FAKE_LOG": str(self._fake_log),
             "WHATSAPP_PAIRING_FLAG": str(self._flag),
@@ -179,6 +181,82 @@ class WhatsAppPairedCheckTests(TestCase):
                       f"podman run must point sqlite3 at the whatsmeow auth db; log={log!r}")
         self.assertIn("whatsmeow_device", log,
                       f"podman run must query the whatsmeow_device table; log={log!r}")
+
+    # --- unpaired sentinel (.scratch/whatsapp-bridge-stability/03) ---------
+    # The orchestrator reads this host file to choose "WhatsApp is logged out
+    # and needs re-pairing" over the generic can't-reach reply. Only a
+    # CONFIRMED device count may change it; unknown states leave it alone.
+
+    def _preseed_sentinel(self):
+        self._sentinel.parent.mkdir(parents=True, exist_ok=True)
+        self._sentinel.write_text("")
+
+    def test_zero_devices_writes_unpaired_sentinel(self):
+        self._env["FAKE_DEVICE_COUNT"] = "0"
+        result = self._run()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(self._sentinel.exists(),
+                        "a confirmed 0-device store must write the unpaired sentinel")
+
+    def test_positive_devices_removes_unpaired_sentinel(self):
+        self._preseed_sentinel()
+        self._env["FAKE_DEVICE_COUNT"] = "1"
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self._sentinel.exists(),
+                         "a paired store must remove the unpaired sentinel")
+
+    def test_probe_error_leaves_sentinel_untouched(self):
+        self._env["FAKE_PODMAN_MODE"] = "fail"
+        for preseeded in (False, True):
+            with self.subTest(preseeded=preseeded):
+                if preseeded:
+                    self._preseed_sentinel()
+                elif self._sentinel.exists():
+                    self._sentinel.unlink()
+                result = self._run()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self._sentinel.exists(), preseeded,
+                                 "the fail-safe probe-error branch must not touch the sentinel")
+
+    def test_no_image_arg_leaves_sentinel_untouched(self):
+        for preseeded in (False, True):
+            with self.subTest(preseeded=preseeded):
+                if preseeded:
+                    self._preseed_sentinel()
+                result = self._run(image=None)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self._sentinel.exists(), preseeded)
+
+    def test_fresh_pairing_flag_clears_sentinel(self):
+        """A fresh pairing flag means the operator is re-pairing right now
+        (whatsapp-pair.sh installs it, then restarts the unit). After a
+        successful scan the bridge stays up and nothing re-runs this check
+        until the next unit start, possibly weeks later -- so this is the
+        only point that can clear a stale sentinel. Leaving it would make
+        every later transient bridge failure say "logged out"."""
+        self._flag.write_text("")
+        for preseeded in (False, True):
+            with self.subTest(preseeded=preseeded):
+                if preseeded:
+                    self._preseed_sentinel()
+                result = self._run()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(self._sentinel.exists(),
+                                 "a fresh pairing flag must clear the unpaired sentinel")
+                self.assertEqual(self._fake_log.read_text(), "",
+                                 "the pairing override must still not touch podman")
+
+    def test_state_after_successful_repair_is_paired(self):
+        """Unpaired (sentinel written) -> pair (fresh flag) -> the bridge is
+        paired and up: no sentinel left for the orchestrator to misread."""
+        self._env["FAKE_DEVICE_COUNT"] = "0"
+        self.assertEqual(self._run().returncode, 1)
+        self.assertTrue(self._sentinel.exists())
+        self._flag.write_text("")  # whatsapp-pair.sh installs the flag, restarts
+        self.assertEqual(self._run().returncode, 0)
+        self.assertFalse(self._sentinel.exists(),
+                         "after a re-pair start the unpaired sentinel must be gone")
 
 
 if __name__ == "__main__":

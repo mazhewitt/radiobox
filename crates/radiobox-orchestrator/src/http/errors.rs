@@ -64,6 +64,10 @@ pub enum AppError {
     WhatsAppUnreachable {
         tool: Option<String>,
         message: String,
+        /// The host `unpaired` sentinel was present when the failure was
+        /// built (whatsapp-bridge-stability/03): speak the re-pair notice.
+        /// Same wire kind / status either way.
+        unpaired: bool,
     },
     WhatsAppSendFailed {
         tool: Option<String>,
@@ -175,6 +179,7 @@ pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure
         AppError::ResolveFailed { .. } => K::ResolveFailed,
         AppError::PlaybackFailed { .. } => K::PlaybackFailed,
         AppError::Internal { .. } => K::Internal,
+        AppError::WhatsAppUnreachable { unpaired: true, .. } => K::WhatsAppUnpaired,
         AppError::WhatsAppUnreachable { .. } => K::WhatsAppUnreachable,
         AppError::WhatsAppSendFailed { .. } => K::WhatsAppSendFailed,
     };
@@ -203,7 +208,16 @@ pub fn skill_failure_to_app_error(f: radiobox_voice::SkillFailure) -> AppError {
         K::ResolveFailed => AppError::ResolveFailed { tool, message },
         K::PlaybackFailed => AppError::PlaybackFailed { tool, message },
         K::Internal => AppError::Internal { tool, message },
-        K::WhatsAppUnreachable => AppError::WhatsAppUnreachable { tool, message },
+        K::WhatsAppUnreachable => AppError::WhatsAppUnreachable {
+            tool,
+            message,
+            unpaired: false,
+        },
+        K::WhatsAppUnpaired => AppError::WhatsAppUnreachable {
+            tool,
+            message,
+            unpaired: true,
+        },
         K::WhatsAppSendFailed => AppError::WhatsAppSendFailed { tool, message },
     }
 }
@@ -325,6 +339,9 @@ pub fn spoken_error_message(error: &AppError) -> &'static str {
         AppError::ResolveFailed { .. } => "Sorry, I could not resolve that BBC audio.",
         AppError::PlaybackFailed { .. } => "Sorry, I could not control playback.",
         AppError::Internal { .. } => "Sorry, something went wrong.",
+        AppError::WhatsAppUnreachable { unpaired: true, .. } => {
+            "WhatsApp is logged out and needs re-pairing."
+        }
         AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
         AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
     }

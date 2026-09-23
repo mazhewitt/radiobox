@@ -105,8 +105,9 @@ These are the ones the scratch-loop can pick up without a human first.
   POSTs `{"event":"restarted"}` to the orchestrator's `/spotify/event`; orchestrator transfers
   back with `play:true` if Spotify was playing ≤2 min before. ADDED requirement on
   `spotify-connect-drift-recovery` (`/opsx:propose` first).
-- `whatsapp-bridge-stability/03` — "needs re-pairing" reply on a *failed WhatsApp action*
-  (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.
+- `whatsapp-bridge-stability/03` — ~~"needs re-pairing" reply on a *failed WhatsApp action*
+  (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.~~
+  (code landed 2026-09-23; Pi rollout outstanding)
 - `timer-improvements/06` — ~~starting a timer silences a ringing chime~~ (landed 2026-09-23); fix the stale
   "`i-didnt-catch-that` is unused" notes (the satellite DOES play it — keep the bake).
 

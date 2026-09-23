@@ -1,6 +1,6 @@
 # "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
 
-Status: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
+Status: code landed 2026-09-23, Pi rollout (deploy + live re-pair validation) outstanding — was: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod)
@@ -106,3 +106,20 @@ is a new design surface (likely an OpenSpec promotion).
     driven by a temp sentinel path; then `make test-local` + `make test-all`.
   - Out of scope: the always-on Go health endpoint (mooted by ExecCondition, per 07-21), Grafana.
 
+
+
+- 2026-09-23 (scratch-loop, opus-implementer + adversarial-critic): Implemented. Paired-check
+  writes a host "unpaired" sentinel when the store has 0 devices (mounted into the orchestrator
+  via a new Quadlet Volume); a failed WhatsApp action with the sentinel present speaks a
+  "needs re-pairing" reply instead of the generic failure. Second round fixed both critic
+  findings: (1) stale sentinel after re-pair — the fresh-pairing-flag branch now `rm -f`s the
+  sentinel (no podman call); trade-off: if the operator never scans, the sentinel stays absent
+  until the next unit start after the 15-min flag TTL. (2) spec delta now a MODIFIED block
+  copying the full "Failure to deliver is spoken back" requirement, adding only "AND the host
+  unpaired sentinel is absent"; `openspec validate --strict` passes; proposal/tasks wording fixed.
+  Tests: test_whatsapp_paired_check.py::test_fresh_pairing_flag_clears_sentinel (replaces
+  ..._leaves_sentinel_untouched) and ::test_state_after_successful_repair_is_paired; mutation
+  (deleting the rm line) turned 2/2 red. Gate: `make test-local` EXIT=0 (one earlier run hung
+  in http_listen at 0% CPU — macOS fresh-exec stall; passes alone and on re-run). No critic
+  findings rebutted. Deferred: `make test-all` not run; `deploy-vm` for the new Volume and the
+  Pi rollout + live re-pair validation are for a human.

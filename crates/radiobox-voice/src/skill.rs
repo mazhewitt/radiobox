@@ -351,6 +351,10 @@ pub enum SkillFailureKind {
     PlaybackFailed,
     Internal,
     WhatsAppUnreachable,
+    /// `WhatsAppUnreachable` while the host says the bridge is logged out
+    /// (unpaired sentinel present) — keeps the re-pair reply across the
+    /// skill round-trip.
+    WhatsAppUnpaired,
     WhatsAppSendFailed,
 }
 

@@ -35,6 +35,8 @@ impl Config {
             tts_timeout_secs: 1,
             whatsapp_bridge_url: "http://127.0.0.1:1".to_string(),
             shopping_list_group_jid: String::new(),
+            whatsapp_unpaired_sentinel: std::env::temp_dir()
+                .join(format!("radiobox-test-whatsapp-unpaired-{uniq}")),
             control_group_jid: String::new(),
             whatsapp_inbound_lru_size: 256,
             timer_state_path: std::env::temp_dir().join(format!("radiobox-test-timer-{uniq}.json")),

@@ -34,6 +34,17 @@
 # (whatsapp-pair.sh does still remove the flag itself on its own no-QR/exit-3
 # path, since there's nothing left to scan for.)
 #
+# Unpaired sentinel (.scratch/whatsapp-bridge-stability/03): the script also
+# maintains WHATSAPP_UNPAIRED_SENTINEL (default
+# /var/lib/radiobox/whatsapp-state/unpaired, mounted read-only into the
+# orchestrator) -- touched on a CONFIRMED 0-device store, removed on a
+# confirmed positive count AND on a fresh pairing override (the operator is
+# re-pairing; see that branch). The fail-safe paths (probe error, no image
+# ref) leave it untouched: the device count is unknown there. The
+# orchestrator reads it to say "WhatsApp is logged out and needs re-pairing"
+# instead of the generic can't-reach reply. Sentinel I/O errors are ignored
+# -- they must never change the start decision.
+#
 # Usage: radiobox-whatsapp-paired-check.sh <image-ref>
 #   <image-ref>  the currently-tagged bridge image, e.g.
 #                localhost/radiobox-whatsapp:v0.2.0-abcdef1-1 -- the Quadlet
@@ -52,6 +63,7 @@ VOLUME="${WHATSAPP_STORE_VOLUME:-radiobox-whatsapp-data}"
 DB_PATH="${WHATSAPP_STORE_DB_PATH:-/store/whatsapp.db}"
 PAIRING_FLAG="${WHATSAPP_PAIRING_FLAG:-/run/radiobox-whatsapp.pairing}"
 PAIRING_FLAG_TTL_MIN="${WHATSAPP_PAIRING_FLAG_TTL_MIN:-15}"
+UNPAIRED_SENTINEL="${WHATSAPP_UNPAIRED_SENTINEL:-/var/lib/radiobox/whatsapp-state/unpaired}"
 
 log() { echo "whatsapp-paired-check: $*" >&2; }
 
@@ -63,6 +75,13 @@ if [[ -f "${PAIRING_FLAG}" ]]; then
         rm -f "${PAIRING_FLAG}"
     else
         log "pairing override flag present and fresh (${PAIRING_FLAG}) -- permitting"
+        # Deliberate re-pair in progress: clear the unpaired sentinel now.
+        # After a successful scan the bridge stays up and nothing re-runs
+        # this check until the next unit start, so this is the only point
+        # that can clear it -- a stale sentinel would make every later
+        # transient bridge failure say "logged out". If the scan never
+        # happens, the next real probe (after the flag TTL) re-writes it.
+        rm -f "${UNPAIRED_SENTINEL}" 2>/dev/null || true
         exit 0
     fi
 fi
@@ -99,8 +118,10 @@ fi
 
 if [[ "${COUNT}" -gt 0 ]]; then
     log "store has ${COUNT} device(s) -- permitting"
+    rm -f "${UNPAIRED_SENTINEL}" 2>/dev/null || true
     exit 0
 fi
 
 log "store has 0 device(s) -- declining (unpaired; no QR churn)"
+{ mkdir -p "$(dirname "${UNPAIRED_SENTINEL}")" && touch "${UNPAIRED_SENTINEL}"; } 2>/dev/null || true
 exit 1

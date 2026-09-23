@@ -526,6 +526,17 @@
     group: root
     mode: "0755"
 
+# whatsapp-bridge-stability/03: host dir for the paired-check's `unpaired`
+# sentinel, bind-mounted read-only into the orchestrator. Rootful podman
+# won't create a missing bind-mount source, so it must exist before start.
+- name: whatsapp-bridge-stability — ensure WhatsApp state directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/whatsapp-state"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 # control-lights-skill: per-host state directory for the Hue app_key file
 # (provisioned out-of-band via `make pair-hue --pi-host=...`) and the
 # orchestrator-managed group-name cache. Mirrors the Spotify token-state
