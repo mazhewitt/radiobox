@@ -105,8 +105,8 @@ These are the ones the scratch-loop can pick up without a human first.
    resolver; serve it on a MediaSelector miss, refresh on success, count hits in a span attr.
 2. `voice-turn-mixup/02` residual 1 — satellite boop-tail suppression in `boop_then_listen`
    (`satellite/src/windows.py`); residual 2 (dashboard) stays human.
-3. `bbc-vpn-uk-exit-blocked/03` follow-on 2 — **measurement only** (Loki via the Pi:
-   on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.
+3. ~~`bbc-vpn-uk-exit-blocked/03` follow-on 2 — **measurement only** (Loki via the Pi:
+   on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.~~ measured 2026-09-22
 4. `satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
    at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.
 5. `architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from

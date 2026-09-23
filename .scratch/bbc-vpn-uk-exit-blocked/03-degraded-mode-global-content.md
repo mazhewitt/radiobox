@@ -1,6 +1,6 @@
 # Degraded mode: serve globally-available BBC content when the VPN is geo-blocked
 
-Status: ready-for-agent for the follow-on 2 **measurement only** (decided 2026-09-22, Maz); follow-on 1 shipped 2026-09-21 and VM-proved — was: ready-for-human — follow-on 1 (degraded rewind) implemented 2026-09-21, VM WW-base proof + follow-on 2 measurement outstanding — was: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped follow-ons remain: degraded rewind, and catalog-miss on-demand search (much smaller than originally written — see follow-on 2). See "Implemented 2026-08-08" and "Verified end-to-end". Concept, feasibility and behaviour settled by mazda 2026-08-06 — see "Decisions".
+Status: ready-for-human (measured 2026-09-22; decision owed — see Comments) — was: ready-for-agent for the follow-on 2 **measurement only** (decided 2026-09-22, Maz); follow-on 1 shipped 2026-09-21 and VM-proved — was: ready-for-human — follow-on 1 (degraded rewind) implemented 2026-09-21, VM WW-base proof + follow-on 2 measurement outstanding — was: ready-for-agent — decided 2026-09-21 (Maz): **follow-on 1 (degraded rewind), ALL THREE PATHS in one change**: thread `feed: LiveFeed` into `buildShimManifest`, key `liveShimCache` on `(stationId, feed)`, and give `masterUrlContentRef` / the auto-swap and watchdog-respawn base a feed-aware URL, so a rewind while `connected:false` fetches the WW `.rewind.m3u8` (verified 200 on 2026-08-06). Unit tests per path (resolution, auto-swap, watchdog respawn) with the WW base, plus a VM run pointing the resolver at the WW base directly (no VPN needed). Follow-on 2 stays gated on a catalog-miss-while-degraded measurement. Previously: ready-for-human (re-triaged 2026-09-20) — **live-radio half implemented, specced, verified end-to-end on the VM (20/20) and deployed to the Pi on 2026-08-08**. Two scoped follow-ons remain: degraded rewind, and catalog-miss on-demand search (much smaller than originally written — see follow-on 2). See "Implemented 2026-08-08" and "Verified end-to-end". Concept, feasibility and behaviour settled by mazda 2026-08-06 — see "Decisions".
 Reported: 2026-08-06
 Reporter: mazda (proposed as the third option alongside `01`'s provider choices)
 
@@ -282,3 +282,79 @@ disproved it.
   WW bases were collapsed — by design, and it still played the WW rewind.)
 
 - 2026-09-22 (Maz, via Claude, batch triage): **decision — the loop runs the follow-on 2 measurement.** Query Loki via the Pi (`ssh radiobox-pi curl …`, the laptop cannot reach :3100 — see memory) over the last 60 days: (1) the `degraded:true` / `connected:false` windows from the resolver's `vpn readiness` line; (2) on-demand (`play_audio` / `audio_search`, non-live) turns inside those windows; (3) of those, how many hit the catalog-miss refusal (503 `vpn_unavailable` / the spoken podcast refusal) vs played from tier 1. Record the counts and the windows in this file's Comments, then relabel `ready-for-human` for the build/wontfix call. No code in this iteration. If there were zero degraded windows in 60 days, say so — that is itself the answer.
+
+- 2026-09-22 (scratch-loop, two independent measurers + reconciler):
+
+### Follow-on 2 measurement: catalog-miss while degraded (2026-09-23, 60 days of Pi logs)
+
+**Method.** All queries were read-only LogQL `query_range` calls against NAS Loki, run from the Pi (`ssh radiobox-pi curl http://192.168.1.9:3100/loki/api/v1/query_range`) and filtered by `unit=` label.
+- **Range:** 2026-07-25 05:29 UTC to 2026-09-23 05:29 UTC (epoch 1784962149–1790146149). Queries ran in chunks of 30 days or less, because Loki rejects ranges over 30d1h.
+- **Degraded windows:** every `{unit="radiobox-resolver.service"} |= "vpn readiness"` line, fetched in 12 h chunks. A change in the pino `hostname` marks a container restart. This line has only existed since 2026-09-21 01:14 UTC (d77d2fbf). Before that, a window shows up only through gate hits, counted over all 60 days: `vpn_unavailable`, `"degraded":true` (with `"degraded":false` as a control), `"statusCode":503`, the status-code distribution of `request completed`, and orchestrator `(?i)UK connection is down|vpn_unavailable|geo.?blocked`.
+- **Turns in windows:**
+  - All `resolver.tier[123]` spans (turn_id, stage, outcome, skip_reason, attrs.degraded).
+  - Non-health resolver requests rebuilt by `reqId` (joining `incoming request` URL, `request completed` status and tier spans).
+  - Orchestrator `radiobox.span` stages (orch.recv, orch.resolve, orch.catalog_probe, voice.intent, orch.tts.*), inside each window plus 5 minutes either side.
+- **Cross-check:** two independent runs reconciled; the differences were resolved by re-running the per-hour coverage query and the 08-06/08-08 tier-span queries.
+
+**Headline.** In 60 days there were **0 catalog-miss refusals** (no 503 `vpn_unavailable`, no spoken podcast refusal). There were **0 on-demand turns in any window after degraded mode shipped (2026-08-08)**, and **0 `degraded:true` spans**, so degraded mode never actually served a turn in prod. Follow-on 2's trigger case did not happen once.
+
+#### Windows where connected:false
+
+| # | Window (UTC) | Evidence | Kind | Degraded mode live? |
+|---|---|---|---|---|
+| A | Start: between 2026-08-06 08:56:19 (last live `tier2 win`) and 16:21:53 (first `tier2 skip vpn_unavailable`); the Nord ticket says about 09:00. End: at or before 2026-08-08 12:25:34 (live `tier2 win` under the old strict connected-and-GB gate, no `degraded` attr). No BBC traffic between those two points. | 2 × `resolver.tier2 skip vpn_unavailable`, 2 × `/play` 422 | Real geo-block: BBC re-scored the exit IP (issue 01) | No (before the 08-08 deploy) |
+| B | 2026-09-21 09:56:21 → 10:36:44 (last false line 10:23:26; emitter silent across a resolver restart 10:23–10:36) | 28 × `connected:false, detected_country:null, reason:check_timeout` | Readiness-check timeout, not a geo-block | Yes |
+| C | 2026-09-22 06:45:51 → 08:08:39 (false 06:45:51–06:54:46 and 07:05:20–07:07:20; two restarts, emitter silent between) | 13 × `check_timeout` | Same as B | Yes |
+| D | 2026-09-22 10:40:45 → 11:16:40 (last false line 11:15:40) | 36 × `check_timeout` | Same as B | Yes |
+
+Over the full 60 days:
+- Resolver: 0 `"degraded":true` spans (52 live tier2 spans with `degraded:false` since the 08-08 deploy, all on the UK feed), 0 `statusCode:503` (only 200, 404 and 422 appear), and 0 `vpn_unavailable` outside window A.
+- Orchestrator: 0 GeoBlocked or "UK connection is down" lines.
+
+#### Turns inside those windows
+
+| Window | Live-radio turns | On-demand turns (play_audio / audio_search, non-live) | Catalog-miss refusal | Played from tier 1 | Other turns |
+|---|---|---|---|---|---|
+| A | 2: 16:21:53 and 16:22:02, `/play` → 422, generic spoken error (old code) | ≤1: 09:21:41 "the food programme", in-window only if the flip came before 09:21. Resolved as `orch.catalog_probe` routed (score 1.0) → `/resolve/candidates` tier1 win (`catalog_short_circuit`) → `/play/chosen` tier1 win, 200. A tier-1 path never checks readiness, so the VPN state at 09:21 is unknown. | 0 | ≤1 | 2 shopping-list, 2 stop/playback |
+| B | 0 | 0 | 0 | 0 | 0 (only `/health`: 340 requests) |
+| C | 0 | 0 | 0 | 0 | 0 (only `/health`: 203) |
+| D | 0 | 0 | 0 | 0 | 0 (only `/health`: 457) |
+| **Total** | **2 (both before degraded mode)** | **≤1 (before degraded mode)** | **0** | **≤1** | |
+
+Context from one run only, not cross-checked: over 60 days there were 214 distinct cascade turns (97 live radio, 117 on-demand through the resolver).
+
+**Answer for the build/wontfix call:** the catalog-miss-while-degraded case did not happen once in 60 days.
+- The only real BBC geo-block (window A) came before degraded mode existed. It produced at most one on-demand turn, a catalog hit that played from tier 1, which would have played under degraded mode too.
+- The three September windows were short readiness-check timeouts, two of them around resolver restarts, and nobody used the box during any of them.
+
+**Caveats**
+- **No readiness data before 2026-09-21 01:14 UTC.** Only the last ~2.3 days have direct readiness data. Before that, a disconnected period appears only if a VPN-gated request hit it. A window with no BBC traffic leaves no trace, but it also has no turns to count, so the refusal count of 0 still holds.
+- **Logging gap.** Every Pi unit (resolver, orchestrator, wakeword) has no lines in Loki from about 2026-09-06 04:30 to 19:30 UTC (hourly counts are zero for 05:00–19:00). Those ~15 h are not covered.
+- **Window A's end contradicts issue 01.** The logs show the exit passing the strict UK gate again by 2026-08-08 12:25 UTC. Issue 01 records "RESOLVED 2026-08-09".
+- **Window A's start is not pinned.** It lies between 08:56:19 and 16:21:53, so whether the Food Programme turn counts depends on the ticket's "about 09:00". Either way it played, and the refusal count stays 0.
+- **Windows B–D are not geo-blocks.** All are `reason:check_timeout` with a null country, so no `detected_country` other than GB was ever seen. B and C line up with resolver container restarts (hostname changes at 09-21 10:36:44 and 09-22 07:05:20 / 08:08:39). They would still have sent live radio to the WW feed and refused catalog misses, but no turn arrived.
+- **Side finding, worth its own `.scratch` note:** during windows B and D about 23% of `/health` requests never logged a completion (340 in / 261 done; 457 in / 323 done). Health probes hang while the readiness check times out.
+- **Loki metric counts come out about 2x** the distinct lines (e.g. `vpn_unavailable` 4 vs 2 real lines). All counts above come from deduplicated log queries, not metric sums.
+- **On-demand turns are counted at the resolver cascade.** A turn refused in the orchestrator before reaching the resolver (e.g. ranker `unknown_entity`) is not counted. None of those can be a degraded-mode refusal, since the orchestrator has 0 GeoBlocked lines.
+- **Nothing written to the repo, Pi or NAS.** This table still has to go into `.scratch/bbc-vpn-uk-exit-blocked/03-degraded-mode-global-content.md` → Comments, and the Status relabel to `ready-for-human` for the follow-on 2 build/wontfix decision is still owed.
+
+Discrepancies: The two runs agree on every number that decides the build/wontfix call:
+- 0 catalog-miss refusals (no 503 `vpn_unavailable` and no spoken podcast refusal).
+- 0 `degraded:true` spans.
+- 0 GeoBlocked or "UK connection is down" lines in the orchestrator.
+- 2 `vpn_unavailable` lines, both live-radio turns on 2026-08-06, at 16:21:53 and 16:22:02.
+- The same three September `check_timeout` windows, with matching boundaries and 77 `connected:false` lines in total (28 + 13 + 36).
+- 0 turns of any kind inside those three windows.
+
+They differ in two places. I re-ran the decisive queries for both.
+
+1. **The 09-06 logging gap: Run A missed it.** Run A said Loki has about 31k resolver lines every day. Hourly `sum(count_over_time({unit=...}[1h]))` shows resolver AND orchestrator at zero from 2026-09-06 05:00 through 19:00 UTC, 15 whole hours. Run B's gap of about 04:30 to 19:30 is correct. Run A used a 1-day step, which cannot show a gap shorter than a day.
+
+2. **Window A (the Nord geo-block, 08-06 to 08-08): Run A left out one on-demand turn.** Run A said this incident "shows up as just the 2 live-radio turns". The tier spans for 08-06 08:00–17:00 show more:
+   - 08:56:19 live `tier2 win`
+   - 09:21:41 / 09:21:43 two resolver requests (candidates + play/chosen) for one on-demand turn, both `tier1 win` (skip reasons `catalog_short_circuit` and `tier1_path`)
+   - 16:21:53 and 16:22:02 `tier2 skip vpn_unavailable`
+
+   After that, no tier spans until the live `tier2 win` at 2026-08-08 12:25:34. That span has no `degraded` attribute, so it ran on the old strict-gate code. A tier-1 path never checks VPN readiness, so the logs cannot tell whether the exit was already blocked at 09:21. This is not a count conflict. Run A's "0 on-demand turns while degraded" is still true, because degraded mode did not exist until 08-08. Run B's "at most 1, played from tier 1" is the more complete statement, and it does not change the refusal count of 0.
+
+**Also not cross-checked:** the 60-day totals of 214 cascade turns, 97 live and 117 on-demand appear only in Run A. Run B did not report them, so they are single-run figures.
