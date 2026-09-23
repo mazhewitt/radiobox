@@ -221,7 +221,7 @@ Return only evidence-backed findings (file:line + what breaks). Severity: blocke
   const judged = await parallel(raw.map(f => () =>
     parallel([0, 1].map(k => () => agent(`Try to REFUTE this critic finding against the actual diff in ${CWD} (refuter ${k + 1}, work independently): "${f.title}" — ${f.evidence}. Default to refuted=true if you cannot reproduce the concern from the code.${RAILS}`,
       { schema: VERDICT, phase: 'Verify', label: `refute${k + 1}:${f.title.slice(0, 40)}`, effort: 'medium' })))
-      .then(vs => ({ f, survives: vs.filter(Boolean).filter(v => !v.refuted).length >= 1 }))))
+      .then(vs => ({ f, survives: vs.some(v => !v || !v.refuted) }))))  // a failed refuter never counts as a refutation
   const confirmed = judged.filter(j => j.survives).map(j => j.f)
   const inert = (mutation?.results || []).filter(r => !r.wentRed)
   const pass = !!gate?.green && !!mutation?.allTestsObserveDefect && confirmed.length === 0
@@ -273,6 +273,7 @@ Append a "## Comments" entry dated ${TODAY} (scratch-loop, two independent measu
 // Iterations — serial by design
 // ---------------------------------------------------------------------------
 const landed = [], escalated = [], measured = []
+let stopped = null
 for (const item of ordered) {
   log(`▶ ${item.title} (${item.kind})`)
 
@@ -280,6 +281,7 @@ for (const item of ordered) {
     phase('Measure')
     const m = await measure(item)
     const r = await landMeasurement(item, m)
+    if (!r?.commit) { stopped = `record failed for ${item.file}; loop stopped`; log(stopped); break }
     ;(m.ok ? measured : escalated).push({ item: item.file, commit: r?.commit, ok: m.ok })
     continue
   }
@@ -291,6 +293,7 @@ for (const item of ordered) {
   let impl = await agent(implPrompt(item, pkg), { schema: IMPL, phase: 'Implement', label: `impl:${item.title}`, agentType: 'opus-implementer', effort: 'low' })
   if (!impl || impl.status !== 'done') {
     const r = await revertAndEscalate(item, `Implementer returned ${impl?.status || 'null'}: ${impl?.pushback || impl?.summary || 'no output'}`)
+    if (!r?.commit) { stopped = `escalate failed for ${item.file} — working copy may be dirty; loop stopped`; log(stopped); break }
     escalated.push({ item: item.file, commit: r?.commit, why: impl?.pushback || impl?.status })
     continue
   }
@@ -306,6 +309,7 @@ for (const item of ordered) {
     if (impl && impl.status === 'done') v = await verify(item, impl)
     if (!impl || impl.status !== 'done' || !v.pass) {
       const r = await revertAndEscalate(item, `Attempt 1:\n${note}\n\nAttempt 2: ${impl?.status || 'null'} — ${impl ? retryNote(v) : 'no output'}`)
+      if (!r?.commit) { stopped = `escalate failed for ${item.file} — working copy may be dirty; loop stopped`; log(stopped); break }
       escalated.push({ item: item.file, commit: r?.commit, why: note })
       continue
     }
@@ -313,6 +317,7 @@ for (const item of ordered) {
 
   phase('Land')
   const r = await land(item, impl, v)
+  if (!r?.commit) { stopped = `land failed for ${item.file} — working copy left dirty; loop stopped`; log(stopped); break }
   landed.push({ item: item.file, commit: r?.commit, status: r?.issueStatus })
   log(`✔ landed ${item.title} @ ${r?.commit}`)
 }
@@ -321,10 +326,10 @@ for (const item of ordered) {
 // Final gate
 // ---------------------------------------------------------------------------
 let finalGate = null
-if (FINAL_GATE && landed.length) {
+if (FINAL_GATE && landed.length && !stopped) {
   phase('Final gate')
   finalGate = await agent(`Queue is empty. PREFLIGHT the dev stack first: ssh radiobox-vm true; lsof -i :8645 (start make asr-server-dev in the background if absent and wait for the port); curl -s localhost:11434/api/version. If any leg is down and cannot be fixed from the laptop, report it and return green=false with the reason — do not burn a failed run. Otherwise run \`cd ${CWD} && caffeinate -i make test-all > /tmp/scratch-loop-final.log 2>&1; echo EXIT=$?\` (no pipe), report exitCode, green, last 60 lines. NB test-all does NOT deploy: it drives already-deployed VM images, so an image-content change needs deploy-vm first — if the landed commits touched resolver/ or satellite/ or crates/, run make deploy-vm before test-all.${RAILS}`,
     { schema: GATE, phase: 'Final gate', label: 'make test-all', effort: 'low' })
 }
 
-return { today: TODAY, scope: SCOPE, landed, measured, escalated, skipped, finalGate }
+return { today: TODAY, scope: SCOPE, stopped, landed, measured, escalated, skipped, finalGate }
