@@ -26,34 +26,22 @@ mod activation;
 mod asr;
 mod follow_up;
 mod ingest;
+mod turn_decision;
 
 #[cfg(test)]
 mod follow_up_signal_tests;
 #[cfg(test)]
 mod suppress_no_route_tests;
+#[cfg(test)]
+mod turn_decision_tests;
 
 use self::activation::{intent_via_for_skill, outcome_for_listen, record_listen_activation};
 use self::asr::{try_asr_fast_path, AsrOutcome};
 use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
-
-/// Whether an empty-transcript short-circuit should RE-PROMPT — hold the
-/// listen window open and ask the satellite to run its after-boop capture
-/// window — rather than end the turn at the boop.
-///
-/// True only for a WAKE turn whose transcript was the wake phrase ALONE.
-/// There, a human demonstrably spoke to the box (window 1 dispatched on the
-/// wake word's own trailing decay, `.scratch/archive/boop-then-nothing-listens/01`)
-/// and simply hasn't said the command yet, so the boop's "go ahead, I'm
-/// listening" promise must be honoured. The other two cases must NOT:
-///
-/// - `source=follow_up` is one hop by contract — a capture taken inside a
-///   window never chains another window.
-/// - a non-speech-only transcript ("(beep)") is usually the box hearing its
-///   OWN boop, so re-prompting would loop boop → "(beep)" → boop.
-fn should_reprompt(source: &str, marker: &str) -> bool {
-    source == "wakeword" && marker == "stripped_empty"
-}
+use self::turn_decision::{
+    decide_non_speech, decide_strip, should_reprompt, NonSpeechDecision, StripDecision,
+};
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
 /// content: plays the late-boop canned ack, then either RE-PROMPTS (holds
@@ -316,12 +304,9 @@ pub(super) async fn post_listen(
                     };
                     let stripped_fuzzy = fuzzy_removed.is_some();
                     let stripped = {
-                        match strip_outcome {
-                            crate::wake_phrase::StripOutcome::Stripped(t) => Some(t),
-                            crate::wake_phrase::StripOutcome::StrippedEmpty
-                                if source == "wakeword"
-                                    && crate::courtesy::is_courtesy_phrase(&raw_transcript) =>
-                            {
+                        match decide_strip(&source, &raw_transcript, strip_outcome) {
+                            StripDecision::Stripped(t) => Some(t),
+                            StripDecision::CourtesyKeepRaw => {
                                 // "thank you, jarvis." is a sign-off, not a
                                 // user waiting for a prompt — but the
                                 // wake-only rule strips it to empty (short
@@ -335,7 +320,7 @@ pub(super) async fn post_listen(
                                 );
                                 Some(raw_transcript.clone())
                             }
-                            crate::wake_phrase::StripOutcome::StrippedEmpty => {
+                            StripDecision::ShortCircuit { marker } => {
                                 tracing::info!(
                                     raw_transcript = %raw_transcript,
                                     stripped_fuzzy = stripped_fuzzy,
@@ -351,11 +336,11 @@ pub(super) async fn post_listen(
                                     started_at,
                                     wake_confidence_f32,
                                     &source,
-                                    "stripped_empty",
+                                    marker,
                                 )
                                 .await;
                             }
-                            crate::wake_phrase::StripOutcome::Missed => {
+                            StripDecision::Unstripped => {
                                 // A miss is the NORMAL case for follow_up
                                 // (most follow-ups carry no wake prefix) —
                                 // only log it for wakeword, where the
@@ -382,8 +367,8 @@ pub(super) async fn post_listen(
                         fuzzy_removed = %fuzzy_removed.as_deref().unwrap_or("-"),
                         "[listen] post-ASR transcript ready"
                     );
-                    match crate::non_speech::scrub(&final_text) {
-                        crate::non_speech::Scrubbed::Empty => {
+                    match decide_non_speech(&final_text) {
+                        NonSpeechDecision::ShortCircuit { marker } => {
                             // Prod incident 2026-07-08, turn 6ca378f0: Whisper
                             // transcribed the box's own listening boop as
                             // "(beep)"; nothing stopped that from being routed
@@ -406,11 +391,11 @@ pub(super) async fn post_listen(
                                 started_at,
                                 wake_confidence_f32,
                                 &source,
-                                "non_speech_discarded",
+                                marker,
                             )
                             .await;
                         }
-                        crate::non_speech::Scrubbed::Kept(routed_text) => {
+                        NonSpeechDecision::Route(routed_text) => {
                             info.transcript = routed_text.clone();
                             (
                                 Some(info),

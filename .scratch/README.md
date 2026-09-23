@@ -112,6 +112,7 @@ These are the ones the scratch-loop can pick up without a human first.
 5. `architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
    `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.
    04 and 06–11 stay parked.
+   Seam 1 (empty/non-speech/courtesy short-circuit) landed 2026-09-23; seams 2–4 next.
 
 **Earlier list (all landed):**
 **Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
