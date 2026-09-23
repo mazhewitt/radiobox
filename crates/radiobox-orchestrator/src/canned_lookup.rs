@@ -169,9 +169,10 @@ mod tests {
         // 2c. Reverse: every id baked under the timer manifest sections must
         //     be reachable from `all_timer_canned_ids` — a baked WAV with no
         //     emitter is dead weight and usually signals a rename drift.
-        //     `i-didnt-catch-that` lives in [timers_fixed] but is an error
-        //     phrase (spoken via Piper `speak_error`, never canned), so it is
-        //     deliberately exempt.
+        //     `i-didnt-catch-that` lives in [timers_fixed] but the orchestrator
+        //     never emits it: the *satellite* plays it as the double
+        //     no-speech-bail cue (wake-word-loop spec), so it is deliberately
+        //     exempt here and must stay baked.
         for section in ["timers_fixed", "timers_set", "timers_added"] {
             let entries = parsed
                 .get(section)

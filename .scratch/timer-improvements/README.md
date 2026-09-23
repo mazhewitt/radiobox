@@ -15,7 +15,7 @@ the set of seams multi-timer will have to open.
 | 03 | [Multi-timer core: TimerService collection + labels + versioned persistence](03-multi-timer-core-service.md) | Pure-Rust foundation for multi-timer; independent of intent-surface decisions |
 | 04 | [Multi-timer fire pipeline: announce which timer, handle overlapping fires](04-multi-timer-fire-pipeline.md) | Needs 02 (speaks labels via TTS) and 03 (timer identity/labels exist) |
 | 05 | [Multi-timer intent surface: schemas, prompts, regexes, disambiguation](05-multi-timer-intent-surface.md) | Riskiest layer (nvfp4 extraction fragility) — land last, corpus-gated |
-| 06 | [Small timer cleanups](06-small-timer-cleanups.md) | Mechanical; fold into whichever of 01/03 touches the same files, or do standalone |
+| 06 | [Small timer cleanups](../archive/timer-improvements/06-small-timer-cleanups.md) | **DONE + archived** 2026-09-24 (item 1, item 3 start-silences-chime, and the `i-didnt-catch-that` note fix). Items 2/4/5 live in 01/03/05 |
 
 ## Sequencing rationale
 

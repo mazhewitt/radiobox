@@ -1,6 +1,6 @@
 # Small timer cleanups
 
-Status: ready-for-agent (item 3 code landed 2026-09-23; `i-didnt-catch-that` stale-note fix outstanding) — was: ready-for-agent (decided 2026-09-23, Maz — item 3: starting a timer silences a ringing chime; `i-didnt-catch-that`: NOT dead, keep the bake, fix the stale notes; see Comments). Items 2/4/5 still belong to issues 01/03/05.
+Status: done (implemented 2026-09-24; all own items landed — items 2/4/5 live in issues 01/03/05) — was: ready-for-agent (item 3 code landed 2026-09-23; `i-didnt-catch-that` stale-note fix outstanding) — was: ready-for-agent (decided 2026-09-23, Maz — item 3: starting a timer silences a ringing chime; `i-didnt-catch-that`: NOT dead, keep the bake, fix the stale notes; see Comments). Items 2/4/5 still belong to issues 01/03/05.
 Was: ready-for-human (relabelled 2026-08-05) — nothing here is loop-able.
 Item 1 is DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into
 issues 01/03/05 and should be done there, not here; item 3 and the
@@ -128,3 +128,6 @@ decisions; items 2/4/5 belong to issues 01/03/05.
   mutations, all red. Gate: `make test-local` exit 0. No contracts changed.
   **Deferred:** the `i-didnt-catch-that` stale-note fix (canned_lookup.rs comment +
   spoken-response spec prose via a change delta) — next iteration; then archive this file.
+
+- 2026-09-24 (scratch-loop, opus-implementer): **`i-didnt-catch-that` stale-note fix landed; file archived.** Premise re-checked first: `satellite/src/canned.py` `play_didnt_catch_that()` plays `_CANNED_BY_ID["i-didnt-catch-that"]` on the double no-speech bail. The step-2c exemption comment in `crates/radiobox-orchestrator/src/canned_lookup.rs` now says the satellite plays it, so it must stay baked, and the `continue` is unchanged. The spec prose is fixed through `openspec/changes/fix-stale-didnt-catch-that-note/`, a MODIFIED delta of "Timer acknowledgements use canned WAVs, not Piper". It copies the whole requirement, and a diff against the main spec shows the one note is the only change. `openspec validate --strict` passes. Tests: `cargo test -p radiobox-orchestrator --lib canned_lookup` 4/4; `make test-local` EXIT=0, all legs green. No new test because nothing behaves differently. Nothing of its own is left in this file.
+
