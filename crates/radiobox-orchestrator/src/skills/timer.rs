@@ -309,7 +309,7 @@ pub(crate) async fn dispatch_timer(
 
     let (tool, result, confirmation) = match resolved.playable {
         ResolvedPlayable::StartTimer { duration_secs } => {
-            let (r, c) = execute_start_timer(ctx, duration_secs, salvaged);
+            let (r, c) = execute_start_timer(ctx, duration_secs, salvaged).await;
             ("start_timer", r, c)
         }
         ResolvedPlayable::CancelTimer => {
@@ -366,11 +366,19 @@ fn timer_tool_name(playable: &ResolvedPlayable) -> &'static str {
     }
 }
 
-fn execute_start_timer(
+async fn execute_start_timer(
     ctx: &OrchestratorContext,
     duration_secs: u64,
     salvaged: bool,
 ) -> (Value, Confirmation) {
+    // Starting a timer while the chime rings silences it (same rationale
+    // as cancel: the user spoke to the box about timers, so they heard it).
+    // `silence()` only stops the satellite chime; the fire task's own
+    // restore step un-ducks the radio, keeping duck/restore balanced.
+    let silenced_chime = ctx.state.chime.is_active();
+    if silenced_chime {
+        ctx.state.chime.silence().await;
+    }
     let dur = std::time::Duration::from_secs(duration_secs);
     // Label-aware utterances are issue 05 — the voice surface never
     // supplies a label in this change.
@@ -389,6 +397,7 @@ fn execute_start_timer(
                 "timer_id": timer.id.to_string(),
                 "duration_secs": duration_secs,
                 "salvaged": salvaged,
+                "silenced_chime": silenced_chime,
             });
             (result, confirmation)
         }
@@ -401,6 +410,7 @@ fn execute_start_timer(
                 "command": "start_timer",
                 "state": "at_cap",
                 "timer_count": candidates.len(),
+                "silenced_chime": silenced_chime,
             });
             (result, confirmation)
         }

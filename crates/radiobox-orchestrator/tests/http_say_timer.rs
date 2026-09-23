@@ -527,3 +527,84 @@ async fn say_aggregator_salvaged_start_timer_announces_undo_and_arms() {
         spoken[0]
     );
 }
+
+/// Satellite stub whose `/chime/start` hangs (keeps the chime active) and
+/// whose `/chime/stop` is COUNTED — `is_active()` alone cannot observe a
+/// missing silence under a hanging start, so the stop hit is the evidence.
+async fn spawn_counting_chime_satellite() -> (TestServer, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use axum::routing::post;
+    let stops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = stops.clone();
+    let router = axum::Router::new()
+        .route(
+            "/chime/start",
+            post(|| async {
+                std::future::pending::<()>().await;
+                axum::Json(json!({}))
+            }),
+        )
+        .route(
+            "/chime/stop",
+            post(move || {
+                let counted = counted.clone();
+                async move {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    axum::Json(json!({ "stopped": true }))
+                }
+            }),
+        );
+    (spawn_server(router).await, stops)
+}
+
+async fn start_timer_with_chime(chime_active: bool) -> (Value, usize) {
+    let ollama = spawn_ollama_returning_tool(
+        "start_timer",
+        json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let (satellite, stops) = spawn_counting_chime_satellite().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    if chime_active {
+        state.chime.fire();
+        let started = std::time::Instant::now();
+        while !state.chime.is_active() {
+            if started.elapsed() > std::time::Duration::from_millis(200) {
+                panic!("chime never went active");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    }
+
+    let (status, json) = post_say_text(router(state.clone()), "set a 10 minute timer").await;
+    assert_eq!(status, StatusCode::OK);
+    (json, stops.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// timer-improvements/06 item 3: starting a timer while the chime rings
+/// silences the chime (like cancel), still arms the timer and keeps the
+/// normal start ack.
+#[tokio::test]
+async fn say_start_timer_while_chime_rings_silences_chime() {
+    let _guard = env_guard();
+    let (json, stops) = start_timer_with_chime(true).await;
+    assert_eq!(stops, 1, "satellite /chime/stop must be POSTed once");
+    assert_eq!(json["tool"], Value::String("start_timer".into()));
+    assert!(json["result"]["timer_id"].is_string(), "new timer armed");
+    assert_eq!(json["result"]["silenced_chime"], json!(true));
+}
+
+/// Chime idle: start behaves as before — no `/chime/stop` issued.
+#[tokio::test]
+async fn say_start_timer_without_chime_does_not_stop_chime() {
+    let _guard = env_guard();
+    let (json, stops) = start_timer_with_chime(false).await;
+    assert_eq!(stops, 0);
+    assert!(json["result"]["timer_id"].is_string());
+    assert_eq!(json["result"]["silenced_chime"], json!(false));
+}

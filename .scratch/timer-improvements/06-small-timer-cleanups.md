@@ -1,6 +1,6 @@
 # Small timer cleanups
 
-Status: ready-for-agent (decided 2026-09-23, Maz — item 3: starting a timer silences a ringing chime; `i-didnt-catch-that`: NOT dead, keep the bake, fix the stale notes; see Comments). Items 2/4/5 still belong to issues 01/03/05.
+Status: ready-for-agent (item 3 code landed 2026-09-23; `i-didnt-catch-that` stale-note fix outstanding) — was: ready-for-agent (decided 2026-09-23, Maz — item 3: starting a timer silences a ringing chime; `i-didnt-catch-that`: NOT dead, keep the bake, fix the stale notes; see Comments). Items 2/4/5 still belong to issues 01/03/05.
 Was: ready-for-human (relabelled 2026-08-05) — nothing here is loop-able.
 Item 1 is DONE (2026-07-21, scratch-loop, see Comments); items 2/4/5 fold into
 issues 01/03/05 and should be done there, not here; item 3 and the
@@ -113,3 +113,18 @@ decisions; items 2/4/5 belong to issues 01/03/05.
   - After both land this file has nothing of its own left → archive it (items 2/4/5 already
     live in 01/03/05).
 
+
+- 2026-09-23 (scratch-loop, opus-implementer + adversarial-critic): **item 3 landed.**
+  `execute_start_timer` (`crates/radiobox-orchestrator/src/skills/timer.rs`) is now async and
+  mirrors cancel: if `ctx.state.chime.is_active()` it awaits `chime.silence()`, then starts the
+  timer; start ack unchanged; volume restore left to the chime task so duck/restore stay
+  balanced. Result JSON gains `silenced_chime` (both created and at-cap branches). Spec delta:
+  `openspec/changes/start-timer-silences-chime/` (ADDED requirement "Starting a timer silences
+  an active chime", ringing + idle scenarios; `openspec validate --strict` passes;
+  `openspec/specs/` untouched). Tests (`tests/http_say_timer.rs`, fake satellite counting
+  `/chime/stop`): `say_start_timer_while_chime_rings_silences_chime`,
+  `say_start_timer_without_chime_does_not_stop_chime` — red before (0 stops vs 1; missing
+  field), green after; 14/14 http_say_timer, 16/16 skills::timer unit. Mutation test: 2
+  mutations, all red. Gate: `make test-local` exit 0. No contracts changed.
+  **Deferred:** the `i-didnt-catch-that` stale-note fix (canned_lookup.rs comment +
+  spoken-response spec prose via a change delta) — next iteration; then archive this file.

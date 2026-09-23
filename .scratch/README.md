@@ -107,7 +107,7 @@ These are the ones the scratch-loop can pick up without a human first.
   `spotify-connect-drift-recovery` (`/opsx:propose` first).
 - `whatsapp-bridge-stability/03` — "needs re-pairing" reply on a *failed WhatsApp action*
   (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.
-- `timer-improvements/06` — starting a timer silences a ringing chime; fix the stale
+- `timer-improvements/06` — ~~starting a timer silences a ringing chime~~ (landed 2026-09-23); fix the stale
   "`i-didnt-catch-that` is unused" notes (the satellite DOES play it — keep the bake).
 
 Also closed that day: `voice-turn-mixup/02` residual 1 (wontfix), `bbc-vpn-uk-exit-blocked/03`
