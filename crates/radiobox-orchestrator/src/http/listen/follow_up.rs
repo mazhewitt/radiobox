@@ -14,6 +14,10 @@ use crate::conversation::Clarification;
 use crate::server::ServerState;
 
 use super::super::{attach_follow_up_signal, ok};
+use super::turn_decision::{
+    decide_follow_up_close, decide_keep_listening, decider_label, follow_up_action_label,
+    KeepListening,
+};
 
 /// Outcome of resolving a follow-up capture.
 pub(super) enum FollowUpFlow {
@@ -26,19 +30,6 @@ pub(super) enum FollowUpFlow {
         route: crate::skills::RouteResult,
         recv_span: SpanGuard,
     },
-}
-
-/// Short diagnostic label for a resolved [`crate::follow_up::FollowUpAction`].
-fn follow_up_action_label(action: &crate::follow_up::FollowUpAction) -> &'static str {
-    use crate::follow_up::FollowUpAction::*;
-    match action {
-        Stop => "stop",
-        Dismiss => "dismiss",
-        Courtesy => "courtesy",
-        RunAnswer { .. } => "run_answer",
-        RunCommand { .. } => "run_command",
-        Discard => "discard",
-    }
 }
 
 /// A discarded follow-up capture (cross-talk / unparseable / unroutable
@@ -55,16 +46,17 @@ async fn follow_up_keep_listening(
     listen_token: Option<u64>,
     mut recv_span: SpanGuard,
 ) -> Response {
-    let now = Instant::now();
-    if deadline <= now {
-        // Window expired while we were resolving — close + restore, no re-arm.
-        state.conversation.close_follow_up().await;
-        state.conversation.complete(state, listen_token).await;
-        recv_span.set_attr("follow_up", "expired".to_string());
-        recv_span.end(true);
-        return ok(None, json!({"follow_up": "expired"})).into_response();
-    }
-    let remaining_ms = (deadline - now).as_millis() as u64;
+    let remaining_ms = match decide_keep_listening(deadline, Instant::now()) {
+        KeepListening::Remaining(ms) => ms,
+        KeepListening::Expired => {
+            // Window expired while we were resolving — close + restore, no re-arm.
+            state.conversation.close_follow_up().await;
+            state.conversation.complete(state, listen_token).await;
+            recv_span.set_attr("follow_up", "expired".to_string());
+            recv_span.end(true);
+            return ok(None, json!({"follow_up": "expired"})).into_response();
+        }
+    };
     let mut value = json!({"follow_up": "discarded"});
     attach_follow_up_signal(&mut value, remaining_ms);
     recv_span.set_attr("follow_up", "kept_listening".to_string());
@@ -97,23 +89,7 @@ pub(super) async fn resolve_follow_up(
     };
     let decision =
         crate::follow_up::resolve_decision(&decider, &pending, utterance_text, pre).await;
-    // The decider's raw verdict, recorded BEFORE `classify` folds it into an
-    // action. `unrelated` and `command` both resolve to the class-2 command
-    // arm now (`.scratch/archive/follow-up-window-real-command-discarded/01`), so
-    // without this the false-wake/cross-talk analytics could not tell a
-    // mislabelled real command from one the decider recognised. Only
-    // meaningful when the decider actually ran (a pre-check short-circuit
-    // makes `resolve_decision` return a placeholder).
-    let decider_label = if pre == crate::follow_up::PreCheck::Continue {
-        Some(match &decision {
-            Ok(crate::follow_up::FollowUpDecision::Answer { .. }) => "answer",
-            Ok(crate::follow_up::FollowUpDecision::Command) => "command",
-            Ok(crate::follow_up::FollowUpDecision::Unrelated) => "unrelated",
-            Err(_) => "error",
-        })
-    } else {
-        None
-    };
+    let decider_label = decider_label(pre, &decision);
     let action = crate::follow_up::classify(&pending, utterance_text, pre, decision);
     recv_span.set_attr("source", "follow_up".to_string());
     if let Some(label) = decider_label {
@@ -134,37 +110,26 @@ pub(super) async fn resolve_follow_up(
     ctx_fu.is_follow_up = true;
 
     match action {
-        crate::follow_up::FollowUpAction::Stop => {
-            // Source-independent stop: the ducked prior playback stays
-            // stopped (UserStopped ⇒ `complete` skips the resume), and
-            // the window closes. NOT a dismissal — playback is killed.
-            state.conversation.note_user_stopped().await;
+        // Stop / dismissal / courtesy: close the window without a turn
+        // (`complete` restores the ducked playback, except after a stop).
+        crate::follow_up::FollowUpAction::Stop
+        | crate::follow_up::FollowUpAction::Dismiss
+        | crate::follow_up::FollowUpAction::Courtesy => {
+            let close = decide_follow_up_close(&action)
+                .expect("stop/dismiss/courtesy always close the window");
+            if close.note_user_stopped {
+                state.conversation.note_user_stopped().await;
+            }
+            if let Some(ack) = close.ack {
+                dispatch_confirmation(state, ack).await;
+            }
             state.conversation.close_follow_up().await;
             state.conversation.complete(state, listen_token).await;
+            if let Some(outcome) = close.outcome_attr {
+                recv_span.set_attr("outcome", outcome);
+            }
             recv_span.end(true);
-            FollowUpFlow::Respond(ok(None, json!({"follow_up": "stopped"})).into_response())
-        }
-        crate::follow_up::FollowUpAction::Dismiss => {
-            // Brief ack so the user knows they were heard (distinct
-            // from a silent timeout), close the window, and restore
-            // the ducked playback (`complete` resumes on ListenDucked).
-            dispatch_confirmation(state, "Okay.").await;
-            state.conversation.close_follow_up().await;
-            state.conversation.complete(state, listen_token).await;
-            recv_span.end(true);
-            FollowUpFlow::Respond(ok(None, json!({"follow_up": "dismissed"})).into_response())
-        }
-        crate::follow_up::FollowUpAction::Courtesy => {
-            // A courtesy sign-off ("thank you") ends the exchange: close
-            // the window and restore the ducked playback, but say NOTHING
-            // — the dismissal's "Okay." would talk over the sign-off, and
-            // an unclaimed courtesy turn used to end on a spoken error
-            // (`.scratch/archive/courtesy-phrase-turns/01`).
-            state.conversation.close_follow_up().await;
-            state.conversation.complete(state, listen_token).await;
-            recv_span.set_attr("outcome", "courtesy");
-            recv_span.end(true);
-            FollowUpFlow::Respond(ok(None, json!({"follow_up": "courtesy"})).into_response())
+            FollowUpFlow::Respond(ok(None, json!({"follow_up": close.body_label})).into_response())
         }
         crate::follow_up::FollowUpAction::Discard => {
             // Cross-talk / unparseable / unrelated: keep the window

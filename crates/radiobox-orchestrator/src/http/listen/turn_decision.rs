@@ -84,3 +84,106 @@ pub(super) fn decide_non_speech(final_text: &str) -> NonSpeechDecision {
 pub(super) fn should_reprompt(source: &str, marker: &str) -> bool {
     source == "wakeword" && marker == STRIPPED_EMPTY
 }
+
+// ---- Seam 2: follow-up resolution ----------------------------------------
+
+use crate::follow_up::{DeciderError, FollowUpAction, FollowUpDecision, PreCheck};
+use std::time::Instant;
+
+/// The decider's raw verdict, recorded BEFORE `classify` folds it into an
+/// action. `unrelated` and `command` both resolve to the class-2 command
+/// arm now (`.scratch/archive/follow-up-window-real-command-discarded/01`), so
+/// without this the false-wake/cross-talk analytics could not tell a
+/// mislabelled real command from one the decider recognised. Only
+/// meaningful when the decider actually ran (a pre-check short-circuit
+/// makes `resolve_decision` return a placeholder) — `None` otherwise.
+pub(super) fn decider_label(
+    pre: PreCheck,
+    decision: &Result<FollowUpDecision, DeciderError>,
+) -> Option<&'static str> {
+    if pre == PreCheck::Continue {
+        Some(match decision {
+            Ok(FollowUpDecision::Answer { .. }) => "answer",
+            Ok(FollowUpDecision::Command) => "command",
+            Ok(FollowUpDecision::Unrelated) => "unrelated",
+            Err(_) => "error",
+        })
+    } else {
+        None
+    }
+}
+
+/// Short diagnostic label for a resolved [`FollowUpAction`].
+pub(super) fn follow_up_action_label(action: &FollowUpAction) -> &'static str {
+    use FollowUpAction::*;
+    match action {
+        Stop => "stop",
+        Dismiss => "dismiss",
+        Courtesy => "courtesy",
+        RunAnswer { .. } => "run_answer",
+        RunCommand { .. } => "run_command",
+        Discard => "discard",
+    }
+}
+
+/// How a window-closing follow-up action (stop / dismissal / courtesy) is
+/// enacted: an optional pre-close step, then `close_follow_up` +
+/// `complete`, then respond `{"follow_up": body_label}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FollowUpClose {
+    /// Stop: the ducked prior playback stays stopped (UserStopped ⇒
+    /// `complete` skips the resume). NOT a dismissal — playback is killed.
+    pub note_user_stopped: bool,
+    /// Dismissal: brief ack so the user knows they were heard (distinct
+    /// from a silent timeout). A courtesy says NOTHING — the ack would talk
+    /// over the sign-off (`.scratch/archive/courtesy-phrase-turns/01`).
+    pub ack: Option<&'static str>,
+    /// `recv_span` `outcome` attribute, if any.
+    pub outcome_attr: Option<&'static str>,
+    pub body_label: &'static str,
+}
+
+/// `Some` for the actions that close the window without running a turn;
+/// `None` for discard (keep listening) and the RUN classes.
+pub(super) fn decide_follow_up_close(action: &FollowUpAction) -> Option<FollowUpClose> {
+    match action {
+        FollowUpAction::Stop => Some(FollowUpClose {
+            note_user_stopped: true,
+            ack: None,
+            outcome_attr: None,
+            body_label: "stopped",
+        }),
+        FollowUpAction::Dismiss => Some(FollowUpClose {
+            note_user_stopped: false,
+            ack: Some("Okay."),
+            outcome_attr: None,
+            body_label: "dismissed",
+        }),
+        FollowUpAction::Courtesy => Some(FollowUpClose {
+            note_user_stopped: false,
+            ack: None,
+            outcome_attr: Some("courtesy"),
+            body_label: "courtesy",
+        }),
+        FollowUpAction::Discard
+        | FollowUpAction::RunAnswer { .. }
+        | FollowUpAction::RunCommand { .. } => None,
+    }
+}
+
+/// A discarded follow-up capture keeps the window open for the REMAINING
+/// time — unless the deadline already passed while resolving, in which case
+/// the window must close rather than re-arm the satellite for ~0 ms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeepListening {
+    Expired,
+    Remaining(u64),
+}
+
+pub(super) fn decide_keep_listening(deadline: Instant, now: Instant) -> KeepListening {
+    if deadline <= now {
+        KeepListening::Expired
+    } else {
+        KeepListening::Remaining((deadline - now).as_millis() as u64)
+    }
+}
