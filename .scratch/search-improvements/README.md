@@ -98,7 +98,7 @@ requirement — that half was caught only by diffing.
 - `13-spotify-response-model.md` — **done 2026-08-02** (Gate 2 landed: `artists`/`album`
   kept through deserialisation, Release Radar characterisation test). Moved to
   `archive/` 2026-09-13.
-- **`16-spotify-soundalike-artist-names.md`**: `needs-triage` (2026-09-23).
+- **`16-spotify-soundalike-artist-names.md`**: code landed 2026-09-24 (play a sound-alike artist and name it; artist-only; real-response check owed via Pi logs). Was `needs-triage` (2026-09-23).
   "love cat" played something else instead of Luvcat, and "wren" instead of Ren: the artist path
   only accepts an exact match on `artists.first()`. Proposal: a Double Metaphone
   sound-alike match plus logging what was picked. It's a narrow slice of §A that

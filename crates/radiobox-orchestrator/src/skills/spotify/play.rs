@@ -92,8 +92,9 @@ pub(super) async fn resolve_and_play(
         Ok(o) => o,
         Err(err) => return Err(map_spotify_error_ctx(ctx, err, &label).await),
     };
-    let search = match outcome {
-        SearchOutcome::Pick(r) => r,
+    let (search, phonetic_artist) = match outcome {
+        SearchOutcome::Pick(r) => (r, false),
+        SearchOutcome::PhoneticArtist(r) => (r, true),
         SearchOutcome::Empty => {
             return Err(map_spotify_error_ctx(
                 ctx,
@@ -165,8 +166,11 @@ pub(super) async fn resolve_and_play(
         via,
         tool: Some("play_spotify".to_string()),
         result,
-        // Music is the ack — no spoken confirmation (per design / proposal).
-        confirmation: None,
+        // Music is the ack — no spoken confirmation (per design / proposal),
+        // except a sound-alike artist pick, which names what it guessed so a
+        // wrong guess costs one "stop" (search-improvements/16).
+        confirmation: phonetic_artist
+            .then(|| Confirmation::text(format!("Playing {}", search.name))),
         activation_args: json!({
             "query": label,
             "context_type": context_type,

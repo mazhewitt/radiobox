@@ -59,6 +59,7 @@ evalexpr = "13.1"
 serde_yaml = "0.9"
 csscolorparser = "0.8"
 percent-encoding = "2"
+rphonetic = "4"
 
 [dev-dependencies]
 radiobox-orchestrator = { path = ".", features = ["contract-fixtures", "test-support"] }

@@ -478,3 +478,74 @@ async fn track_with_misheard_artist_both_rungs_miss_returns_existing_error() {
         .expect_err("both rungs missing on a poisoned artist must stay the existing error");
     assert_eq!(failure.message, "spotify_no_results");
 }
+
+// --- Sound-alike artist ack (search-improvements/16) -----------------------
+
+/// Dispatch "play love cat on spotify" (artist-only) against `artists`.
+async fn dispatch_artist_only(artists: serde_json::Value) -> radiobox_voice::skill::SkillOutcome {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "artist,album,playlist"))
+        .and(query_param("q", "love cat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": artists},
+            "albums": {"items": [
+                {"uri": "spotify:album:LITERAL", "name": "Love Cat Songs"}
+            ]},
+            "playlists": {"items": []}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: Some("love cat".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play love cat on spotify".to_string(),
+    };
+    dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("artist-only play resolves")
+}
+
+#[tokio::test]
+async fn phonetic_artist_pick_plays_and_names_the_artist() {
+    let outcome = dispatch_artist_only(json!([
+        {"uri": "spotify:artist:LOVECATS", "name": "Lovecats", "popularity": 20},
+        {"uri": "spotify:artist:LUVCAT", "name": "Luvcat", "popularity": 60}
+    ]))
+    .await;
+    assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(outcome.result["context_uri"], "spotify:artist:LUVCAT");
+    let spoken = outcome.confirmation.expect("phonetic pick is named aloud");
+    assert_eq!(spoken.text, "Playing Luvcat");
+}
+
+#[tokio::test]
+async fn exact_artist_pick_stays_silent() {
+    let outcome = dispatch_artist_only(json!([
+        {"uri": "spotify:artist:LOVECAT", "name": "Love Cat", "popularity": 5}
+    ]))
+    .await;
+    assert_eq!(outcome.result["context_uri"], "spotify:artist:LOVECAT");
+    assert!(
+        outcome.confirmation.is_none(),
+        "the music itself is the ack for an exact pick: {:?}",
+        outcome.confirmation
+    );
+}

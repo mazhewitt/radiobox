@@ -210,6 +210,12 @@ pub struct SearchResult {
 pub enum SearchOutcome {
     /// A definitive pick was made from the search response.
     Pick(SearchResult),
+    /// Artist-only fallback path: no returned artist matched the query
+    /// exactly, but one matched it phonetically (Double Metaphone), e.g.
+    /// ASR's "love cat" for Luvcat. Plays like a `Pick`; the caller names
+    /// the artist aloud so a wrong guess costs one "stop"
+    /// (`.scratch/search-improvements/16-spotify-soundalike-artist-names.md`).
+    PhoneticArtist(SearchResult),
     /// Spotify returned nothing for the query.
     Empty,
 }

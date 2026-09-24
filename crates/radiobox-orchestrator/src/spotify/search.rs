@@ -6,6 +6,10 @@ use super::http_client::urlencode;
 use super::types::{ContextKind, SearchOutcome, SearchResult, SpotifyError, StructuredQuery};
 use super::SpotifyClient;
 
+#[path = "search_phonetic.rs"]
+mod phonetic;
+use phonetic::phonetic_keys;
+
 #[derive(Deserialize, Debug)]
 struct SearchResponse {
     #[serde(default)]
@@ -72,7 +76,6 @@ struct RawArtist {
     uri: String,
     name: String,
     #[serde(default)]
-    #[allow(dead_code)]
     popularity: Option<u32>,
 }
 
@@ -227,18 +230,47 @@ impl SpotifyClient {
         }
         let parsed: SearchResponse = serde_json::from_str(&text)
             .map_err(|e| SpotifyError::Unreachable(format!("parse search: {}: {}", e, text)))?;
+        let top_artist = parsed
+            .artists
+            .as_ref()
+            .and_then(|a| a.items.iter().flatten().next())
+            .map(|a| a.name.clone());
         let outcome = resolve_outcome(parsed, q);
-        let hit = !matches!(outcome, SearchOutcome::Empty);
-        info!(
-            target: "spotify",
-            rung,
-            q = query_str,
-            types,
-            hit,
-            "spotify search attempt"
-        );
+        log_search_attempt(rung, query_str, types, &outcome, top_artist.as_deref());
         Ok(outcome)
     }
+}
+
+/// The greppable `spotify search attempt` line for one resolved search.
+fn log_search_attempt(
+    rung: &str,
+    query_str: &str,
+    types: &str,
+    outcome: &SearchOutcome,
+    top_artist: Option<&str>,
+) {
+    let (picked, phonetic) = match outcome {
+        SearchOutcome::Pick(r) => (Some(r), false),
+        SearchOutcome::PhoneticArtist(r) => (Some(r), true),
+        SearchOutcome::Empty => (None, false),
+    };
+    let hit = picked.is_some();
+    // The top artist only when the artist path didn't take the pick — the
+    // Gate-1 signal for "Spotify had the artist but we played something else".
+    let top_artist = top_artist.filter(|_| picked.is_none_or(|r| r.kind != ContextKind::Artist));
+    info!(
+        target: "spotify",
+        rung,
+        q = query_str,
+        types,
+        hit,
+        picked_name = picked.map(|r| r.name.as_str()),
+        picked_kind = picked.map(|r| r.kind.as_str()),
+        picked_uri = picked.map(|r| r.uri.as_str()),
+        phonetic,
+        top_artist,
+        "spotify search attempt"
+    );
 }
 
 /// Resolve a parsed search response into a single pick using the
@@ -251,7 +283,7 @@ impl SpotifyClient {
 /// 5. `playlist` field → Spotify-owned playlist (else top
 ///    playlist by any owner).
 /// 6. `artist`-only or no fields → fallback heuristic
-///    (artist-exact → Spotify-owned playlist → top album →
+///    (artist-exact → artist sound-alike → Spotify-owned playlist → top album →
 ///    fallback playlist).
 fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome {
     let tracks: Vec<RawTrack> = parsed
@@ -373,14 +405,43 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         .trim();
     let normalised_q = normalise_for_match(label);
     if !normalised_q.is_empty() {
-        if let Some(top) = artists.first() {
-            if normalise_for_match(&top.name) == normalised_q {
-                return SearchOutcome::Pick(SearchResult {
-                    uri: top.uri.clone(),
-                    name: top.name.clone(),
-                    kind: ContextKind::Artist,
-                });
-            }
+        // Strict: an exact match on ANY returned artist wins over a
+        // sound-alike, however popular (search-improvements/16).
+        if let Some(a) = artists
+            .iter()
+            .find(|a| normalise_for_match(&a.name) == normalised_q)
+        {
+            return SearchOutcome::Pick(SearchResult {
+                uri: a.uri.clone(),
+                name: a.name.clone(),
+                kind: ContextKind::Artist,
+            });
+        }
+        // No exact hit on an artist request: the most popular Double
+        // Metaphone sound-alike ("love cat" → Luvcat). Voice has no
+        // spelling, so ASR's guess rarely matches the artist's; the caller
+        // names the pick aloud. Artist requests only — a freeform `query`
+        // ("jazz") must not swap its playlist for a sound-alike ("Yes").
+        // Ties go to the earlier Spotify rank (popularity may be absent).
+        let q_keys = if has_value(&q.artist) {
+            phonetic_keys(&normalised_q)
+        } else {
+            Vec::new()
+        };
+        if let Some((_, a)) = artists
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| {
+                let keys = phonetic_keys(&normalise_for_match(&a.name));
+                keys.iter().any(|k| q_keys.contains(k))
+            })
+            .max_by_key(|(i, a)| (a.popularity.unwrap_or(0), std::cmp::Reverse(*i)))
+        {
+            return SearchOutcome::PhoneticArtist(SearchResult {
+                uri: a.uri.clone(),
+                name: a.name.clone(),
+                kind: ContextKind::Artist,
+            });
         }
     }
     if let Some(p) = playlists
@@ -1258,3 +1319,7 @@ mod tests {
         assert_eq!(qs, "hard fork");
     }
 }
+
+#[cfg(test)]
+#[path = "search_soundalike_tests.rs"]
+mod soundalike_tests;
