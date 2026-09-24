@@ -1,6 +1,6 @@
 # Spotify stops mid-album after key starvation: driftwatch restores the device but nothing resumes playback
 
-Status: ready-for-agent (pause-guard mechanism decided 2026-09-23, Maz — orchestrator tracks its OWN wake-window pauses, see last Comment) — was: ready-for-agent (decided 2026-09-23, Maz — mechanism settled, see Comments: driftwatch POSTs a `restarted` event → orchestrator resumes via Web API transfer play:true when Spotify was playing ≤2 min before; ADDED requirement on `spotify-connect-drift-recovery`) — was: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change)
+Status: ready-for-human (code landed 2026-09-27, Pi deploy + next-drift Loki confirmation outstanding — was: ready-for-agent (pause-guard mechanism decided 2026-09-23, Maz — orchestrator tracks its OWN wake-window pauses, see last Comment) — was: ready-for-agent (decided 2026-09-23, Maz — mechanism settled, see Comments: driftwatch POSTs a `restarted` event → orchestrator resumes via Web API transfer play:true when Spotify was playing ≤2 min before; ADDED requirement on `spotify-connect-drift-recovery`) — was: ready-for-human (decided 2026-09-21, Maz: resume-after-autonomous-restart is a **new requirement on `spotify-connect-drift-recovery`**, not its own change; still not loop-able — the mechanism is undesigned: which restart signal reaches the orchestrator (stamp / sentinel / `--onevent`), and resume-from-context vs position. Next step: `/opsx:propose` in a supervised session, satellite↔orchestrator signal is a cross-service change))
 Reported: 2026-08-04
 Reporter: mazda ("spotify on the pi suddenly stopped playing")
 Epic: [[self-healing-unattended-operation]]
@@ -192,3 +192,28 @@ a change of its own. It needs (2) before (1) is implementable.
     `/spotify/event` endpoint, which already accepts any `event` string. Adding the
     `restarted` value touches only the Pi host script, not the satellite, orchestrator or
     resolver services. Promote via `/opsx:propose` as the first task group, as recorded above.
+
+- 2026-09-27 (workflow finish-spotify-autoresume: opus-implementer + adversarial-critic):
+  **code landed** as `openspec/changes/spotify-autoresume-after-driftwatch-restart`
+  (tasks 1.x, 2.x, 3.1 done; 3.2 Pi deploy and 3.3 Loki confirmation outstanding).
+  What landed:
+  - Driftwatch (`radiobox-librespot-driftwatch.sh`): after a successful restart, a
+    fire-and-forget `curl --max-time 5` POST of `{"event":"restarted","cause":"driftwatch"}`
+    to `http://127.0.0.1:8080/spotify/event`; nothing on a failed restart
+    (`deploy/_lib/tests/test_librespot_driftwatch.py`, 37 OK).
+  - Orchestrator (`spotify/autoresume.rs`): own-pause correlation — `SpotifyClient::pause()`
+    stamps its own pauses (`OWN_PAUSE_CORRELATION`); a librespot `paused`/`stopped` event
+    outside that window counts as a user pause and stamps left-playing-at; `playing` clears
+    both. A failed voice Stop/Pause also sets the user-pause flag.
+  - Guard on `restarted`: provider Spotify, intent playing (or left playing ≤2 min), no user
+    pause. Listen-window deferral before AND after the device wait (a wake during the wait
+    holds the transfer). Device wait reuses the reclaim poll budget, then
+    `PUT /v1/me/player {device_ids, play:true}`.
+  - Give-up is a compare-and-set (`note_playback_lost`): clears intent to Idle and provider
+    back to Bbc only if (Spotify, expected intent) is still current, so a user action during
+    the wait survives; one WARN either way.
+  - Log marker `spotify.autoresume=ok|skipped_guard|device_timeout|transfer_failed` on every
+    outcome (count recurrences in Loki).
+  - Critic round: 4 findings, all valid, all fixed test-first (give-up clears provider;
+    listen-window deferral after device wait; CAS give-up; failed voice stop blocks resume).
+    20 mutations all observed. `make test-local` and `make test-all` (deploy-vm) exit 0.

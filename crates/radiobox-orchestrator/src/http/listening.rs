@@ -157,9 +157,11 @@ pub(super) struct SpotifyEventRequest {
 /// paused idle mpv while Spotify played on (observed live on the Pi
 /// 2026-06-11), and `now_playing`/playback-control routed to the wrong
 /// provider. librespot's own `playing` event is ground truth that Spotify owns
-/// audio now. `paused`/`stopped` are deliberately ignored: the orchestrator
-/// cannot distinguish its OWN wake-window Web-API pause from a user pause, and
-/// flipping intent on it would break the end-of-listen resume.
+/// audio now. `paused`/`stopped` never change intent or provider (that would
+/// break the end-of-listen resume); they are only recorded for the
+/// post-driftwatch auto-resume guard, which tells the orchestrator's own
+/// pauses from user pauses. `restarted` (from the host driftwatch) starts that
+/// auto-resume in the background and returns at once.
 pub(super) async fn post_spotify_event(
     State(state): State<Arc<ServerState>>,
     payload: Option<Json<SpotifyEventRequest>>,
@@ -167,6 +169,14 @@ pub(super) async fn post_spotify_event(
     let event = payload
         .and_then(|Json(body)| body.event)
         .unwrap_or_default();
+    let now = std::time::Instant::now();
+    state.spotify_client.activity.note_event(&event, now);
+    if event == "restarted" {
+        let state = state.clone();
+        tokio::spawn(async move {
+            crate::spotify::autoresume::run_autoresume(&state, now).await;
+        });
+    }
     if event == "playing" {
         *state.current_provider.write().await = Provider::Spotify;
         state

@@ -557,9 +557,9 @@ async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
 
 #[tokio::test]
 async fn spotify_event_paused_is_ignored() {
-    // `paused`/`stopped` are deliberately not acted on: the orchestrator can't
-    // tell its own wake-window pause from a user pause, so flipping intent on
-    // them would break the end-of-listen resume.
+    // `paused`/`stopped` never change intent or provider: flipping intent on
+    // the orchestrator's own wake-window pause would break the end-of-listen
+    // resume. They are only recorded for the post-driftwatch auto-resume guard.
     let (resolver, _counts) = spawn_pause_unpause_resolver().await;
     let mut cfg = test_config();
     cfg.resolver_url = resolver.base_url.clone();

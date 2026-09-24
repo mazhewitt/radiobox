@@ -101,10 +101,12 @@ These are the ones the scratch-loop can pick up without a human first.
 
 **Triage Q&A 2026-09-23 (Maz) — newly ready-for-agent:**
 
-- `librespot-connect-session-drift/01` — auto-resume after a driftwatch restart: driftwatch
+- `librespot-connect-session-drift/01` — ~~auto-resume after a driftwatch restart: driftwatch
   POSTs `{"event":"restarted"}` to the orchestrator's `/spotify/event`; orchestrator transfers
   back with `play:true` if Spotify was playing ≤2 min before. ADDED requirement on
-  `spotify-connect-drift-recovery` (`/opsx:propose` first).
+  `spotify-connect-drift-recovery` (`/opsx:propose` first).~~
+  (code landed 2026-09-27 as `openspec/changes/spotify-autoresume-after-driftwatch-restart`;
+  Pi deploy + next-drift Loki confirmation outstanding)
 - `whatsapp-bridge-stability/03` — ~~"needs re-pairing" reply on a *failed WhatsApp action*
   (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.~~
   (code landed 2026-09-23; Pi rollout outstanding)

@@ -323,9 +323,20 @@ stream | matcher | while read -r kind fire_ts sig; do
     fi
   fi
   log "drift signature ${sig} at ${fire_ts} — restarting radiobox-librespot"
-  systemctl restart radiobox-librespot.service
+  restart_ok=""
+  systemctl restart radiobox-librespot.service && restart_ok=1
   echo "$now" > "$COOLDOWN_MARKER"
   log "restarted radiobox-librespot after drift detection (signature ${sig})"
+  # Tell the orchestrator, so it can resume Spotify playback the restart
+  # interrupted (spotify-autoresume-after-driftwatch-restart). Only after a
+  # successful restart. Fire-and-forget: capped at 5s, output discarded, and a
+  # failure never affects this loop.
+  if [ -n "$restart_ok" ]; then
+    curl -s --max-time 5 -X POST "http://127.0.0.1:8080/spotify/event" \
+      -H 'content-type: application/json' \
+      -d '{"event":"restarted","cause":"driftwatch"}' >/dev/null 2>&1 || true
+    log "notified orchestrator of the driftwatch restart"
+  fi
 done
 set -e
 

@@ -111,6 +111,12 @@ pub(super) async fn dispatch_spotify_playback(
                 error = %err,
                 "spotify playback_control failed",
             );
+            // The user still asked to stop: a post-driftwatch auto-resume
+            // must not bring the music back (the intent only records a
+            // successful stop).
+            if is_stop_or_pause {
+                ctx.state.spotify_client.activity.note_failed_voice_pause();
+            }
             // Defence in depth: the token can be revoked between the pre-flight
             // is_degraded() check and the pause() call. A user stop/pause that
             // races into `Degraded` here still gets the force-stop fallback.

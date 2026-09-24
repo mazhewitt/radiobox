@@ -144,9 +144,48 @@ impl SpotifyClient {
         })
     }
 
-    /// 3.9 — PUT /v1/me/player/pause.
+    /// 3.9 — PUT /v1/me/player/pause. Stamps the call (before and after) as
+    /// the orchestrator's own pause so the librespot `paused` event it causes
+    /// is not taken for a user pause (see [`super::autoresume`]).
     pub async fn pause(&self) -> Result<(), SpotifyError> {
-        self.player_action("/v1/me/player/pause").await
+        self.activity.note_own_pause(std::time::Instant::now());
+        let result = self.player_action("/v1/me/player/pause").await;
+        self.activity.note_own_pause(std::time::Instant::now());
+        result
+    }
+
+    /// `PUT /v1/me/player {device_ids:[id], play:true}` — hand playback back
+    /// to `device` and continue Spotify's current context at its position.
+    /// Used by the post-driftwatch auto-resume. A 403 "Restriction violated"
+    /// is benign, as for [`Self::play_context`]'s transfer.
+    pub async fn transfer_and_play(&self, device: &DeviceInfo) -> Result<(), SpotifyError> {
+        let body = serde_json::json!({ "device_ids": [device.id], "play": true });
+        let resp = self
+            .api_request(Method::PUT, "/v1/me/player", Some(body))
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if status == StatusCode::NOT_FOUND {
+            return Err(SpotifyError::DeviceNotFound {
+                name: self.device_name.clone(),
+            });
+        }
+        if status.is_server_error() {
+            return Err(SpotifyError::TransferFailed {
+                status: status.as_u16(),
+                body: text,
+            });
+        }
+        if is_benign_restriction(status, &text) {
+            return Ok(());
+        }
+        Err(SpotifyError::Rejected {
+            status: status.as_u16(),
+            body: text,
+        })
     }
 
     /// Cold-replay a stored context on the configured device. Used by

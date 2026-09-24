@@ -66,7 +66,7 @@ use crate::spotify::Provider;
 pub mod intent {
     use crate::spotify::Provider;
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum PlaybackIntent {
         /// Boot state — no provider has played in this session.
         Idle,
@@ -84,7 +84,7 @@ pub mod intent {
         UserStopped,
     }
 
-    #[derive(Debug, Clone, Copy)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct PriorState {
         pub provider: Provider,
     }
@@ -775,6 +775,34 @@ impl Conversation {
     pub async fn note_user_stopped(&self) {
         let mut s = self.state.lock().await;
         s.intent = PlaybackIntent::UserStopped;
+    }
+
+    /// Playback is known to have stopped without a user command (the
+    /// post-driftwatch auto-resume gave up): clear intent to `Idle` and
+    /// `current_provider` back to its boot value (`Bbc`), the same end state
+    /// as nothing playing, so the next wake neither pauses nor resumes the
+    /// dead Spotify session.
+    ///
+    /// Compare-and-set: clears only while `current_provider` is still
+    /// Spotify AND the intent is still `expected` (the value the resume
+    /// started from). A user action in the meantime that changed either (a
+    /// BBC play, a voice stop, a wake that ducked) is newer than the stale
+    /// state and is left alone. Returns whether the state was cleared.
+    pub async fn note_playback_lost(
+        &self,
+        state: &Arc<ServerState>,
+        expected: PlaybackIntent,
+    ) -> bool {
+        // Lock order: provider, then conversation state. `start()` reads the
+        // provider before taking the state lock and never holds both.
+        let mut provider = state.current_provider.write().await;
+        let mut s = self.state.lock().await;
+        if *provider != Provider::Spotify || s.intent != expected {
+            return false;
+        }
+        s.intent = PlaybackIntent::Idle;
+        *provider = Provider::Bbc;
+        true
     }
 
     /// End-of-listen common path. Atomically claims-and-clears the

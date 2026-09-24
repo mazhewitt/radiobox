@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tracing::warn;
 
+pub mod autoresume;
 mod episodes;
 mod http_client;
 mod playback;
@@ -92,6 +93,9 @@ pub struct SpotifyClient {
     pub(in crate::spotify) accounts_base: String,
     pub(in crate::spotify) api_base: String,
     pub(in crate::spotify) device_name: String,
+    /// Own-pause / librespot player-event bookkeeping for the post-driftwatch
+    /// auto-resume guard. See [`autoresume`].
+    pub activity: autoresume::PlayerActivity,
 }
 
 impl SpotifyClient {
@@ -139,6 +143,7 @@ impl SpotifyClient {
             accounts_base: resolve_base(ACCOUNTS_BASE_ENV, ACCOUNTS_DEFAULT),
             api_base: resolve_base(API_BASE_ENV, API_DEFAULT),
             device_name: "Radiobox".to_string(),
+            activity: autoresume::PlayerActivity::default(),
         }
     }
 

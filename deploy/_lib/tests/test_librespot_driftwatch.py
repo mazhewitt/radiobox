@@ -510,6 +510,78 @@ class DriftwatchLiveStreamTests(_LiveWatcherHarness):
         self.assertNotIn("-W interactive", argv_log.read_text())
 
 
+class DriftwatchNotifiesOrchestratorTests(_LiveWatcherHarness):
+    """After a successful restart the watcher tells the orchestrator, so it can
+    resume Spotify playback the restart interrupted
+    (spotify-autoresume-after-driftwatch-restart). A failed restart must not
+    notify: nothing came back to resume onto.
+
+    curl is stubbed as an exported bash function rather than a stub executable:
+    a freshly written executable's first exec on macOS can stall for tens of
+    seconds, and the function reaches the pipeline subshell all the same.
+    """
+
+    NOTIFY_URL = "http://127.0.0.1:8080/spotify/event"
+    NOTIFY_BODY = '{"event":"restarted","cause":"driftwatch"}'
+
+    def _sandbox_with_curl(self, restart_exit: int) -> tuple[Path, dict]:
+        tmp, env = self._sandbox()
+        _write_exec(
+            tmp / "bin" / "systemctl",
+            f'#!/bin/sh\necho "$@" >> {tmp / "systemctl.log"}\nexit {restart_exit}\n',
+        )
+        env["BASH_FUNC_curl%%"] = (
+            f'() {{ printf \'%s\\n\' "$@" >> {tmp / "curl.log"}; echo \'--\' >> {tmp / "curl.log"}; }}'
+        )
+        return tmp, env
+
+    def _run_until_restart_logged(self, tmp: Path, env: dict) -> str:
+        proc = self._start_watcher(tmp, env)
+        out = tmp / "watcher.out"
+        self._wait_for(
+            lambda: "restarted radiobox-librespot after drift detection"
+            in out.read_text()
+            or proc.poll() is not None,
+            self.RESTART_DEADLINE_SECS,
+        )
+        # Grace for anything the loop does after that line.
+        time.sleep(1.5)
+        self._kill_watcher(proc)
+        return out.read_text()
+
+    def test_posts_restarted_event_after_a_successful_restart(self):
+        tmp, env = self._sandbox_with_curl(restart_exit=0)
+        watcher_log = self._run_until_restart_logged(tmp, env)
+        curl_log = tmp / "curl.log"
+        self.assertTrue(
+            curl_log.exists(),
+            f"watcher never notified the orchestrator; watcher log:\n{watcher_log}",
+        )
+        calls = curl_log.read_text().split("--\n")
+        calls = [c.splitlines() for c in calls if c.strip()]
+        self.assertEqual(len(calls), 1, f"expected one POST, got {calls}")
+        argv = calls[0]
+        self.assertIn(self.NOTIFY_URL, argv)
+        self.assertIn("POST", argv)
+        i = argv.index("--max-time")
+        self.assertEqual(argv[i + 1], "5")
+        self.assertIn(self.NOTIFY_BODY, argv, f"body not sent byte-for-byte: {argv}")
+        self.assertIn("notified orchestrator", watcher_log)
+
+    def test_posts_nothing_after_a_failed_restart(self):
+        tmp, env = self._sandbox_with_curl(restart_exit=1)
+        watcher_log = self._run_until_restart_logged(tmp, env)
+        self.assertIn(
+            "restart radiobox-librespot.service",
+            (tmp / "systemctl.log").read_text(),
+            f"restart never attempted; watcher log:\n{watcher_log}",
+        )
+        self.assertFalse(
+            (tmp / "curl.log").exists(),
+            "watcher notified the orchestrator after a FAILED restart",
+        )
+
+
 class DriftwatchWatchdogTests(_LiveWatcherHarness):
     """The watcher must assert its own liveness — `ActiveState=active` cannot.
 
