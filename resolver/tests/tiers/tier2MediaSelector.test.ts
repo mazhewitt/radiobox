@@ -152,6 +152,22 @@ describe('tier2MediaSelector', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  // .scratch/bbc-live-stall-recovery/03: a UK choice made on the readiness-
+  // timeout rule must not make an unbounded MediaSelector call over the tunnel
+  // that just timed out, and a MediaSelector failure must not pre-empt /play's
+  // WW fallback. It goes straight to the deterministic UK URL.
+  it('resolveLiveRadio with skipMediaSelector returns the deterministic UK URL without calling MediaSelector', async () => {
+    const fetchMock = vi.fn(async () => { throw new Error('MediaSelector must not be reached') })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const resolved = await resolveLiveRadio('bbc_radio_fourfm', 'Radio 4', undefined, 'uk', { skipMediaSelector: true })
+
+    expect(resolved.stream_url).toBe(
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('resolves on-demand media selector payload to first playable HLS URL (pc/cvid shape, no cookies)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(MEDIA_SELECTOR_FIXTURE), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

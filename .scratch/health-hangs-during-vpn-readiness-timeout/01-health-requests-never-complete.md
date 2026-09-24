@@ -1,6 +1,6 @@
 # Resolver `/health` requests never complete while the VPN readiness check times out
 
-Status: ready-for-agent (decided 2026-09-23, Maz — fix now, implemented together with bbc-live-stall-recovery/03; VM repro becomes the regression check, not a gate) — was: needs-info (filed 2026-09-23) — one Loki observation from the 60-day `bbc-vpn-uk-exit-blocked/03` measurement; not yet known whether requests really hang or only their completion line is missing.
+Status: code landed 2026-09-24 with bbc-live-stall-recovery/03; the Fusion VM repro (step 2) is owed after the next deploy-vm, then close — was: ready-for-agent (decided 2026-09-23, Maz — fix now, implemented together with bbc-live-stall-recovery/03; VM repro becomes the regression check, not a gate) — was: needs-info (filed 2026-09-23) — one Loki observation from the 60-day `bbc-vpn-uk-exit-blocked/03` measurement; not yet known whether requests really hang or only their completion line is missing.
 Reported: 2026-09-23
 Reporter: Claude (side finding of the follow-on 2 measurement, see
 `.scratch/archive/bbc-vpn-uk-exit-blocked/03-degraded-mode-global-content.md` → Comments)
@@ -51,3 +51,5 @@ is least healthy — an alive-but-dead probe gap (memory `bug-storm-2026-07-asse
   See `.scratch/bbc-live-stall-recovery/`.
 
 - 2026-09-23 (Maz, via Claude, batch triage): **decision: fix now, bundled into `.scratch/bbc-live-stall-recovery/03`.** Fix shape: `getVpnReadiness()` gets single-flight, `/health` returns the last-known readiness immediately and refreshes in the background. A unit test pins that `/health` does not await a slow check. The VM repro (step 2) is run after the change to confirm, not before it. Close this file when 03 lands.
+
+- 2026-09-24 (scratch-loop): **landed together with `.scratch/bbc-live-stall-recovery/03`** (same commit, same OpenSpec change `live-readiness-timeout-not-geoblock`). `getVpnReadiness` is single-flight: concurrent stale callers share one probe, and a generation counter guards against `clearVpnCache` races. `/health` uses `getLastKnownVpnReadiness`, which returns the cached value at once, even if stale, and refreshes in the background. Only the very first call, with nothing cached, awaits the bounded probe. `healthNonBlocking.test.ts` drives the real vpn module with a hanging fetch. `last_check` in `/health` can now be up to TTL + poll interval + 5 s old (about 30 s at the 15 s healthcheck). The vm-service-health delta states this. Still owed: the VM repro (step 2), run after deploy to confirm.

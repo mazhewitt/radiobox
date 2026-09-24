@@ -1,3 +1,5 @@
+import type { LiveFeedBasis } from './liveFeedDecision.js'
+
 export type ResolveKind = 'live_radio' | 'audio'
 
 export interface Resolved {
@@ -10,6 +12,9 @@ export interface Resolved {
   episode_pid?: string | null
   vpid?: string | null
   expires_at?: string | null
+  /** Internal, never serialised by a route: why live radio chose its feed.
+   *  /play uses it to decide the WW fallback (bbc-live-stall-recovery/03). */
+  live_feed_basis?: LiveFeedBasis
 }
 
 export type ResolveErrorKind =

@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { runWithTurnId } from '../../src/span.js'
 import { ResolverError } from '../../src/types.js'
+import { decideLiveFeed } from '../../src/liveFeedDecision.js'
 import type { Candidate } from '../../src/resolver/vpidExtraction.js'
 
 // ── module mocks ──────────────────────────────────────────────────────────────
@@ -110,6 +111,7 @@ interface StubOverrides {
   vpnConnected?: boolean
   vpnCountry?: string | null
   browserState?: string
+  liveFeedDecision?: { feed: 'uk' | 'ww'; degraded: boolean; basis: string }
 }
 
 async function buildResolver(overrides: StubOverrides = {}) {
@@ -127,6 +129,13 @@ async function buildResolver(overrides: StubOverrides = {}) {
     })),
     getCookieHeader: vi.fn(async (_url?: string) => 'session=stub'),
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    // Production wires vpn.ts's timeout-aware decision; by default the stub
+    // applies the real rule to the stubbed readiness with no probe history.
+    getLiveFeedDecision: vi.fn(async () => overrides.liveFeedDecision as any ?? decideLiveFeed({
+      connected: overrides.vpnConnected ?? true,
+      detected_country: overrides.vpnCountry ?? 'GB',
+      last_check: '2026-05-20T00:00:00Z',
+    }, null, 0, Date.now())),
   }
 
   return { resolver: createResolver(deps), deps }
@@ -234,6 +243,61 @@ describe('Resolver.resolveContent — live_radio', () => {
 
     expect(t2LiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'Radio 4', 'session=stub', 'uk')
     expect(spans[1].attrs).toMatchObject({ outcome: 'win', feed: 'uk', degraded: false })
+  })
+
+  // .scratch/bbc-live-stall-recovery/03: a transient readiness timeout with a
+  // recent good GB answer is not a geo-block. The raw readiness stays
+  // connected:false (that is vpn.ts's job, pinned in liveFeedDecision.test.ts);
+  // live radio follows the separate feed decision and stays on UK.
+  it('resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override', async () => {
+    const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2LiveRadio).mockResolvedValueOnce({
+      tier: 'tier2',
+      title: 'Radio 4',
+      stream_url: 'https://example.invalid/uk/bbc_radio_fourfm.m3u8',
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver, deps } = await buildResolver({
+      vpnConnected: false,
+      vpnCountry: null,
+      liveFeedDecision: { feed: 'uk', degraded: false, basis: 'timeout_recent_gb' },
+    })
+
+    const { result, spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'live_radio', name: 'Radio 4' }))
+
+    // Deterministic UK URL: no MediaSelector call, no cookie fetch.
+    expect(t2LiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'Radio 4', undefined, 'uk', { skipMediaSelector: true })
+    expect(deps.getCookieHeader).not.toHaveBeenCalled()
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', feed: 'uk', degraded: false, feed_basis: 'timeout_recent_gb' })
+    expect(result.live_feed_basis).toBe('timeout_recent_gb')
+    expect(deps.getVpnReadiness).not.toHaveBeenCalled()
+  })
+
+  it('forceFeed ww (the play-failure fallback) resolves WW, degraded, naming the fallback, without consulting readiness', async () => {
+    const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
+    vi.mocked(t2LiveRadio).mockResolvedValueOnce({
+      tier: 'tier2',
+      title: 'Radio 4',
+      stream_url: 'https://example.invalid/ww/bbc_radio_fourfm.m3u8',
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+    })
+
+    const { resolver, deps } = await buildResolver({
+      liveFeedDecision: { feed: 'uk', degraded: false, basis: 'timeout_recent_gb' },
+    })
+
+    const { spans } = await captureSpans(() =>
+      resolver.resolveContent({ kind: 'live_radio', name: 'Radio 4', forceFeed: 'ww' }))
+
+    expect(t2LiveRadio).toHaveBeenCalledWith('bbc_radio_fourfm', 'Radio 4', undefined, 'ww')
+    expect(spans[1].attrs).toMatchObject({ outcome: 'win', feed: 'ww', degraded: true, feed_basis: 'uk_play_failed' })
+    expect(deps.getLiveFeedDecision).not.toHaveBeenCalled()
   })
 
   it('throws unknown_entity (404) when the station name is not in the catalog', async () => {

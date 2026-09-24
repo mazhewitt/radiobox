@@ -1,5 +1,5 @@
 import { getBrowserStatus } from './browser.js'
-import { getVpnReadiness } from './vpn.js'
+import { getLastKnownVpnReadiness } from './vpn.js'
 import { getSessionInfo } from './auth.js'
 
 export interface ServiceHealth {
@@ -25,7 +25,9 @@ export interface ServiceHealth {
 
 export async function getServiceHealth(): Promise<ServiceHealth> {
   const browser = getBrowserStatus()
-  const vpn = await getVpnReadiness()
+  // Last known readiness, never a fresh probe inline: a slow probe must not
+  // stall /health (.scratch/health-hangs-during-vpn-readiness-timeout/01).
+  const vpn = await getLastKnownVpnReadiness()
   const session = getSessionInfo()
 
   return {

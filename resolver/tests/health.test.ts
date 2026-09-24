@@ -5,7 +5,7 @@ vi.mock('../src/browser.js', () => ({
 }))
 
 vi.mock('../src/vpn.js', () => ({
-  getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-04-27T12:00:00Z' })),
+  getLastKnownVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-04-27T12:00:00Z' })),
 }))
 
 vi.mock('../src/auth.js', () => ({
@@ -30,8 +30,8 @@ describe('getServiceHealth', () => {
   })
 
   it('returns vpn-down state while keeping HTTP payload complete', async () => {
-    const { getVpnReadiness } = await import('../src/vpn.js')
-    vi.mocked(getVpnReadiness).mockResolvedValueOnce({
+    const { getLastKnownVpnReadiness } = await import('../src/vpn.js')
+    vi.mocked(getLastKnownVpnReadiness).mockResolvedValueOnce({
       connected: false,
       detected_country: null,
       last_check: '2026-04-27T12:00:00Z',

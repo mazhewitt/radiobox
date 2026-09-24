@@ -8,7 +8,7 @@ import { existsSync, unlinkSync } from 'node:fs'
 import { parseMpvMessages, resetMpvMessageBuffer } from './mpvEvents.js'
 
 export const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
-const IPC_COMMAND_TIMEOUT_MS = 1_000
+export const IPC_COMMAND_TIMEOUT_MS = 1_000
 
 let ipcSocket: Socket | null = null
 export let ipcConnected = false
@@ -59,7 +59,10 @@ export function cleanupIpc(): void {
   }
 }
 
-export async function connectIpc(maxRetries = 10, retryDelayMs = 200): Promise<Socket> {
+export const IPC_CONNECT_MAX_RETRIES = 10
+export const IPC_CONNECT_RETRY_DELAY_MS = 200
+
+export async function connectIpc(maxRetries = IPC_CONNECT_MAX_RETRIES, retryDelayMs = IPC_CONNECT_RETRY_DELAY_MS): Promise<Socket> {
   return new Promise((resolve, reject) => {
     let attempts = 0
 

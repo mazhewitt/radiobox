@@ -8,7 +8,7 @@ import { ChildProcess } from 'node:child_process'
 import { cleanupIpc } from './mpvIpc.js'
 import type { ContentRef } from './playback.js'
 
-const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
+export const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 
 export let mpvProcess: ChildProcess | null = null
 

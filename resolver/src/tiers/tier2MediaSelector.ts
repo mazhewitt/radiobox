@@ -164,6 +164,7 @@ export async function resolveLiveRadio(
   label: string,
   cookieHeader?: string,
   feed: LiveFeed = 'uk',
+  opts: { skipMediaSelector?: boolean } = {},
 ): Promise<Resolved> {
   // Degraded mode goes straight to the deterministic WW manifest and never
   // calls MediaSelector. Two reasons, both measured from a non-UK IP:
@@ -172,11 +173,17 @@ export async function resolveLiveRadio(
   //     expect to fail — and this is the latency-sensitive voice path.
   //   - Any *other* upstream error would re-throw below rather than fall back,
   //     which would defeat the whole point of the fallback.
-  if (feed === 'ww') {
+  //
+  // `skipMediaSelector` does the same for a UK choice made on the readiness-
+  // timeout rule (.scratch/bbc-live-stall-recovery/03): MediaSelector is an
+  // unbounded fetch over the tunnel that just timed out, and its failure
+  // would pre-empt /play's WW fallback. The deterministic UK URL is what the
+  // selectionunavailable branch below already serves on IP eligibility alone.
+  if (feed === 'ww' || opts.skipMediaSelector) {
     return {
       tier: 'tier2',
       title: label,
-      stream_url: deterministicLiveDashUrl(stationId, 'ww'),
+      stream_url: deterministicLiveDashUrl(stationId, feed),
       programme_id: null,
       vpid: null,
       expires_at: null,

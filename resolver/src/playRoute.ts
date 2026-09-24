@@ -8,6 +8,7 @@ import { getVpnReadiness } from './vpn.js'
 import { fetchSchedule } from './schedules.js'
 import { prepareZoneForPlayback } from './zone.js'
 import { FIRST_PLAYING_TIMEOUT_MS, waitForPlayingOrError } from './firstPlaying.js'
+import { OVERRIDE_UK_FIRST_PLAYING_TIMEOUT_MS } from './liveFallbackBudget.js'
 import { registerVolumeRoutes } from './volumeRoutes.js'
 import { registerZoneRoutes } from './zoneRoutes.js'
 import { registerSeekRoute } from './seekRoute.js'
@@ -125,14 +126,29 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         ? { kind: 'live_radio' as const, name: body.name }
         : { kind: 'audio_search' as const, name: body.name }
       const resolved = await resolver.resolveContent(query)
-      const contentRef = resolvedToContentRef(resolved, body.kind, body.name)
+      let contentRef = resolvedToContentRef(resolved, body.kind, body.name)
       // Prepare the active zone BEFORE spawning mpv: bring up the living-room
       // AirPlay session (so the FIFO reader is attached before the first sample)
       // and pick the target sink. startPlayback then launches mpv directly on it.
       await prepareZoneForPlayback()
       await startPlayback(contentRef)
 
-      const playingState = await waitForPlayingOrError(FIRST_PLAYING_TIMEOUT_MS)
+      // The UK feed was chosen on the timeout override, not a fresh GB answer
+      // (.scratch/bbc-live-stall-recovery/03). If the exit really was
+      // geo-blocked, that UK URL fails: replay the station on WW once rather
+      // than going silent. A fresh-GB UK failure is not retried, so a UK-rights
+      // regression the probe misses still surfaces loudly. Timings follow the
+      // budget table in liveFallbackBudget.ts: a shorter UK cap, and WW
+      // returns once spawned (the spawn timer and stall watchdog own it after).
+      const overrideUk = body.kind === 'live_radio' && resolved.live_feed_basis === 'timeout_recent_gb'
+      let playingState: { state: string; title?: string; startedAt?: string } =
+        await waitForPlayingOrError(overrideUk ? OVERRIDE_UK_FIRST_PLAYING_TIMEOUT_MS : FIRST_PLAYING_TIMEOUT_MS)
+      if (overrideUk && playingState.state !== 'playing') {
+        const fallback = await resolver.resolveContent({ kind: 'live_radio', name: body.name, forceFeed: 'ww' })
+        contentRef = resolvedToContentRef(fallback, body.kind, body.name)
+        const spawned = await startPlayback(contentRef)
+        playingState = { state: spawned.state, title: spawned.title, startedAt: spawned.startedAt }
+      }
 
       return reply.status(200).send({
         state: playingState.state,

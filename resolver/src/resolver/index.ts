@@ -1,5 +1,6 @@
 import type { Page } from 'playwright'
 import type { VpnReadiness } from '../vpn.js'
+import type { LiveFeedDecision } from '../liveFeedDecision.js'
 
 export interface ResolverBrowserStatus {
   state: string
@@ -13,7 +14,7 @@ import { resolveLiveRadio, resolveAudioBySearch, resolveAudioByCandidate } from 
 import { searchAudio as runSearchAudio } from './searchAudio.js'
 
 export type ContentQuery =
-  | { kind: 'live_radio'; name: string }
+  | { kind: 'live_radio'; name: string; forceFeed?: 'ww' }
   | { kind: 'audio_search'; name: string }
   | { kind: 'audio_candidate'; candidate: Candidate; episodePid?: string }
 
@@ -28,6 +29,10 @@ export interface ResolverDeps {
   getBrowserStatus: () => ResolverBrowserStatus
   resolveStationId: (name: string) => string | null
   getVpnReadiness: () => Promise<VpnReadiness>
+  /** Live-radio feed choice (timeout-aware; bbc-live-stall-recovery/03).
+   *  Required: a missing wiring must fail the typecheck, not silently fall
+   *  back to the strict rule. */
+  getLiveFeedDecision: () => Promise<LiveFeedDecision>
   getCookieHeader: (url?: string) => Promise<string | undefined>
   log: ResolverLog
 }
@@ -45,7 +50,7 @@ export function createResolver(deps: ResolverDeps): Resolver {
       const tried: TriedTier[] = []
       switch (query.kind) {
         case 'live_radio':
-          return await resolveLiveRadio(deps, query.name, tried)
+          return await resolveLiveRadio(deps, query.name, tried, query.forceFeed)
         case 'audio_search':
           return await resolveAudioBySearch(deps, query.name, tried)
         case 'audio_candidate':

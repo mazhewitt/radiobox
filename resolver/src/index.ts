@@ -19,7 +19,7 @@ import { registerProgrammesRoute } from './programmesRoute.js'
 import { EpisodeMemory } from './episodeMemory.js'
 import { createResolver } from './resolver/index.js'
 import { resolveStationId } from './catalog.js'
-import { getVpnReadiness, startVpnReadinessLog } from './vpn.js'
+import { getVpnReadiness, getLiveFeedDecision, startVpnReadinessLog } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { registerLiveShimRoute } from './liveShimRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
@@ -172,6 +172,7 @@ const resolver = createResolver({
   },
   resolveStationId,
   getVpnReadiness,
+  getLiveFeedDecision,
   getCookieHeader,
   log: { info: (obj, msg) => app.log.info(obj, msg) },
 })

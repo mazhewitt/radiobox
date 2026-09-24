@@ -48,7 +48,7 @@ const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 // so ALSA hw devices fully release. Without this, back-to-back play requests
 // (e.g. live HLS → on-demand podcast) can race and crash the new mpv at
 // audio init with exit code 2.
-const RESPAWN_SETTLE_MS = 300
+export const RESPAWN_SETTLE_MS = 300
 
 let spawnStartTime: number | null = null
 let spawnTimeoutTimer: ReturnType<typeof setTimeout> | null = null
@@ -172,6 +172,10 @@ export async function startPlaybackBody(
   opts?: { startAtPercent?: number; startAtSeconds?: number },
 ): Promise<PlaybackState> {
   lastSpawnOpts = opts
+  // Disarm the replaced spawn's spawn-to-playing timer. Otherwise a spawn that
+  // was still `loading` (e.g. a failed UK attempt before /play's WW fallback)
+  // fires its teardown against THIS spawn (bbc-live-stall-recovery/03).
+  clearSpawnTimeout()
   // Enforce single-instance: kill existing mpv if alive, then briefly let
   // ALSA release the device before the next spawn (see RESPAWN_SETTLE_MS).
   // The outgoing item's last position, written before it is replaced.

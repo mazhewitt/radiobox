@@ -8,6 +8,7 @@ import { ResolverError, type Resolved, type TriedTier } from '../types.js'
 import { pickBestCandidate } from './candidatePick.js'
 import { searchAudio, relevanceScore } from './searchAudio.js'
 import type { ResolverDeps } from './index.js'
+import type { LiveFeedDecision } from '../liveFeedDecision.js'
 
 async function ensureVpnReady(deps: ResolverDeps): Promise<void> {
   const vpn = await deps.getVpnReadiness()
@@ -35,6 +36,7 @@ export async function resolveLiveRadio(
   deps: ResolverDeps,
   name: string,
   tried: TriedTier[],
+  forceFeed?: 'ww',
 ): Promise<Resolved> {
   const stationId = deps.resolveStationId(name)
   if (!stationId) {
@@ -51,11 +53,17 @@ export async function resolveLiveRadio(
   // `degraded` on the span is the only machine-readable trace that this
   // happened: per decision 2 the box stays silent about it on a successful
   // turn, so this attribute is what an operator alert has to key off.
-  const vpn = await deps.getVpnReadiness()
-  const ukEligible = vpn.connected && vpn.detected_country === 'GB'
-  const feed: LiveFeed = ukEligible ? 'uk' : 'ww'
+  //
+  // A transient readiness timeout with a recent good GB answer keeps UK
+  // (`feed_basis: timeout_recent_gb`); `forceFeed: 'ww'` is /play's one-shot
+  // fallback after such a UK play failed. See .scratch/bbc-live-stall-recovery/03.
+  const decision: LiveFeedDecision = forceFeed === 'ww'
+    ? { feed: 'ww', degraded: true, basis: 'uk_play_failed' }
+    : await deps.getLiveFeedDecision()
+  const ukEligible = decision.feed === 'uk'
+  const feed: LiveFeed = decision.feed
 
-  const tier2Attrs: Record<string, unknown> = { outcome: 'miss', feed, degraded: !ukEligible }
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss', feed, degraded: decision.degraded, feed_basis: decision.basis }
   let result: Resolved | undefined
 
   try {
@@ -63,6 +71,16 @@ export async function resolveLiveRadio(
       // The BBC session cookie is only meaningful to the UK path; the WW
       // manifest is served anonymously and the cookie fetch is a needless
       // round trip when we already know the exit is not UK-eligible.
+      //
+      // A UK choice on the timeout rule skips MediaSelector (and so the cookie)
+      // and takes the deterministic UK URL: no network call over the tunnel
+      // that just timed out, and nothing that can fail before /play's WW
+      // fallback gets its chance.
+      if (decision.basis === 'timeout_recent_gb') {
+        const resolved = await resolveLiveRadioTier2(stationId, name, undefined, feed, { skipMediaSelector: true })
+        tier2Attrs.outcome = 'win'
+        return resolved
+      }
       const cookieHeader = ukEligible ? await deps.getCookieHeader('https://www.bbc.co.uk') : undefined
       const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader, feed)
       tier2Attrs.outcome = 'win'
@@ -75,7 +93,7 @@ export async function resolveLiveRadio(
 
   await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'live_radio_no_tier3' }, async () => {})
 
-  if (result) return result
+  if (result) return { ...result, live_feed_basis: decision.basis }
   throw new ResolverError(
     'tier_exhausted',
     422,

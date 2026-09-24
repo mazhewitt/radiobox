@@ -56,6 +56,12 @@ vi.mock('../../src/vpn.js', () => ({
   getVpnReadiness: vi.fn(async () => ({ connected: true, detected_country: 'GB', last_check: '2026-05-20T00:00:00Z' })),
 }))
 
+// Real first-playing gate, wrapped so a test can see the timeout it was given.
+vi.mock('../../src/firstPlaying.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/firstPlaying.js')>()
+  return { ...actual, waitForPlayingOrError: vi.fn(actual.waitForPlayingOrError) }
+})
+
 vi.mock('../../src/schedules.js', () => ({
   fetchSchedule: vi.fn(),
 }))
@@ -63,6 +69,8 @@ vi.mock('../../src/schedules.js', () => ({
 // ── Import after mocks ────────────────────────────────────────────────────────
 
 import { startPlayback, getState as mockGetState } from '../../src/playback.js'
+import { waitForPlayingOrError, FIRST_PLAYING_TIMEOUT_MS } from '../../src/firstPlaying.js'
+import { OVERRIDE_UK_FIRST_PLAYING_TIMEOUT_MS } from '../../src/liveFallbackBudget.js'
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
@@ -735,6 +743,108 @@ describe('error mapping', () => {
     })
     expect(response.status).toBe(502)
     expect((await response.json()).error.kind).toBe('upstream_bad')
+    await server.close()
+  })
+})
+
+// .scratch/bbc-live-stall-recovery/03: a UK feed chosen on the timeout
+// override (not a fresh positive GB) is a bet that the exit is still UK. When
+// it fails to reach first-playing, re-resolve on WW and play once rather than
+// going silent. A fresh-GB UK failure keeps today's loud behaviour.
+describe('POST /play — WW fallback after an override-UK play fails', () => {
+  function liveResolved(feed: 'uk' | 'ww', basis?: string): Resolved {
+    return {
+      tier: 'tier2',
+      title: 'Radio 4',
+      stream_url: `https://example.invalid/${feed}/r4.m3u8`,
+      programme_id: null,
+      vpid: null,
+      expires_at: null,
+      ...(basis ? { live_feed_basis: basis as any } : {}),
+    }
+  }
+
+  // The first startPlayback's mpv dies at once (state error); later ones advance.
+  function failFirstPlay() {
+    let t = 0
+    vi.mocked(mockGetState).mockImplementation(() => {
+      const plays = vi.mocked(startPlayback).mock.calls.length
+      if (plays <= 1) return { state: 'error' as const, title: 'Radio 4', startedAt: 'x' } as any
+      return { state: 'playing' as const, title: 'Radio 4', source: 'tier2', mediaTime: t += 1, startedAt: 'x' } as any
+    })
+  }
+
+  it('replays on WW once when the override-UK play fails first-playing', async () => {
+    failFirstPlay()
+    const resolver = makeResolver({
+      resolveContent: async (q: ContentQuery) =>
+        q.kind === 'live_radio' && q.forceFeed === 'ww' ? liveResolved('ww', 'uk_play_failed') : liveResolved('uk', 'timeout_recent_gb'),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).state).toBe('playing')
+    expect(resolver.resolveContent).toHaveBeenNthCalledWith(1, { kind: 'live_radio', name: 'Radio 4' })
+    expect(resolver.resolveContent).toHaveBeenNthCalledWith(2, { kind: 'live_radio', name: 'Radio 4', forceFeed: 'ww' })
+    expect(resolver.resolveContent).toHaveBeenCalledTimes(2)
+    expect(startPlayback).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(startPlayback).mock.calls[1][0]).toMatchObject({
+      url: 'https://example.invalid/ww/r4.m3u8',
+      stationId: 'bbc_radio_fourfm',
+    })
+    // Time budget: the UK attempt gets the shorter override cap, and /play
+    // returns once WW has spawned instead of waiting on its first-playing.
+    expect(vi.mocked(waitForPlayingOrError).mock.calls).toEqual([[OVERRIDE_UK_FIRST_PLAYING_TIMEOUT_MS]])
+    await server.close()
+  })
+
+  it('does not fall back when a fresh-GB UK play fails (stays loud)', async () => {
+    failFirstPlay()
+    const resolver = makeResolver({ resolveContent: async () => liveResolved('uk', 'probe_gb') })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect((await response.json()).state).toBe('error')
+    expect(resolver.resolveContent).toHaveBeenCalledTimes(1)
+    expect(startPlayback).toHaveBeenCalledTimes(1)
+    // A fresh-GB UK play keeps the normal first-playing budget.
+    expect(vi.mocked(waitForPlayingOrError).mock.calls).toEqual([[FIRST_PLAYING_TIMEOUT_MS]])
+    await server.close()
+  })
+
+  it('returns the WW spawn state without a further retry or first-playing wait', async () => {
+    vi.mocked(mockGetState).mockImplementation(() => ({ state: 'error' as const, title: 'Radio 4', startedAt: 'x' }) as any)
+    const spawned = async (ref: any) => ({ state: 'loading', title: ref.title, source: ref.source, startedAt: 'ww-start' }) as any
+    vi.mocked(startPlayback).mockImplementationOnce(spawned).mockImplementationOnce(spawned)
+    const resolver = makeResolver({
+      resolveContent: async (q: ContentQuery) =>
+        q.kind === 'live_radio' && q.forceFeed === 'ww' ? liveResolved('ww', 'uk_play_failed') : liveResolved('uk', 'timeout_recent_gb'),
+    })
+    const server = await makeServer(resolver)
+
+    const response = await fetch(`${server.baseUrl}/play`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'live_radio', name: 'Radio 4' }),
+    })
+
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body).toMatchObject({ state: 'loading', started_at: 'ww-start', source: 'tier2' })
+    expect(startPlayback).toHaveBeenCalledTimes(2)
+    expect(waitForPlayingOrError).toHaveBeenCalledTimes(1)
     await server.close()
   })
 })
