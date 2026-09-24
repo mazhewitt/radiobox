@@ -1,6 +1,6 @@
 import { playbackSerial } from './serial.js'
 import { endLivingRoomSessionForStop } from './zone.js'
-import { startWatchdogTimer, stopWatchdogTimer } from './watchdog.js'
+import { startWatchdogTimer, stopWatchdogTimer, resetWatchdogLedger } from './watchdog.js'
 import { sendIpcCommand } from './mpvIpc.js'
 import { pausePlaybackBody, unpausePlaybackBody } from './pauseResume.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
@@ -190,7 +190,11 @@ export async function startPlayback(
   contentRef: ContentRef,
   audioOut?: string,
 ): Promise<PlaybackState> {
-  return playbackSerial(() => startPlaybackBody(contentRef, audioOut))
+  return playbackSerial(() => {
+    // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
+    resetWatchdogLedger()
+    return startPlaybackBody(contentRef, audioOut)
+  })
 }
 
 export async function pausePlayback(): Promise<PlaybackState> {
@@ -215,7 +219,11 @@ export function __setPlaybackStateForTests(state: PlaybackStateValue): void {
 }
 
 export async function stopPlayback(): Promise<PlaybackState> {
-  return playbackSerial(() => stopPlaybackBody())
+  return playbackSerial(() => {
+    // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
+    resetWatchdogLedger()
+    return stopPlaybackBody()
+  })
 }
 
 async function stopPlaybackBody(): Promise<PlaybackState> {

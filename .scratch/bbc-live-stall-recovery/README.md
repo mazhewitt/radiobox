@@ -40,6 +40,8 @@ that only a human can end:
 - **02**: the VPN is OpenVPN over **TCP**, which melts down on packet loss
 - **03**: a single transient readiness timeout pins the whole session to the
   degraded WW feed
+- **04**: (filed 2026-09-24, residual of 01) a wake during a booked backoff
+  respawn doesn't duck it
 
 Related: `.scratch/health-hangs-during-vpn-readiness-timeout/`. The 5 s
 `/health` requests at 18:47 are the same symptom. See also

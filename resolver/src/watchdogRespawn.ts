@@ -12,9 +12,15 @@ import {
   getAudioOut,
 } from './playback.js'
 import { killMpvInternal } from './mpvProcess.js'
-import { startPlaybackBody, resumeStartOpts } from './spawnPlayback.js'
+import { startPlaybackBody, resumeStartOpts, clearSpawnTimeout } from './spawnPlayback.js'
 import { isLiveRadioHls } from './mpvArgs.js'
-import { stopWatchdogTimer, type WatchdogDecision } from './watchdog.js'
+import {
+  stopWatchdogTimer,
+  evaluateTerminalDuringEpisode,
+  getWatchdogTracker,
+  stalledRepeatedlyMessage,
+  type WatchdogDecision,
+} from './watchdog.js'
 
 // Watchdog respawns on the Pi's C50 ALSA path needed a longer settle than the
 // 300 ms used for orchestrator-driven `/play` transitions: the kill races
@@ -25,6 +31,8 @@ import { stopWatchdogTimer, type WatchdogDecision } from './watchdog.js'
 export const WATCHDOG_RESPAWN_SETTLE_MS = 1_500
 
 let watchdogRespawnInFlight: boolean = false
+// A backoff respawn booked by handleTerminalDuringEpisode, not yet fired.
+let pendingBackoffRespawn: ReturnType<typeof setTimeout> | null = null
 
 /** Read the in-flight guard (owned by this module, observed by the tick). */
 export function isWatchdogRespawnInFlight(): boolean {
@@ -52,7 +60,10 @@ async function emitRespawnSpan(attrs: Record<string, unknown>, fn: () => Promise
   await withSpan('resolver.mpv.respawn', attrs, fn)
 }
 
-export async function performWatchdogRespawn(decision: Extract<WatchdogDecision, { kind: 'respawn' }>): Promise<void> {
+export async function performWatchdogRespawn(
+  decision: Extract<WatchdogDecision, { kind: 'respawn' }>,
+  opts: { requireOpenEpisode?: boolean } = {},
+): Promise<void> {
   if (!currentContentRef) return
   if (watchdogRespawnInFlight) return
   // §2.3: set the in-flight guard synchronously BEFORE entering the queue so
@@ -60,7 +71,7 @@ export async function performWatchdogRespawn(decision: Extract<WatchdogDecision,
   watchdogRespawnInFlight = true
   const ref = currentContentRef
   const attrs: Record<string, unknown> = {
-    reason: 'stall',
+    reason: decision.reason ?? 'stall',
     stall_ms: decision.stallMs,
     last_playback_time: decision.lastPlaybackTime,
     consecutive: decision.consecutive,
@@ -74,6 +85,12 @@ export async function performWatchdogRespawn(decision: Extract<WatchdogDecision,
   // can be mid-sendIpcCommand when we kill mpvProcess.
   try {
     await playbackSerial(async () => {
+      // A booked backoff respawn is void once the user stopped, played
+      // something (or the same thing) afresh, or the content changed.
+      if (opts.requireOpenEpisode) {
+        const episode = getWatchdogTracker().stallEpisode
+        if (!episode || currentContentRef !== ref || episode.url !== ref.url) return
+      }
       await emitRespawnSpan(attrs, async () => {
         stopWatchdogTimer()
         // Use killMpvInternal (no-queue) because we're already inside the queue.
@@ -86,8 +103,11 @@ export async function performWatchdogRespawn(decision: Extract<WatchdogDecision,
       })
     })
   } catch (err) {
-    // If respawn itself failed, surface as error state and let the existing
-    // mpv-exit handler / state machine drive recovery.
+    // Inside an open stall episode a failed respawn is one more failed
+    // attempt: book the next one. Otherwise surface as error state and let
+    // the existing mpv-exit handler / state machine drive recovery.
+    watchdogRespawnInFlight = false
+    if (handleTerminalDuringEpisode('respawn_failed')) return
     transitionTo('error', {
       reason: 'playback_respawn_failed',
       message: `Watchdog respawn failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -106,6 +126,7 @@ export function emitRespawnErrorSpan(decision: Extract<WatchdogDecision, { kind:
     stall_ms: decision.stallMs,
     last_playback_time: decision.lastPlaybackTime,
     consecutive: decision.consecutive,
+    attempts: decision.attempts,
     url_tier: ref.tier ?? ref.source,
   }
   const station = watchdogStationLabel()
@@ -122,3 +143,54 @@ export function emitRespawnErrorSpan(decision: Extract<WatchdogDecision, { kind:
 export const __performWatchdogRespawnForTests = (
   decision: Extract<WatchdogDecision, { kind: 'respawn' }>,
 ): Promise<void> => performWatchdogRespawn(decision)
+
+/**
+ * A terminal playback outcome arrived (`reason` is the span reason:
+ * "exited", "ended", "failed_to_start", "respawn_failed"). Returns true when
+ * it was absorbed into an open stall episode — a backoff respawn is booked
+ * (state `loading` meanwhile) or, at the ceiling, the episode ended in
+ * `error / playback_stalled_repeatedly` — so the caller must NOT apply its
+ * own terminal transition. Returns false with no open episode for the
+ * current content, or while a watchdog respawn is itself killing mpv.
+ */
+export function handleTerminalDuringEpisode(reason: string): boolean {
+  if (watchdogRespawnInFlight) return false
+  // Already booked: a duplicate signal (exit after idle, exit after the
+  // spawn-timeout kill) for the same failed attempt.
+  if (pendingBackoffRespawn) return true
+  const ref = currentContentRef
+  if (!ref) return false
+  const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), ref.url, Date.now())
+  if (d.kind === 'none') return false
+  if (d.kind === 'error') {
+    emitRespawnErrorSpan(d)
+    transitionTo('error', { reason: 'playback_stalled_repeatedly', message: stalledRepeatedlyMessage(d) })
+    return true
+  }
+  clearSpawnTimeout()
+  transitionTo('loading')
+  const decision: Extract<WatchdogDecision, { kind: 'respawn' }> = {
+    kind: 'respawn',
+    stallMs: d.stallMs,
+    lastPlaybackTime: d.lastPlaybackTime,
+    consecutive: d.consecutive,
+    reason,
+  }
+  pendingBackoffRespawn = setTimeout(() => {
+    pendingBackoffRespawn = null
+    void performWatchdogRespawn(decision, { requireOpenEpisode: true })
+  }, d.delayMs)
+  if (typeof (pendingBackoffRespawn as any).unref === 'function') (pendingBackoffRespawn as any).unref()
+  return true
+}
+
+/** Cancel a booked backoff respawn (user stop / fresh play; test reset). */
+export function cancelPendingBackoffRespawn(): void {
+  if (pendingBackoffRespawn) {
+    clearTimeout(pendingBackoffRespawn)
+    pendingBackoffRespawn = null
+  }
+}
+
+/** Test seam: is a backoff respawn booked? */
+export const __hasPendingBackoffRespawnForTests = (): boolean => pendingBackoffRespawn !== null

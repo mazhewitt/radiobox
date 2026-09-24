@@ -1,22 +1,32 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   evaluateWatchdogTick,
-  WATCHDOG_RATE_LIMIT_MS,
   WATCHDOG_MIN_DELTA_S,
+  WATCHDOG_BACKOFF_MS,
+  WATCHDOG_NO_PLAYBACK_TIME_MS,
+  WATCHDOG_RETRY_CEILING_MS,
   type WatchdogObservation,
   type WatchdogDecision,
   __resetWatchdogStateForTests,
+  __getWatchdogTrackerForTests,
+  evaluateTerminalDuringEpisode,
 } from '../../src/watchdog.js'
-import { __performWatchdogRespawnForTests } from '../../src/watchdogRespawn.js'
+import { __performWatchdogRespawnForTests, emitRespawnErrorSpan, __hasPendingBackoffRespawnForTests } from '../../src/watchdogRespawn.js'
 import {
   initAudioOut,
   __playbackSerialForTests,
   __setPlaybackStateForTests,
   __setContentRefForTests,
+  startPlayback,
+  pausePlayback,
+  unpausePlayback,
+  stopPlayback,
+  getState,
   type ContentRef,
 } from '../../src/playback.js'
-import { __runSpawnTimeoutTeardownForTests, __lastSpawnOptsForTests, resumeStartOpts } from '../../src/spawnPlayback.js'
+import { __runSpawnTimeoutTeardownForTests, __lastSpawnOptsForTests, resumeStartOpts, handleMpvExit } from '../../src/spawnPlayback.js'
 import { __setKillMpvForTests } from '../../src/mpvProcess.js'
+import { parseMpvMessages } from '../../src/mpvEvents.js'
 
 const URL = 'https://example.bbc.co.uk/live/radio4.m3u8'
 const STALL_MS = 6000
@@ -25,7 +35,14 @@ function makeTracker() {
   return {
     lastAdvancingPlaybackTime: null as number | null,
     lastAdvanceWallMs: null as number | null,
-    recentRespawnsByUrl: new Map<string, number[]>(),
+    playingSinceMs: null as number | null,
+    stallEpisode: null as null | {
+      url: string
+      firstStallMs: number
+      lastRespawnMs: number
+      attempts: number
+      lastPlaybackTime: number
+    },
   }
 }
 
@@ -75,44 +92,35 @@ describe('evaluateWatchdogTick — state machine', () => {
       expect(r.lastPlaybackTime).toBe(100.0)
       expect(r.consecutive).toBe(1)
     }
-    // Recorded under the rate-limit ledger.
-    expect(tracker.recentRespawnsByUrl.get(URL)).toEqual([STALL_MS])
+    // Recorded in the stall-episode ledger.
+    expect(tracker.stallEpisode).toMatchObject({ url: URL, firstStallMs: STALL_MS, lastRespawnMs: STALL_MS, attempts: 1 })
     // Anchors reset so the next tick starts a fresh stall window.
     expect(tracker.lastAdvancingPlaybackTime).toBeNull()
     expect(tracker.lastAdvanceWallMs).toBeNull()
   })
 
-  it('a second stall within 30s yields an error transition (no second respawn)', () => {
+  it('a second stall within 30s respawns again (after the backoff) instead of erroring', () => {
     // First stall → respawn at t=STALL_MS
     evaluateWatchdogTick(obs(0, 100.0), tracker)
     const respawn = evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker)
     expect(respawn.kind).toBe('respawn')
 
-    // After the respawn the underlying stream came back briefly...
-    evaluateWatchdogTick(obs(STALL_MS + 200, 100.0), tracker) // first sample after reset
-    evaluateWatchdogTick(obs(STALL_MS + 700, 100.6), tracker) // ok
-
-    // ... then froze again. Second stall lands at t=STALL_MS+700+STALL_MS,
-    // which is well inside the 30s window from the first respawn (STALL_MS).
-    evaluateWatchdogTick(obs(STALL_MS + 1200, 100.6), tracker) // anchor
-    const second = evaluateWatchdogTick(
-      obs(STALL_MS + 1200 + STALL_MS, 100.6),
-      tracker,
-    )
-    expect(second.kind).toBe('error')
-    if (second.kind === 'error') {
-      expect(second.reason).toBe('playback_stalled_repeatedly')
-      expect(second.consecutive).toBe(2)
-    }
+    // The respawned mpv never advances: the second stall is confirmed at
+    // t=STALL_MS+500 (anchor) + STALL_MS, inside the old 30 s window.
+    evaluateWatchdogTick(obs(STALL_MS + 500, 100.0), tracker) // anchor
+    const second = evaluateWatchdogTick(obs(STALL_MS + 500 + STALL_MS, 100.0), tracker)
+    expect(second.kind).toBe('respawn')
+    if (second.kind === 'respawn') expect(second.consecutive).toBe(2)
   })
 
-  it('after the rate-limit window expires, a new stall is allowed to respawn again', () => {
+  it('after playback has recovered, a later stall respawns again at consecutive 1', () => {
     evaluateWatchdogTick(obs(0, 100.0), tracker)
     evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker) // respawn at t=6000
 
-    // Jump well past the 30s rate-limit window. Stream is healthy meanwhile.
-    const farFuture = WATCHDOG_RATE_LIMIT_MS + 10_000
-    evaluateWatchdogTick(obs(farFuture, 200.0), tracker) // re-anchor
+    // Much later; the stream is healthy meanwhile (it advances).
+    const farFuture = 30_000 + 10_000
+    evaluateWatchdogTick(obs(farFuture - 500, 199.5), tracker) // re-anchor
+    evaluateWatchdogTick(obs(farFuture, 200.0), tracker) // advance
     const r = evaluateWatchdogTick(obs(farFuture + STALL_MS, 200.0), tracker)
     expect(r.kind).toBe('respawn')
     if (r.kind === 'respawn') expect(r.consecutive).toBe(1)
@@ -394,5 +402,400 @@ describe('watchdog respawn resumes where it stalled', () => {
     __setKillMpvForTests(async () => {})
     await __performWatchdogRespawnForTests({ ...RESPAWN_DECISION, lastPlaybackTime: 424 })
     expect(__lastSpawnOptsForTests()).toEqual({})
+  })
+})
+
+// ── Backoff retry while the content is still wanted ───────────────────────────
+//
+// .scratch/bbc-live-stall-recovery/01 (2026-09-23 Radio 4 incident): the
+// watchdog respawned once into a still-dead network, then either errored on
+// the second stall (one respawn per 30 s) or sat in `playing` forever with no
+// playback-time. Decision: respawn again after 5 s, 10 s, 20 s, 30 s, then
+// every 30 s while the stall persists; give up with playback_stalled_repeatedly
+// 10 min after the first stall; "playing but no playback-time" for 10 s is a
+// stall that feeds the same backoff.
+
+const TICK_MS = 500
+
+/** Tick every 500 ms from `from` to `to` (inclusive) with a frozen playback-time; collect decisions. */
+function tickFrozen(
+  tracker: ReturnType<typeof makeTracker>,
+  from: number,
+  to: number,
+  pt: number | null,
+  overrides: Partial<WatchdogObservation> = {},
+): Array<{ at: number; d: WatchdogDecision }> {
+  const out: Array<{ at: number; d: WatchdogDecision }> = []
+  for (let t = from; t <= to; t += TICK_MS) {
+    out.push({ at: t, d: evaluateWatchdogTick(obs(t, pt, overrides), tracker) })
+  }
+  return out
+}
+
+describe('evaluateWatchdogTick — backoff retry (bbc-live-stall-recovery/01)', () => {
+  let tracker: ReturnType<typeof makeTracker>
+  beforeEach(() => { tracker = makeTracker() })
+
+  it('exposes the decided schedule constants', () => {
+    expect(WATCHDOG_BACKOFF_MS).toEqual([5_000, 10_000, 20_000, 30_000])
+    expect(WATCHDOG_NO_PLAYBACK_TIME_MS).toBe(10_000)
+    expect(WATCHDOG_RETRY_CEILING_MS).toBe(600_000)
+  })
+
+  it('spaces respawns 5/10/20/30/30 s apart while the stall persists, consecutive counting up', () => {
+    // A 2 s stall threshold keeps detection faster than the 5 s first step,
+    // so the gaps are set by the backoff, not by detection time.
+    const decisions = tickFrozen(tracker, 0, 200_000, 100.0, { stallThresholdMs: 2_000 })
+    const respawns = decisions.filter((x) => x.d.kind === 'respawn')
+    expect(respawns.length).toBeGreaterThanOrEqual(6)
+    const times = respawns.slice(0, 6).map((x) => x.at)
+    const gaps = times.slice(1).map((t, i) => t - times[i])
+    expect(gaps).toEqual([5_000, 10_000, 20_000, 30_000, 30_000])
+    expect(respawns.slice(0, 6).map((x) => (x.d as { consecutive: number }).consecutive)).toEqual([1, 2, 3, 4, 5, 6])
+    // No error inside the ceiling.
+    expect(decisions.some((x) => x.d.kind === 'error')).toBe(false)
+  })
+
+  it('returns backoff (not respawn, not error) while waiting out the gap', () => {
+    const decisions = tickFrozen(tracker, 0, 9_000, 100.0, { stallThresholdMs: 2_000 })
+    // First respawn at 2000; stall re-confirmed at 2500+2000 = 4500, but the
+    // 5 s gap is not up until 7000.
+    const at = (t: number) => decisions.find((x) => x.at === t)!.d.kind
+    expect(at(2_000)).toBe('respawn')
+    expect(at(4_500)).toBe('backoff')
+    expect(at(6_500)).toBe('backoff')
+    expect(at(7_000)).toBe('respawn')
+  })
+
+  it('treats playing with no playback-time for 10 s as a stall (fresh start)', () => {
+    const decisions = tickFrozen(tracker, 0, 10_000, null)
+    const at = (t: number) => decisions.find((x) => x.at === t)!.d
+    expect(at(9_500).kind).toBe('no-advance-yet')
+    const d = at(10_000)
+    expect(d.kind).toBe('respawn')
+    if (d.kind === 'respawn') {
+      expect(d.stallMs).toBe(10_000)
+      expect(d.consecutive).toBe(1)
+    }
+  })
+
+  it('after a respawn, playing with playbackTime null for > 10 s is a stall, not no-advance-yet forever', () => {
+    evaluateWatchdogTick(obs(0, 100.0), tracker)
+    expect(evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker).kind).toBe('respawn')
+    // Respawned mpv enters `playing` but playback-time never arrives.
+    const decisions = tickFrozen(tracker, STALL_MS + 500, STALL_MS + 500 + 10_000, null)
+    const last = decisions[decisions.length - 1].d
+    expect(decisions.slice(0, -1).every((x) => x.d.kind === 'no-advance-yet')).toBe(true)
+    expect(last.kind).toBe('respawn')
+    if (last.kind === 'respawn') {
+      expect(last.consecutive).toBe(2)
+      // No new position was ever reported: carry the stalled one so on-demand
+      // content still resumes where it stalled.
+      expect(last.lastPlaybackTime).toBe(100.0)
+    }
+  })
+
+  it('playback advancing ends the episode: the next stall starts again at consecutive 1', () => {
+    evaluateWatchdogTick(obs(0, 100.0), tracker)
+    evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker) // respawn 1
+    evaluateWatchdogTick(obs(STALL_MS + 500, 0.0), tracker) // anchor
+    expect(evaluateWatchdogTick(obs(STALL_MS + 1_000, 0.6), tracker).kind).toBe('ok')
+    expect(tracker.stallEpisode).toBeNull()
+    // Freeze again straight away — no backoff wait, fresh count.
+    const r = evaluateWatchdogTick(obs(STALL_MS + 1_000 + STALL_MS, 0.6), tracker)
+    expect(r.kind).toBe('respawn')
+    if (r.kind === 'respawn') expect(r.consecutive).toBe(1)
+  })
+
+  it('a content change ends the episode (different URL starts a fresh count)', () => {
+    evaluateWatchdogTick(obs(0, 100.0), tracker)
+    evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker) // respawn 1 on URL
+    const other = { contentRefUrl: 'https://example.bbc.co.uk/live/radio6.m3u8' }
+    evaluateWatchdogTick(obs(STALL_MS + 500, 5.0, other), tracker) // anchor
+    const r = evaluateWatchdogTick(obs(STALL_MS + 500 + STALL_MS, 5.0, other), tracker)
+    expect(r.kind).toBe('respawn')
+    if (r.kind === 'respawn') expect(r.consecutive).toBe(1)
+  })
+
+  it('gives up with playback_stalled_repeatedly 10 min after the first stall, carrying the attempt count', () => {
+    const decisions = tickFrozen(tracker, 0, STALL_MS + WATCHDOG_RETRY_CEILING_MS + 60_000, 100.0)
+    const firstError = decisions.findIndex((x) => x.d.kind === 'error')
+    expect(firstError).toBeGreaterThan(0)
+    const { at, d } = decisions[firstError]
+    // First stall at STALL_MS; ceiling measured from there.
+    expect(at).toBe(STALL_MS + WATCHDOG_RETRY_CEILING_MS)
+    const respawnCount = decisions.slice(0, firstError).filter((x) => x.d.kind === 'respawn').length
+    expect(respawnCount).toBeGreaterThan(2)
+    if (d.kind === 'error') {
+      expect(d.reason).toBe('playback_stalled_repeatedly')
+      expect(d.attempts).toBe(respawnCount)
+      expect(d.consecutive).toBe(respawnCount + 1)
+    }
+    // Nothing respawns before the ceiling's error.
+    expect(decisions.slice(firstError).filter((x) => x.d.kind === 'respawn')).toEqual([])
+  })
+})
+
+describe('respawn ledger is reset by user intent (fresh /play, pause, stop)', () => {
+  const LIVE_REF: ContentRef = { url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' }
+
+  function seedEpisode(): void {
+    const t = __getWatchdogTrackerForTests()
+    t.stallEpisode = { url: URL, firstStallMs: 1, lastRespawnMs: 1, attempts: 3, lastPlaybackTime: 100 }
+  }
+
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+  })
+
+  afterEach(() => {
+    __setContentRefForTests(null)
+    __resetWatchdogStateForTests()
+  })
+
+  it('a fresh /play of the same URL resets the ledger', async () => {
+    seedEpisode()
+    await startPlayback(LIVE_REF, 'null')
+    expect(__getWatchdogTrackerForTests().stallEpisode).toBeNull()
+  })
+
+  it('a user pause suspends but does NOT reset the ledger (every wake sends /pause)', async () => {
+    await startPlayback(LIVE_REF, 'null')
+    seedEpisode()
+    await pausePlayback()
+    expect(__getWatchdogTrackerForTests().stallEpisode).toMatchObject({ attempts: 3 })
+    await unpausePlayback()
+    expect(__getWatchdogTrackerForTests().stallEpisode).toMatchObject({ attempts: 3 })
+  })
+
+  it('a user stop resets the ledger', async () => {
+    await startPlayback(LIVE_REF, 'null')
+    seedEpisode()
+    await stopPlayback()
+    expect(__getWatchdogTrackerForTests().stallEpisode).toBeNull()
+  })
+})
+
+describe('give-up span carries the attempt count', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    __setContentRefForTests(null)
+  })
+
+  it('emits resolver.mpv.respawn reason playback_stalled_repeatedly with attrs.attempts', async () => {
+    __setContentRefForTests({ url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' })
+    const lines: string[] = []
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: any) => { lines.push(String(chunk)); return true })
+    emitRespawnErrorSpan({
+      kind: 'error', reason: 'playback_stalled_repeatedly', stallMs: 6000,
+      lastPlaybackTime: 100, consecutive: 12, attempts: 11,
+    })
+    await new Promise((r) => setImmediate(r))
+    // Parse the serialised line, as the log shipper would.
+    const span = lines.map((l) => JSON.parse(l)).find((o) => o.stage === 'resolver.mpv.respawn')
+    expect(span.attrs).toMatchObject({ reason: 'playback_stalled_repeatedly', consecutive: 12, attempts: 11 })
+  })
+})
+
+// ── Terminal outcomes during an open stall episode feed the backoff ──────────
+
+describe('evaluateTerminalDuringEpisode (pure)', () => {
+  let tracker: ReturnType<typeof makeTracker>
+  beforeEach(() => { tracker = makeTracker() })
+
+  it('is none without an open episode', () => {
+    expect(evaluateTerminalDuringEpisode(tracker, URL, 1_000).kind).toBe('none')
+  })
+
+  it('is none when the episode belongs to other content', () => {
+    tracker.stallEpisode = { url: 'other', firstStallMs: 0, lastRespawnMs: 0, attempts: 1, lastPlaybackTime: 5 }
+    expect(evaluateTerminalDuringEpisode(tracker, URL, 1_000).kind).toBe('none')
+  })
+
+  it('schedules the next respawn at the next backoff step after the previous respawn', () => {
+    tracker.stallEpisode = { url: URL, firstStallMs: 0, lastRespawnMs: 1_000, attempts: 1, lastPlaybackTime: 5 }
+    const d = evaluateTerminalDuringEpisode(tracker, URL, 3_000)
+    expect(d).toMatchObject({ kind: 'respawn-after', delayMs: 3_000, consecutive: 2, lastPlaybackTime: 5 })
+    expect(tracker.stallEpisode).toMatchObject({ attempts: 2, lastRespawnMs: 6_000 })
+    // Next step is 10 s after that respawn.
+    const d2 = evaluateTerminalDuringEpisode(tracker, URL, 7_000)
+    expect(d2).toMatchObject({ kind: 'respawn-after', delayMs: 9_000, consecutive: 3 })
+  })
+
+  it('gives up at the ceiling with the attempt count', () => {
+    tracker.stallEpisode = { url: URL, firstStallMs: 0, lastRespawnMs: 590_000, attempts: 7, lastPlaybackTime: 5 }
+    const d = evaluateTerminalDuringEpisode(tracker, URL, WATCHDOG_RETRY_CEILING_MS)
+    expect(d).toMatchObject({ kind: 'error', reason: 'playback_stalled_repeatedly', attempts: 7, consecutive: 8 })
+  })
+})
+
+describe('no-playback-time stall resumes on-demand content at the spawn start position', () => {
+  it('falls back to the spawn --start when no playback-time was ever seen', () => {
+    const tracker = makeTracker()
+    let last: WatchdogDecision = { kind: 'ok' }
+    for (let t = 0; t <= 10_000; t += 500) {
+      last = evaluateWatchdogTick(obs(t, null, { contentRefUrl: ON_DEMAND_REF.url, spawnStartSeconds: 424 }), tracker)
+    }
+    expect(last.kind).toBe('respawn')
+    if (last.kind === 'respawn') {
+      expect(last.lastPlaybackTime).toBe(424)
+      expect(resumeStartOpts(ON_DEMAND_REF, last.lastPlaybackTime)).toEqual({ startAtSeconds: 424 })
+    }
+  })
+})
+
+describe('terminal exits during an open stall episode feed the backoff', () => {
+  const LIVE_REF: ContentRef = { url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' }
+
+  function seedOpenEpisode(overrides: Record<string, number> = {}): void {
+    const now = Date.now()
+    __getWatchdogTrackerForTests().stallEpisode = {
+      url: URL, firstStallMs: now, lastRespawnMs: now, attempts: 1, lastPlaybackTime: 100, ...overrides,
+    }
+  }
+
+  beforeEach(() => {
+    initAudioOut('null')
+    __resetWatchdogStateForTests()
+    __setContentRefForTests(LIVE_REF)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    __setKillMpvForTests(null)
+    __resetWatchdogStateForTests()
+    __setContentRefForTests(null)
+  })
+
+  it('without an open episode, an mpv exit is still playback_exited (unchanged)', () => {
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    expect(getState().state).toBe('error')
+    expect(getState().error?.message).toContain('mpv exited unexpectedly')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
+  })
+
+  it('without an open episode, a spawn timeout is still playback_failed_to_start (unchanged)', async () => {
+    __setPlaybackStateForTests('loading')
+    __setKillMpvForTests(async () => {})
+    await __runSpawnTimeoutTeardownForTests()
+    expect(getState().state).toBe('error')
+    expect(getState().error?.message).toContain('did not start playback')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
+  })
+
+  it('an mpv exit during an open episode schedules a backoff respawn instead of error', () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    expect(getState().state).toBe('loading')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(true)
+    expect(__getWatchdogTrackerForTests().stallEpisode).toMatchObject({ attempts: 2 })
+  })
+
+  it('a spawn timeout during an open episode schedules a backoff respawn instead of error', async () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('loading')
+    const kills: number[] = []
+    __setKillMpvForTests(async () => { kills.push(1) })
+    await __runSpawnTimeoutTeardownForTests()
+    expect(kills).toHaveLength(1)
+    expect(getState().state).toBe('loading')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(true)
+  })
+
+  it('a failed respawn during an open episode schedules a backoff respawn instead of error', async () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    __setKillMpvForTests(async () => { throw new Error('boom') })
+    await __performWatchdogRespawnForTests(RESPAWN_DECISION)
+    expect(getState().state).toBe('loading')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(true)
+  })
+
+  it.each([
+    ['idle-active property', { event: 'property-change', name: 'idle-active', data: true }],
+    ['eof-reached property', { event: 'property-change', name: 'eof-reached', data: true }],
+    ['idle-active event', { event: 'idle-active', data: true }],
+  ])('an mpv %s end during an open episode schedules a backoff respawn instead of stopped', (_n, msg) => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    parseMpvMessages(JSON.stringify(msg) + '\n')
+    expect(getState().state).toBe('loading')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(true)
+  })
+
+  it('without an open episode, an mpv idle-active end is still stopped (unchanged)', () => {
+    __setPlaybackStateForTests('playing')
+    parseMpvMessages(JSON.stringify({ event: 'property-change', name: 'idle-active', data: true }) + '\n')
+    expect(getState().state).toBe('stopped')
+  })
+
+  it('a duplicate terminal signal for the same failed attempt books only one respawn', () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    handleMpvExit(2)
+    expect(__getWatchdogTrackerForTests().stallEpisode).toMatchObject({ attempts: 2 })
+  })
+
+  it('a booked respawn that fires after the episode ended (stop won the queue) does nothing', async () => {
+    seedOpenEpisode({ lastRespawnMs: Date.now() - 5_000 })
+    __setPlaybackStateForTests('playing')
+    const kills: number[] = []
+    __setKillMpvForTests(async () => { kills.push(1) })
+    let release!: () => void
+    const held = __playbackSerialForTests(() => new Promise<void>((r) => { release = r }))
+    handleMpvExit(2) // books with delay 0
+    await vi.waitFor(() => expect(__hasPendingBackoffRespawnForTests()).toBe(false)) // fired, now queued
+    __getWatchdogTrackerForTests().stallEpisode = null // the user's stop ended the episode first
+    release()
+    await held
+    await new Promise((r) => setTimeout(r, 50))
+    expect(kills).toEqual([])
+  })
+
+  it('past the ceiling an exit ends in playback_stalled_repeatedly', () => {
+    seedOpenEpisode({ firstStallMs: Date.now() - WATCHDOG_RETRY_CEILING_MS - 1 })
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    expect(getState().state).toBe('error')
+    expect(getState().error?.message).toContain('playback_stalled_repeatedly')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
+  })
+
+  it('a user stop cancels the pending backoff respawn', async () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    expect(__hasPendingBackoffRespawnForTests()).toBe(true)
+    await stopPlayback()
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
+  })
+
+  it('a fresh /play cancels the pending backoff respawn', async () => {
+    seedOpenEpisode()
+    __setPlaybackStateForTests('playing')
+    handleMpvExit(2)
+    await startPlayback(LIVE_REF, 'null')
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
+  })
+
+  it('the scheduled respawn fires through the respawn path with the exit reason and next consecutive', async () => {
+    // Previous respawn 5 s ago: the next step is due now.
+    seedOpenEpisode({ lastRespawnMs: Date.now() - 5_000 })
+    __setPlaybackStateForTests('playing')
+    __setKillMpvForTests(async () => {})
+    const lines: string[] = []
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: any) => { lines.push(String(chunk)); return true })
+    handleMpvExit(2)
+    await vi.waitFor(() => {
+      const span = lines.map((l) => { try { return JSON.parse(l) } catch { return {} } })
+        .find((o) => o.stage === 'resolver.mpv.respawn')
+      expect(span?.attrs).toMatchObject({ reason: 'exited', consecutive: 2 })
+    }, { timeout: 5_000 })
+    await vi.waitFor(() => expect(getState().state).toBe('playing'), { timeout: 5_000 })
+    expect(__hasPendingBackoffRespawnForTests()).toBe(false)
   })
 })

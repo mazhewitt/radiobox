@@ -15,15 +15,26 @@ import {
   emitRespawnErrorSpan,
   isWatchdogRespawnInFlight,
   resetWatchdogRespawnInFlight,
+  cancelPendingBackoffRespawn,
 } from './watchdogRespawn.js'
+import { lastSpawnStartSeconds } from './spawnPlayback.js'
 
 // ── Watchdog constants ───────────────────────────────────────────────────────
 
 const DEFAULT_PLAYBACK_STALL_MS = 6_000
 const WATCHDOG_TICK_MS = 500
-// Per design: at most one respawn per 30s on a given URL. A second stall
-// inside that window transitions to `error` instead of looping.
-export const WATCHDOG_RATE_LIMIT_MS = 30_000
+// Retry schedule (bbc-live-stall-recovery/01, decided 2026-09-23): the first
+// respawn fires on stall detection; each later respawn waits at least the
+// next step after the previous respawn (the last step repeats) while the
+// stall persists. Playback advancing, a user pause/stop, a fresh /play or a
+// content change ends the stall episode.
+export const WATCHDOG_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000]
+// Give up (`error` / playback_stalled_repeatedly) this long after the first
+// stall of an episode.
+export const WATCHDOG_RETRY_CEILING_MS = 600_000
+// `playing` with no playback-time this long after entering `playing` is a
+// stall (same budget as first_playing's no_playback_time_advance timeout).
+export const WATCHDOG_NO_PLAYBACK_TIME_MS = 10_000
 // "Advance" is defined as ≥ 0.5s of playback-time progress. Below this we
 // treat the stream as frozen.
 export const WATCHDOG_MIN_DELTA_S = 0.5
@@ -31,21 +42,36 @@ export const WATCHDOG_MIN_DELTA_S = 0.5
 
 // ── Watchdog state ───────────────────────────────────────────────────────────
 
-interface WatchdogTracker {
+interface StallEpisode {
+  // ContentRef.url the episode belongs to; a different url ends it.
+  url: string
+  firstStallMs: number
+  lastRespawnMs: number
+  // Respawns made so far in this episode.
+  attempts: number
+  // Last playback-time seen before the episode's stalls, carried into
+  // respawns decided while mpv reports no playback-time at all.
+  lastPlaybackTime: number
+}
+
+export interface WatchdogTracker {
   // Last playback-time value we observed advancing (and the wall-clock when we
   // observed it). When playback-time stops moving, `lastAdvanceWallMs` is the
   // anchor we measure stall_ms against.
   lastAdvancingPlaybackTime: number | null
   lastAdvanceWallMs: number | null
-  // Recent watchdog-driven respawns keyed by ContentRef.url, ordered oldest
-  // first. We prune entries older than WATCHDOG_RATE_LIMIT_MS on each check.
-  recentRespawnsByUrl: Map<string, number[]>
+  // Wall-clock of the first `playing` tick since (re)entering `playing`; the
+  // anchor for the no-playback-time bound.
+  playingSinceMs: number | null
+  // The current stall episode (respawn ledger), or null while healthy.
+  stallEpisode: StallEpisode | null
 }
 
 const watchdogTracker: WatchdogTracker = {
   lastAdvancingPlaybackTime: null,
   lastAdvanceWallMs: null,
-  recentRespawnsByUrl: new Map(),
+  playingSinceMs: null,
+  stallEpisode: null,
 }
 
 let watchdogTimer: ReturnType<typeof setInterval> | null = null
@@ -56,11 +82,13 @@ let watchdogStallMs: number = DEFAULT_PLAYBACK_STALL_MS
 export type WatchdogDecision =
   | { kind: 'ok' }
   | { kind: 'no-advance-yet' }
+  | { kind: 'backoff' }
   | { kind: 'paused' }
   | { kind: 'ipc-disconnected' }
   | { kind: 'disabled' }
-  | { kind: 'respawn'; stallMs: number; lastPlaybackTime: number; consecutive: number }
-  | { kind: 'error'; reason: 'playback_stalled_repeatedly'; stallMs: number; lastPlaybackTime: number; consecutive: number }
+  // `reason` is the span's attrs.reason; absent means "stall".
+  | { kind: 'respawn'; stallMs: number; lastPlaybackTime: number; consecutive: number; reason?: string }
+  | { kind: 'error'; reason: 'playback_stalled_repeatedly'; stallMs: number; lastPlaybackTime: number; consecutive: number; attempts: number }
 
 export interface WatchdogObservation {
   // Cached playback-time and wall-clock at the moment of the tick.
@@ -69,22 +97,28 @@ export interface WatchdogObservation {
   // Resolver-level state at the tick. The watchdog only fires while playing.
   state: PlaybackStateValue
   ipcConnected: boolean
-  // ContentRef url is the rate-limit key.
+  // ContentRef url keys the stall episode.
   contentRefUrl: string | null
   // RADIOBOX_PLAYBACK_STALL_MS; 0 disables the watchdog.
   stallThresholdMs: number
+  // The --start position the current mpv was spawned with, if any: the resume
+  // position of last resort when no playback-time was ever reported.
+  spawnStartSeconds?: number | null
 }
 
 /**
  * One watchdog tick. Pure: no I/O, no timers — the caller is responsible for
  * actually killing/respawning mpv when this returns 'respawn' or 'error'.
  *
- * Bookkeeping (lastAdvancingPlaybackTime, lastAdvanceWallMs, recentRespawnsByUrl)
- * is mutated on `tracker` so that the same in-memory tracker reflects the
- * decision across ticks. On 'respawn', the timestamp of this tick is appended
- * to recentRespawnsByUrl[contentRefUrl] *before* returning, and the advance
- * anchors are reset so the next tick after the respawn waits a fresh stall
- * window before firing again.
+ * Bookkeeping (advance anchors, playingSinceMs, stallEpisode) is mutated on
+ * `tracker` so that the same in-memory tracker reflects the decision across
+ * ticks. A stall is either STALL_MS of frozen playback-time or
+ * WATCHDOG_NO_PLAYBACK_TIME_MS of `playing` with no playback-time at all. The
+ * first stall of an episode respawns at once; later ones wait out
+ * WATCHDOG_BACKOFF_MS since the previous respawn ('backoff'); once
+ * WATCHDOG_RETRY_CEILING_MS has passed since the first stall the result is
+ * 'error'. On 'respawn' the anchors are reset so the next tick after the
+ * respawn waits a fresh stall window before firing again.
  */
 export function evaluateWatchdogTick(
   obs: WatchdogObservation,
@@ -93,7 +127,18 @@ export function evaluateWatchdogTick(
   if (obs.stallThresholdMs <= 0) return { kind: 'disabled' }
   if (!obs.ipcConnected) return { kind: 'ipc-disconnected' }
   if (obs.state !== 'playing') return { kind: 'paused' }
-  if (obs.playbackTime === null) return { kind: 'no-advance-yet' }
+
+  const url = obs.contentRefUrl ?? ''
+  if (tracker.stallEpisode && tracker.stallEpisode.url !== url) tracker.stallEpisode = null
+  if (tracker.playingSinceMs === null) tracker.playingSinceMs = obs.nowMs
+
+  if (obs.playbackTime === null) {
+    const sincePlaying = obs.nowMs - tracker.playingSinceMs
+    if (sincePlaying < WATCHDOG_NO_PLAYBACK_TIME_MS) return { kind: 'no-advance-yet' }
+    const lastPt =
+      tracker.stallEpisode?.lastPlaybackTime ?? tracker.lastAdvancingPlaybackTime ?? obs.spawnStartSeconds ?? 0
+    return onStall(obs, tracker, url, sincePlaying, lastPt)
+  }
 
   const pt = obs.playbackTime
   const lastPt = tracker.lastAdvancingPlaybackTime
@@ -109,63 +154,152 @@ export function evaluateWatchdogTick(
   if (pt - lastPt >= WATCHDOG_MIN_DELTA_S) {
     tracker.lastAdvancingPlaybackTime = pt
     tracker.lastAdvanceWallMs = obs.nowMs
+    // Playback is back: the stall episode is over.
+    tracker.stallEpisode = null
     return { kind: 'ok' }
   }
 
   const stallMs = obs.nowMs - lastAdvWall
   if (stallMs < obs.stallThresholdMs) return { kind: 'no-advance-yet' }
 
-  // Stall confirmed. Check the rate limiter.
-  const url = obs.contentRefUrl ?? ''
-  const recent = tracker.recentRespawnsByUrl.get(url) ?? []
-  // Prune older than the rate-limit window.
-  const cutoff = obs.nowMs - WATCHDOG_RATE_LIMIT_MS
-  const fresh = recent.filter((t) => t >= cutoff)
-  // The "consecutive" count includes this stall.
-  const consecutive = fresh.length + 1
+  return onStall(obs, tracker, url, stallMs, lastPt)
+}
 
-  if (fresh.length >= 1) {
-    // Already respawned within the window: surface as error instead of looping.
-    tracker.recentRespawnsByUrl.set(url, fresh)
-    return {
-      kind: 'error',
-      reason: 'playback_stalled_repeatedly',
-      stallMs,
+/** A confirmed stall: respawn now, wait out the backoff, or give up at the ceiling. */
+function onStall(
+  obs: WatchdogObservation,
+  tracker: WatchdogTracker,
+  url: string,
+  stallMs: number,
+  lastPt: number,
+): WatchdogDecision {
+  const episode = tracker.stallEpisode
+  if (episode) {
+    if (obs.nowMs - episode.firstStallMs >= WATCHDOG_RETRY_CEILING_MS) {
+      return {
+        kind: 'error',
+        reason: 'playback_stalled_repeatedly',
+        stallMs,
+        lastPlaybackTime: lastPt,
+        // The "consecutive" count includes this stall.
+        consecutive: episode.attempts + 1,
+        attempts: episode.attempts,
+      }
+    }
+    const step = WATCHDOG_BACKOFF_MS[Math.min(episode.attempts - 1, WATCHDOG_BACKOFF_MS.length - 1)]
+    if (obs.nowMs - episode.lastRespawnMs < step) return { kind: 'backoff' }
+    episode.attempts += 1
+    episode.lastRespawnMs = obs.nowMs
+  } else {
+    tracker.stallEpisode = {
+      url,
+      firstStallMs: obs.nowMs,
+      lastRespawnMs: obs.nowMs,
+      attempts: 1,
       lastPlaybackTime: lastPt,
-      consecutive,
     }
   }
 
-  // Permitted respawn: record it and reset advance anchors so the next tick
-  // post-respawn waits a fresh stall window.
-  fresh.push(obs.nowMs)
-  tracker.recentRespawnsByUrl.set(url, fresh)
+  // Reset anchors so the next tick post-respawn waits a fresh stall window.
   tracker.lastAdvancingPlaybackTime = null
   tracker.lastAdvanceWallMs = null
+  tracker.playingSinceMs = null
 
   return {
     kind: 'respawn',
     stallMs,
     lastPlaybackTime: lastPt,
-    consecutive,
+    consecutive: tracker.stallEpisode!.attempts,
   }
+}
+
+export type TerminalDuringEpisodeDecision =
+  | { kind: 'none' }
+  | { kind: 'respawn-after'; delayMs: number; stallMs: number; lastPlaybackTime: number; consecutive: number }
+  | Extract<WatchdogDecision, { kind: 'error' }>
+
+/**
+ * A terminal playback outcome (mpv exited, stream ended, spawn timed out,
+ * respawn threw) arrived. Pure. With no open stall episode for `url` the
+ * caller keeps its usual terminal behaviour ('none'). Inside an open episode
+ * and under the ceiling, the outcome is one more failed attempt: the next
+ * respawn is booked at the next backoff step after the previous respawn
+ * (recorded on the episode now) and 'respawn-after' says how long to wait.
+ * At the ceiling the result is the same 'error' the tick would give.
+ */
+export function evaluateTerminalDuringEpisode(
+  tracker: WatchdogTracker,
+  url: string,
+  nowMs: number,
+): TerminalDuringEpisodeDecision {
+  const episode = tracker.stallEpisode
+  if (!episode || episode.url !== url) return { kind: 'none' }
+  const stallMs = nowMs - episode.firstStallMs
+  if (stallMs >= WATCHDOG_RETRY_CEILING_MS) {
+    return {
+      kind: 'error',
+      reason: 'playback_stalled_repeatedly',
+      stallMs,
+      lastPlaybackTime: episode.lastPlaybackTime,
+      consecutive: episode.attempts + 1,
+      attempts: episode.attempts,
+    }
+  }
+  const step = WATCHDOG_BACKOFF_MS[Math.min(episode.attempts - 1, WATCHDOG_BACKOFF_MS.length - 1)]
+  const delayMs = Math.max(0, episode.lastRespawnMs + step - nowMs)
+  episode.attempts += 1
+  episode.lastRespawnMs = nowMs + delayMs
+  return {
+    kind: 'respawn-after',
+    delayMs,
+    stallMs,
+    lastPlaybackTime: episode.lastPlaybackTime,
+    consecutive: episode.attempts,
+  }
+}
+
+/** The `/state` error message for a give-up; shared by the tick and the terminal-outcome path. */
+export function stalledRepeatedlyMessage(decision: Extract<WatchdogDecision, { kind: 'error' }>): string {
+  return `Watchdog: playback_stalled_repeatedly (stall_ms=${decision.stallMs}, consecutive=${decision.consecutive})`
 }
 
 /** Reset bookkeeping when entering or leaving the `playing` state. */
 function resetWatchdogAnchors(): void {
   watchdogTracker.lastAdvancingPlaybackTime = null
   watchdogTracker.lastAdvanceWallMs = null
+  watchdogTracker.playingSinceMs = null
 }
 
 /**
- * Test-only: clear the watchdog tracker between cases. The respawn ledger is
- * keyed by URL and persists across sessions in real use, but tests want a
- * clean slate. Not part of the public API surface.
+ * End the current stall episode (the respawn ledger) and cancel any booked
+ * backoff respawn. Called on user intent — a fresh /play or a stop — never by
+ * the watchdog's own respawn, which re-enters startPlaybackBody directly and
+ * must keep the episode. A pause does not end it: the orchestrator pauses on
+ * every wake, and the tick does not evaluate while paused anyway.
+ */
+export function resetWatchdogLedger(): void {
+  watchdogTracker.stallEpisode = null
+  cancelPendingBackoffRespawn()
+}
+
+/** The module's live tracker (for the terminal-outcome path in ./watchdogRespawn.ts). */
+export function getWatchdogTracker(): WatchdogTracker {
+  return watchdogTracker
+}
+
+/**
+ * Test-only: clear the watchdog tracker between cases. Not part of the public
+ * API surface.
  */
 export function __resetWatchdogStateForTests(): void {
   resetWatchdogAnchors()
-  watchdogTracker.recentRespawnsByUrl.clear()
+  resetWatchdogLedger()
   resetWatchdogRespawnInFlight()
+}
+
+/** Test-only: the module's live tracker. */
+export function __getWatchdogTrackerForTests(): WatchdogTracker {
+  return watchdogTracker
 }
 
 /** Read the env-configurable threshold. Centralised so tests can override. */
@@ -187,6 +321,7 @@ function watchdogTick(): void {
     ipcConnected,
     contentRefUrl: currentContentRef?.url ?? null,
     stallThresholdMs: watchdogStallMs,
+    spawnStartSeconds: lastSpawnStartSeconds(),
   }
   const decision = evaluateWatchdogTick(obs, watchdogTracker)
   if (decision.kind === 'respawn') {
@@ -197,7 +332,7 @@ function watchdogTick(): void {
     emitRespawnErrorSpan(decision)
     transitionTo('error', {
       reason: 'playback_stalled_repeatedly',
-      message: `Watchdog: playback_stalled_repeatedly (stall_ms=${decision.stallMs}, consecutive=${decision.consecutive})`,
+      message: stalledRepeatedlyMessage(decision),
     })
   }
 }

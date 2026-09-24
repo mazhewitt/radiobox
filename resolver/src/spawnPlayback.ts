@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { onPlayStart } from './episodeMemoryHooks.js'
+import { handleTerminalDuringEpisode } from './watchdogRespawn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
@@ -80,6 +81,12 @@ export function clearSpawnTimeout(): void {
 function runSpawnTimeoutTeardown(): Promise<void> {
   return playbackSerial(async () => {
     if (currentState.state !== 'loading') return
+    // Inside an open stall episode this is one more failed attempt: book the
+    // next backoff respawn first (so the kill's exit is absorbed), then kill.
+    if (handleTerminalDuringEpisode('failed_to_start')) {
+      await killMpvInternal('SIGTERM')
+      return
+    }
     // Use killMpvInternal (no-queue) because we're already inside the queue.
     await killMpvInternal('SIGTERM')
     transitionTo('error', {
@@ -138,6 +145,26 @@ export function resumeStartOpts(
 /** Test seam: the `opts` the most recent `startPlaybackBody` call was given. */
 let lastSpawnOpts: { startAtPercent?: number; startAtSeconds?: number } | undefined
 export const __lastSpawnOptsForTests = () => lastSpawnOpts
+/** The `--start` seconds the current mpv was spawned with, if any. */
+export const lastSpawnStartSeconds = (): number | null => lastSpawnOpts?.startAtSeconds ?? null
+
+/**
+ * mpv process exit. Inside an open stall episode an unexpected exit is one
+ * more failed attempt (see handleTerminalDuringEpisode); otherwise it is
+ * `playback_exited`, or `idle` after a stop.
+ */
+export function handleMpvExit(code: number | null): void {
+  if (currentState.state !== 'stopped' && currentState.state !== 'idle') {
+    if (handleTerminalDuringEpisode('exited')) return
+    transitionTo('error', {
+      reason: 'playback_exited',
+      message: `mpv exited unexpectedly with code ${code}`,
+      code: code ?? -1,
+    })
+  } else {
+    transitionTo('idle')
+  }
+}
 
 export async function startPlaybackBody(
   contentRef: ContentRef,
@@ -218,17 +245,7 @@ export async function startPlaybackBody(
   attachMpvOutputCapture(child, contentRef)
 
   // Handle unexpected mpv exit
-  child.on('exit', (code) => {
-    if (currentState.state !== 'stopped' && currentState.state !== 'idle') {
-      transitionTo('error', {
-        reason: 'playback_exited',
-        message: `mpv exited unexpectedly with code ${code}`,
-        code: code ?? -1,
-      })
-    } else {
-      transitionTo('idle')
-    }
-  })
+  child.on('exit', (code) => handleMpvExit(code))
 
   child.on('error', (err) => {
     transitionTo('error', {

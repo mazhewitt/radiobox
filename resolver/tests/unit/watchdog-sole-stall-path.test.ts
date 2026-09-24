@@ -11,8 +11,8 @@
  *
  *   (a) It drives `evaluateWatchdogTick` through a stall sequence and asserts
  *       that the watchdog produces `respawn` on the first stall and
- *       `error` with reason `playback_stalled_repeatedly` on a second stall
- *       within the rate-limit window. That is the ONLY stall-class error
+ *       `error` with reason `playback_stalled_repeatedly` only once the
+ *       retry ceiling is reached. That is the ONLY stall-class error
  *       contract the resolver is allowed to surface.
  *
  *   (b) It greps the source of `resolver/src/playback.ts` for the bare
@@ -36,7 +36,8 @@ function makeTracker() {
   return {
     lastAdvancingPlaybackTime: null as number | null,
     lastAdvanceWallMs: null as number | null,
-    recentRespawnsByUrl: new Map<string, number[]>(),
+    playingSinceMs: null as number | null,
+    stallEpisode: null,
   }
 }
 
@@ -74,30 +75,22 @@ describe('watchdog is the sole mid-stream stall detector', () => {
     expect(stalled.kind).not.toBe('error')
   })
 
-  it('a second stall within 30s surfaces as error with reason playback_stalled_repeatedly', () => {
-    // First stall sequence → respawn.
-    evaluateWatchdogTick(obs(0, 100.0), tracker)
-    const respawn = evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker)
-    expect(respawn.kind).toBe('respawn')
-
-    // Stream briefly resumes after the respawn, then freezes again well
-    // inside the 30s rate-limit window.
-    evaluateWatchdogTick(obs(STALL_MS + 200, 100.0), tracker) // re-anchor
-    evaluateWatchdogTick(obs(STALL_MS + 700, 100.6), tracker) // ok
-    evaluateWatchdogTick(obs(STALL_MS + 1200, 100.6), tracker) // new anchor
-    const second = evaluateWatchdogTick(
-      obs(STALL_MS + 1200 + STALL_MS, 100.6),
-      tracker,
-    )
-
-    expect(second.kind).toBe('error')
-    if (second.kind === 'error') {
+  it('the only stall-class error is playback_stalled_repeatedly, at the retry ceiling', () => {
+    // Frozen playback-time forever: the watchdog keeps respawning with backoff
+    // and gives up 10 min after the first stall.
+    let t = 0
+    let d = evaluateWatchdogTick(obs(t, 100.0), tracker)
+    while (d.kind !== 'error' && t < 20 * 60_000) {
+      t += 500
+      d = evaluateWatchdogTick(obs(t, 100.0), tracker)
+    }
+    expect(d.kind).toBe('error')
+    if (d.kind === 'error') {
       // The ONLY stall-class error reason the resolver is allowed to surface.
-      expect(second.reason).toBe('playback_stalled_repeatedly')
+      expect(d.reason).toBe('playback_stalled_repeatedly')
       // Crucially, NOT bare `playback_stalled` — that error message was the
       // dead 30s branch's signature and has been removed.
-      expect(second.reason).not.toBe('playback_stalled')
-      expect(second.consecutive).toBe(2)
+      expect(d.reason).not.toBe('playback_stalled')
     }
   })
 

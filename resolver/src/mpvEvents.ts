@@ -10,6 +10,7 @@ import {
   transitionTo,
 } from './playback.js'
 import { clearSpawnTimeout } from './spawnPlayback.js'
+import { handleTerminalDuringEpisode } from './watchdogRespawn.js'
 import { onPlaybackTime, onEof, onPause } from './episodeMemoryHooks.js'
 import { REOPEN_THRESHOLD_S, isLiveShimUrl } from './liveShim.js'
 import {
@@ -64,6 +65,8 @@ function handleMpvEvent(event: MpvEvent): void {
   if (event.event === 'idle-active' && (event.data as any) === true) {
     // Check if this is because playback ended normally
     if (currentState.state === 'playing') {
+      // Inside an open stall episode this is a failed attempt, not an end.
+      if (handleTerminalDuringEpisode('ended')) return
       transitionTo('stopped')
     }
   }
@@ -126,7 +129,8 @@ function handleIdleChange(value: boolean): void {
       return
     }
     if (currentState.state === 'playing' || currentState.state === 'paused') {
-      // Normal end of stream
+      // Normal end of stream — unless an open stall episode makes it a failed attempt.
+      if (handleTerminalDuringEpisode('ended')) return
       transitionTo('stopped')
     }
   } else if (value === false) {
@@ -176,6 +180,8 @@ function handleEofReached(value: boolean): void {
     return
   }
 
+  // Inside an open stall episode an EOF is a failed attempt, not an end.
+  if (handleTerminalDuringEpisode('ended')) return
   onEof(currentState)
   transitionTo('stopped')
 }
