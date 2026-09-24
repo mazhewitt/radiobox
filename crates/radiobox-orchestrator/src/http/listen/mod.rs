@@ -41,8 +41,24 @@ use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
 use self::turn_decision::{
     decide_no_route_response, decide_non_speech, decide_ok_plan, decide_strip, is_no_route_message,
-    should_reprompt, NoRouteResponse, NonSpeechDecision, OkSpeech, StripDecision,
+    should_reprompt, turn_ending, EndListen, NoRouteResponse, NonSpeechDecision, OkSpeech,
+    StripDecision, TurnEndingKind,
 };
+
+/// Enact a [`turn_ending`]'s `end_listen`: `WithToken` / `Untokened`
+/// `complete` the conversation here; `ByErrorFinalizer` (the finalizer
+/// completes) and `Deferred` do nothing.
+async fn end_listen(
+    state: &Arc<ServerState>,
+    end: EndListen,
+    listen_token: Option<crate::conversation::ListenToken>,
+) {
+    match end {
+        EndListen::WithToken => state.conversation.complete(state, listen_token).await,
+        EndListen::Untokened => state.conversation.complete(state, None).await,
+        EndListen::ByErrorFinalizer | EndListen::Deferred => {}
+    }
+}
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
 /// content: plays the late-boop canned ack, then either RE-PROMPTS (holds
@@ -82,6 +98,8 @@ async fn short_circuit_empty_turn(
         }
     }
     let reprompt = should_reprompt(source, marker);
+    let ending = turn_ending(TurnEndingKind::EmptyShortCircuit { reprompt });
+    debug_assert!(ending.mark.is_none(), "no epoch bookkeeping here");
     if reprompt {
         // The turn is NOT over: the boop just asked for the command. Hold
         // the listen window — and with it the duck — open across the
@@ -94,12 +112,11 @@ async fn short_circuit_empty_turn(
             marker = %marker,
             "wake.reprompt: holding the listen window open for the after-boop capture"
         );
-    } else {
-        // State-aware end-of-listen: UserStopped survives the empty-turn
-        // short-circuit, so a user who said "Jarvis, stop" earlier does not
-        // have audio resurrected by an accidental re-wake.
-        state.conversation.complete(state, None).await;
     }
+    // State-aware end-of-listen (not on a re-prompt): UserStopped survives
+    // the empty-turn short-circuit, so a user who said "Jarvis, stop"
+    // earlier does not have audio resurrected by an accidental re-wake.
+    end_listen(state, ending.end_listen, None).await;
     recv_span.set_attr(marker, true);
     if reprompt {
         recv_span.set_attr("reprompt", true);
@@ -114,7 +131,7 @@ async fn short_circuit_empty_turn(
         crate::activations::IntentVia::None,
         None,
         None,
-        crate::activations::Outcome::Success,
+        ending.activation,
         started_at,
         None,
         crate::skills::RoutePath::AggregatorFallthrough,
@@ -142,7 +159,11 @@ async fn validation_failure(
     err_msg: String,
     wake_confidence: Option<f32>,
 ) -> Response {
+    let ending = turn_ending(TurnEndingKind::ValidationFailure);
+    debug_assert!(ending.mark.is_none(), "no epoch bookkeeping here");
+    debug_assert_eq!(ending.end_listen, EndListen::ByErrorFinalizer);
     recv_span.end(false);
+    // `finalize_listen_error` ends the listen window (`EndListen::ByErrorFinalizer`).
     let error = AppError::validation(None, err_msg.clone());
     let response = finalize_listen_error(state, error, None, None, true).await;
     record_listen_activation(
@@ -154,7 +175,7 @@ async fn validation_failure(
         crate::activations::IntentVia::None,
         None,
         None,
-        crate::activations::Outcome::Error,
+        ending.activation,
         started_at,
         Some(err_msg),
         crate::skills::RoutePath::AggregatorFallthrough,
@@ -406,6 +427,8 @@ pub(super) async fn post_listen(
                     }
                 }
                 AsrOutcome::ServeError(response) => {
+                    let ending = turn_ending(TurnEndingKind::AsrUnavailable);
+                    debug_assert!(ending.mark.is_none(), "no epoch bookkeeping here");
                     recv_span.end(false);
                     record_listen_activation(
                         &state,
@@ -416,7 +439,7 @@ pub(super) async fn post_listen(
                         crate::activations::IntentVia::None,
                         None,
                         None,
-                        crate::activations::Outcome::Error,
+                        ending.activation,
                         started_at,
                         Some("asr unavailable".to_string()),
                         crate::skills::RoutePath::AggregatorFallthrough,
@@ -433,7 +456,7 @@ pub(super) async fn post_listen(
                     // recovers. (Critic-flagged: this path used to lack
                     // any unpause, a latent bug now made observable by
                     // the state machine.)
-                    state.conversation.complete(&state, None).await;
+                    end_listen(&state, ending.end_listen, listen_token).await;
                     return response;
                 }
                 AsrOutcome::FallThroughText(text) => (
@@ -511,6 +534,9 @@ pub(super) async fn post_listen(
                         utterance = %utterance.text,
                         "listen.coalesced: re-ask of a still-resolving turn — dropped, in-flight answer promoted"
                     );
+                    // `EndListen::Deferred` — see below.
+                    let ending = turn_ending(TurnEndingKind::Coalesced);
+                    debug_assert!(ending.mark.is_none(), "no epoch bookkeeping here");
                     recv_span.set_attr("coalesced", true);
                     recv_span.end(true);
                     record_listen_activation(
@@ -522,7 +548,7 @@ pub(super) async fn post_listen(
                         crate::activations::IntentVia::None,
                         None,
                         None,
-                        crate::activations::Outcome::Success,
+                        ending.activation,
                         started_at,
                         None,
                         crate::skills::RoutePath::AggregatorFallthrough,
@@ -539,6 +565,7 @@ pub(super) async fn post_listen(
                     // audio UNDER that turn's still-pending answer. The
                     // in-flight turn's own `complete` (or the watchdog)
                     // releases the window once its answer has played.
+                    end_listen(&state, ending.end_listen, listen_token).await;
                     return ok(None, json!({"coalesced": true})).into_response();
                 }
                 // Mark this turn as resolving so a near-immediate re-ask can
@@ -618,9 +645,11 @@ pub(super) async fn post_listen(
                 // can never outlive its window. In every other case (incl. a
                 // resolved follow-up turn, which closed its window via
                 // `begin_follow_up_turn`) we `complete` to restore the duck.
-                if plan.complete_listen {
-                    state.conversation.complete(&state, listen_token).await;
-                }
+                let ending = turn_ending(TurnEndingKind::Ok {
+                    complete_listen: plan.complete_listen,
+                    activation: outcome_for_listen(StatusCode::OK, &result_value),
+                });
+                end_listen(&state, ending.end_listen, listen_token).await;
                 if plan.speak == OkSpeech::FollowUpPrompt {
                     // The clarify prompt IS the turn's utterance; the router
                     // owns speaking it (the skill returns `confirmation: None`),
@@ -665,11 +694,9 @@ pub(super) async fn post_listen(
                 // re-ask coalesced into this turn); mark the turn resolved and
                 // clear any coalesce promotion so a later capture supersedes
                 // rather than coalescing into a finished turn.
-                state
-                    .conversation
-                    .mark_turn_outcome(turn_epoch, crate::conversation::TurnOutcome::Resolved)
-                    .await;
-                let activation_outcome = outcome_for_listen(StatusCode::OK, &result_value);
+                if let Some(mark) = ending.mark {
+                    state.conversation.mark_turn_outcome(turn_epoch, mark).await;
+                }
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
                 record_listen_activation(
@@ -681,7 +708,7 @@ pub(super) async fn post_listen(
                     intent_via_for_skill(outcome.via),
                     outcome.tool,
                     Some(outcome.activation_args),
-                    activation_outcome,
+                    ending.activation,
                     started_at,
                     None,
                     route_path,
@@ -703,6 +730,7 @@ pub(super) async fn post_listen(
                 // `no_speech` refused outcome — so the satellite doesn't log a
                 // dispatch failure and dashboards don't count it as `internal`.
                 if is_no_route_message(&failure.message) {
+                    let ending = turn_ending(TurnEndingKind::NoRoute);
                     let should_speak = failure.speak_error_on_failure
                         && !suppress_wakeword_no_toolcall_error(
                             &source,
@@ -752,14 +780,10 @@ pub(super) async fn post_listen(
                     // Resume any ducked playback (state-aware: only a
                     // `ListenDucked` window resumes), mirroring the prior
                     // `finalize_listen_error` → `complete(None)` path.
-                    state.conversation.complete(&state, None).await;
-                    state
-                        .conversation
-                        .mark_turn_outcome(
-                            turn_epoch,
-                            crate::conversation::TurnOutcome::Resolved,
-                        )
-                        .await;
+                    end_listen(&state, ending.end_listen, listen_token).await;
+                    if let Some(mark) = ending.mark {
+                        state.conversation.mark_turn_outcome(turn_epoch, mark).await;
+                    }
                     record_listen_activation(
                         &state,
                         turn_id,
@@ -769,7 +793,7 @@ pub(super) async fn post_listen(
                         crate::activations::IntentVia::None,
                         None,
                         None,
-                        crate::activations::Outcome::Refused,
+                        ending.activation,
                         started_at,
                         Some(err_msg),
                         route_path,
@@ -783,6 +807,10 @@ pub(super) async fn post_listen(
                 }
                 // Real error (resolver/playback/validation/etc.): keep the
                 // generic spoken-error policy and HTTP error status unchanged.
+                // `finalize_listen_error` ends the listen window
+                // (`EndListen::ByErrorFinalizer`).
+                let ending = turn_ending(TurnEndingKind::Error);
+                debug_assert_eq!(ending.end_listen, EndListen::ByErrorFinalizer);
                 let should_speak = failure.speak_error_on_failure;
                 let err_msg = failure.message.clone();
                 let (confirmation_tts, existing_error_tts) =
@@ -800,10 +828,9 @@ pub(super) async fn post_listen(
                     generic_should_speak,
                 )
                 .await;
-                state
-                    .conversation
-                    .mark_turn_outcome(turn_epoch, crate::conversation::TurnOutcome::Failed)
-                    .await;
+                if let Some(mark) = ending.mark {
+                    state.conversation.mark_turn_outcome(turn_epoch, mark).await;
+                }
                 record_listen_activation(
                     &state,
                     turn_id,
@@ -813,7 +840,7 @@ pub(super) async fn post_listen(
                     crate::activations::IntentVia::None,
                     None,
                     None,
-                    crate::activations::Outcome::Error,
+                    ending.activation,
                     started_at,
                     Some(err_msg),
                     route_path,

@@ -5,7 +5,8 @@
 //!
 //! Seam 1 (`.scratch/architecture-debt-survey/05`): the empty-transcript /
 //! non-speech / courtesy short-circuit decision. Seam 2: follow-up
-//! resolution. Seam 3: Ok/Err shaping of the routed outcome.
+//! resolution. Seam 3: Ok/Err shaping of the routed outcome. Seam 4: the
+//! trailing bookkeeping each turn ending does ([`turn_ending`]).
 use crate::wake_phrase::StripOutcome;
 
 /// `recv_span` attribute + log marker for a wake-phrase-only transcript.
@@ -283,5 +284,98 @@ pub(super) fn decide_no_route_response(
         NoRouteResponse::Teaching
     } else {
         NoRouteResponse::Silent
+    }
+}
+
+// ---- Seam 4: trailing bookkeeping per turn ending ------------------------
+
+use crate::activations::Outcome;
+use crate::conversation::TurnOutcome;
+
+/// How a `/listen` turn ended — the facts [`turn_ending`] needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TurnEndingKind {
+    /// Wake-phrase-only / non-speech-only transcript (late-boop).
+    EmptyShortCircuit { reprompt: bool },
+    /// Pre-router multipart validation failure.
+    ValidationFailure,
+    /// ASR unreachable (`AsrOutcome::ServeError`).
+    AsrUnavailable,
+    /// Re-ask coalesced into a still-resolving turn.
+    Coalesced,
+    /// Routed Ok. `complete_listen` is seam 3's `OkPlan.complete_listen`;
+    /// `activation` is `outcome_for_listen` of the result.
+    Ok { complete_listen: bool, activation: Outcome },
+    /// The aggregator picked no tool (graceful non-event).
+    NoRoute,
+    /// A real routed failure.
+    Error,
+}
+
+/// How the listen window ends at this ending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndListen {
+    /// `complete(listen_token)`.
+    WithToken,
+    /// `complete(None)`.
+    Untokened,
+    /// `finalize_listen_error` does the `complete(None)` itself.
+    ByErrorFinalizer,
+    /// Not ended here: a re-prompt / follow-up window holds it, or a
+    /// coalesced turn's in-flight owner (or the watchdog) ends it.
+    Deferred,
+}
+
+/// The trailing bookkeeping for one ending. The driver enacts it at each
+/// site in that site's existing order — the ordering relative to
+/// `recv_span.end`, speech and the error finalizer differs per ending and
+/// stays inline in `post_listen`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TurnEnding {
+    pub end_listen: EndListen,
+    /// `mark_turn_outcome` (only for turns that reached the router).
+    pub mark: Option<TurnOutcome>,
+    /// The activation's `Outcome`.
+    pub activation: Outcome,
+}
+
+pub(super) fn turn_ending(kind: TurnEndingKind) -> TurnEnding {
+    let (end_listen, mark, activation) = match kind {
+        TurnEndingKind::EmptyShortCircuit { reprompt: true } => {
+            (EndListen::Deferred, None, Outcome::Success)
+        }
+        TurnEndingKind::EmptyShortCircuit { reprompt: false } => {
+            (EndListen::Untokened, None, Outcome::Success)
+        }
+        TurnEndingKind::ValidationFailure => (EndListen::ByErrorFinalizer, None, Outcome::Error),
+        TurnEndingKind::AsrUnavailable => (EndListen::Untokened, None, Outcome::Error),
+        TurnEndingKind::Coalesced => (EndListen::Deferred, None, Outcome::Success),
+        TurnEndingKind::Ok {
+            complete_listen,
+            activation,
+        } => (
+            if complete_listen {
+                EndListen::WithToken
+            } else {
+                EndListen::Deferred
+            },
+            Some(TurnOutcome::Resolved),
+            activation,
+        ),
+        TurnEndingKind::NoRoute => (
+            EndListen::Untokened,
+            Some(TurnOutcome::Resolved),
+            Outcome::Refused,
+        ),
+        TurnEndingKind::Error => (
+            EndListen::ByErrorFinalizer,
+            Some(TurnOutcome::Failed),
+            Outcome::Error,
+        ),
+    };
+    TurnEnding {
+        end_listen,
+        mark,
+        activation,
     }
 }

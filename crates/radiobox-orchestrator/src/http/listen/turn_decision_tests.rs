@@ -330,3 +330,73 @@ fn no_route_response_table() {
     assert_eq!(NoRouteResponse::Teaching.label(), "teaching");
     assert_eq!(NoRouteResponse::Silent.label(), "silent");
 }
+
+// ---- Seam 4: trailing bookkeeping per turn ending --------------------------
+
+use super::turn_decision::{turn_ending, EndListen, TurnEnding, TurnEndingKind};
+use crate::activations::Outcome;
+use crate::conversation::TurnOutcome;
+
+#[test]
+fn turn_ending_table() {
+    let cases = [
+        // Wake-phrase-only on a wake turn: hold the window for the re-prompt.
+        (
+            TurnEndingKind::EmptyShortCircuit { reprompt: true },
+            TurnEnding { end_listen: EndListen::Deferred, mark: None, activation: Outcome::Success },
+        ),
+        (
+            TurnEndingKind::EmptyShortCircuit { reprompt: false },
+            TurnEnding { end_listen: EndListen::Untokened, mark: None, activation: Outcome::Success },
+        ),
+        (
+            TurnEndingKind::ValidationFailure,
+            TurnEnding { end_listen: EndListen::ByErrorFinalizer, mark: None, activation: Outcome::Error },
+        ),
+        (
+            TurnEndingKind::AsrUnavailable,
+            TurnEnding { end_listen: EndListen::Untokened, mark: None, activation: Outcome::Error },
+        ),
+        // Coalesced: the in-flight turn owns the window — never complete here.
+        (
+            TurnEndingKind::Coalesced,
+            TurnEnding { end_listen: EndListen::Deferred, mark: None, activation: Outcome::Success },
+        ),
+        (
+            TurnEndingKind::Ok { complete_listen: true, activation: Outcome::Success },
+            TurnEnding {
+                end_listen: EndListen::WithToken,
+                mark: Some(TurnOutcome::Resolved),
+                activation: Outcome::Success,
+            },
+        ),
+        // Opening a follow-up window holds the listen window (duck-hold).
+        (
+            TurnEndingKind::Ok { complete_listen: false, activation: Outcome::Refused },
+            TurnEnding {
+                end_listen: EndListen::Deferred,
+                mark: Some(TurnOutcome::Resolved),
+                activation: Outcome::Refused,
+            },
+        ),
+        (
+            TurnEndingKind::NoRoute,
+            TurnEnding {
+                end_listen: EndListen::Untokened,
+                mark: Some(TurnOutcome::Resolved),
+                activation: Outcome::Refused,
+            },
+        ),
+        (
+            TurnEndingKind::Error,
+            TurnEnding {
+                end_listen: EndListen::ByErrorFinalizer,
+                mark: Some(TurnOutcome::Failed),
+                activation: Outcome::Error,
+            },
+        ),
+    ];
+    for (kind, want) in cases {
+        assert_eq!(turn_ending(kind), want, "{kind:?}");
+    }
+}
