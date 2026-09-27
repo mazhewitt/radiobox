@@ -5,36 +5,11 @@
 ansible_become: true
 ansible_become_method: sudo
 
-# Dev-VM behavior: enable the on-demand candidate ranker (resolver-side
-# candidate fetch + orchestrator-side LLM tie-break). Production stays off
-# until the path is rolled out (see openspec/changes/on-demand-candidate-ranking).
-radiobox_on_demand_ranking: "on"
-
-# Bridge packages needed on guest
-bbc_bridge_packages:
-  - microsocks
-  - socat
-
-# Base packages needed on guest
-base_packages:
-  - podman
-  - uidmap
-  - curl
-  - iproute2
-  - python3
-  - systemd-resolved
-
-# Resolver/Chromium runtime ports and paths shared by both UTM and from-scratch Lima.
-resolver_port: "3000"
-resolver_host: "0.0.0.0"
-bbc_cdp_port: "9222"
-resolver_storage_state_path: "/app/bbc-storage-state.json"
-resolver_url_for_orchestrator: "http://127.0.0.1:3000"
-
-# Gluetun: shared firewall posture and OpenVPN config filename. NordVPN ovpn file
-# is bundled in the build context; the secret credentials come from laptop_vms.sops.yml.
-gluetun_firewall: "on"
-gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
+# The on-demand ranker gate, bridge/base packages, resolver/Chromium runtime,
+# gluetun posture/OpenVPN config, radiobox_asr_fallback and
+# radiobox_lights_zones are shared with the Pi and live once in
+# group_vars/all.yml. The secret OpenVPN credentials come from
+# laptop_vms.sops.yml.
 
 # Image tags: NOT pinned here. chromium/piper/wakeword (like resolver and
 # orchestrator) fall through to the dynamic rev-tag defaults in all.yml
@@ -63,9 +38,7 @@ radiobox_asr_url: "http://192.168.158.1:8645"
 # group_vars/all.yml (3000 ms). The VM previously ran 1500 ms while the Pi ran
 # 3000 ms, so the dev VM was a strictly tighter deadline than prod and could
 # not reproduce prod's timing behaviour.
-# `error` (not `gemma_text`): an ASR-unreachable turn surfaces as a Piper
-# error TTS + 5xx response, not a silent placeholder routed to the LLM.
-radiobox_asr_fallback: "error"
+# `radiobox_asr_fallback` ("error") is shared and lives in group_vars/all.yml.
 
 # skill-claim-router-weather-spike: turn the picker on for dev VMs so the
 # UTM smoke + eval matrix can run against the new path. The decision
@@ -101,84 +74,3 @@ librespot_alsa_device: "default"
 # Pi). The conditional-OUT/rollback shape (task 9.2) is re-checked by flipping
 # this false.
 pipewire_enabled: true
-
-# control-lights-skill: UTM mirrors the Pi's zone shape (same backends,
-# same canonical names + aliases) so the regex, picker, and aggregator
-# paths exercise the same routes. The IPs here are NOT reachable from
-# UTM — every `set` call will fail / time out, which is fine for routing
-# regression testing. Replace with real LAN IPs if you want to test
-# against actual hardware from the laptop VM.
-radiobox_lights_zones:
-  # UTM is on the same household LAN as the Pi (same Wi-Fi, same
-  # subnet), so the real Shelly relays + Hue Bridge are reachable from
-  # the dev VM. Utterances spoken into UTM's wake/audio loop will
-  # physically flip the kitchen + balcony lights — this is intentional
-  # for the §11 dry-run before the Pi smoke.
-  - name: kitchen
-    aliases:
-      - "the kitchen"
-    backend: shelly
-    devices:
-      - ip: 192.168.2.197    # under-counter, SHSW-1 Gen1
-        channel: 0
-      - ip: 192.168.2.38     # ceiling, SHSW-1 Gen1
-        channel: 0
-  - name: balcony
-    aliases:
-      - outside
-      - "outside lights"
-      - "the balcony"
-    backend: hue
-    hue_name: balcony
-  # All Hue rooms/zones on the household bridge (from `make list-hue-zones`).
-  - name: living room
-    aliases:
-      - "the living room"
-      - lounge
-    backend: hue
-    hue_name: Living Room
-  - name: dining area
-    aliases:
-      - "the dining area"
-      - dining
-    backend: hue
-    hue_name: Dining Area
-  - name: dining sofa
-    aliases:
-      - "the dining sofa"
-    backend: hue
-    hue_name: Dining Sofa
-  - name: lily bedroom
-    aliases:
-      - "lily's bedroom"
-      - "lily's room"
-    backend: hue
-    hue_name: Lily Bedroom
-  - name: master bedroom
-    aliases:
-      - "the master bedroom"
-      - "the bedroom"
-    backend: hue
-    hue_name: Master bedroom
-  - name: over dining table
-    aliases:
-      - "over the dining table"
-      - "dining table"
-    backend: hue
-    hue_name: Over dining table
-  - name: play area
-    aliases:
-      - "the play area"
-    backend: hue
-    hue_name: Play area
-  - name: study
-    aliases:
-      - "the study"
-    backend: hue
-    hue_name: Study
-  - name: torensroom
-    aliases:
-      - "toren's room"
-      - "torens room"
-    backend: hue
-    hue_name: torensroom

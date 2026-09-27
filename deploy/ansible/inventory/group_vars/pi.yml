@@ -22,9 +22,6 @@ xvf3800_init_masked_pipewire_units:
   - pipewire.socket
   - pipewire-pulse.socket
 
-# On-demand candidate ranker — same posture as the UTM dev VM.
-radiobox_on_demand_ranking: "on"
-
 # Off-box log shipping (ship-pi-logs-to-nas-loki). The Pi runs Grafana Alloy,
 # tails its whole journal, and pushes to Loki on aduki-nas. Default-on here
 # (all.yml keeps it off so the dev/CI VMs, which have no Loki, are unaffected).
@@ -53,12 +50,9 @@ log_shipping_journal_max_age: "12h"
 wake_clips_enabled: true
 wake_clips_endpoint: "http://192.168.1.9:3200/wake-clips"
 
-# Bridge packages needed on guest
-bbc_bridge_packages:
-  - microsocks
-  - socat
-
-# Base packages needed on guest (Podman host)
+# Base packages needed on guest (Podman host). Full-list override of the common
+# list in all.yml: Ansible cannot express "all.yml list + one extra" without a
+# second variable, so the Pi carries the whole list plus dfu-util.
 base_packages:
   - podman
   - uidmap
@@ -70,19 +64,10 @@ base_packages:
   # DFU upgrade is `dfu-util -R -e -a 1 -D`. Pi-only — only the Pi has the chip.
   - dfu-util
 
-# Resolver/Chromium runtime (mirror laptop_vms so the orchestrator container can
-# reach the in-namespace resolver via the loopback URL).
-resolver_port: "3000"
-resolver_host: "0.0.0.0"
-bbc_cdp_port: "9222"
-resolver_storage_state_path: "/app/bbc-storage-state.json"
-resolver_url_for_orchestrator: "http://127.0.0.1:3000"
-
-# Gluetun: shared firewall posture and OpenVPN config filename. Same NordVPN
-# OpenVPN config as UTM since the Pi is in the same physical location. Secret
-# OpenVPN credentials live in pi.sops.yml.
-gluetun_firewall: "on"
-gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
+# Resolver/Chromium runtime, gluetun posture/OpenVPN config, the on-demand
+# ranker gate, radiobox_asr_fallback and radiobox_lights_zones are shared with
+# the laptop VMs and live once in group_vars/all.yml. Secret OpenVPN
+# credentials live in pi.sops.yml.
 
 # whisper-asr-server (Pi production): points at the Mac Studio LaunchDaemon
 # (deployed via `make deploy-macstudio` — see openspec/changes/whisper-asr-server).
@@ -97,7 +82,6 @@ radiobox_asr_url: "http://192.168.1.117:8645"
 # that the Pi→Studio hop adds 200–350 ms of connect-per-call overhead
 # (`.scratch/asr-client-creates-new-grpc-channel-per-call/`). Re-declaring it
 # per group is what let the four layers drift apart in the first place.
-radiobox_asr_fallback: "error"
 # voice-help (2026-07-27): Piper's /speak returns only after PLAYBACK
 # completes, so long authored help answers (~10-20 s spoken) blow the 10 s
 # default TTS timeout — the turn routed correctly but died at TTS with a
@@ -130,87 +114,3 @@ warmup_lead_in_enabled: true    # orchestrator/piper non-wake lead-in
 # skip a genuinely-needed warm-up while sparing quick follow-ups a pointless
 # lead-in. Safe direction is low (too-low only adds harmless lead-ins).
 warmup_skip_secs: "90"
-
-# control-lights-skill: lighting zones the orchestrator can voice-control.
-# Kitchen is two Shelly Gen1 relays (SHSW-1, fw 1.14.0, channel 0 each):
-#   under-counter 192.168.2.197, ceiling 192.168.2.38.
-# Balcony is a Hue room ("balcony", grouped_light
-# c769e484-62fb-4715-88fd-c90191e66f14); the orchestrator resolves the
-# UUID at startup so renaming the room in the Hue app doesn't require
-# redeploying.
-#
-# The Hue app_key is provisioned from SOPS: the encrypted `hue_app_key`
-# and `hue_bridge_ip` values live in pi.sops.yml and are rendered to
-# /var/lib/radiobox/hue/hue-app-key.json (mode 0640) on deploy. When they
-# are absent the deploy leaves any existing on-host key untouched. Rotate
-# with `make rotate-hue` — see docs/runbooks/hue-rekey.md. Enumerate the
-# bridge's room/zone names for new zones with `make list-hue-zones`.
-radiobox_lights_zones:
-  - name: kitchen
-    aliases:
-      - "the kitchen"
-    backend: shelly
-    devices:
-      - ip: 192.168.2.197
-        channel: 0
-      - ip: 192.168.2.38
-        channel: 0
-  - name: balcony
-    aliases:
-      - outside
-      - "outside lights"
-      - "the balcony"
-    backend: hue
-    hue_name: balcony
-  # All Hue rooms/zones on the household bridge (from `make list-hue-zones`).
-  - name: living room
-    aliases:
-      - "the living room"
-      - lounge
-    backend: hue
-    hue_name: Living Room
-  - name: dining area
-    aliases:
-      - "the dining area"
-      - dining
-    backend: hue
-    hue_name: Dining Area
-  - name: dining sofa
-    aliases:
-      - "the dining sofa"
-    backend: hue
-    hue_name: Dining Sofa
-  - name: lily bedroom
-    aliases:
-      - "lily's bedroom"
-      - "lily's room"
-    backend: hue
-    hue_name: Lily Bedroom
-  - name: master bedroom
-    aliases:
-      - "the master bedroom"
-      - "the bedroom"
-    backend: hue
-    hue_name: Master bedroom
-  - name: over dining table
-    aliases:
-      - "over the dining table"
-      - "dining table"
-    backend: hue
-    hue_name: Over dining table
-  - name: play area
-    aliases:
-      - "the play area"
-    backend: hue
-    hue_name: Play area
-  - name: study
-    aliases:
-      - "the study"
-    backend: hue
-    hue_name: Study
-  - name: torensroom
-    aliases:
-      - "toren's room"
-      - "torens room"
-    backend: hue
-    hue_name: torensroom

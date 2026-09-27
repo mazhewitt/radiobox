@@ -14,12 +14,13 @@ radiobox_audio_out: "null"
 # succeed; the value is not exercised by any live ASR call in CI.
 radiobox_asr_url: "http://127.0.0.1:8645"
 
-# Bridge packages needed on guest
-bbc_bridge_packages:
-  - microsocks
-  - socat
+# Pin the render-neutral values CI fixtures had before the Pi/laptop-VM shared
+# block moved into all.yml (templates default these to "off" / []).
+radiobox_on_demand_ranking: "off"
+radiobox_lights_zones: []
 
-# Base packages needed on guest
+# Base packages needed on guest (override: CI fixtures never had
+# systemd-resolved; bbc_bridge_packages comes from all.yml)
 base_packages:
   - podman
   - uidmap

@@ -138,8 +138,10 @@ class AnsibleSopsSetupTests(unittest.TestCase):
         self.assertNotIn("[ip getter] Public IP address is", verification_tasks)
 
     def test_laptop_vm_base_packages_include_systemd_resolved_for_fresh_guests(self):
+        # laptop_vms inherits base_packages from all.yml (no group override;
+        # pinned by test_group_vars_layering).
         group_vars = (
-            REPO_ROOT / "deploy/ansible/inventory/group_vars/laptop_vms.yml"
+            REPO_ROOT / "deploy/ansible/inventory/group_vars/all.yml"
         ).read_text()
 
         self.assertIn("systemd-resolved", group_vars)

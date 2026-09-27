@@ -252,3 +252,134 @@ podman_bridge_gateway: "10.88.0.1"
 # Address the resolver (inside the gluetun netns) uses to reach the sidecar.
 airplay_sidecar_url: "http://{{ podman_bridge_gateway }}:{{ airplay_sidecar_port }}"
 living_room_volume_cap: "50"
+
+# ---------------------------------------------------------------------------
+# Shared by the Pi and the laptop VMs (moved out of pi.yml / laptop_vms.yml,
+# .scratch/architecture-debt-survey/11-deploy-duplication.md §3). Data-only:
+# connection variables (ansible_become*) deliberately stay per group, because
+# group_vars/all also reaches the implicit `localhost` and would make every
+# `delegate_to: localhost` + `become: false` task sudo on the control laptop.
+# ---------------------------------------------------------------------------
+
+# On-demand candidate ranker (resolver-side candidate fetch + orchestrator-side
+# LLM tie-break); on for both the Pi and the dev VMs.
+radiobox_on_demand_ranking: "on"
+
+# Bridge packages needed on guest
+bbc_bridge_packages:
+  - microsocks
+  - socat
+
+# Base packages needed on guest (Podman host). group_vars/pi.yml overrides with
+# the full list plus one Pi-only extra (XVF3800 firmware flashing tool).
+base_packages:
+  - podman
+  - uidmap
+  - curl
+  - iproute2
+  - python3
+  - systemd-resolved
+
+# Loopback URL the orchestrator container uses to reach the in-namespace
+# resolver (resolver_port/resolver_host/bbc_cdp_port/resolver_storage_state_path
+# are defined above).
+resolver_url_for_orchestrator: "http://127.0.0.1:3000"
+
+# Gluetun: shared firewall posture and OpenVPN config filename (NordVPN ovpn
+# bundled in the build context; same server for the Pi and the dev VM, same
+# physical location). Secret credentials come from the per-group *.sops.yml.
+gluetun_firewall: "on"
+gluetun_openvpn_config_filename: "uk2961.nordvpn.com.tcp.ovpn"
+
+# `error` (not `gemma_text`): an ASR-unreachable turn surfaces as a Piper
+# error TTS + 5xx response, not a silent placeholder routed to the LLM.
+radiobox_asr_fallback: "error"
+
+# control-lights-skill: lighting zones the orchestrator can voice-control.
+# Kitchen is two Shelly Gen1 relays (SHSW-1, fw 1.14.0, channel 0 each):
+#   under-counter 192.168.2.197, ceiling 192.168.2.38.
+# Balcony is a Hue room ("balcony", grouped_light
+# c769e484-62fb-4715-88fd-c90191e66f14); the orchestrator resolves the
+# UUID at startup so renaming the room in the Hue app doesn't require
+# redeploying.
+#
+# One block for the Pi AND the laptop VMs: the dev VM is on the same
+# household LAN, so the same Shelly relays + Hue Bridge are reachable from it
+# and utterances spoken into its wake/audio loop physically flip the same
+# lights (intentional — routing regressions exercise the real paths).
+#
+# The Hue app_key is provisioned from SOPS: the encrypted `hue_app_key`
+# and `hue_bridge_ip` values live in pi.sops.yml and are rendered to
+# /var/lib/radiobox/hue/hue-app-key.json (mode 0640) on deploy. When they
+# are absent the deploy leaves any existing on-host key untouched. Rotate
+# with `make rotate-hue` — see docs/runbooks/hue-rekey.md. Enumerate the
+# bridge's room/zone names for new zones with `make list-hue-zones`.
+radiobox_lights_zones:
+  - name: kitchen
+    aliases:
+      - "the kitchen"
+    backend: shelly
+    devices:
+      - ip: 192.168.2.197
+        channel: 0
+      - ip: 192.168.2.38
+        channel: 0
+  - name: balcony
+    aliases:
+      - outside
+      - "outside lights"
+      - "the balcony"
+    backend: hue
+    hue_name: balcony
+  # All Hue rooms/zones on the household bridge (from `make list-hue-zones`).
+  - name: living room
+    aliases:
+      - "the living room"
+      - lounge
+    backend: hue
+    hue_name: Living Room
+  - name: dining area
+    aliases:
+      - "the dining area"
+      - dining
+    backend: hue
+    hue_name: Dining Area
+  - name: dining sofa
+    aliases:
+      - "the dining sofa"
+    backend: hue
+    hue_name: Dining Sofa
+  - name: lily bedroom
+    aliases:
+      - "lily's bedroom"
+      - "lily's room"
+    backend: hue
+    hue_name: Lily Bedroom
+  - name: master bedroom
+    aliases:
+      - "the master bedroom"
+      - "the bedroom"
+    backend: hue
+    hue_name: Master bedroom
+  - name: over dining table
+    aliases:
+      - "over the dining table"
+      - "dining table"
+    backend: hue
+    hue_name: Over dining table
+  - name: play area
+    aliases:
+      - "the play area"
+    backend: hue
+    hue_name: Play area
+  - name: study
+    aliases:
+      - "the study"
+    backend: hue
+    hue_name: Study
+  - name: torensroom
+    aliases:
+      - "toren's room"
+      - "torens room"
+    backend: hue
+    hue_name: torensroom
