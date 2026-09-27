@@ -294,3 +294,55 @@ def test_first_window_on_no_speech_path(speech_seen, no_speech_bailed, expected)
         late_boop_available=True,
     )
     assert facts.on_no_speech_path is expected
+
+
+# ---------------------------------------------------------------------------
+# plan_second_window — boop / gate-wait / drain sequencing + window sizing
+# (architecture-debt-survey/09 seam S5). Values pinned from the pre-extraction
+# windows.py: 250 ms drain; patience = max(vad_no_speech_ms,
+# second_window_no_speech_ms); frames = capture_frames + patience worth of
+# 1280-sample frames at 16 kHz (floor).
+# ---------------------------------------------------------------------------
+import pytest  # noqa: E402
+
+from turn_policy import SecondWindowPlanFacts, plan_second_window  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "reprompt, vad_ms, second_ms, capture_frames, "
+    "cue, gate_wait, no_speech_ms, max_frames, allow_reprompt",
+    [
+        # second-window patience dominates (prod-like 6000 vs 1500)
+        (False, 1500, 6000, 50, "late_boop", True, 6000, 125, True),
+        (True, 1500, 6000, 50, None, False, 6000, 125, False),
+        # first-window patience dominates
+        (False, 8000, 6000, 50, "late_boop", True, 8000, 150, True),
+        (True, 8000, 6000, 50, None, False, 8000, 150, False),
+        # floor division: 1000 ms = 12.5 frames -> 12
+        (False, 1000, 1000, 10, "late_boop", True, 1000, 22, True),
+        (True, 1000, 1000, 10, None, False, 1000, 22, False),
+        # equal patience, zero command budget
+        (False, 3000, 3000, 0, "late_boop", True, 3000, 37, True),
+        (True, 3000, 3000, 0, None, False, 3000, 37, False),
+    ],
+)
+def test_plan_second_window_table(
+    reprompt, vad_ms, second_ms, capture_frames,
+    cue, gate_wait, no_speech_ms, max_frames, allow_reprompt,
+):
+    plan = plan_second_window(
+        SecondWindowPlanFacts(
+            reprompt=reprompt,
+            vad_no_speech_ms=vad_ms,
+            second_window_no_speech_ms=second_ms,
+            capture_frames=capture_frames,
+            sample_rate=16000,
+            frame_samples=1280,
+        )
+    )
+    assert plan.cue == cue
+    assert plan.wait_for_warmup_gate is gate_wait
+    assert plan.drain_ms == 250
+    assert plan.no_speech_ms == no_speech_ms
+    assert plan.max_frames == max_frames
+    assert plan.allow_reprompt is allow_reprompt

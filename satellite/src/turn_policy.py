@@ -187,3 +187,72 @@ def decide_after_second_window(f: SecondWindowFacts) -> TurnAction:
         )
     # Terminal "we gave up" branch for this wake event: release the listen window.
     return TurnAction(ActionKind.GIVE_UP, cancel_listen=True)
+
+
+LATE_BOOP_CUE = "late_boop"
+
+# Grace after the boop before VAD starts: on hardware with a separate
+# canned-ack sink this is just a courtesy delay; on UTM where mic+speaker
+# share the device, it stops the boop tone polluting the capture's
+# leading edge.
+SECOND_WINDOW_DRAIN_MS = 250
+
+
+@dataclass(frozen=True)
+class SecondWindowPlanFacts:
+    """Inputs to the after-boop second-window plan.
+
+    ``reprompt`` ⇒ the ORCHESTRATOR already played the boop: skip the cue and
+    the warm-up gate wait (the amp is demonstrably open), keep the drain.
+    """
+
+    reprompt: bool
+    vad_no_speech_ms: int
+    second_window_no_speech_ms: int
+    capture_frames: int
+    sample_rate: int
+    frame_samples: int
+
+
+@dataclass(frozen=True)
+class SecondWindowPlan:
+    """What the driver enacts, in order: optional warm-up gate wait, optional
+    cue, drain sleep, VAD reset, then a window of ``max_frames`` /
+    ``no_speech_ms``; a dispatch from it passes ``allow_reprompt``."""
+
+    wait_for_warmup_gate: bool
+    cue: str | None
+    drain_ms: int
+    no_speech_ms: int
+    max_frames: int
+    allow_reprompt: bool
+
+
+def plan_second_window(f: SecondWindowPlanFacts) -> SecondWindowPlan:
+    """Plan the after-boop second capture window."""
+    # Second window is more patient than the first: the user heard a "go
+    # ahead" prompt and now needs time to start speaking.
+    no_speech_ms = max(f.vad_no_speech_ms, f.second_window_no_speech_ms)
+    # `capture_frames` is sized for a command alone (RADIOBOX_WAKE_CAPTURE_MS),
+    # which is the right budget for window 1 — it opens while the user is
+    # already speaking. This window opens while they are still deciding to,
+    # so the same cap would silently make CAPTURE_MS the real patience:
+    # at 4000 ms frames with 6000 ms of patience the window died at ~3.75 s
+    # having never listened as long as it was told to, and a command begun at
+    # 3.5 s would have been recorded for 0.5 s (dev VM, 2026-07-30). Give it
+    # the wait AND the command.
+    max_frames = f.capture_frames + (no_speech_ms * f.sample_rate) // (
+        f.frame_samples * 1000
+    )
+    return SecondWindowPlan(
+        wait_for_warmup_gate=not f.reprompt,
+        cue=None if f.reprompt else LATE_BOOP_CUE,
+        drain_ms=SECOND_WINDOW_DRAIN_MS,
+        no_speech_ms=no_speech_ms,
+        max_frames=max_frames,
+        # One hop: a re-prompted command that ITSELF strips to nothing
+        # ("hey jarvis" again) must not earn another re-prompt. A skill's
+        # own clarification window is still allowed — that's a question,
+        # not a repeat of the same cue.
+        allow_reprompt=not f.reprompt,
+    )
