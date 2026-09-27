@@ -452,7 +452,6 @@ def test_play_didnt_catch_that_warns_when_asset_missing(monkeypatch, caplog):
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {})
         m.setattr(audio_playback, "_play_wav_blocking", lambda path: played.append(path))
-        m.setattr(canned, "_DIDNT_CATCH_THAT_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             canned.play_didnt_catch_that()
 

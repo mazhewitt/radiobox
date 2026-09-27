@@ -82,8 +82,7 @@ def _reset_globals() -> None:
         audio_playback._result_process = None
         audio_playback._result_sd_active = False
 
-    canned._BOOP_MISSING_WARNED = False
-    canned._DIDNT_CATCH_THAT_MISSING_WARNED = False
+    canned._CUE_MISSING_WARNED.clear()
 
     capture._capture_queue = None
     capture._aec_residual.reset()

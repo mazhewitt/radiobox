@@ -568,8 +568,6 @@ def test_play_late_boop_warns_when_asset_missing(monkeypatch, caplog):
     with monkeypatch.context() as m:
         m.setattr(canned, "_CANNED_BY_ID", {})  # boop missing
         m.setattr(audio_playback, "_play_wav_blocking", fake_play_wav_blocking)
-        # Reset module-level once-flag so the WARN actually fires.
-        m.setattr(canned, "_BOOP_MISSING_WARNED", False)
         with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
             canned.play_late_boop()
 

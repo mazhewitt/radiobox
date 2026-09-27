@@ -9,10 +9,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import wave
-from pathlib import Path
-
-import numpy as np
 
 import audio_playback
 import canned
@@ -46,47 +42,9 @@ _pending_ack_fire_ts: float | None = None
 _pending_ack_turn_id: str = ""
 
 
-def _play_tick_blocking(path: Path, volume_db: float) -> None:
-    """Play the tick WAV with optional dB gain applied to the PCM.
-
-    `volume_db` is a dB gain in the standard convention: positive louder,
-    negative quieter, 0 = baked level. At 0 we hand the file straight to
-    `_play_wav_blocking` (same aplay/sounddevice fallback as canned-ack).
-    Otherwise we scale int16 samples in-process and play a temp WAV
-    through the same chain so the ALSA sink selection stays identical.
-    Positive gain past the baked headroom (baked is already -3 dB vs the
-    boop) will clip at int16 full scale.
-    """
-    try:
-        if abs(volume_db) < 1e-6:
-            audio_playback._play_wav_blocking(path)
-            return
-        import tempfile
-        with wave.open(str(path), "rb") as wf:
-            n = wf.getnframes()
-            rate = wf.getframerate()
-            ch = wf.getnchannels()
-            samp = wf.getsampwidth()
-            raw = wf.readframes(n)
-        scale = 10.0 ** (volume_db / 20.0)
-        arr = (np.frombuffer(raw, dtype=np.int16).astype(np.float64) * scale)
-        scaled = np.clip(arr, -32768, 32767).astype(np.int16)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-            tmp_path = Path(f.name)
-        try:
-            with wave.open(str(tmp_path), "wb") as wf:
-                wf.setnchannels(ch)
-                wf.setsampwidth(samp)
-                wf.setframerate(rate)
-                wf.writeframes(scaled.tobytes())
-            audio_playback._play_wav_blocking(tmp_path)
-        finally:
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-    except Exception as err:
-        LOG.warning("tick.playback_failed err=%s", err)
+# The tick's dB-scaled, failure-tolerant player now lives with the other
+# cues in `canned`; kept under this name for callers and tests.
+_play_tick_blocking = canned._play_cue_scaled_blocking
 
 
 def play_tick(cfg: config.Config) -> None:
@@ -98,15 +56,12 @@ def play_tick(cfg: config.Config) -> None:
     """
     if not cfg.tick_enabled:
         return
-    path = canned._CANNED_BY_ID.get("tick")
-    if path is None:
-        return
-    threading.Thread(
-        target=_play_tick_blocking,
-        args=(path, cfg.tick_volume_db),
-        daemon=True,
-        name="radiobox-tick",
-    ).start()
+    canned.play_cue(
+        "tick",
+        volume_db=cfg.tick_volume_db,
+        warn_if_missing=False,
+        thread_name="radiobox-tick",
+    )
 
 
 def _fire_deferred_ack(timer_ref: threading.Timer) -> None:
