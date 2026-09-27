@@ -132,3 +132,10 @@ understanding; lowest priority here.
 
 - 2026-09-21 (Maz, via scratch-loop): **`timer-improvements/02` (TTS engine swap) is now gated on this.** Plan is a streaming TTS model served from the Studio; its traps (canned re-bake in the same change, streaming supersede gate, cancel-ack suppression, network-hop timeout/warm strategy) are recorded in that file.
 
+
+- 2026-09-27 (Maz, via Claude): ANE angle for items 1 and 4 written up in
+  `02-ane-for-whisper-and-tts.md` — whisper.cpp CoreML encoder is a flag we
+  never enabled (Cargo.toml has `metal` only despite DESIGN.md saying
+  Metal + CoreML); the win is GPU isolation from gemma, not speed; the
+  Ultra's "32 ANE cores" are two independent 16-core engines, so no
+  single-call speed-up. Ordered measurement plan in that file.
