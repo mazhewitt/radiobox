@@ -14,39 +14,13 @@ import http_server
 import detect_loop
 from config import Config
 from health import get_health_snapshot
-
-
-@pytest.fixture(autouse=True)
-def _reset_audio_loop_liveness():
-    """Isolate audio-loop liveness module state between tests.
-
-    Other suites (e.g. the AEC residual tests) drive run_loop, which sets the
-    module-level `_audio_loop_started`/`_last_audio_loop_ns` heartbeat. Reset
-    to "not started" so each health test starts from a clean, alive baseline
-    and the cross-test state cannot spuriously flip a 200 case to 503.
-    """
-    saved = (health._last_audio_loop_ns, health._audio_loop_started)
-    health._last_audio_loop_ns = time.monotonic_ns()
-    health._audio_loop_started = False
-    yield
-    health._last_audio_loop_ns, health._audio_loop_started = saved
+from tests.conftest import build_cfg
 
 
 @pytest.fixture
 def base_config(tmp_path):
     """A minimal Config pointing at a dummy orchestrator."""
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
-    )
+    return build_cfg()
 
 
 class TestGetHealthSnapshot:

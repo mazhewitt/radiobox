@@ -17,23 +17,16 @@ import detect_loop
 import wake_turn
 from config import Config, DEFAULT_CLIP_PREROLL_MS
 from vad_capture import PrerollBuffer
+from tests.conftest import build_cfg
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
 
 
 def _fixture_cfg(fixture_path: Path) -> Config:
-    return Config(
-        enabled=True,
+    return build_cfg(
         input_mode="fixture",
-        capture_device="default",
         fixture_path=fixture_path,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=200,
     )
 

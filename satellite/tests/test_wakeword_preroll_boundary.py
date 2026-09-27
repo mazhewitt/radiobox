@@ -35,6 +35,7 @@ import dispatch
 import detect_loop
 import wakeword
 from capture import VAD_CHUNK_SAMPLES
+from tests.conftest import build_cfg
 from vad_capture import (
     SileroVoiceActivityDetector,
     preroll_tail_has_speech,
@@ -213,16 +214,6 @@ class _FakeOkResponse:
 
 def _alsa_cfg(**overrides) -> config.Config:
     base = dict(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_tail_ms=300,
         vad_no_speech_ms=500,
         vad_threshold=0.5,
@@ -231,7 +222,7 @@ def _alsa_cfg(**overrides) -> config.Config:
         vad_prime_from_preroll=True,
     )
     base.update(overrides)
-    return config.Config(**base)
+    return build_cfg(**base)
 
 
 def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
@@ -352,16 +343,8 @@ def test_window1_priming_invoked_when_enabled(monkeypatch):
 
 def _fixture_cfg(fixture_path: Path, **overrides) -> config.Config:
     base = dict(
-        enabled=True,
         input_mode="fixture",
-        capture_device="default",
         fixture_path=fixture_path,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_tail_ms=300,
         vad_no_speech_ms=500,
         vad_threshold=0.5,
@@ -370,7 +353,7 @@ def _fixture_cfg(fixture_path: Path, **overrides) -> config.Config:
         vad_prime_from_preroll=True,
     )
     base.update(overrides)
-    return config.Config(**base)
+    return build_cfg(**base)
 
 
 def test_fixture_mode_never_invokes_preroll_boundary_check_or_priming(monkeypatch, tmp_path):

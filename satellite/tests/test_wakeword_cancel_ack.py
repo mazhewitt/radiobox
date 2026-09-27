@@ -26,22 +26,12 @@ import audio_playback
 import canned
 import http_server
 from config import Config
+from tests.conftest import build_cfg
 
 
 @pytest.fixture
 def base_config():
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
-    )
+    return build_cfg()
 
 
 def _start_server(base_config, port):
@@ -54,19 +44,6 @@ def _start_server(base_config, port):
     t.start()
     time.sleep(0.2)
     return t
-
-
-@pytest.fixture(autouse=True)
-def _reset_pending_ack():
-    """Make sure no stale timer leaks across tests."""
-    yield
-    with ack._pending_ack_lock:
-        timer = ack._pending_ack_timer
-        if timer is not None:
-            timer.cancel()
-        ack._pending_ack_timer = None
-        ack._pending_ack_fire_ts = None
-        ack._pending_ack_turn_id = ""
 
 
 def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, monkeypatch, tmp_path):

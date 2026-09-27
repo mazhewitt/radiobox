@@ -39,20 +39,13 @@ import wakeword
 import windows
 from config import Config
 from follow_up import FollowUpArm, FollowUpSignal
+from tests.conftest import build_cfg
 
 
 def _cfg(*, input_mode: str = "alsa", fixture_path: Path | None = None) -> Config:
-    return Config(
-        enabled=True,
+    return build_cfg(
         input_mode=input_mode,
-        capture_device="default",
         fixture_path=fixture_path,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=200,
     )
 

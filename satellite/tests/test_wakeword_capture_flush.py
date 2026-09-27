@@ -19,6 +19,7 @@ import capture
 import dispatch
 import detect_loop
 from config import Config
+from tests.conftest import build_cfg
 
 
 def _write_silence_wav(path: Path, duration_ms: int = 600) -> None:
@@ -28,14 +29,6 @@ def _write_silence_wav(path: Path, duration_ms: int = 600) -> None:
         wf.setsampwidth(2)
         wf.setframerate(capture.SAMPLE_RATE)
         wf.writeframes(samples.tobytes())
-
-
-@pytest.fixture(autouse=True)
-def _reset_capture_queue():
-    saved = capture._capture_queue
-    capture._capture_queue = None
-    yield
-    capture._capture_queue = saved
 
 
 # ---- flush_capture_queue mechanism ----
@@ -93,17 +86,9 @@ class _OneShotWakeModel:
 
 
 def _fixture_cfg(fixture_path: Path) -> Config:
-    return Config(
-        enabled=True,
+    return build_cfg(
         input_mode="fixture",
-        capture_device="default",
         fixture_path=fixture_path,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=200,
     )
 

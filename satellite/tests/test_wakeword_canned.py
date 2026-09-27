@@ -21,6 +21,7 @@ import audio_playback
 import canned
 import wakeword
 from config import Config
+from tests.conftest import build_cfg
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -29,17 +30,8 @@ CANNED_DIR = REPO_ROOT / "sounds" / "canned"
 
 def _cfg(*, tick_enabled: bool = True, tick_volume_db: float = 0.0,
          ack_grace_ms: int = 1500) -> Config:
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
+    return build_cfg(
         capture_ms=1000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         ack_grace_ms=ack_grace_ms,
         tick_enabled=tick_enabled,
         tick_volume_db=tick_volume_db,

@@ -15,22 +15,6 @@ import pytest
 import audio_playback
 
 
-@pytest.fixture(autouse=True)
-def _reset_result_state():
-    """The epoch + result-playback handles are module globals; reset around
-    every test so cases can't pollute each other."""
-    def _clear():
-        with audio_playback._epoch_lock:
-            audio_playback._active_epoch = 0
-        with audio_playback._result_lock:
-            audio_playback._result_process = None
-            audio_playback._result_sd_active = False
-
-    _clear()
-    yield
-    _clear()
-
-
 # ---- stop_result_playback ----
 
 

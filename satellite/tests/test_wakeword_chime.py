@@ -19,22 +19,12 @@ import chime
 import chime_control
 import http_server
 from config import Config
+from tests.conftest import build_cfg
 
 
 @pytest.fixture
 def base_config(tmp_path):
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
-    )
+    return build_cfg()
 
 
 @pytest.fixture

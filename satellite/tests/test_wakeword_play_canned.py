@@ -14,22 +14,12 @@ import chime
 import http_server
 import wakeword
 from config import Config
+from tests.conftest import build_cfg
 
 
 @pytest.fixture
 def base_config():
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
-    )
+    return build_cfg()
 
 
 @pytest.fixture
@@ -152,13 +142,6 @@ def test_play_canned_does_not_interrupt_in_flight_chime(
 
 
 # ---- Epoch-gating tests (reify-conversation-entity task 3.5) ----
-
-
-@pytest.fixture(autouse=True)
-def reset_epoch():
-    audio_playback.set_active_epoch(0)
-    yield
-    audio_playback.set_active_epoch(0)
 
 
 def test_stale_epoch_drop_truth_table():

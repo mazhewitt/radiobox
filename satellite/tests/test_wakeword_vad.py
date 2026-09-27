@@ -19,6 +19,7 @@ import wakeword
 from config import Config
 from capture import VAD_CHUNK_MS
 from vad_capture import SileroVoiceActivityDetector, vad_endpointed_capture
+from tests.conftest import build_cfg
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
@@ -274,17 +275,7 @@ def test_vad_capture_first_speech_ns_stamped_at_first_crossing_and_gap_matches(
 
 def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
     """The wake.capture span omits wake_to_command_gap_ms when no speech is captured."""
-    cfg = Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
+    cfg = build_cfg(
         vad_tail_ms=300,
         vad_no_speech_ms=200,
         vad_threshold=0.5,
@@ -346,17 +337,7 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
     fires) and the second window returns speech — deterministic regardless of
     how the local VAD classifies synthetic audio.
     """
-    cfg = Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
+    cfg = build_cfg(
         vad_tail_ms=300,
         vad_no_speech_ms=200,
         vad_threshold=0.5,
@@ -427,17 +408,7 @@ def test_run_loop_emits_gap_on_capture_after_boop(monkeypatch, capsys):
 
 def test_run_loop_emits_no_speech_diagnostic(monkeypatch, caplog, tmp_path):
     """run_loop logs `wake.no_speech` when VAD bails out and does not dispatch."""
-    cfg = Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
+    cfg = build_cfg(
         vad_tail_ms=300,
         vad_no_speech_ms=200,  # bail very fast for this test
         vad_threshold=0.5,

@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from tests.conftest import build_cfg
 
 # Use the same import pattern as the other satellite tests.
 try:
@@ -248,17 +249,8 @@ def test_alsa_frames_zero_r_channel_reports_floor(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _alsa_cfg(*, hardware_aec: bool = False) -> config.Config:
-    return config.Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
+    return build_cfg(
         capture_ms=1000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         hardware_aec=hardware_aec,
     )
 

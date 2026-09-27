@@ -41,39 +41,16 @@ import wakeword
 import windows
 import warmup
 from config import Config
-
-
-@pytest.fixture(autouse=True)
-def _reset_warmup_state():
-    """The warm-up handle is a module global; reset around every test."""
-    def _clear():
-        with warmup._warmup_lock:
-            warmup._warmup_process = None
-            warmup._warmup_started_ns = None
-        warmup._WARMUP_MISSING_WARNED = False
-
-    _clear()
-    yield
-    _clear()
+from tests.conftest import build_cfg
 
 
 def _cfg(**overrides) -> Config:
     base = dict(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=200,
         warmup_enabled=True,
     )
     base.update(overrides)
-    return Config(**base)
+    return build_cfg(**base)
 
 
 # ---- start_warmup primitive ----

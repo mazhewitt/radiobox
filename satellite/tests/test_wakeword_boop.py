@@ -32,6 +32,7 @@ import vad_capture
 import wakeword
 import windows
 from config import Config
+from tests.conftest import build_cfg
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -39,33 +40,16 @@ RADIO4_WAV = REPO_ROOT / "sounds" / "wake-play-radio4.wav"
 
 
 def _alsa_cfg(*, capture_ms: int = 1000, vad_no_speech_ms: int = 200) -> Config:
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
+    return build_cfg(
         capture_ms=capture_ms,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=vad_no_speech_ms,
     )
 
 
 def _fixture_cfg(fixture_path: Path) -> Config:
-    return Config(
-        enabled=True,
+    return build_cfg(
         input_mode="fixture",
-        capture_device="default",
         fixture_path=fixture_path,
-        model_name="hey_jarvis",
-        confidence=0.5,
-        capture_ms=4000,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=200,
     )
 

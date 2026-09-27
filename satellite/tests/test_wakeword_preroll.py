@@ -20,6 +20,7 @@ import dispatch
 import detect_loop
 from config import Config
 from vad_capture import PrerollBuffer
+from tests.conftest import build_cfg
 
 
 # --- PrerollBuffer unit tests --------------------------------------------
@@ -118,17 +119,8 @@ class _OkResponse:
 def _alsa_cfg(
     *, preroll_ms: int = 1500, capture_ms: int = 500, vad_no_speech_ms: int = 200
 ) -> Config:
-    return Config(
-        enabled=True,
-        input_mode="alsa",
-        capture_device="default",
-        fixture_path=None,
-        model_name="hey_jarvis",
-        confidence=0.5,
+    return build_cfg(
         capture_ms=capture_ms,
-        orchestrator_url="http://127.0.0.1:9999",
-        request_timeout_s=30,
-        listening_start_timeout_s=0.5,
         vad_no_speech_ms=vad_no_speech_ms,
         preroll_ms=preroll_ms,
     )
