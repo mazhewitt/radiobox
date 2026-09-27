@@ -9,11 +9,10 @@ import {
   type Logger,
 } from './directory.js'
 import { errorMessage } from '../fetchUtil.js'
+import { SnapshotRefresher, flatRetryPolicy } from './snapshotRefresher.js'
 
 export type { CatalogEntry, CatalogSource } from './directory.js'
 
-const REFRESH_INTERVAL_MS = 60 * 60 * 1_000 // 1 hour ticker
-const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1_000 // re-fetch only when the held copy is older than 24 h
 // Fast cadence while degraded (source !== 'network'). The resolver shares the
 // gluetun netns and starts before the VPN tunnel is usable, so the startup
 // fetch loses that race on every stack restart; without a fast retry the
@@ -27,29 +26,12 @@ const DEGRADED_RETRY_MS = 60 * 1_000
  * is replaced in place on every successful load so the reference handed to
  * `setCatalogCache()` stays live across refreshes.
  */
-export class CatalogRefresher {
-  private readonly cache = new Map<string, CatalogEntry>()
-  private readonly logger: Logger
+export class CatalogRefresher extends SnapshotRefresher<CatalogEntry, CatalogSource> {
   private readonly options: DirectoryOptions
-  private lastFetchAt = 0
-  private source: CatalogSource = 'empty'
 
   constructor(logger: Logger = console, options: DirectoryOptions = {}) {
-    this.logger = logger
+    super(logger, 'empty', flatRetryPolicy(DEGRADED_RETRY_MS), 'catalog refresh tick error')
     this.options = options
-  }
-
-  entries(): ReadonlyMap<string, CatalogEntry> {
-    return this.cache
-  }
-
-  getSource(): CatalogSource {
-    return this.source
-  }
-
-  private replace(next: Map<string, CatalogEntry>): void {
-    this.cache.clear()
-    for (const [k, v] of next) this.cache.set(k, v)
   }
 
   async warm(): Promise<void> {
@@ -62,27 +44,12 @@ export class CatalogRefresher {
     this.logger.info(`catalog loaded: ${this.cache.size} entries (source: ${source})`)
   }
 
-  start(): void {
-    const arm = () => {
-      const delay = this.source === 'network' ? REFRESH_INTERVAL_MS : DEGRADED_RETRY_MS
-      setTimeout(() => {
-        this.tick()
-          .catch((err) => {
-            this.logger.warn(`catalog refresh tick error: ${errorMessage(err)}`)
-          })
-          .finally(arm)
-      }, delay)
-    }
-    arm()
-  }
-
   /**
-   * One refresh tick. No-op unless the held copy is older than 24 h. A fetch
+   * The refresh a stale tick runs (the 24 h gate lives in the base). A fetch
    * failure preserves the current in-memory catalog and retries next tick —
    * refresh is network-only (no snapshot fallback: we already hold entries).
    */
-  private async tick(): Promise<void> {
-    if (Date.now() - this.lastFetchAt < REFRESH_MAX_AGE_MS) return
+  protected async refresh(): Promise<void> {
     try {
       const raw = await fetchDirectory(this.options)
       const catalog = parseDirectory(raw, this.logger)

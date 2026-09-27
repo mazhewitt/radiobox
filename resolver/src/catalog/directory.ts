@@ -1,14 +1,14 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { doubleMetaphone } from 'double-metaphone'
 import { normalizeTokens } from '../resolver/candidatePick.js'
 import { errorMessage, fetchWithTimeout } from '../fetchUtil.js'
+import { defaultSnapshotPath as snapshotPathFor, isNonEmptyString } from './snapshotRefresher.js'
 
 const DIRECTORY_URL = process.env.RADIOBOX_PODCAST_DIRECTORY_URL ?? 'https://www.bbc.co.uk/podcasts.json'
 const FETCH_TIMEOUT_MS = 10_000
 
 function defaultSnapshotPath(): string {
-  return process.env.RADIOBOX_CATALOG_SNAPSHOT_PATH ?? resolve(process.cwd(), 'catalog-snapshot.json')
+  return snapshotPathFor('RADIOBOX_CATALOG_SNAPSHOT_PATH', 'catalog-snapshot.json')
 }
 
 export type Logger = { warn: (msg: string) => void; info: (msg: string) => void }
@@ -56,10 +56,6 @@ export function phoneticEncode(name: string): [string, string] {
   const joined = normalizeTokens(name).join('')
   if (!joined) return ['', '']
   return doubleMetaphone(joined)
-}
-
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === 'string' && v.trim().length > 0
 }
 
 /**

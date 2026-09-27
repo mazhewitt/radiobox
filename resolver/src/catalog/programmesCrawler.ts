@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { phoneticEncode, type Logger } from './directory.js'
 import {
   buildProgrammesIndex,
@@ -8,6 +7,13 @@ import {
   type ProgrammesIndexEntry,
 } from './programmesIndex.js'
 import { errorMessage, fetchWithTimeout } from '../fetchUtil.js'
+import {
+  SnapshotRefresher,
+  backoffDelayMs,
+  backoffRetryPolicy,
+  defaultSnapshotPath as snapshotPathFor,
+  isNonEmptyString,
+} from './snapshotRefresher.js'
 
 /**
  * Network side of the BBC `/programmes` A–Z **player** index: the 27-letter,
@@ -61,9 +67,6 @@ const DEFAULT_DELAY_MS = 200
 const DEFAULT_MAX_PAGES = 200
 const DEFAULT_LETTERS = 'abcdefghijklmnopqrstuvwxyz@'.split('')
 
-const REFRESH_INTERVAL_MS = 60 * 60 * 1_000
-const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1_000
-
 /**
  * First degraded retry delay, then doubled per consecutive failure up to the
  * `REFRESH_INTERVAL_MS` ceiling: 5m → 10m → 20m → 40m → 1h → 1h …
@@ -102,10 +105,7 @@ export interface ProgrammesCrawlOptions {
 export type ProgrammesIndexSource = 'network' | 'snapshot' | 'empty'
 
 function defaultSnapshotPath(): string {
-  return (
-    process.env.RADIOBOX_PROGRAMMES_SNAPSHOT_PATH ??
-    resolve(process.cwd(), 'programmes-index-snapshot.json')
-  )
+  return snapshotPathFor('RADIOBOX_PROGRAMMES_SNAPSHOT_PATH', 'programmes-index-snapshot.json')
 }
 
 /**
@@ -267,10 +267,6 @@ export function serializeIndexSnapshot(index: ReadonlyMap<string, ProgrammesInde
   })
 }
 
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === 'string' && v.trim().length > 0
-}
-
 function isPhoneticPair(v: unknown): v is [string, string] {
   return Array.isArray(v) && v.length === 2 && v.every((s) => typeof s === 'string')
 }
@@ -380,38 +376,24 @@ export function writeIndexSnapshot(
  * `DEGRADED_BACKOFF_BASE_MS` for why the crawl's request count changes the
  * answer.
  */
-export class ProgrammesIndexRefresher {
-  private readonly cache = new Map<string, ProgrammesIndexEntry>()
-  private readonly logger: Logger
+export class ProgrammesIndexRefresher extends SnapshotRefresher<ProgrammesIndexEntry, ProgrammesIndexSource> {
   private readonly options: ProgrammesCrawlOptions
-  private lastFetchAt = 0
-  private source: ProgrammesIndexSource = 'empty'
   /** The background kick from `start()` and a ticker call can overlap. */
   private running = false
-  /**
-   * Consecutive failed refreshes, driving the degraded backoff. Incremented on
-   * a zero-entry soft failure and on a refresh that throws; NOT incremented
-   * when a tick was a no-op or when `running` dropped a concurrent call —
-   * neither of those attempted a crawl. Reset to 0 by a successful refresh.
-   */
-  private failures = 0
+  // `failures` (inherited): consecutive failed refreshes, driving the degraded
+  // backoff. Incremented on a zero-entry soft failure and on a refresh that
+  // throws; NOT incremented when a tick was a no-op or when `running` dropped a
+  // concurrent call — neither of those attempted a crawl. Reset to 0 by a
+  // successful refresh.
 
   constructor(logger: Logger = console, options: ProgrammesCrawlOptions = {}) {
-    this.logger = logger
+    super(
+      logger,
+      'empty',
+      backoffRetryPolicy(DEGRADED_BACKOFF_BASE_MS),
+      'programmes index refresh tick error',
+    )
     this.options = options
-  }
-
-  entries(): ReadonlyMap<string, ProgrammesIndexEntry> {
-    return this.cache
-  }
-
-  getSource(): ProgrammesIndexSource {
-    return this.source
-  }
-
-  private replace(next: Map<string, ProgrammesIndexEntry>): void {
-    this.cache.clear()
-    for (const [k, v] of next) this.cache.set(k, v)
   }
 
   /**
@@ -447,7 +429,7 @@ export class ProgrammesIndexRefresher {
    * capped at the normal hourly interval. See `DEGRADED_BACKOFF_BASE_MS`.
    */
   private degradedDelayMs(): number {
-    return Math.min(DEGRADED_BACKOFF_BASE_MS * 2 ** this.failures, REFRESH_INTERVAL_MS)
+    return backoffDelayMs(DEGRADED_BACKOFF_BASE_MS, this.failures)
   }
 
   /**
@@ -472,26 +454,7 @@ export class ProgrammesIndexRefresher {
       )
     })
 
-    const arm = () => {
-      const healthy = this.source === 'network' && this.failures === 0
-      const delay = healthy ? REFRESH_INTERVAL_MS : this.degradedDelayMs()
-      setTimeout(() => {
-        this.tick()
-          .catch((err) => {
-            this.logger.warn(
-              `programmes index refresh tick error: ${errorMessage(err)}`,
-            )
-          })
-          .finally(arm)
-      }, delay)
-    }
-    arm()
-  }
-
-  /** One refresh tick. No-op unless the held copy is older than 24 h. */
-  private async tick(): Promise<void> {
-    if (Date.now() - this.lastFetchAt < REFRESH_MAX_AGE_MS) return
-    await this.refresh()
+    super.start()
   }
 
   /**
@@ -505,7 +468,7 @@ export class ProgrammesIndexRefresher {
    * retrying — but `failures` is incremented so that cadence backs off rather
    * than re-running a 523-request crawl back-to-back for ever.
    */
-  private async refresh(): Promise<void> {
+  protected async refresh(): Promise<void> {
     if (this.running) return
     this.running = true
     try {

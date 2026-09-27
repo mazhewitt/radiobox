@@ -1,4 +1,5 @@
 import { phoneticEncode, type Logger } from './directory.js'
+import { isNonEmptyString } from './snapshotRefresher.js'
 
 /**
  * A supplementary catalogue index: BBC `/programmes` A–Z **player** slice
@@ -48,10 +49,6 @@ export interface AzPage {
   total: number
   offset: number
   tleo_titles: unknown[]
-}
-
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === 'string' && v.trim().length > 0
 }
 
 function optionalString(v: unknown): string {
