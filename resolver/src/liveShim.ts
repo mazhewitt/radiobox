@@ -1,5 +1,6 @@
 import { deterministicLiveDashUrl, type LiveFeed } from './tiers/tier2MediaSelector.js'
 import type { ContentRef } from './playback.js'
+import { SHIM_URL_RE } from './urls.js'
 
 // ── Variant URL cache ─────────────────────────────────────────────────────────
 //
@@ -192,7 +193,6 @@ export type LiveShimReopenReason = 'auto_swap' | 'live_edge' | 'watchdog_eof_ret
 // fragment must match — a URL with `/live-shim/` in its path but a non-loopback
 // origin is rejected (defends against a future external-source contentRef that
 // happens to share the path segment).
-const SHIM_URL_RE = /^https?:\/\/(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d+)?\/live-shim\//
 export function isLiveShimUrl(contentRef: ContentRef | null): boolean {
   if (!contentRef) return false
   return SHIM_URL_RE.test(contentRef.url)

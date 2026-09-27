@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { buildShimManifest } from './liveShim.js'
+import { LIVE_SHIM_ROUTE } from './urls.js'
 
 // ── /live-shim/:stationId.m3u8 ───────────────────────────────────────────────
 // Loopback-only endpoint. Returns a VOD-shaped rewrite of BBC's .rewind.m3u8
@@ -16,7 +17,7 @@ import { buildShimManifest } from './liveShim.js'
 const STATION_ID_RE = /^[a-z0-9_]+$/
 
 export function registerLiveShimRoute(app: FastifyInstance): void {
-  app.get('/live-shim/:stationId.m3u8', async (req, reply) => {
+  app.get(LIVE_SHIM_ROUTE, async (req, reply) => {
     const ip = req.ip
     if (ip !== '127.0.0.1' && ip !== '::1' && ip !== '::ffff:127.0.0.1') {
       return reply.status(403).send({ error: 'forbidden' })

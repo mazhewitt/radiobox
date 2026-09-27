@@ -24,11 +24,10 @@ import { getCookieHeader } from './cookieJar.js'
 import { registerLiveShimRoute } from './liveShimRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 import { attachEpisodeMemory } from './episodeMemoryHooks.js'
+import { BBC_SOUNDS_SEARCH, resolverPort } from './urls.js'
 
-const PORT = parseInt(process.env.PORT ?? '3000', 10)
+const PORT = resolverPort()
 const HOST = process.env.HOST ?? '0.0.0.0'
-
-const BBC_SOUNDS_SEARCH = 'https://www.bbc.co.uk/sounds/search?q='
 
 const app = Fastify({ logger: true })
 
