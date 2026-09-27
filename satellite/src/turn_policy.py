@@ -12,9 +12,10 @@ preroll-rescue path was retired post-AEC; see the
 This module isolates them as two pure functions over plain facts, returning
 a ``TurnAction`` that names *what* to do (which WAV to dispatch, whether to
 play the speech-end tick, whether to schedule the deferred ack, whether to
-cancel the listen window). ``run_loop`` in ``wakeword.py`` is the driver: it
-gathers the facts, calls these functions, and executes the action's effects
-(WAV assembly, HTTP, audio cues, trace spans, log lines).
+cancel the listen window). ``wake_turn.py`` (first window) and ``windows.py``
+(second window) are the drivers: they gather the facts, call these functions,
+and execute the action's effects (WAV assembly, HTTP, audio cues, trace spans,
+log lines).
 
 Keeping the decision pure means the whole tree is testable as an
 input->action table with no audio device, no orchestrator, and no fixtures.
@@ -76,11 +77,48 @@ class FirstWindowFacts:
     no_speech_bailed: bool
     captured: bool
     late_boop_available: bool
-    # True when this window only registered speech because the preroll
-    # boundary vouched for it — the live audio's own speech fell short of the
-    # normal `vad_min_speech_ms` bar. Drives tick suppression only (see
-    # `decide_after_first_window`); it must never change WHETHER we dispatch.
-    relaxed_gate_only: bool = False
+    # Raw facts for the relaxed preroll-boundary gate (voice-reliability/02).
+    speech_ms: int = 0
+    vad_min_speech_ms: int = 0
+    preroll_boundary_speech: bool = False
+
+    @property
+    def relaxed_gate_only(self) -> bool:
+        """True when this window only registered speech because the preroll
+        boundary vouched for it — the live audio's own speech fell short of
+        the normal ``vad_min_speech_ms`` bar. Drives tick suppression only
+        (see ``decide_after_first_window``); it must never change WHETHER we
+        dispatch. The boundary mechanism is alsa-only."""
+        return (
+            preroll_boundary_applies(self.input_mode)
+            and self.preroll_boundary_speech
+            and self.speech_ms < self.vad_min_speech_ms
+        )
+
+    @property
+    def on_no_speech_path(self) -> bool:
+        """True when window 1 bailed or never saw speech."""
+        return self.no_speech_bailed or not self.speech_seen
+
+
+def preroll_boundary_applies(input_mode: str) -> bool:
+    """Whether the preroll-boundary check / VAD priming runs for window 1.
+
+    alsa-only: fixture mode has no real preroll ring buffer (no continuous
+    mic stream, no ``/listening/start``, no boop), so the mechanism must not
+    make fixture behaviour depend on incidental fixture WAV content.
+    """
+    return input_mode == "alsa"
+
+
+def window1_min_speech_ms(
+    *, input_mode: str, preroll_boundary_speech: bool, vad_min_speech_ms: int
+) -> int:
+    """Window 1's min-speech gate: "any chunk counts" (0) when speech was
+    still ongoing at the wake->capture handoff, else the normal bar."""
+    if preroll_boundary_applies(input_mode) and preroll_boundary_speech:
+        return 0
+    return vad_min_speech_ms
 
 
 @dataclass(frozen=True)
@@ -95,7 +133,7 @@ class SecondWindowFacts:
 def decide_after_first_window(f: FirstWindowFacts) -> TurnAction:
     """Decide what to do after the first VAD-endpointed capture window."""
     # Main branch: speech was observed and the window did not bail.
-    if not f.no_speech_bailed and f.speech_seen:
+    if not f.on_no_speech_path:
         if not f.captured:
             return TurnAction(ActionKind.NOTHING)
         # Hold the tick when the dispatch rests only on the relaxed preroll

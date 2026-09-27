@@ -32,12 +32,16 @@ try:
         ActionKind,
         FirstWindowFacts,
         decide_after_first_window,
+        preroll_boundary_applies,
+        window1_min_speech_ms,
     )
 except ImportError:
     from src.turn_policy import (
         ActionKind,
         FirstWindowFacts,
         decide_after_first_window,
+        preroll_boundary_applies,
+        window1_min_speech_ms,
     )
 
 LOG = logging.getLogger("radiobox.wakeword")
@@ -150,7 +154,7 @@ def handle_wake_turn(
     # the "late-boop suppressed in fixture mode" behaviour depend on
     # incidental fixture WAV content instead of being fixed by mode.
     preroll_boundary_speech = False
-    if cfg.input_mode == "alsa":
+    if preroll_boundary_applies(cfg.input_mode):
         preroll_boundary_speech = vad_capture.preroll_tail_has_speech(
             preroll_slice,
             threshold=cfg.vad_threshold,
@@ -164,7 +168,11 @@ def handle_wake_turn(
             # below, with no `vad.reset()` in between, or the priming
             # is discarded.
             vad_capture.prime_vad_with_preroll(vad, preroll_slice)
-    window1_min_speech_ms = 0 if preroll_boundary_speech else cfg.vad_min_speech_ms
+    window1_min_speech = window1_min_speech_ms(
+        input_mode=cfg.input_mode,
+        preroll_boundary_speech=preroll_boundary_speech,
+        vad_min_speech_ms=cfg.vad_min_speech_ms,
+    )
 
     with trace_span(
         "wake.capture",
@@ -183,7 +191,7 @@ def handle_wake_turn(
                 tail_ms=cfg.vad_tail_ms,
                 no_speech_ms=cfg.vad_no_speech_ms,
                 threshold=cfg.vad_threshold,
-                min_speech_ms=window1_min_speech_ms,
+                min_speech_ms=window1_min_speech,
             )
         )
         span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
@@ -233,8 +241,17 @@ def handle_wake_turn(
     # cleaner now that AEC keeps the preroll free of playback bleed, and
     # the snappy 500 ms first-window bail keeps the boop prompt quick. So a
     # genuine no-speech bail always opens the second window.
-    on_no_speech_path = no_speech_bailed or not speech_seen
-    if on_no_speech_path:
+    facts = FirstWindowFacts(
+        input_mode=cfg.input_mode,
+        speech_seen=speech_seen,
+        no_speech_bailed=no_speech_bailed,
+        captured=bool(captured),
+        late_boop_available=canned.late_boop_available(),
+        speech_ms=speech_ms,
+        vad_min_speech_ms=cfg.vad_min_speech_ms,
+        preroll_boundary_speech=preroll_boundary_speech,
+    )
+    if facts.on_no_speech_path:
         LOG.info(
             "wake.no_speech model=%s confidence=%.3f no_speech_ms=%d",
             cfg.model_name,
@@ -247,24 +264,14 @@ def handle_wake_turn(
     # bare wake word makes when its trailing decay crosses the capture
     # boundary — and also the shape a short command makes. The policy uses it
     # for the tick only, where guessing wrong is cheap.
-    relaxed_gate_only = preroll_boundary_speech and speech_ms < cfg.vad_min_speech_ms
-    if relaxed_gate_only:
+    if facts.relaxed_gate_only:
         LOG.info(
             "wake.tick_held speech_ms=%d min_speech_ms=%d — capture may be "
             "wake-phrase-only, letting the outcome speak instead",
             speech_ms,
             cfg.vad_min_speech_ms,
         )
-    action = decide_after_first_window(
-        FirstWindowFacts(
-            input_mode=cfg.input_mode,
-            speech_seen=speech_seen,
-            no_speech_bailed=no_speech_bailed,
-            captured=bool(captured),
-            late_boop_available=canned.late_boop_available(),
-            relaxed_gate_only=relaxed_gate_only,
-        )
-    )
+    action = decide_after_first_window(facts)
 
     if action.kind == ActionKind.DISPATCH:
         dispatch._execute_dispatch(

@@ -11,7 +11,8 @@ fixtures. The behaviour encoded here is the contract from the
 - "Satellite signals orchestrator when listen window ends without dispatch"
 - "Speech-end tick and deferred speech ack" (tick/ack suppression rules)
 
-run_loop is the driver: it builds the facts, calls these functions, and
+wake_turn.py (first window) and windows.py (second window) are the
+drivers: they build the facts, calls these functions, and
 executes the returned TurnAction's effects. The effects (which WAV to
 build, which log line, the trace spans) stay in the driver; the *decision*
 lives here.
@@ -41,7 +42,10 @@ def _first(
         no_speech_bailed=no_speech_bailed,
         captured=captured,
         late_boop_available=late_boop_available,
-        relaxed_gate_only=relaxed_gate_only,
+        # Raw facts that make the policy derive relaxed_gate_only.
+        speech_ms=0,
+        vad_min_speech_ms=250 if relaxed_gate_only else 0,
+        preroll_boundary_speech=relaxed_gate_only,
     )
 
 
@@ -226,3 +230,67 @@ def test_second_window_speech_but_no_capture_gives_up():
     )
     assert action.kind == ActionKind.GIVE_UP
     assert action.cancel_listen is True
+
+
+# --- Raw first-window facts (seam S4): the policy derives the relaxed gate,
+# --- the no-speech path and window 1's min-speech itself. Rows pinned from
+# --- the pre-S4 driver in wake_turn.py (alsa-only boundary mechanism;
+# --- relaxed = boundary speech and speech_ms < vad_min_speech_ms).
+
+import pytest  # noqa: E402
+
+from turn_policy import (  # noqa: E402
+    preroll_boundary_applies,
+    window1_min_speech_ms,
+)
+
+_MIN = 250
+
+
+@pytest.mark.parametrize("input_mode", ["alsa", "fixture"])
+@pytest.mark.parametrize("boundary", [True, False])
+@pytest.mark.parametrize("speech_ms", [_MIN - 1, _MIN, _MIN + 1])
+def test_first_window_raw_facts_table(input_mode, boundary, speech_ms):
+    alsa = input_mode == "alsa"
+    # The driver only ever runs the boundary probe in alsa mode.
+    assert preroll_boundary_applies(input_mode) is alsa
+    effective_boundary = boundary and alsa
+    assert window1_min_speech_ms(
+        input_mode=input_mode,
+        preroll_boundary_speech=boundary,
+        vad_min_speech_ms=_MIN,
+    ) == (0 if effective_boundary else _MIN)
+
+    facts = FirstWindowFacts(
+        input_mode=input_mode,
+        speech_seen=True,
+        no_speech_bailed=False,
+        captured=True,
+        late_boop_available=True,
+        speech_ms=speech_ms,
+        vad_min_speech_ms=_MIN,
+        preroll_boundary_speech=boundary,
+    )
+    expected_relaxed = effective_boundary and speech_ms < _MIN
+    assert facts.relaxed_gate_only is expected_relaxed
+    assert facts.on_no_speech_path is False
+    action = decide_after_first_window(facts)
+    assert action.kind == ActionKind.DISPATCH
+    assert action.wav_source == WavSource.PREROLL_PLUS_CAPTURE
+    assert action.play_tick is (not expected_relaxed)
+    assert action.schedule_ack is True
+
+
+@pytest.mark.parametrize(
+    "speech_seen,no_speech_bailed,expected",
+    [(True, False, False), (True, True, True), (False, False, True), (False, True, True)],
+)
+def test_first_window_on_no_speech_path(speech_seen, no_speech_bailed, expected):
+    facts = FirstWindowFacts(
+        input_mode="alsa",
+        speech_seen=speech_seen,
+        no_speech_bailed=no_speech_bailed,
+        captured=True,
+        late_boop_available=True,
+    )
+    assert facts.on_no_speech_path is expected
