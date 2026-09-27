@@ -1,7 +1,8 @@
-// Watchdog subsystem: stall detection over mpv playback-time, the rate-limit
-// bookkeeping, and the watchdog tick timer. Extracted verbatim from
-// playback.ts (decompose-oversized-source-files); the kill+respawn recovery
-// actions and their spans live in ./watchdogRespawn.ts.
+// Watchdog subsystem: stall detection over mpv playback-time, the per-episode
+// respawn backoff schedule (WATCHDOG_BACKOFF_MS), and the watchdog tick timer.
+// Originally split out of playback.ts (decompose-oversized-source-files) and
+// since evolved; the kill+respawn recovery actions and their spans live in
+// ./watchdogRespawn.ts.
 
 import {
   currentState,

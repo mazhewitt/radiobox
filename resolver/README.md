@@ -7,35 +7,32 @@ BBC Sounds browser-control service for Radiobox. Runs on the Linux VM, drives Pl
 - Browser binary comes from `CHROMIUM_BINARY` when set; otherwise resolver falls back to `/usr/bin/chromium`.
 - Current canonical host path is `/usr/bin/chromium` on the Lima-managed Debian arm64 guest.
 - Browser launches with `headless: false` and is expected to run under the VM's display wrapper (for example `xvfb-run` via systemd).
-- If the browser disconnects, resolver exits and relies on systemd to restart the whole service (no in-process relaunch).
+- If the Chromium CDP connection drops (or a request hits a fatal browser error), resolver relaunches the browser session in-process (`scheduleBrowserRecovery` in `src/browser.ts`), retrying until it reconnects; the process itself keeps running. `/health` / `/status` report the browser state meanwhile.
 
 ## HTTP endpoints
 
-### Playback (preferred for media control)
+Routes are registered in `src/index.ts` (directly or via the `register*Route(s)` modules).
 
-- `POST /playback/play` — start playback on the loaded BBC Sounds page. Returns the canonical playback-state object.
-- `POST /playback/pause` — pause playback. Returns the canonical playback-state object.
-- `POST /playback/stop` — stop playback (pause + seek to 0 on on-demand; pause alone on live). Returns the canonical playback-state object.
-- `GET /playback/state` — return the canonical playback-state object without changing anything.
+### Playback (mpv; `src/playRoute.ts`)
 
-The canonical playback-state object:
+- `POST /play` — resolve a query/content ref and start playback in mpv.
+- `POST /play/chosen` — start playback of a previously offered candidate.
+- `POST /pause`, `POST /unpause`, `POST /stop` — control the current mpv playback.
+- `GET /state` — current playback state without changing anything.
+- `POST /seek` — seek within on-demand playback (`src/seekRoute.ts`).
+- `POST /volume/duck`, `POST /volume/restore`, `POST /volume/host` — volume control (`src/volumeRoutes.ts`).
+- `GET|POST /output/zone`, `POST /spotify/event` — output-zone selection and Spotify hand-off events (`src/zoneRoutes.ts`).
+- `GET /schedules/:station_pid/:date` — proxy to BBC's schedule JSON (UK-gated).
 
-```json
-{
-  "state": "playing",           // one of: playing, paused, stopped, loading, error, idle
-  "mediaTime": 12.3,            // seconds, optional
-  "duration": 1800,             // seconds, null for live, optional
-  "source": "https://...m3u8",  // currentSrc, optional
-  "error": { "code": 4, "message": "DECODE_ERR" } // only when state === "error"
-}
-```
+Response shapes are pinned by the generated fixtures under `contracts/resolver/` — treat those, not this README, as the source of truth.
 
-Error responses:
+### Browser control (`src/browserRoutes.ts`)
 
-- `404 playback control not found for verb: <play|pause|stop>` — the page has a media element but no matching accessible button.
-- `409 no media element present on the current page` — no `<audio>`/`<video>` anywhere (including shadow DOM). Navigate to a BBC Sounds play page first.
+- `POST /navigate`, `POST /snapshot`, `POST /action`, `POST /search`, `POST /evaluate` — drive the Chromium page via the accessibility tree.
 
-Callers MUST use `/playback/*` for media control — do not drive playback by posting to `/action` with BBC play/pause labels.
+### Other
+
+- `GET /catalog/match`, `GET /programmes/:programme_id/episodes` (`src/catalogMatchRoute.ts`, `src/programmesRoute.ts`), `GET /live-shim/:stationId.m3u8` (`src/liveShimRoute.ts`), `POST /login`, `GET /health`, `GET /status`.
 
 ### Content Resolution
 

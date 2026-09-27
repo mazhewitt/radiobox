@@ -1,7 +1,7 @@
 // Watchdog recovery actions: the kill+settle+respawn body and the
-// `resolver.mpv.respawn` span emitters. Extracted verbatim from watchdog.ts
-// (decompose-oversized-source-files) so the tick evaluator and the recovery
-// side-effects live in separate modules.
+// `resolver.mpv.respawn` span emitters. Originally split out of watchdog.ts
+// (decompose-oversized-source-files) and since evolved, so the tick evaluator
+// and the recovery side-effects live in separate modules.
 
 import { setTimeout as delay } from 'node:timers/promises'
 import { withSpan } from './span.js'

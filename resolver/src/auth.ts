@@ -48,9 +48,20 @@ export function isLoginPage(url: string): boolean {
  * If BBC has already authenticated this Chromium (existing cookies), the
  * sign-in page redirects away before we can find the email field. We treat
  * that as "already logged in" and return early.
+ *
+ * `page` is a narrow port over the Playwright Page (only what the flow
+ * touches) and `navigate` defaults to `gotoDomContentLoaded` on the real
+ * page, so unit tests can drive the flow with a fake page.
  */
-export async function login(page: Page, email: string, password: string): Promise<void> {
-  await gotoDomContentLoaded(page, BBC_ID_URL)
+export type LoginPage = Pick<Page, 'url' | 'locator' | 'getByRole' | 'waitForLoadState' | 'waitForURL'>
+
+export async function login(
+  page: LoginPage,
+  email: string,
+  password: string,
+  navigate: (url: string) => Promise<unknown> = (url) => gotoDomContentLoaded(page as Page, url),
+): Promise<void> {
+  await navigate(BBC_ID_URL)
 
   if (!isLoginPage(page.url())) {
     // Already authenticated — BBC redirected us away from /signin.
