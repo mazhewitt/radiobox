@@ -153,7 +153,7 @@ def test_chime_start_endpoint_invokes_play_with_wav_file(base_config, chime_dir)
     _start_server(base_config, 18091)
     captured = {}
 
-    def fake_play(wav_file):
+    def fake_play(wav_file, **kwargs):
         captured["wav"] = wav_file
         return {"completed": True, "interrupted": False, "played_ms": 42}
 

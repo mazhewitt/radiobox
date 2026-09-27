@@ -464,7 +464,7 @@ def test_chime_aplay_backend_plays_lead_in_when_enabled(monkeypatch, tmp_path):
     rate = 16000
     chime_wav = tmp_path / "timer-fire.wav"
     _write_mono16_wav(chime_wav, rate, 500, rate // 2)
-    monkeypatch.setattr(chime, "WARMUP_ENABLED", True)
+    cfg = _cfg(warmup_enabled=True)
 
     captured = {}
 
@@ -486,7 +486,7 @@ def test_chime_aplay_backend_plays_lead_in_when_enabled(monkeypatch, tmp_path):
 
     monkeypatch.setattr(warmup.subprocess, "Popen", _fake_popen)
 
-    chime._play_chime_via_aplay(chime_wav)
+    chime._play_chime_via_aplay(chime_wav, warmup_enabled=cfg.warmup_enabled)
 
     played = captured["cmd"][-1]
     assert played != str(chime_wav), "must play the lead-in-prefixed temp WAV, not the raw chime"
@@ -497,7 +497,7 @@ def test_chime_aplay_backend_plays_raw_chime_when_disabled(monkeypatch, tmp_path
     rate = 16000
     chime_wav = tmp_path / "timer-fire.wav"
     _write_mono16_wav(chime_wav, rate, 500, rate // 2)
-    monkeypatch.setattr(chime, "WARMUP_ENABLED", False)
+    cfg = _cfg(warmup_enabled=False)
 
     captured = {}
 
@@ -519,7 +519,7 @@ def test_chime_aplay_backend_plays_raw_chime_when_disabled(monkeypatch, tmp_path
 
     monkeypatch.setattr(warmup.subprocess, "Popen", _fake_popen)
 
-    chime._play_chime_via_aplay(chime_wav)
+    chime._play_chime_via_aplay(chime_wav, warmup_enabled=cfg.warmup_enabled)
     assert captured["cmd"][-1] == str(chime_wav), "disabled → play the raw chime unchanged"
 
 

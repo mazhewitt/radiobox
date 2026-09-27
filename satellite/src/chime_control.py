@@ -20,7 +20,7 @@ import chime
 LOG = logging.getLogger("radiobox.wakeword")
 
 
-def _play_chime_via_pwplay(path: Path) -> dict:
+def _play_chime_via_pwplay(path: Path, *, warmup_enabled: bool = False) -> dict:
     """§3.3 PipeWire chime path: play via pw-play as a graph client, tagged
     media.role=Notification (WirePlumber pins it to kitchen). Managed as a
     subprocess via `_chime_process` — the SAME slot the aplay backend uses — so
@@ -32,7 +32,7 @@ def _play_chime_via_pwplay(path: Path) -> dict:
     # first beep (this is the production chime path under PipeWire).
     play_path = path
     lead_tmp: Path | None = None
-    if chime.WARMUP_ENABLED:
+    if warmup_enabled:
         lead_tmp = chime._write_chime_with_lead_in(path)
         if lead_tmp is not None:
             play_path = lead_tmp
@@ -85,7 +85,7 @@ def _play_chime_via_pwplay(path: Path) -> dict:
     }
 
 
-def play_chime_blocking(wav_file: str) -> dict:
+def play_chime_blocking(wav_file: str, *, warmup_enabled: bool = False) -> dict:
     """Play `wav_file` from CHIME_DIR.
 
     Blocks until the WAV ends, the auto-silence timeout (60s) elapses, or
@@ -109,12 +109,12 @@ def play_chime_blocking(wav_file: str) -> dict:
     # §3.3 PipeWire cutover: under the engine, pw-play is the only backend (the
     # card is owned by PipeWire; sounddevice/aplay can't open it).
     if audio_playback.PIPEWIRE_MODE:
-        return _play_chime_via_pwplay(path)
+        return _play_chime_via_pwplay(path, warmup_enabled=warmup_enabled)
 
-    sd_result = chime._play_chime_via_sounddevice(path)
+    sd_result = chime._play_chime_via_sounddevice(path, warmup_enabled=warmup_enabled)
     if sd_result is not None:
         return sd_result
-    return chime._play_chime_via_aplay(path)
+    return chime._play_chime_via_aplay(path, warmup_enabled=warmup_enabled)
 
 
 def _scale_int16(arr: np.ndarray, delta_db: float) -> np.ndarray:

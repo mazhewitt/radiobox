@@ -91,7 +91,9 @@ def run_health_server(cfg: config.Config, port: int = 8081) -> None:
                 if not wav:
                     self._send_json(400, {"error": "missing_wav_file"})
                     return
-                result = chime_control.play_chime_blocking(wav)
+                result = chime_control.play_chime_blocking(
+                    wav, warmup_enabled=cfg.warmup_enabled
+                )
                 # 200 even if the WAV wasn't found — the orchestrator side
                 # logs the error from the body. Surfacing as 4xx would
                 # block the post-chime restore step in the coordinator.

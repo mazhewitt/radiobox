@@ -24,12 +24,20 @@ LOG = logging.getLogger("radiobox.wakeword")
 CANNED_DIR = Path(os.environ.get("RADIOBOX_CANNED_DIR", "/opt/radiobox/canned"))
 
 
-def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]:
-    """Load `manifest.toml` and resolve each phrase id to its WAV path.
+def _load_manifest_views(
+    canned_dir: Path = CANNED_DIR,
+) -> tuple[dict[str, list[Path]], dict[str, Path]]:
+    """Parse `manifest.toml` ONCE and derive both views from that one parse:
 
-    Sections (e.g. ``[acks]``, ``[markers]``) become keys mapped to lists of
-    existing WAV paths. Missing WAVs trigger a WARN diagnostic and are
-    skipped so the loop never crashes on a half-baked image.
+    - sections: ``[acks]``, ``[markers]`` … → list of existing WAV paths
+      (missing WAVs trigger a WARN diagnostic and are skipped so the loop never
+      crashes on a half-baked image);
+    - by-id: flat phrase-id → WAV path (existing WAVs only), used by the
+      loopback `/play-canned/<id>` endpoint so the orchestrator can
+      short-circuit Piper for canonical confirmation phrases (e.g.
+      "Playing Radio 4." → `playing_radio_4`).
+
+    A missing or undecodable manifest yields ``({}, {})``.
     """
     manifest_path = canned_dir / "manifest.toml"
     try:
@@ -37,12 +45,13 @@ def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]
             data = tomllib.load(f)
     except FileNotFoundError:
         LOG.warning("canned manifest missing at %s; ack disabled", manifest_path)
-        return {}
-    except Exception as err:  # pragma: no cover - defensive
+        return {}, {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         LOG.warning("failed to parse canned manifest %s: %s", manifest_path, err)
-        return {}
+        return {}, {}
 
-    out: dict[str, list[Path]] = {}
+    sections: dict[str, list[Path]] = {}
+    by_id: dict[str, Path] = {}
     for section, entries in data.items():
         if not isinstance(entries, dict):
             continue
@@ -51,40 +60,20 @@ def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]
             wav = canned_dir / f"{phrase_id}.wav"
             if wav.exists():
                 paths.append(wav)
+                by_id[phrase_id] = wav
             else:
                 LOG.warning("canned phrase %s missing at %s", phrase_id, wav)
-        out[section] = paths
-    return out
+        sections[section] = paths
+    return sections, by_id
 
 
-_CANNED_PHRASES = load_canned_manifest()
+def load_canned_manifest(canned_dir: Path = CANNED_DIR) -> dict[str, list[Path]]:
+    """Section-keyed view of `manifest.toml` (see `_load_manifest_views`)."""
+    return _load_manifest_views(canned_dir)[0]
+
+
+_CANNED_PHRASES, _CANNED_BY_ID = _load_manifest_views()
 _ACK_PATHS = _CANNED_PHRASES.get("acks", [])
-
-
-def _build_canned_by_id(canned_dir: Path = CANNED_DIR) -> dict[str, Path]:
-    """Flat phrase-id → WAV path lookup, parallel to the section-keyed
-    `_CANNED_PHRASES`. Used by the loopback `/play-canned/<id>` endpoint
-    so the orchestrator can short-circuit Piper for canonical confirmation
-    phrases (e.g. "Playing Radio 4." → `playing_radio_4`).
-    """
-    manifest_path = canned_dir / "manifest.toml"
-    try:
-        with open(manifest_path, "rb") as f:
-            data = tomllib.load(f)
-    except (FileNotFoundError, Exception):
-        return {}
-    flat: dict[str, Path] = {}
-    for section, entries in data.items():
-        if not isinstance(entries, dict):
-            continue
-        for phrase_id in entries:
-            wav = canned_dir / f"{phrase_id}.wav"
-            if wav.exists():
-                flat[phrase_id] = wav
-    return flat
-
-
-_CANNED_BY_ID: dict[str, Path] = _build_canned_by_id()
 
 
 # Cues whose absence gets a bespoke WARN (logged once per phrase id) instead

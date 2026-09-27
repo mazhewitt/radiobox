@@ -35,10 +35,8 @@ CHIME_AUTO_SILENCE_S = int(os.environ.get("RADIOBOX_CHIME_AUTO_SILENCE_S", "60")
 # wake-speaker-warmup: the timer chime is a NON-WAKE spoken output — it has no
 # wake moment for the wake-path warm-up to exploit. When enabled, prepend a
 # low-frequency lead-in to the chime so the A10's signal-sensing input gate is
-# open before the first beep. Value-gated by the same env flag as the wake path.
-WARMUP_ENABLED = os.environ.get("RADIOBOX_WARMUP_ENABLED", "").strip().lower() in {
-    "1", "true", "yes", "on"
-}
+# open before the first beep. Gated by the same `Config.warmup_enabled` flag as
+# the wake path; callers pass it in as `warmup_enabled`.
 WARMUP_LEAD_IN_MS = int(os.environ.get("RADIOBOX_WARMUP_LEAD_IN_MS", "2000"))
 WARMUP_DBFS = float(os.environ.get("RADIOBOX_WARMUP_DBFS", "-42"))
 # Spec ceiling (speaker-warmup): the lead-in is the added latency to audible
@@ -112,7 +110,7 @@ def _resolve_chime_path(wav_file: str) -> Path | None:
     return candidate
 
 
-def _play_chime_via_sounddevice(path: Path) -> dict | None:
+def _play_chime_via_sounddevice(path: Path, *, warmup_enabled: bool = False) -> dict | None:
     """Play `path` via PortAudio. Returns a diagnostic dict on success
     (or interruption/auto-silence), or None if PortAudio failed and the
     caller should fall back to aplay.
@@ -135,7 +133,7 @@ def _play_chime_via_sounddevice(path: Path) -> dict | None:
     # buffer — resampling below covers both the lead-in and the chime. The
     # lead-in generator is int16 mono, so guard on format (matching
     # `_write_chime_with_lead_in`) to avoid corrupting an exotic chime WAV.
-    if WARMUP_ENABLED and wav_channels == 1 and wav_width == 2:
+    if warmup_enabled and wav_channels == 1 and wav_width == 2:
         arr = np.concatenate([_warmup_lead_in_pcm(wav_rate), arr])
 
     # Resample to the device's native rate if known. The C50 USB DAC's
@@ -233,14 +231,14 @@ def _write_chime_with_lead_in(path: Path) -> Path | None:
         return None
 
 
-def _play_chime_via_aplay(path: Path) -> dict:
+def _play_chime_via_aplay(path: Path, *, warmup_enabled: bool = False) -> dict:
     """Fallback path: shell out to aplay. Used only when sounddevice
     failed (e.g. no PortAudio backend reachable). Goes through the ALSA
     `CHIME_DEVICE` alias which on Pi is `plug_XVF3800`; on hosts where
     dmix works, this is the canonical path."""
     play_path = path
     lead_tmp: Path | None = None
-    if WARMUP_ENABLED:
+    if warmup_enabled:
         lead_tmp = _write_chime_with_lead_in(path)
         if lead_tmp is not None:
             play_path = lead_tmp
