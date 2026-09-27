@@ -141,18 +141,92 @@ function levenshtein(a: string, b: string): number {
  * Returns null when the catalog is empty.
  */
 function bestTokenMatch(name: string): { entry: CatalogEntry; score: number } | null {
-  let best: { entry: CatalogEntry; score: number } | null = null
-  for (const entry of catalogCache.values()) {
+  return bestTokenIn(catalogCache, name, compareCatalogEntries)
+}
+
+/** Freshness tie-break for directory entries. Negative when `a` should win. */
+function compareCatalogEntries(a: CatalogEntry, b: CatalogEntry): number {
+  return publishMs(a) > publishMs(b) ? -1 : 0
+}
+
+/** The fields both lookup corpora share and `searchCorpus` reads. */
+interface CorpusEntry {
+  programme_id: string
+  title: string
+  title_phonetic: [string, string]
+}
+
+interface CorpusSearchOptions<E extends CorpusEntry> {
+  /** Tie-break between equal scores/distances. Negative when `a` should win. */
+  compare: (a: E, b: E) => number
+  toCandidate: (entry: E, phonetic: boolean) => Candidate
+}
+
+function bestTokenIn<E extends CorpusEntry>(
+  entries: ReadonlyMap<string, E>,
+  name: string,
+  compare: (a: E, b: E) => number,
+): { entry: E; score: number } | null {
+  let best: { entry: E; score: number } | null = null
+  for (const entry of entries.values()) {
     const score = scoreTitle(name, entry.title)
     if (
       best === null ||
       score > best.score ||
-      (score === best.score && publishMs(entry) > publishMs(best.entry))
+      (score === best.score && compare(entry, best.entry) < 0)
     ) {
       best = { entry, score }
     }
   }
   return best
+}
+
+/**
+ * The one lookup algorithm both in-memory legs run: the best `scoreTitle`
+ * token match (alone when at or above HIGH_CONFIDENCE), otherwise the best
+ * token match if it scored above zero plus at most one phonetic assist within
+ * PHONETIC_MAX_DISTANCE, deduped by `programme_id`. The corpus-specific parts
+ * — tie-break order and candidate shape — come in through `opts`; whether a
+ * HIGH_CONFIDENCE hit may short-circuit Tier 3 is the caller's business.
+ */
+function searchCorpus<E extends CorpusEntry>(
+  entries: ReadonlyMap<string, E>,
+  name: string,
+  opts: CorpusSearchOptions<E>,
+): Candidate[] {
+  const best = bestTokenIn(entries, name, opts.compare)
+
+  if (best && best.score >= HIGH_CONFIDENCE) return [opts.toCandidate(best.entry, false)]
+
+  // Below the short-circuit band: contribute the best token match (if any) to
+  // the merged set — e.g. "FIT ज़िंदगी" at 0.5 stays visible to the ranker
+  // without ever auto-playing. Bounded noise: at most ONE token-best entry
+  // (plus one phonetic assist) rides along per query, and the orchestrator's
+  // MIN_PLAUSIBLE trim keeps a weak ride-along out of the LLM prompt whenever
+  // plausible alternatives exist.
+  const contributed: Candidate[] = []
+  if (best && best.score > 0) contributed.push(opts.toCandidate(best.entry, false))
+
+  // Phonetic assist — contributes to the merged set, never short-circuits.
+  const q = phoneticEncode(name)
+  if (!q[0] && !q[1]) return contributed
+  let phon: { entry: E; distance: number } | null = null
+  for (const entry of entries.values()) {
+    const distance = phoneticDistance(q, entry.title_phonetic)
+    if (distance > PHONETIC_MAX_DISTANCE) continue
+    if (
+      phon === null ||
+      distance < phon.distance ||
+      (distance === phon.distance && opts.compare(entry, phon.entry) < 0)
+    ) {
+      phon = { entry, distance }
+    }
+  }
+
+  if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
+    contributed.push(opts.toCandidate(phon.entry, true))
+  }
+  return contributed
 }
 
 /**
@@ -197,40 +271,9 @@ function tier1Search(name: string): Candidate[] {
     }]
   }
 
-  // Token-overlap pass with freshness tie-break — shared with catalogMatch.
-  const best = bestTokenMatch(name)
-
-  if (best && best.score >= HIGH_CONFIDENCE) return [toCandidate(best.entry)]
-
-  // Below the short-circuit band: contribute the best token match (if any) to
-  // the merged set — e.g. "FIT ज़िंदगी" at 0.5 stays visible to the ranker
-  // without ever auto-playing. Bounded noise: at most ONE token-best entry
-  // (plus one phonetic assist) rides along per query, and the orchestrator's
-  // MIN_PLAUSIBLE trim keeps a weak ride-along out of the LLM prompt whenever
-  // plausible alternatives exist.
-  const contributed: Candidate[] = []
-  if (best && best.score > 0) contributed.push(toCandidate(best.entry))
-
-  // Phonetic assist — contributes to the merged set, never short-circuits.
-  const q = phoneticEncode(name)
-  if (!q[0] && !q[1]) return contributed
-  let phon: { entry: CatalogEntry; distance: number } | null = null
-  for (const entry of catalogCache.values()) {
-    const distance = phoneticDistance(q, entry.title_phonetic)
-    if (distance > PHONETIC_MAX_DISTANCE) continue
-    if (
-      phon === null ||
-      distance < phon.distance ||
-      (distance === phon.distance && publishMs(entry) > publishMs(phon.entry))
-    ) {
-      phon = { entry, distance }
-    }
-  }
-
-  if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
-    contributed.push(toCandidate(phon.entry, true))
-  }
-  return contributed
+  // Token pass (freshness tie-break, shared with catalogMatch via
+  // `bestTokenIn`) + phonetic assist; a HIGH_CONFIDENCE hit comes back alone.
+  return searchCorpus(catalogCache, name, { compare: compareCatalogEntries, toCandidate })
 }
 
 /**
@@ -328,44 +371,13 @@ function programmesIndexSearch(name: string): Candidate[] {
   // mint noise.
   if (PID_RE.test(name) || programmesIndex.size === 0) return []
 
-  let best: { entry: ProgrammesIndexEntry; score: number } | null = null
-  for (const entry of programmesIndex.values()) {
-    const score = scoreTitle(name, entry.title)
-    if (
-      best === null ||
-      score > best.score ||
-      (score === best.score && compareIndexEntries(entry, best.entry) < 0)
-    ) {
-      best = { entry, score }
-    }
-  }
-
-  const contributed: Candidate[] = []
-  if (best && best.score > 0) contributed.push(toIndexCandidate(best.entry))
-
-  // A confident token winner makes the phonetic assist pure noise — same
-  // early-out as `tier1Search`, minus the short-circuit it is paired with there.
-  if (best && best.score >= HIGH_CONFIDENCE) return contributed
-
-  const q = phoneticEncode(name)
-  if (!q[0] && !q[1]) return contributed
-  let phon: { entry: ProgrammesIndexEntry; distance: number } | null = null
-  for (const entry of programmesIndex.values()) {
-    const distance = phoneticDistance(q, entry.title_phonetic)
-    if (distance > PHONETIC_MAX_DISTANCE) continue
-    if (
-      phon === null ||
-      distance < phon.distance ||
-      (distance === phon.distance && compareIndexEntries(entry, phon.entry) < 0)
-    ) {
-      phon = { entry, distance }
-    }
-  }
-
-  if (phon && !contributed.some(c => c.programme_id === phon!.entry.programme_id)) {
-    contributed.push(toIndexCandidate(phon.entry, true))
-  }
-  return contributed
+  // Same algorithm as `tier1Search`; a HIGH_CONFIDENCE winner comes back alone
+  // (the phonetic assist would be pure noise) but, unlike there, the caller
+  // never treats it as a short-circuit.
+  return searchCorpus(programmesIndex, name, {
+    compare: compareIndexEntries,
+    toCandidate: toIndexCandidate,
+  })
 }
 
 async function tier3Search(page: Page, name: string): Promise<Candidate[]> {
@@ -596,3 +608,9 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
     chosenProgrammeId: null,
   }
 }
+
+/**
+ * Test-only handle on the two private lookup legs, for the characterisation
+ * test that pins their ordered candidate lists (tests/unit/mergedSearchCharacterisation.test.ts).
+ */
+export const __searchLegsForTest = { tier1Search, programmesIndexSearch }
