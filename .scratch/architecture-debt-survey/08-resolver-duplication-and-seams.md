@@ -1,6 +1,6 @@
 # Resolver: duplication clusters — span ceremony, twin refreshers, twin search legs, 4x error mapping, 4x live-shim URL
 
-Status: ready-for-agent (greenlit 2026-09-27, Maz — mechanical clusters §2, §3, §4, §5, §7-auth-tests + README run as a workflow after 09, one seam per commit; **§1 span ceremony also GO** as a follow-on seam R7 with a span-set characterisation test first; §6 tier taxonomy DEFERRED (not wontfix); §7 debug-route gating = scout first) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-human (2026-09-27 — six seams landed via workflow, one commit each: R1 urls.ts ce5b2ba60042, R2 errorMessage/fetchWithTimeout/ensureVpnReady 14f7d9e3a560, R3 route error mapping d9e1e67fa341, R4 SnapshotRefresher d264e9dc460b, R5 searchCorpus 40f625c895ee, R6 README/watchdog headers/auth.ts port + tests e2fdb6ed581a; none escalated; `make test-local` green (EXIT=0, no reds); **`make test-all` still owed** before the item is done; R7 span ceremony still queued as a follow-on run) — was: ready-for-agent (greenlit 2026-09-27, Maz — mechanical clusters §2, §3, §4, §5, §7-auth-tests + README run as a workflow after 09, one seam per commit; **§1 span ceremony also GO** as a follow-on seam R7 with a span-set characterisation test first; §6 tier taxonomy DEFERRED (not wontfix); §7 debug-route gating = scout first) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high in aggregate (each cluster is a missing deep module)
