@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { duckPlayback, restorePlayback } from './playback.js'
 import { setHostVolume, setHostVolumeAbsolute } from './hostVolume.js'
 import { getEffectiveZone } from './zone.js'
+import { errorHandlerFor } from './errorMapping.js'
 
 /**
  * Register the volume routes: POST /volume/duck, /volume/restore, /volume/host.
@@ -10,28 +11,20 @@ export function registerVolumeRoutes(app: FastifyInstance): void {
   // POST /volume/duck — voice-timers §4.4. Attenuate by `delta_db` while
   // a chime plays. MUST NOT pause mpv (Decision 3): live HLS keeps
   // rotating so the listener returns to the same point in the broadcast.
-  app.post<{ Body: { delta_db?: number } }>('/volume/duck', async (req, reply) => {
-    try {
-      const deltaDb = typeof req.body?.delta_db === 'number' ? req.body.delta_db : 20
-      const result = await duckPlayback(deltaDb)
-      // voice-timers debug: log the actual response so we can correlate
-      // with restore behaviour during a chime fire.
-      app.log.info({ msg: 'volume/duck result', result })
-      return reply.status(200).send(result)
-    } catch (err) {
-      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
-    }
+  app.post<{ Body: { delta_db?: number } }>('/volume/duck', { errorHandler: errorHandlerFor('internal') }, async (req, reply) => {
+    const deltaDb = typeof req.body?.delta_db === 'number' ? req.body.delta_db : 20
+    const result = await duckPlayback(deltaDb)
+    // voice-timers debug: log the actual response so we can correlate
+    // with restore behaviour during a chime fire.
+    app.log.info({ msg: 'volume/duck result', result })
+    return reply.status(200).send(result)
   })
 
   // POST /volume/restore — voice-timers §4.4. Undo a prior duck.
-  app.post('/volume/restore', async (_req, reply) => {
-    try {
-      const result = await restorePlayback()
-      app.log.info({ msg: 'volume/restore result', result })
-      return reply.status(200).send(result)
-    } catch (err) {
-      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
-    }
+  app.post('/volume/restore', { errorHandler: errorHandlerFor('internal') }, async (_req, reply) => {
+    const result = await restorePlayback()
+    app.log.info({ msg: 'volume/restore result', result })
+    return reply.status(200).send(result)
   })
 
   // POST /volume/host — adjust the host ALSA Master volume.

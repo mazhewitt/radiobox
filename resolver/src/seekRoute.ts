@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { seekPlayback } from './playback.js'
 import type { SeekMode } from './seek.js'
+import { errorHandlerFor } from './errorMapping.js'
 
 /**
  * Register POST /seek — seek playback position.
@@ -16,6 +17,7 @@ import type { SeekMode } from './seek.js'
  */
 export function registerSeekRoute(app: FastifyInstance): void {
   app.post('/seek', {
+    errorHandler: errorHandlerFor('internal'),
     schema: {
       body: {
         type: 'object',
@@ -46,28 +48,24 @@ export function registerSeekRoute(app: FastifyInstance): void {
     } else if (seekMode !== 'live_edge' && typeof position_s !== 'number') {
       return reply.status(400).send({ error: { kind: 'validation', message: 'position_s required' } })
     }
-    try {
-      const result = await seekPlayback(position_s, seekMode, delta_s)
-      if (!result.ok && (result.error?.kind === 'no_active_playback' || result.error?.kind === 'no_active_live_playback' || result.error?.kind === 'wrong_kind')) {
-        return reply.status(409).send({ ok: false, error: result.error })
-      }
-      const wire: Record<string, unknown> = { ok: result.ok }
-      if (result.positionS !== undefined) wire.position_s = result.positionS
-      if (result.rewoundS !== undefined) wire.rewound_s = result.rewoundS
-      if (result.swapped !== undefined) wire.swapped = result.swapped
-      if (result.clamped !== undefined) wire.clamped = result.clamped
-      if (result.status !== undefined) wire.status = result.status
-      if (seekMode === 'live_edge') wire.mode = 'live_edge'
-      if (result.error) {
-        const err: Record<string, unknown> = { kind: result.error.kind }
-        if (result.error.bufferedS !== undefined) err.buffered_s = result.error.bufferedS
-        if (result.error.message !== undefined) err.message = result.error.message
-        if (result.error.expected !== undefined) err.expected = result.error.expected
-        wire.error = err
-      }
-      return reply.status(200).send(wire)
-    } catch (err) {
-      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+    const result = await seekPlayback(position_s, seekMode, delta_s)
+    if (!result.ok && (result.error?.kind === 'no_active_playback' || result.error?.kind === 'no_active_live_playback' || result.error?.kind === 'wrong_kind')) {
+      return reply.status(409).send({ ok: false, error: result.error })
     }
+    const wire: Record<string, unknown> = { ok: result.ok }
+    if (result.positionS !== undefined) wire.position_s = result.positionS
+    if (result.rewoundS !== undefined) wire.rewound_s = result.rewoundS
+    if (result.swapped !== undefined) wire.swapped = result.swapped
+    if (result.clamped !== undefined) wire.clamped = result.clamped
+    if (result.status !== undefined) wire.status = result.status
+    if (seekMode === 'live_edge') wire.mode = 'live_edge'
+    if (result.error) {
+      const err: Record<string, unknown> = { kind: result.error.kind }
+      if (result.error.bufferedS !== undefined) err.buffered_s = result.error.bufferedS
+      if (result.error.message !== undefined) err.message = result.error.message
+      if (result.error.expected !== undefined) err.expected = result.error.expected
+      wire.error = err
+    }
+    return reply.status(200).send(wire)
   })
 }

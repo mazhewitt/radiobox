@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { getZoneInfo, setZone, isZone, handleSpotifyPlayerEvent } from './zone.js'
+import { errorHandlerFor } from './errorMapping.js'
 
 /**
  * Register the output-zone routes: GET/POST /output/zone and the librespot
@@ -17,24 +18,20 @@ export function registerZoneRoutes(app: FastifyInstance): void {
   // in-flight content (no player restart), persists the choice, returns the
   // new zone. Unknown zone → 400. Unreachable living-room receiver → 503 with
   // a zone_unreachable envelope the voice skill speaks.
-  app.post<{ Body: { zone?: unknown } }>('/output/zone', async (req, reply) => {
+  app.post<{ Body: { zone?: unknown } }>('/output/zone', { errorHandler: errorHandlerFor('internal') }, async (req, reply) => {
     const zone = req.body?.zone
     if (!isZone(zone)) {
       return reply.status(400).send({ error: { kind: 'validation', message: 'zone must be "kitchen" or "living_room"' } })
     }
-    try {
-      const result = await setZone(zone)
-      if (result.ok) {
-        return reply.status(200).send({ ok: true, zone: result.zone })
-      }
-      const kind = result.reason === 'unreachable' ? 'zone_unreachable' : 'pipewire_unavailable'
-      const message = result.reason === 'unreachable'
-        ? 'cannot reach the living room speaker'
-        : 'audio engine unavailable'
-      return reply.status(503).send({ ok: false, zone: result.zone, error: { kind, message } })
-    } catch (err) {
-      return reply.status(500).send({ error: { kind: 'internal', message: String(err) } })
+    const result = await setZone(zone)
+    if (result.ok) {
+      return reply.status(200).send({ ok: true, zone: result.zone })
     }
+    const kind = result.reason === 'unreachable' ? 'zone_unreachable' : 'pipewire_unavailable'
+    const message = result.reason === 'unreachable'
+      ? 'cannot reach the living room speaker'
+      : 'audio engine unavailable'
+    return reply.status(503).send({ ok: false, zone: result.zone, error: { kind, message } })
   })
 
   // POST /spotify/event { event } — librespot's --onevent hook (task 4.13).

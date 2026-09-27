@@ -1,0 +1,1598 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`route error mapping (characterisation) > action × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [
+    "50:not here",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > action × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [
+    "50:not here",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > evaluate × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must have required property 'url'"}",
+  "logs": [
+    "30:body must have required property 'url'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [
+    "50:not here",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > navigate × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > outputZone × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pause × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > pauseBadJson × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "logs": [
+    "30:Body is not valid JSON but content-type is set to 'application/json'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × plain 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must have required property 'name'"}",
+  "logs": [
+    "30:body must have required property 'name'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed","tried":[{"tier":"tier1","reason":"no_match"}]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried","tried":[]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > play × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × plain 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must have required property 'programme_id'"}",
+  "logs": [
+    "30:body must have required property 'programme_id'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed","tried":[{"tier":"tier1","reason":"no_match"}]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried","tried":[]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > playChosen × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"browser_unavailable","message":"Browser session lost during BBC recovery; restarting resolver"}}",
+  "logs": [],
+  "recoveryExit": 1,
+  "status": 503,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × plain 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body/kind must be equal to one of the allowed values"}",
+  "logs": [
+    "30:body/kind must be equal to one of the allowed values",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed","tried":[{"tier":"tier1","reason":"no_match"}]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried","tried":[]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolve × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveBadJson × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "logs": [
+    "30:Body is not valid JSON but content-type is set to 'application/json'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"browser_unavailable","message":"Browser session lost during BBC recovery; restarting resolver"}}",
+  "logs": [],
+  "recoveryExit": 1,
+  "status": 503,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × plain 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed","tried":[{"tier":"tier1","reason":"no_match"}]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried","tried":[]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveCandidates × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"browser_unavailable","message":"Browser session lost during BBC recovery; restarting resolver"}}",
+  "logs": [],
+  "recoveryExit": 1,
+  "status": 503,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × plain 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body must have required property 'programme_id'"}",
+  "logs": [
+    "30:body must have required property 'programme_id'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"upstream_bad","message":"not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed","tried":[{"tier":"tier1","reason":"no_match"}]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried","tried":[]}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveChosen × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand (resolution step) × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × no candidates → 404 {error} 1`] = `
+{
+  "body": "{"error":"No matching programme found for query: x"}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"querystring must have required property 'query'"}",
+  "logs": [
+    "30:querystring must have required property 'query'",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > resolveOnDemand × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"tier_exhausted","message":"nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > schedules × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"unknown_entity","message":"no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 404,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Target page, context or browser has been closed"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × nonError 1`] = `
+{
+  "body": "{}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [
+    "50:not here",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > search × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × rejected before the handler 1`] = `
+{
+  "body": "{"statusCode":400,"code":"FST_ERR_VALIDATION","error":"Bad Request","message":"body/position_s must be >= 0"}",
+  "logs": [
+    "30:body/position_s must be >= 0",
+  ],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > seek × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × fatalBrowser 1`] = `
+{
+  "body": "{"error":"Browser session lost during BBC recovery; restarting resolver"}",
+  "logs": [
+    "50:Target page, context or browser has been closed",
+  ],
+  "recoveryExit": 1,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × nonError 1`] = `
+{
+  "body": "{"error":"raw-string"}",
+  "logs": [
+    "50:raw-string",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × plain 1`] = `
+{
+  "body": "{"error":"boom"}",
+  "logs": [
+    "50:boom",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × resolveNotFound 1`] = `
+{
+  "body": "{"error":"not here"}",
+  "logs": [
+    "50:not here",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × resolverExhausted 1`] = `
+{
+  "body": "{"error":"all tiers failed"}",
+  "logs": [
+    "50:all tiers failed",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × resolverNoTried 1`] = `
+{
+  "body": "{"error":"nothing tried"}",
+  "logs": [
+    "50:nothing tried",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > snapshot × resolverUnknown 1`] = `
+{
+  "body": "{"error":"no such thing"}",
+  "logs": [
+    "50:no such thing",
+  ],
+  "recoveryExit": 0,
+  "status": 502,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > state × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > stop × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > unpause × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeDuck × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × plain 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × rejected before the handler 1`] = `
+{
+  "body": "{"error":{"kind":"validation","message":"exactly one of delta_percent or absolute_percent required"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 400,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeHost × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"amixer_failed","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × fatalBrowser 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: Target page, context or browser has been closed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × nonError 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"raw-string"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × plain 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"Error: boom"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × resolveNotFound 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolveNotFoundError: not here"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × resolverExhausted 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: all tiers failed"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × resolverNoTried 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: nothing tried"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;
+
+exports[`route error mapping (characterisation) > volumeRestore × resolverUnknown 1`] = `
+{
+  "body": "{"error":{"kind":"internal","message":"ResolverError: no such thing"}}",
+  "logs": [],
+  "recoveryExit": 0,
+  "status": 500,
+}
+`;

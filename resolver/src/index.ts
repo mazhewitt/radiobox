@@ -2,15 +2,14 @@ import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
 import { runWithTurnId } from './span.js'
-import { launchBrowser, getPage, getBrowserStatus, maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './browser.js'
-import { loginWithEnvCredentials, handleLoginRedirect, initAuthState, getSessionInfo } from './auth.js'
+import { launchBrowser, getPage, getBrowserStatus } from './browser.js'
+import { loginWithEnvCredentials, initAuthState, getSessionInfo } from './auth.js'
 import { getServiceHealth } from './health.js'
 import { getState } from './playback.js'
 import { reroutePlaybackBody } from './spawnPlayback.js'
-import { searchCandidates, resolveOnDemand, ResolveNotFoundError } from './resolver/vpidExtraction.js'
 import { registerResolveRoute } from './resolveRoute.js'
 import { registerPlayRoute } from './playRoute.js'
-import { gotoDomContentLoaded } from './navigation.js'
+import { registerBrowserRoutes } from './browserRoutes.js'
 import { createRefresher } from './catalog/refresher.js'
 import { ProgrammesIndexRefresher } from './catalog/programmesCrawler.js'
 import { setCatalogCache, setProgrammesIndex } from './mergedSearch.js'
@@ -24,8 +23,7 @@ import { getCookieHeader } from './cookieJar.js'
 import { registerLiveShimRoute } from './liveShimRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 import { attachEpisodeMemory } from './episodeMemoryHooks.js'
-import { BBC_SOUNDS_SEARCH, resolverPort } from './urls.js'
-import { errorMessage } from './fetchUtil.js'
+import { resolverPort } from './urls.js'
 
 const PORT = resolverPort()
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -39,128 +37,9 @@ app.addHook('onRequest', (req, _reply, done) => {
   runWithTurnId(turnId, origin, req.log, done)
 })
 
-function browserErrorResponse(reply: any, err: unknown) {
-  const recoveryMessage = maybeScheduleBrowserRecovery(err)
-  if (recoveryMessage) {
-    reply.raw.once('finish', () => scheduleBrowserRecoveryExit())
-    return reply.status(502).send({ error: recoveryMessage })
-  }
+// ── /navigate, /snapshot, /action, /search, /evaluate, /resolve/on-demand ────
 
-  const message = errorMessage(err)
-  return reply.status(502).send({ error: message })
-}
-
-// ── /navigate ────────────────────────────────────────────────────────────────
-
-app.post('/navigate', {
-  schema: {
-    body: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } },
-  },
-}, async (req, reply) => {
-  const { url } = req.body as { url: string }
-  try {
-    const page = await getPage()
-    const response = await gotoDomContentLoaded(page, url)
-    if (!response) throw new Error('Navigation returned no response')
-
-    await handleLoginRedirect(page, url)
-
-    return { url: page.url(), title: await page.title(), status: response.status() }
-  } catch (err: any) {
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
-
-// ── /snapshot ─────────────────────────────────────────────────────────────────
-
-app.post('/snapshot', {
-  schema: {
-    body: {
-      type: 'object',
-      properties: { selector: { type: 'string' } },
-    },
-  },
-}, async (req, reply) => {
-  const { selector = 'body' } = (req.body as { selector?: string }) ?? {}
-  try {
-    const page = await getPage()
-    const locator = page.locator(selector)
-    const count = await locator.count()
-    if (count === 0) return reply.status(404).send({ error: `No element matches selector: ${selector}` })
-    const yaml = await locator.first().ariaSnapshot()
-    return { selector, snapshot: yaml }
-  } catch (err: any) {
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
-
-// ── /action ───────────────────────────────────────────────────────────────────
-
-app.post('/action', {
-  schema: {
-    body: {
-      type: 'object',
-      required: ['role', 'name'],
-      properties: {
-        role: { type: 'string' },
-        name: { type: 'string' },
-      },
-    },
-  },
-}, async (req, reply) => {
-  const { role, name } = req.body as { role: string; name: string }
-  try {
-    const page = await getPage()
-    // Support regex: /pattern/flags syntax or auto-detect metacharacters
-    const regexMatch = name.match(/^\/(.+)\/([gimsuy]*)$/)
-    const nameMatch = regexMatch
-      ? new RegExp(regexMatch[1], regexMatch[2])
-      : /[.*+?^${}()|[\]\\]/.test(name) ? new RegExp(name) : name
-    const locator = page.getByRole(role as any, { name: nameMatch })
-    const count = await locator.count()
-    if (count === 0) return reply.status(404).send({ error: `No element with role="${role}" name="${name}"` })
-    await locator.first().click()
-    return { ok: true, role, name }
-  } catch (err: any) {
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
-
-// ── /search ───────────────────────────────────────────────────────────────────
-
-app.post('/search', {
-  schema: {
-    body: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
-  },
-}, async (req, reply) => {
-  const { query } = req.body as { query: string }
-  try {
-    const page = await getPage()
-    const searchUrl = BBC_SOUNDS_SEARCH + encodeURIComponent(query)
-    await gotoDomContentLoaded(page, searchUrl)
-    await handleLoginRedirect(page, searchUrl)
-
-    // Prefer specific results region, then main, then body
-    const resultsLocator = page.locator('[data-testid="search-results"], [role="list"]')
-    const resultsCount = await resultsLocator.count()
-    let snapshot: string
-    if (resultsCount > 0) {
-      snapshot = await resultsLocator.first().ariaSnapshot()
-    } else {
-      const mainLocator = page.locator('main')
-      snapshot = (await mainLocator.count()) > 0
-        ? await mainLocator.first().ariaSnapshot()
-        : await page.locator('body').ariaSnapshot()
-    }
-    return { query, url: page.url(), snapshot }
-  } catch (err: any) {
-    req.log.error(err)
-    return reply.status(502).send({ error: err.message })
-  }
-})
+registerBrowserRoutes(app)
 
 // ── Resolver (T1→T2→T3 cascade) ───────────────────────────────────────────────
 
@@ -199,45 +78,6 @@ registerProgrammesRoute(app, { memory: episodeMemory })
 // back on eof/pause/stop/next play via episodeMemoryHooks. Two instances over
 // one file would clobber each other's records.
 attachEpisodeMemory(episodeMemory)
-
-app.get('/resolve/on-demand', {
-  schema: {
-    querystring: { type: 'object', required: ['query'], properties: { query: { type: 'string' } } },
-  },
-}, async (req, reply) => {
-  const { query } = req.query as { query: string }
-  try {
-    const page = await getPage()
-    const candidates = await searchCandidates(page, query)
-    const chosen = candidates[0]
-    if (!chosen) throw new ResolveNotFoundError(`No matching programme found for query: ${query}`)
-    return await resolveOnDemand(page, chosen)
-  } catch (err: any) {
-    if (err instanceof ResolveNotFoundError) {
-      return reply.status(404).send({ error: err.message })
-    }
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
-
-// ── /evaluate ─────────────────────────────────────────────────────────────────
-
-app.post('/evaluate', {
-  schema: {
-    body: { type: 'object', required: ['script'], properties: { script: { type: 'string' } } },
-  },
-}, async (req, reply) => {
-  const { script } = req.body as { script: string }
-  try {
-    const page = await getPage()
-    const result = await page.evaluate(script)
-    return { result }
-  } catch (err: any) {
-    req.log.error(err)
-    return browserErrorResponse(reply, err)
-  }
-})
 
 // ── /login ────────────────────────────────────────────────────────────────────
 
