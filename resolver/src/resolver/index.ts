@@ -9,9 +9,9 @@ export interface ResolverBrowserStatus {
 import type { Candidate } from './vpidExtraction.js'
 import type { MergedResult } from '../mergedSearch.js'
 import type { Resolved, TriedTier } from '../types.js'
-import { withSpan } from '../span.js'
 import { resolveLiveRadio, resolveAudioBySearch, resolveAudioByCandidate } from './cascade.js'
 import { searchAudio as runSearchAudio } from './searchAudio.js'
+import { runTiers, skip } from './tierSpans.js'
 
 export type ContentQuery =
   | { kind: 'live_radio'; name: string; forceFeed?: 'ww' }
@@ -60,25 +60,25 @@ export function createResolver(deps: ResolverDeps): Resolver {
     async searchAudio(name: string): Promise<MergedResult> {
       const page = await deps.getPage()
       const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
-      const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
 
-      const result = await withSpan('resolver.tier1', tier1Attrs, async () => {
-        const r = await runSearchAudio(page, name, deps.log)
-        tier1Attrs.outcome = r.tier1Count > 0 ? 'win' : 'miss'
-        return r
-      })
-
-      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'search_only' }, async () => {})
-
-      if (result.shortCircuitedTier3) {
-        tier3Attrs.outcome = 'skip'
-        tier3Attrs.skip_reason = 'catalog_short_circuit'
-      } else if (result.tier3Count > 0) {
-        tier3Attrs.outcome = 'win'
-      }
-      await withSpan('resolver.tier3', tier3Attrs, async () => {})
-
-      return result
+      // Search only: tier1 runs the merged search, tier2 never runs, and tier3's
+      // record is derived from the search result. A failed search aborts after
+      // its own tier1 span, as it always has.
+      const walk = await runTiers<MergedResult>([
+        ['tier1', { attrs: tier1Attrs, run: async () => {
+          const r = await runSearchAudio(page, name, deps.log)
+          tier1Attrs.outcome = r.tier1Count > 0 ? 'win' : 'miss'
+          return r
+        } }],
+        ['tier2', ({ failure }) => {
+          if (failure) throw failure.error
+          return skip('search_only')
+        }],
+        ['tier3', ({ result }) => result!.shortCircuitedTier3
+          ? skip('catalog_short_circuit')
+          : { outcome: result!.tier3Count > 0 ? 'win' : 'miss' }],
+      ])
+      return walk.result!
     },
   }
 }

@@ -1,4 +1,3 @@
-import { withSpan } from '../span.js'
 import { resolveLiveRadio as resolveLiveRadioTier2, resolveOnDemand as resolveOnDemandTier2, type LiveFeed } from '../tiers/tier2MediaSelector.js'
 import { resolvePodcast as resolveTier1Rss } from '../tiers/tier1Rss.js'
 import { resolveOnDemand as resolveOnDemandCandidate, type Candidate } from './vpidExtraction.js'
@@ -11,6 +10,7 @@ import type { ResolverDeps } from './index.js'
 import type { LiveFeedDecision } from '../liveFeedDecision.js'
 import { errorMessage } from '../fetchUtil.js'
 import { ensureVpnReady } from '../vpnGate.js'
+import { runTiers, skip, miss } from './tierSpans.js'
 
 function ensureBrowserReady(deps: ResolverDeps): void {
   const browser = deps.getBrowserStatus()
@@ -34,56 +34,58 @@ export async function resolveLiveRadio(
     throw new ResolverError('unknown_entity', 404, `Unknown station '${name}'`)
   }
 
-  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'live_radio' }, async () => {})
-
-  // A non-UK exit no longer fails the turn. Live radio degrades to BBC's
-  // international (WW) feed, which serves without a UK IP — so a geo-block
-  // costs the listener rights-restricted substitutions during some slots
-  // rather than all BBC audio. See .scratch/bbc-vpn-uk-exit-blocked/03.
-  //
-  // `degraded` on the span is the only machine-readable trace that this
-  // happened: per decision 2 the box stays silent about it on a successful
-  // turn, so this attribute is what an operator alert has to key off.
-  //
-  // A transient readiness timeout with a recent good GB answer keeps UK
-  // (`feed_basis: timeout_recent_gb`); `forceFeed: 'ww'` is /play's one-shot
-  // fallback after such a UK play failed. See .scratch/bbc-live-stall-recovery/03.
-  const decision: LiveFeedDecision = forceFeed === 'ww'
-    ? { feed: 'ww', degraded: true, basis: 'uk_play_failed' }
-    : await deps.getLiveFeedDecision()
-  const ukEligible = decision.feed === 'uk'
-  const feed: LiveFeed = decision.feed
-
-  const tier2Attrs: Record<string, unknown> = { outcome: 'miss', feed, degraded: decision.degraded, feed_basis: decision.basis }
-  let result: Resolved | undefined
-
-  try {
-    result = await withSpan('resolver.tier2', tier2Attrs, async () => {
-      // The BBC session cookie is only meaningful to the UK path; the WW
-      // manifest is served anonymously and the cookie fetch is a needless
-      // round trip when we already know the exit is not UK-eligible.
+  let decision!: LiveFeedDecision
+  const walk = await runTiers<Resolved>([
+    ['tier1', skip('live_radio')],
+    ['tier2', async () => {
+      // A non-UK exit no longer fails the turn. Live radio degrades to BBC's
+      // international (WW) feed, which serves without a UK IP — so a geo-block
+      // costs the listener rights-restricted substitutions during some slots
+      // rather than all BBC audio. See .scratch/bbc-vpn-uk-exit-blocked/03.
       //
-      // A UK choice on the timeout rule skips MediaSelector (and so the cookie)
-      // and takes the deterministic UK URL: no network call over the tunnel
-      // that just timed out, and nothing that can fail before /play's WW
-      // fallback gets its chance.
-      if (decision.basis === 'timeout_recent_gb') {
-        const resolved = await resolveLiveRadioTier2(stationId, name, undefined, feed, { skipMediaSelector: true })
+      // `degraded` on the span is the only machine-readable trace that this
+      // happened: per decision 2 the box stays silent about it on a successful
+      // turn, so this attribute is what an operator alert has to key off.
+      //
+      // A transient readiness timeout with a recent good GB answer keeps UK
+      // (`feed_basis: timeout_recent_gb`); `forceFeed: 'ww'` is /play's one-shot
+      // fallback after such a UK play failed. See .scratch/bbc-live-stall-recovery/03.
+      decision = forceFeed === 'ww'
+        ? { feed: 'ww', degraded: true, basis: 'uk_play_failed' }
+        : await deps.getLiveFeedDecision()
+      const ukEligible = decision.feed === 'uk'
+      const feed: LiveFeed = decision.feed
+
+      const tier2Attrs: Record<string, unknown> = { outcome: 'miss', feed, degraded: decision.degraded, feed_basis: decision.basis }
+      return { attrs: tier2Attrs, run: async () => {
+        // The BBC session cookie is only meaningful to the UK path; the WW
+        // manifest is served anonymously and the cookie fetch is a needless
+        // round trip when we already know the exit is not UK-eligible.
+        //
+        // A UK choice on the timeout rule skips MediaSelector (and so the cookie)
+        // and takes the deterministic UK URL: no network call over the tunnel
+        // that just timed out, and nothing that can fail before /play's WW
+        // fallback gets its chance.
+        if (decision.basis === 'timeout_recent_gb') {
+          const resolved = await resolveLiveRadioTier2(stationId, name, undefined, feed, { skipMediaSelector: true })
+          tier2Attrs.outcome = 'win'
+          return resolved
+        }
+        const cookieHeader = ukEligible ? await deps.getCookieHeader('https://www.bbc.co.uk') : undefined
+        const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader, feed)
         tier2Attrs.outcome = 'win'
         return resolved
-      }
-      const cookieHeader = ukEligible ? await deps.getCookieHeader('https://www.bbc.co.uk') : undefined
-      const resolved = await resolveLiveRadioTier2(stationId, name, cookieHeader, feed)
-      tier2Attrs.outcome = 'win'
-      return resolved
-    })
-  } catch (error) {
+      } }
+    }],
+    ['tier3', skip('live_radio_no_tier3')],
+  ])
+  if (walk.failure) {
+    const error = walk.failure.error
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
     tried.push({ tier: 'tier2', reason: mapped.message })
   }
 
-  await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'live_radio_no_tier3' }, async () => {})
-
+  const result = walk.result
   if (result) return { ...result, live_feed_basis: decision.basis }
   throw new ResolverError(
     'tier_exhausted',
@@ -98,21 +100,15 @@ export async function resolveAudioBySearch(
   name: string,
   tried: TriedTier[],
 ): Promise<Resolved> {
-  // The gates run before any tier is attempted, but the content-resolution
-  // spec wants one tier1 + one tier2 + one tier3 span for every cascade entry
-  // regardless of which endpoint initiated it. Without these skips a search
-  // turn that hits a dead browser or a non-UK exit is invisible to the tier
-  // spans entirely. The original error is rethrown untouched so the HTTP
-  // kind/status/message stay byte-identical.
+  // The gates run before any tier is attempted, so a gate failure is a cascade
+  // entry whose three tiers all skip. The original error is rethrown untouched
+  // so the HTTP kind/status/message stay byte-identical.
   try {
     await ensureVpnReady(deps.getVpnReadiness)
     ensureBrowserReady(deps)
   } catch (error) {
     if (error instanceof ResolverError && (error.kind === 'vpn_unavailable' || error.kind === 'browser_unavailable')) {
-      const attrs = { outcome: 'skip', skip_reason: error.kind }
-      await withSpan('resolver.tier1', { ...attrs }, async () => {})
-      await withSpan('resolver.tier2', { ...attrs }, async () => {})
-      await withSpan('resolver.tier3', { ...attrs }, async () => {})
+      await runTiers([['tier1', skip(error.kind)], ['tier2', skip(error.kind)], ['tier3', skip(error.kind)]])
     }
     throw error
   }
@@ -135,14 +131,10 @@ export async function resolveAudioBySearch(
   // candidate-list path (`/resolve/candidates` via `Resolver.searchAudio`) is
   // deliberately NOT gated — the orchestrator's ranker decides there.
   //
-  // The refusal still emits the tier1/tier2/tier3 triad the spec requires for
-  // every cascade entry: tier1 was searched and missed, tier2/tier3 are
-  // skipped because there is nothing worth resolving.
+  // Tier1 was searched and missed; tier2/tier3 skip, nothing is worth resolving.
   if (!chosen || relevanceScore(name, chosen) <= 0) {
     const reason = chosen ? 'no_relevant_candidate' : 'no_candidates'
-    await withSpan('resolver.tier1', { outcome: 'miss', miss_reason: reason }, async () => {})
-    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: reason }, async () => {})
-    await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: reason }, async () => {})
+    await runTiers([['tier1', miss(reason)], ['tier2', skip(reason)], ['tier3', skip(reason)]])
     throw new ResolverError('unknown_entity', 404, `No matching programme found for query: ${name}`)
   }
 
@@ -157,29 +149,26 @@ export async function resolveAudioByCandidate(
 ): Promise<Resolved> {
   if (candidate.source === 'tier1') {
     const tier1Attrs: Record<string, unknown> = { outcome: 'miss' }
-    let result: Resolved | undefined
-    try {
-      result = await withSpan('resolver.tier1', tier1Attrs, async () => {
+    const walk = await runTiers<Resolved>([
+      ['tier1', { attrs: tier1Attrs, run: async () => {
         try {
           const resolved = await resolveTier1Rss(candidate.programme_id, candidate.title, episodePid)
           tier1Attrs.outcome = 'win'
           return resolved
         } catch (error) {
-          // Classify INSIDE the callback. `withSpan` emits from its own
-          // `finally`, which runs as the throw propagates out of it — i.e.
-          // strictly before the `catch` below. Setting the attribute there
-          // would be too late for a real logger, which serialises at
-          // `log.info()` time, even though an in-memory span sink holding
-          // `attrs` by reference would still show it.
+          // Classify INSIDE the callback: `withSpan` emits from its own
+          // `finally`, before anything the walk's caller could set.
           tier1Attrs.miss_reason = error instanceof ResolverError ? (error.reason ?? 'unknown') : 'unknown'
           throw error
         }
-      })
-    } catch (error) {
+      } }],
+      ['tier2', skip('tier1_path')],
+      ['tier3', skip('tier1_path')],
+    ])
+    if (walk.failure) {
+      const error = walk.failure.error
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
       tried.push({ tier: 'tier1', reason: mapped.message })
-      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
-      await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
       // A definitive miss (an `episode_pid` the feed does not carry) is not a
       // tier failure: the spec's "Unknown pid is a typed miss" wants the 404
       // unknown_entity to reach the caller unchanged, and the content-resolution
@@ -187,9 +176,7 @@ export async function resolveAudioByCandidate(
       if (mapped.kind === 'unknown_entity') throw mapped
       throw new ResolverError('tier_exhausted', 422, `Tier 1 RSS resolution failed for '${candidate.title}'`, tried)
     }
-    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
-    await withSpan('resolver.tier3', { outcome: 'skip', skip_reason: 'tier1_path' }, async () => {})
-    return result!
+    return walk.result!
   }
 
   // Play-by-pid is a Tier 1 (RSS) affordance only: Tier 3 resolves a brand to
@@ -200,9 +187,6 @@ export async function resolveAudioByCandidate(
     deps.log.info({ programme_id: candidate.programme_id, episode_pid: episodePid }, 'episode_pid ignored on tier3 candidate')
   }
 
-  await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
-  await ensureVpnReady(deps.getVpnReadiness)
-
   // A brand href is a catalogue node, not a playable address — resolve it to
   // its current episode's vpid via the Programmes JSON API first, since that
   // works without a browser at all. Only fall through to the browser-based
@@ -211,71 +195,72 @@ export async function resolveAudioByCandidate(
   const brandMatch = candidate.href.match(BRAND_HREF_RE)
 
   const tier3Attrs: Record<string, unknown> = { outcome: 'miss' }
+  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
   let metadata: { vpid: string; title: string; id: string; episodePid?: string }
 
-  // ONE span covers VPID acquisition however it is obtained. Both routes must
-  // sit inside the callback: `withSpan` times what the callback does, so
-  // awaiting the JSON lookup outside it would report dur_ms ≈ 0 for the JSON
-  // path and hide its cost — including the worst case, where both Programmes
-  // requests time out before the browser fallback even starts. And they cannot
-  // be two separate spans, because a JSON miss followed by a browser win is a
-  // single cascade entry and would emit `resolver.tier3` twice, breaking the
-  // "exactly one span per tier per cascade entry" requirement.
-  try {
-    metadata = await withSpan('resolver.tier3', tier3Attrs, async () => {
-      if (brandMatch) {
-        const brand = await resolveBrandEpisodeVpid(brandMatch[1])
-        if (brand) {
-          tier3Attrs.outcome = 'win'
-          tier3Attrs.vpid_source = 'programmes_json'
-          return { vpid: brand.vpid, title: brand.title, id: candidate.programme_id, episodePid: brand.episodePid }
+  // Tier 3 (VPID acquisition) runs before tier 2 (MediaSelector) on this path.
+  // ONE tier3 run covers VPID acquisition however it is obtained: the JSON
+  // lookup and the browser fallback both sit inside it so dur_ms includes the
+  // JSON path's cost (both Programmes requests can time out before the browser
+  // fallback starts), and a JSON miss followed by a browser win stays one span.
+  const walk = await runTiers<unknown>([
+    ['tier1', skip('tier3_candidate')],
+    ['tier3', async () => {
+      // A VPN gate failure aborts the walk after the tier1 skip, before tier 3 starts.
+      await ensureVpnReady(deps.getVpnReadiness)
+      return { attrs: tier3Attrs, run: async () => {
+        if (brandMatch) {
+          const brand = await resolveBrandEpisodeVpid(brandMatch[1])
+          if (brand) {
+            tier3Attrs.outcome = 'win'
+            tier3Attrs.vpid_source = 'programmes_json'
+            metadata = { vpid: brand.vpid, title: brand.title, id: candidate.programme_id, episodePid: brand.episodePid }
+            return metadata
+          }
+          // Record that the cheap route was tried and missed, so the JSON path's
+          // hit rate is derivable from the spans alone.
+          tier3Attrs.brand_json = 'miss'
         }
-        // Record that the cheap route was tried and missed, so the JSON path's
-        // hit rate is derivable from the spans alone.
-        tier3Attrs.brand_json = 'miss'
-      }
-      ensureBrowserReady(deps)
-      const page = await deps.getPage()
-      const m = await resolveOnDemandCandidate(page, candidate)
-      tier3Attrs.outcome = 'win'
-      tier3Attrs.vpid_source = 'browser'
-      return m
-    })
-  } catch (error) {
+        ensureBrowserReady(deps)
+        const page = await deps.getPage()
+        metadata = await resolveOnDemandCandidate(page, candidate)
+        tier3Attrs.outcome = 'win'
+        tier3Attrs.vpid_source = 'browser'
+        return metadata
+      } }
+    }],
+    // Tier 2 skips when tier 3 failed; `browser_unavailable` lets the archive
+    // tell "browser down" from "tier2 unreached for some other reason".
+    ['tier2', ({ failure }) => failure
+      ? skip(isBrowserUnavailable(failure.error) ? 'browser_unavailable' : 'tier3_browser_failed')
+      : { attrs: tier2Attrs, run: async () => {
+        const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
+        tier2Attrs.outcome = 'win'
+        return {
+          ...resolved,
+          programme_id: metadata.id,
+          // Best-effort: only the brand→episode JSON route knows the child pid;
+          // the browser extractor yields a vpid alone, so on-demand memory
+          // simply does not accrue for those.
+          episode_pid: metadata.episodePid ?? null,
+        }
+      } }],
+  ])
+
+  if (walk.failure) {
+    const { tier, error } = walk.failure
     // Browser readiness is a service-availability answer, not a tier outcome:
     // it must keep surfacing as 503 `browser_unavailable` exactly as it did
     // before this branch existed, rather than being folded into the
     // tier_exhausted mapping below.
-    if (error instanceof ResolverError && error.kind === 'browser_unavailable') {
-      // Tier 2 never ran, but the cascade entry still owes a span for it so the
-      // archive can tell "browser down" from "tier2 unreached for some other
-      // reason". Skip vocabulary only — this is not a tier outcome.
-      await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'browser_unavailable' }, async () => {})
-      throw error
-    }
+    if (tier === 'tier3' && isBrowserUnavailable(error)) throw error
     const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
-    tried.push({ tier: 'tier3', reason: mapped.message })
-    await withSpan('resolver.tier2', { outcome: 'skip', skip_reason: 'tier3_browser_failed' }, async () => {})
+    tried.push({ tier, reason: mapped.message })
     throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
   }
+  return walk.result as Resolved
+}
 
-  const tier2Attrs: Record<string, unknown> = { outcome: 'miss' }
-  try {
-    return await withSpan('resolver.tier2', tier2Attrs, async () => {
-      const resolved = await resolveOnDemandTier2(metadata.vpid, metadata.title)
-      tier2Attrs.outcome = 'win'
-      return {
-        ...resolved,
-        programme_id: metadata.id,
-        // Best-effort: only the brand→episode JSON route knows the child pid;
-        // the browser extractor yields a vpid alone, so on-demand memory
-        // simply does not accrue for those.
-        episode_pid: metadata.episodePid ?? null,
-      }
-    })
-  } catch (error) {
-    const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
-    tried.push({ tier: 'tier2', reason: mapped.message })
-    throw new ResolverError('tier_exhausted', 422, `Candidate resolution failed for '${candidate.title}'`, tried)
-  }
+function isBrowserUnavailable(error: unknown): boolean {
+  return error instanceof ResolverError && error.kind === 'browser_unavailable'
 }
