@@ -25,9 +25,9 @@ except ImportError:
     from src.span import span as trace_span
 
 try:
-    from turn_policy import WavSource
+    from turn_policy import WavSource, declines_reprompt
 except ImportError:
-    from src.turn_policy import WavSource
+    from src.turn_policy import WavSource, declines_reprompt
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -141,7 +141,8 @@ def _declines_reprompt(signal, allow_reprompt: bool, *, turn_id: str) -> bool:
     thread and the synchronous fixture path) go through here so the rule
     cannot drift between them.
     """
-    if allow_reprompt or signal is None or signal.kind != follow_up.KIND_REPROMPT:
+    is_reprompt = signal is not None and signal.kind == follow_up.KIND_REPROMPT
+    if not declines_reprompt(is_reprompt, allow_reprompt):
         return False
     LOG.info("wake.reprompt_one_hop turn_id=%s — declining a second boop", turn_id)
     return True

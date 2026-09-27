@@ -19,12 +19,31 @@ import capture
 import config
 import follow_up
 import health
+import turn_policy
 import vad_capture
 import wake_clips
 import wake_turn
 import windows
 
 LOG = logging.getLogger("radiobox.wakeword")
+
+
+def _per_turn_cleanup(model) -> None:
+    """Uniform per-turn cleanup, shared by the wake-turn exit and the
+    follow-up window exit (the caller also zeroes its AEC frame counter and
+    wake-patience streak).
+
+    Reset the wake model so the captured tail doesn't immediately re-trigger,
+    drop the in-capture R-channel residual so the next idle 10 s window is
+    clean, then flush any audio that buffered in the capture queue DURING the
+    turn (e.g. an impatient re-ask) so it cannot drain into the detector as a
+    spurious second wake (ghost-wake guard). A genuine new wake spoken after
+    this point fills the queue afresh and still triggers.
+    """
+    if hasattr(model, "reset"):
+        model.reset()
+    capture._aec_residual.reset()
+    capture.flush_capture_queue()
 
 
 def run_loop(cfg: config.Config) -> None:
@@ -120,29 +139,39 @@ def run_loop(cfg: config.Config) -> None:
         # synchronously by the fixture dispatch. One hop: the window itself
         # never arms another.
         arm = follow_up.take_pending_follow_up()
-        superseded = False
-        if arm is not None:
-            # A superseding wake (a barge-in during the orchestrator's
-            # response) advances the active epoch past the arm's originating
-            # turn. Such an arm is stale: the newer turn now owns the listen
-            # window + duck, so driving the window — and especially its
-            # timeout `/listening/cancel` — would target the WRONG token.
-            # Drop it (the orchestrator's epoch gate already supersedes the
-            # stale turn). `epoch == 0` is unstamped/back-compat: not checkable.
-            superseded = follow_up.follow_up_arm_superseded(arm)
-            if superseded:
-                LOG.info(
-                    "follow_up.superseded epoch=%d active=%d — dropping stale arm",
-                    arm.epoch,
-                    audio_playback.get_active_epoch(),
-                )
-        if arm is not None and not superseded and time.monotonic_ns() < arm.deadline_ns:
+        # A superseding wake (a barge-in during the orchestrator's response)
+        # advances the active epoch past the arm's originating turn. Such an
+        # arm is stale: the newer turn now owns the listen window + duck, so
+        # driving the window — and especially its timeout `/listening/cancel`
+        # — would target the WRONG token. Drop it (the orchestrator's epoch
+        # gate already supersedes the stale turn). `epoch == 0` is
+        # unstamped/back-compat: not checkable. The rule itself (supersession
+        # beats expiry; kind picks the window) is `turn_policy.decide_pending_arm`.
+        superseded = arm is not None and follow_up.follow_up_arm_superseded(arm)
+        expired = (
+            arm is not None
+            and not superseded
+            and time.monotonic_ns() >= arm.deadline_ns
+        )
+        arm_action = turn_policy.decide_pending_arm(
+            armed=arm is not None,
+            superseded=superseded,
+            expired=expired,
+            is_reprompt=arm is not None and arm.kind == follow_up.KIND_REPROMPT,
+        )
+        if arm_action is turn_policy.ArmAction.DROP_SUPERSEDED:
+            LOG.info(
+                "follow_up.superseded epoch=%d active=%d — dropping stale arm",
+                arm.epoch,
+                audio_playback.get_active_epoch(),
+            )
+        elif arm_action is not turn_policy.ArmAction.NONE:
             # Two kinds of armed window. A REPROMPT is the after-boop window
             # for a turn the orchestrator short-circuited (it played the boop
             # for a wake-phrase-only transcript, `.scratch/boop-then-nothing-
             # listens/01`); a CLARIFICATION answers a skill's outstanding
             # question. Same arm mechanism, different window behind it.
-            if arm.kind == follow_up.KIND_REPROMPT:
+            if arm_action is turn_policy.ArmAction.RUN_REPROMPT_WINDOW:
                 windows._run_reprompt_window(
                     cfg,
                     frames,
@@ -160,15 +189,10 @@ def run_loop(cfg: config.Config) -> None:
                     arm=arm,
                     listen_token=follow_up.get_current_listen_token(),
                 )
-            # Per-turn cleanup, mirroring the wake-turn exit: reset the wake
-            # model so the captured tail can't re-trigger, drop the in-capture
-            # AEC residual, and flush any queued audio.
-            if hasattr(model, "reset"):
-                model.reset()
+            # Per-turn cleanup, mirroring the wake-turn exit.
+            _per_turn_cleanup(model)
             _aec_frame_counter = 0
-            capture._aec_residual.reset()
             _wake_patience_streak = 0
-            capture.flush_capture_queue()
             continue
 
         try:
@@ -236,19 +260,7 @@ def run_loop(cfg: config.Config) -> None:
             clip_spool=clip_spool,
         )
 
-        # Uniform per-turn cleanup (previously duplicated across ~5 exit
-        # paths): reset the wake model so the captured tail doesn't immediately
-        # re-trigger, and drop the in-capture R-channel residual so the next
-        # idle 10 s window is clean.
-        if hasattr(model, "reset"):
-            model.reset()
+        # Per-turn cleanup — the same helper the follow-up window exit uses.
+        _per_turn_cleanup(model)
         _aec_frame_counter = 0
-        capture._aec_residual.reset()
         _wake_patience_streak = 0
-        # Ghost-wake guard: flush any audio that buffered in the capture
-        # queue DURING this turn (e.g. an impatient re-ask) so it cannot
-        # drain into the detector as a spurious second wake. Complements the
-        # model.reset() above (which suppresses the captured tail) by
-        # clearing the queued backlog itself. A genuine new wake spoken after
-        # this point fills the queue afresh and still triggers.
-        capture.flush_capture_queue()

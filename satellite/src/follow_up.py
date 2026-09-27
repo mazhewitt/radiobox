@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import audio_playback
 import config
+import turn_policy
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -68,16 +69,19 @@ def parse_follow_up_signal(payload: object) -> FollowUpSignal | None:
     result = payload.get("result")
     if not isinstance(result, dict):
         return None
-    if result.get("expecting_reprompt"):
+    window_ms = result.get("followup_window_ms")
+    choice = turn_policy.choose_follow_up_signal(
+        result.get("expecting_reprompt"),
+        result.get("expecting_followup"),
+        window_ms,
+    )
+    if choice == turn_policy.SIGNAL_REPROMPT:
         return FollowUpSignal(
             expecting_followup=True,
             window_ms=config.DEFAULT_REPROMPT_ARM_MS,
             kind=KIND_REPROMPT,
         )
-    if not result.get("expecting_followup"):
-        return None
-    window_ms = result.get("followup_window_ms")
-    if not isinstance(window_ms, int) or window_ms <= 0:
+    if choice is None:
         return None
     return FollowUpSignal(expecting_followup=True, window_ms=window_ms)
 

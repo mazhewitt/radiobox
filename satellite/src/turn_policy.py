@@ -256,3 +256,65 @@ def plan_second_window(f: SecondWindowPlanFacts) -> SecondWindowPlan:
         # not a repeat of the same cue.
         allow_reprompt=not f.reprompt,
     )
+
+
+# --- Follow-up (no-wake window) rules ---------------------------------------
+#
+# The pure halves of the follow-up machinery: which signal a `/listen`
+# response carries, whether a re-prompt signal may arm (one hop), and what the
+# loop does with a pending arm. ``follow_up.py`` / ``dispatch.py`` /
+# ``detect_loop.py`` gather the facts and enact the answer.
+
+SIGNAL_REPROMPT = "reprompt"
+SIGNAL_CLARIFICATION = "clarification"
+
+
+def choose_follow_up_signal(
+    expecting_reprompt: object,
+    expecting_followup: object,
+    followup_window_ms: object,
+) -> str | None:
+    """Precedence/validity over a response's parsed ``result`` fields.
+
+    A re-prompt wins over a clarification (checked first, no duration
+    needed). A clarification needs a positive int window. Otherwise None
+    (an ordinary turn).
+    """
+    if expecting_reprompt:
+        return SIGNAL_REPROMPT
+    if not expecting_followup:
+        return None
+    if not isinstance(followup_window_ms, int) or followup_window_ms <= 0:
+        return None
+    return SIGNAL_CLARIFICATION
+
+
+def declines_reprompt(is_reprompt_signal: bool, allow_reprompt: bool) -> bool:
+    """One hop: a dispatch made FROM a re-prompt window must not earn another
+    re-prompt arm. A clarification signal is never declined here."""
+    return (not allow_reprompt) and is_reprompt_signal
+
+
+class ArmAction(Enum):
+    """What the detect loop does with this iteration's pending arm."""
+
+    NONE = auto()                      # no live arm: read a frame as usual
+    DROP_SUPERSEDED = auto()           # stale arm (newer turn owns the window): log, read a frame
+    RUN_REPROMPT_WINDOW = auto()       # drive the after-boop re-prompt window
+    RUN_CLARIFICATION_WINDOW = auto()  # drive the clarification follow-up window
+
+
+def decide_pending_arm(
+    *, armed: bool, superseded: bool, expired: bool, is_reprompt: bool
+) -> ArmAction:
+    """Supersession beats expiry; an expired arm is dropped silently; a live
+    arm runs the window matching its kind."""
+    if not armed:
+        return ArmAction.NONE
+    if superseded:
+        return ArmAction.DROP_SUPERSEDED
+    if expired:
+        return ArmAction.NONE
+    if is_reprompt:
+        return ArmAction.RUN_REPROMPT_WINDOW
+    return ArmAction.RUN_CLARIFICATION_WINDOW
