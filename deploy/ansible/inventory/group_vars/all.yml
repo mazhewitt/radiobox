@@ -142,6 +142,22 @@ wake_speex_ns: "false"
 # the audio duck ~3 s longer before "I didn't catch that".
 # See .scratch/archive/boop-then-nothing-listens/02-after-boop-window-too-short.md.
 wake_second_window_no_speech_ms: "6000"
+# Former wakeword.env.j2 `| default(...)` values (architecture-debt-survey/09
+# S8): the template no longer carries fallbacks, so every knob it renders lives
+# here or in a narrower group/host file. Quoted strings on purpose — a YAML bool
+# renders as True/False and would change the env file.
+wake_fixture_path: "{{ fixture_dir }}/wake-play-radio4.wav"
+wake_stop_fixture_path: "{{ fixture_dir }}/wake-stop.wav"
+wake_ack_device: ""
+wake_chime_file: "timer-fire.wav"
+wake_hardware_aec: "false"
+ack_grace_ms: "1500"
+tick_enabled: "true"
+tick_volume_db: "0"
+wake_clips_max_mb: "100"
+warmup_enabled: "false"
+warmup_lead_in_ms: "2000"
+warmup_dbfs: "-42"
 
 # Journald retention. Persistent storage keeps ~30 days of host logs (incl. the
 # `wake detected` / `wake.no_speech` lines used for false-wake / confidence

@@ -2,11 +2,37 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE = REPO_ROOT / "deploy/ansible/roles/env_rendering/templates/wakeword.env.j2"
+ALL_YML = REPO_ROOT / "deploy/ansible/inventory/group_vars/all.yml"
+
+# Referenced by the template but deliberately NOT carried in group_vars/all.yml:
+#  - _radiobox_audio_out: a set_fact computed by roles/env_rendering/tasks/main.yml
+#  - wake_chime_device: must be set per host (voice-timers §6.4 assert)
+NOT_IN_ALL_YML = {"_radiobox_audio_out", "wake_chime_device"}
+
+
+def _top_level_scalars(path: Path) -> dict[str, str]:
+    """Top-level `key: value` pairs of a YAML file, value unquoted.
+
+    PyYAML is not available in this repo's python3, so this reads the flat
+    key/scalar lines group_vars/all.yml uses; nested/list values come back
+    as the raw text after the colon (only presence is checked for those).
+    """
+    out: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$", line)
+        if not m:
+            continue
+        raw = m.group(2)
+        q = re.match(r"""^(["'])(.*?)\1(\s+#.*)?$""", raw)
+        out[m.group(1)] = q.group(2) if q else re.sub(r"\s+#.*$", "", raw)
+    return out
 
 
 class WakewordDefaultTests(unittest.TestCase):
@@ -15,9 +41,31 @@ class WakewordDefaultTests(unittest.TestCase):
             REPO_ROOT
             / "deploy/ansible/roles/env_rendering/templates/wakeword.env.j2"
         ).read_text()
-        self.assertIn(
-            "RADIOBOX_WAKE_ENABLED={{ wake_enabled | default('true') }}",
-            script,
+        self.assertIn("RADIOBOX_WAKE_ENABLED={{ wake_enabled }}\n", script)
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(group.get("wake_enabled"), "true")
+
+    def test_template_has_no_default_fallbacks(self):
+        # group_vars is the single authority: a missing variable must fail
+        # the render, not silently fall back to a template-local value.
+        self.assertNotIn("| default(", TEMPLATE.read_text())
+
+    def test_every_template_variable_is_defined_in_all_yml(self):
+        text = TEMPLATE.read_text()
+        names = set()
+        for expr in re.findall(r"\{\{(.*?)\}\}", text):
+            expr = re.sub(r"'[^']*'", "", expr)  # drop string literals
+            names.update(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", expr))
+        names -= {"if", "else", "default"}
+        group = _top_level_scalars(ALL_YML)
+        missing = sorted(n for n in names - NOT_IN_ALL_YML if n not in group)
+        self.assertEqual(missing, [])
+        # The two fixture paths derive from fixture_dir.
+        self.assertEqual(
+            group["wake_fixture_path"], "{{ fixture_dir }}/wake-play-radio4.wav"
+        )
+        self.assertEqual(
+            group["wake_stop_fixture_path"], "{{ fixture_dir }}/wake-stop.wav"
         )
 
     def test_ansible_template_contains_all_wakeword_keys(self):

@@ -183,11 +183,11 @@ class AnsibleSopsSetupTests(unittest.TestCase):
 
         self.assertIn("Volume={{ fixture_dir }}:{{ fixture_dir }}:ro", wakeword_template)
         self.assertIn(
-            "RADIOBOX_WAKE_FIXTURE_PATH={{ wake_fixture_path | default(fixture_dir + '/wake-play-radio4.wav') }}",
+            "RADIOBOX_WAKE_FIXTURE_PATH={{ wake_fixture_path }}",
             wakeword_env_template,
         )
         self.assertIn(
-            "RADIOBOX_WAKE_STOP_FIXTURE_PATH={{ wake_stop_fixture_path | default(fixture_dir + '/wake-stop.wav') }}",
+            "RADIOBOX_WAKE_STOP_FIXTURE_PATH={{ wake_stop_fixture_path }}",
             wakeword_env_template,
         )
         self.assertIn('path: "{{ fixture_dir }}"', env_rendering_tasks)
