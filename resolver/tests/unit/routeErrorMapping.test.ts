@@ -132,7 +132,7 @@ beforeAll(async () => {
     searchAudio: vi.fn(async () => h.fail()),
     resolveContent: vi.fn(async () => h.fail()),
   } as unknown as Resolver
-  registerBrowserRoutes(app)
+  registerBrowserRoutes(app, { debugRoutes: true })
   registerResolveRoute(app, { resolver })
   registerPlayRoute(app, { resolver })
   server = await startTestServer(app)

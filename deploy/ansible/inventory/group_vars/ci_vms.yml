@@ -27,3 +27,7 @@ base_packages:
   - curl
   - iproute2
   - python3
+
+# Resolver debug-only routes ON: level0/integration tests drive /snapshot and
+# /evaluate on the VM (see all.yml).
+resolver_debug_routes: "1"

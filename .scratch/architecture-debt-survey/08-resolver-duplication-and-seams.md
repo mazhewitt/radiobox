@@ -126,3 +126,22 @@ claims "no in-process relaunch" while browser.ts:158-186 implements it.
 - Mutations (tierSpans.ts, restored by copy, `cmp`-verified): suppress `tier1_path` static spans → 5 red, diff names the missing `skip_reason: "tier1_path"` span; swap `skip()` key order → 22 red; swap `miss()` values → 2 red.
 - `npm run build && npm test` green (1009 + 18 contract), `contracts/` unchanged, size gate green.
 - Not in scope/untouched: the other `withSpan('resolver…')` sites outside `src/resolver/` (non-tier stages). Note the spec's "tier-1 miss → tier-2 hit" / "tier-2 miss → tier-3 hit" paths don't exist in this cascade (a candidate goes tier1-only or tier3→tier2); the test pins the paths that do.
+
+### 2026-09-27 — DBG landed (§7 scout: `/snapshot` + `/evaluate` gated behind RADIOBOX_RESOLVER_DEBUG_ROUTES)
+
+- **Caller table** (`rg -n "/snapshot|/evaluate" crates/ deploy/ tools/ scripts/ resolver/src resolver/tests docs/ Makefile`, catalog/insta/render hits ignored):
+
+  | Caller | Kind |
+  |---|---|
+  | `crates/radiobox-orchestrator/tests/level0_resolver.rs` l0_03/l0_04 (`/snapshot`) | live-infra test, `skip_if_no_infra!`, hits the VM |
+  | `resolver/tests/integration/bbc-sounds.integration.test.ts` (`/snapshot`, `/evaluate`) | `describeLive`, VM |
+  | `resolver/tests/unit/routeErrorMapping.test.ts` | in-process, real `registerBrowserRoutes` |
+  | `resolver/tests/unit/routes.test.ts` | in-process, registers its OWN inline copies of the routes (not the real app), so the gate does not touch it |
+  | production code (orchestrator, auth/challenge flow, deploy/verify scripts, tools/) | **none** |
+
+  The known list was right; the one correction is that routes.test.ts never builds the real app.
+- **Pi traffic (read-only):** the `radiobox-resolver` container restarted 2026-09-27 18:47, so `podman logs --since 720h` only covered about 4 h (4074 lines, 1895 of them `/health`, no /snapshot or /evaluate). Loki on the NAS, queried from the Pi, `{unit="radiobox-resolver.service"} |~ "\"url\":\"/(snapshot|evaluate)"` over 30 days (2026-08-28 → 2026-09-27): **0 matches** across 1.93 M lines scanned (for scale, about 15.6 k `/health` lines/day). Nothing on the Pi was changed.
+- **Gate:** `index.ts` reads `RADIOBOX_RESOLVER_DEBUG_ROUTES === '1'` once, next to PORT/HOST, and passes `registerBrowserRoutes(app, { debugRoutes })`. When the gate is off, the two routes are not registered and Fastify answers its normal 404. The other browser routes are unchanged. Deploy: `RADIOBOX_RESOLVER_DEBUG_ROUTES={{ resolver_debug_routes }}` in resolver.env.j2 with no default. The value is `"0"` in all.yml (so the Pi stays off) and `"1"` in laptop_vms.yml and ci_vms.yml, which keeps level0 and the integration tests working once the VM is redeployed. README has one line on how to enable the routes. routeErrorMapping.test.ts passes `{ debugRoutes: true }` (fixture plumbing only; the snapshot is unchanged).
+- **Tests:** new `tests/unit/debugRoutes.test.ts` (3 tests: on → both routes served; off → both 404; off → /navigate, /action, /search and /resolve/on-demand still registered). It was RED first: "expected 502 to be 404" with the gate off. `npm run build && npm test` is green (1012 + 18 contract), `contracts/` is unchanged, the size gate passes and the `deploy/_lib/tests` unittest passes.
+- **Mutation:** I forced the `/evaluate` guard to `true`, which reds the off-test ("expected 200 to be 404"). Restored by copy (`cmp` identical), green again.
+- **Deferred / note:** the VM only gets the flag on the next `deploy-vm`. Until then, a VM running an image built from this commit without a re-rendered env would 404 l0_03/l0_04. `make test-all` does NOT deploy, so run `make deploy-vm` before the VM leg.

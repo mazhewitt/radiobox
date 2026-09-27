@@ -74,3 +74,7 @@ librespot_alsa_device: "default"
 # Pi). The conditional-OUT/rollback shape (task 9.2) is re-checked by flipping
 # this false.
 pipewire_enabled: true
+
+# Resolver debug-only routes ON: level0/integration tests drive /snapshot and
+# /evaluate on the VM (see all.yml).
+resolver_debug_routes: "1"

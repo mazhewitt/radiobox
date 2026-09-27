@@ -9,8 +9,16 @@ import { errorHandlerFor } from './errorMapping.js'
 /**
  * Register the raw browser-automation routes: POST /navigate, /snapshot,
  * /action, /search, /evaluate and GET /resolve/on-demand.
+ *
+ * /snapshot and /evaluate are debug-only (no production caller): they register
+ * only when `debugRoutes` is true (RADIOBOX_RESOLVER_DEBUG_ROUTES=1, read once
+ * in index.ts); otherwise they are absent and Fastify answers 404.
  */
-export function registerBrowserRoutes(app: FastifyInstance): void {
+export interface BrowserRoutesOptions {
+  debugRoutes: boolean
+}
+
+export function registerBrowserRoutes(app: FastifyInstance, opts: BrowserRoutesOptions): void {
   // ── /navigate ────────────────────────────────────────────────────────────────
 
   app.post('/navigate', {
@@ -29,25 +37,27 @@ export function registerBrowserRoutes(app: FastifyInstance): void {
     return { url: page.url(), title: await page.title(), status: response.status() }
   })
 
-  // ── /snapshot ─────────────────────────────────────────────────────────────────
+  if (opts.debugRoutes) {
+    // ── /snapshot ─────────────────────────────────────────────────────────────────
 
-  app.post('/snapshot', {
-      errorHandler: errorHandlerFor('browser'),
-    schema: {
-      body: {
-        type: 'object',
-        properties: { selector: { type: 'string' } },
+    app.post('/snapshot', {
+        errorHandler: errorHandlerFor('browser'),
+      schema: {
+        body: {
+          type: 'object',
+          properties: { selector: { type: 'string' } },
+        },
       },
-    },
-  }, async (req, reply) => {
-    const { selector = 'body' } = (req.body as { selector?: string }) ?? {}
-    const page = await getPage()
-    const locator = page.locator(selector)
-    const count = await locator.count()
-    if (count === 0) return reply.status(404).send({ error: `No element matches selector: ${selector}` })
-    const yaml = await locator.first().ariaSnapshot()
-    return { selector, snapshot: yaml }
-  })
+    }, async (req, reply) => {
+      const { selector = 'body' } = (req.body as { selector?: string }) ?? {}
+      const page = await getPage()
+      const locator = page.locator(selector)
+      const count = await locator.count()
+      if (count === 0) return reply.status(404).send({ error: `No element matches selector: ${selector}` })
+      const yaml = await locator.first().ariaSnapshot()
+      return { selector, snapshot: yaml }
+    })
+  }
 
   // ── /action ───────────────────────────────────────────────────────────────────
 
@@ -121,17 +131,19 @@ export function registerBrowserRoutes(app: FastifyInstance): void {
     return await resolveOnDemand(page, chosen)
   })
 
-  // ── /evaluate ─────────────────────────────────────────────────────────────────
+  if (opts.debugRoutes) {
+    // ── /evaluate ─────────────────────────────────────────────────────────────────
 
-  app.post('/evaluate', {
-      errorHandler: errorHandlerFor('browser'),
-    schema: {
-      body: { type: 'object', required: ['script'], properties: { script: { type: 'string' } } },
-    },
-  }, async (req, reply) => {
-    const { script } = req.body as { script: string }
-    const page = await getPage()
-    const result = await page.evaluate(script)
-    return { result }
-  })
+    app.post('/evaluate', {
+        errorHandler: errorHandlerFor('browser'),
+      schema: {
+        body: { type: 'object', required: ['script'], properties: { script: { type: 'string' } } },
+      },
+    }, async (req, reply) => {
+      const { script } = req.body as { script: string }
+      const page = await getPage()
+      const result = await page.evaluate(script)
+      return { result }
+    })
+  }
 }

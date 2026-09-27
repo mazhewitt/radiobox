@@ -27,6 +27,8 @@ import { resolverPort } from './urls.js'
 
 const PORT = resolverPort()
 const HOST = process.env.HOST ?? '0.0.0.0'
+// Debug-only /snapshot + /evaluate (on for the dev/CI VMs, off on the Pi).
+const DEBUG_ROUTES = process.env.RADIOBOX_RESOLVER_DEBUG_ROUTES === '1'
 
 const app = Fastify({ logger: true })
 
@@ -39,7 +41,7 @@ app.addHook('onRequest', (req, _reply, done) => {
 
 // ── /navigate, /snapshot, /action, /search, /evaluate, /resolve/on-demand ────
 
-registerBrowserRoutes(app)
+registerBrowserRoutes(app, { debugRoutes: DEBUG_ROUTES })
 
 // ── Resolver (T1→T2→T3 cascade) ───────────────────────────────────────────────
 

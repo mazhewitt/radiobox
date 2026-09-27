@@ -118,6 +118,7 @@ If the playback probe throws, `playback` is `{ "state": "error", "error": "..." 
 - `POST /action` — `{ role, name }` → click by a11y role and name. For **non-playback** interactions only (e.g., clicking a search-result card).
 - `POST /search` — `{ query }` → navigate to BBC Sounds search and return a results snapshot.
 - `POST /evaluate` — `{ script }` → run JS in the page context (debugging).
+- `/snapshot` and `/evaluate` are debug-only: registered only when `RADIOBOX_RESOLVER_DEBUG_ROUTES=1` (on for the dev/CI VMs, off on the Pi); otherwise 404.
 - `POST /login` — trigger BBC ID login using `BBC_ID_EMAIL` / `BBC_ID_PASSWORD`.
 - `POST /seek` — seek the live/on-demand stream:
   - `{ "position_s": N }` — absolute seek (on-demand restart).

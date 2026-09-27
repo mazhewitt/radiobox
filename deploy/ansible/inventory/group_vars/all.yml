@@ -399,3 +399,8 @@ radiobox_lights_zones:
       - "torens room"
     backend: hue
     hue_name: torensroom
+
+# Resolver debug-only routes (POST /snapshot, /evaluate): no production caller,
+# so OFF by default (Pi); the dev/CI VMs flip it on for the level0/integration
+# tests. Rendered into resolver.env as RADIOBOX_RESOLVER_DEBUG_ROUTES.
+resolver_debug_routes: "0"
