@@ -25,20 +25,7 @@
 #
 # Gating mirrors the sibling scripts: skip 0 when no VM target is configured.
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-# shellcheck disable=SC1091
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
-load_vm_target_from_env
-
-ORCH="${RADIOBOX_ORCHESTRATOR_URL:-http://${VM_HOST}:8080}"
-SOUNDS="$REPO_ROOT/sounds"
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
 PROGRAMME_ID="b006qshd" # More or Less — the feed interleaves R4 / World Service / bonus editions
 
 REQ_WAV="$SOUNDS/play-more-or-less.wav"
@@ -49,25 +36,8 @@ for f in "$REQ_WAV" "$REPLY_YES" "$REPLY_NO" "$STOP_WAV"; do
   [[ -f "$f" ]] || { echo "skip: fixture missing: $f" >&2; exit 0; }
 done
 
-fail() { echo "✗ $*" >&2; exit 1; }
-jget() { python3 -c 'import json,sys
-d=json.load(sys.stdin); r=d.get("result") or {}
-v=r
-for k in sys.argv[1].split("."):
-    v = (v or {}).get(k) if isinstance(v, dict) else None
-print("" if v is None else v)' "$1"; }
-
-# Everything resolver-side runs ON the VM (the resolver port is not published
-# to the laptop); `run_remote` / `run_remote_root` come from deploy/lib/remote.sh.
-resolver() { run_remote "curl -sS --max-time 30 $*"; }
 R=http://127.0.0.1:3000
 
-listen() { # <wav> <source> <epoch>  -> envelope JSON on stdout
-  curl -sS --max-time 90 -X POST "$ORCH/listen" \
-    -F "file=@$1" -F "source=$2" -F "epoch=$3" \
-    -F capture_ms=4000 -F wake_confidence=0.0 -F wake_model=hey_jarvis
-}
-stop_playback() { listen "$STOP_WAV" wakeword 0 >/dev/null 2>&1 || true; }
 trap stop_playback EXIT
 
 OLLAMA_URL="${RADIOBOX_OLLAMA_URL:-http://127.0.0.1:11434}"

@@ -20,19 +20,7 @@
 # entry is unheard.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
-load_vm_target_from_env
-
-ORCH="${RADIOBOX_ORCHESTRATOR_URL:-http://${VM_HOST}:8080}"
-SOUNDS="$REPO_ROOT/sounds"
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
 PROGRAMME_ID="b006qshd"
 
 LIST_WAV="$SOUNDS/what-other-more-or-less-episodes-are-there.wav"
@@ -43,21 +31,8 @@ for f in "$LIST_WAV" "$REPLY_FIRST" "$REPLY_SECOND" "$STOP_WAV"; do
   [[ -f "$f" ]] || { echo "skip: fixture missing: $f" >&2; exit 0; }
 done
 
-fail() { echo "✗ $*" >&2; exit 1; }
-jget() { python3 -c 'import json,sys
-d=json.load(sys.stdin); r=d.get("result") or {}
-v=r
-for k in sys.argv[1].split("."):
-    v = (v or {}).get(k) if isinstance(v, dict) else None
-print("" if v is None else v)' "$1"; }
-resolver() { run_remote "curl -sS --max-time 30 $*"; }
 R=http://127.0.0.1:3000
 
-listen() { # <wav> <source> <epoch>  -> envelope JSON on stdout
-  curl -sS --max-time 90 -X POST "$ORCH/listen" \
-    -F "file=@$1" -F "source=$2" -F "epoch=$3" \
-    -F capture_ms=4000 -F wake_confidence=0.0 -F wake_model=hey_jarvis
-}
 say() { # <text> -> envelope JSON on stdout
   curl -sS --max-time 90 -X POST "$ORCH/say" \
     -H 'content-type: application/json' \
@@ -67,7 +42,6 @@ start_window() { # -> epoch
   curl -fsS --max-time 15 -X POST "$ORCH/listening/start" \
     | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["epoch"])'
 }
-stop_playback() { listen "$STOP_WAV" wakeword 0 >/dev/null 2>&1 || true; }
 BAKE_IMAGE="${RADIOBOX_BAKE_IMAGE:-radiobox-canned-bake:latest}"
 synth_wav() { # <text> <out.wav> — same recipe as sounds/README.md's Piper fixtures
   local raw; raw="$(mktemp -t radiobox-topic-e2e.XXXXXX).wav"

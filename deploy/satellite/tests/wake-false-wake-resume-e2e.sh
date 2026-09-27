@@ -22,19 +22,7 @@ if [[ "${RADIOBOX_E2E_LIVE_AUDIO:-}" != "1" ]]; then
   exit 0
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-
-# shellcheck disable=SC1091
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
-
-load_vm_target_from_env
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
 
 ORCHESTRATOR_URL="${RADIOBOX_ORCHESTRATOR_URL:-http://127.0.0.1:8080}"
 RESOLVER_URL="${RADIOBOX_RESOLVER_URL:-http://127.0.0.1:3000}"

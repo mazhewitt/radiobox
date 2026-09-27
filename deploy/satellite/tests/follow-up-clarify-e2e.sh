@@ -29,22 +29,7 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
-
-# shellcheck disable=SC1091
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
-
-load_vm_target_from_env
-
-ORCH="${RADIOBOX_ORCHESTRATOR_URL:-http://${VM_HOST}:8080}"
-SOUNDS="$REPO_ROOT/sounds"
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
 # Opens the window (NoToolCall extraction). Was clarify-play-the-radio.wav until
 # 2026-07-27: "play the radio" is now a claim-phase shortcut for Radio 4
 # (provider-routing-index-probe), so it resolves deterministically and can never
@@ -74,24 +59,6 @@ STOP_WAV="$SOUNDS/stop.wav"
 for f in "$REQ_WAV" "$REPLY_RADIO4" "$REPLY_NOTHING" "$REPLY_CROSS" "$STOP_WAV"; do
   [[ -f "$f" ]] || { echo "skip: fixture missing: $f" >&2; exit 0; }
 done
-
-fail() { echo "✗ $*" >&2; exit 1; }
-
-# Extract a dotted key from a /listen envelope's `result` object (or "" if absent).
-jget() { python3 -c 'import json,sys
-d=json.load(sys.stdin); r=d.get("result") or {}
-v=r
-for k in sys.argv[1].split("."):
-    v = (v or {}).get(k) if isinstance(v, dict) else None
-print("" if v is None else v)' "$1"; }
-
-listen() { # <wav> <source> <epoch>  -> envelope JSON on stdout
-  curl -sS --max-time 90 -X POST "$ORCH/listen" \
-    -F "file=@$1" -F "source=$2" -F "epoch=$3" \
-    -F capture_ms=4000 -F wake_confidence=0.0 -F wake_model=hey_jarvis
-}
-
-stop_playback() { listen "$STOP_WAV" wakeword 0 >/dev/null 2>&1 || true; }
 
 open_window() { # echoes the epoch; asserts the window opened
   local ep resp

@@ -2,23 +2,15 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
+_E2E_DEFER_TARGET_LOAD=1
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
+
 PLAY_IOT_WAV_LOCAL="$REPO_ROOT/sounds/play-in-our-time.wav"
 PLAY_WH_WAV_LOCAL="$REPO_ROOT/sounds/play-womens-hour.wav"
 STOP_WAV_LOCAL="$REPO_ROOT/sounds/stop.wav"
 PLAY_IOT_WAV_REMOTE="/tmp/radiobox-play-in-our-time.wav"
 PLAY_WH_WAV_REMOTE="/tmp/radiobox-play-womens-hour.wav"
 STOP_WAV_REMOTE="/tmp/radiobox-stop.wav"
-
-# shellcheck disable=SC1091
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
 
 VERDICT=0
 MISSING_FIXTURES=0

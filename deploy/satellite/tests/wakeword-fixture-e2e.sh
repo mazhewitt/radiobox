@@ -17,34 +17,9 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e_lib.sh"
 
-# shellcheck disable=SC1091
-source "$REPO_ROOT/deploy/lib/remote.sh"
-
-if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
-  exit 0
-fi
-
-load_vm_target_from_env
-
-# /listen is ASR-mandatory (post `remove-voice-intent-audio-path`): with no
-# reachable ASR backend this round trip never sees a dispatch and fails with no
-# diagnostic. verify.sh's Probe ZW6 skips here; so does this
-# (.scratch/vm-test-suite-gaps/01-env-failures-misreport.md).
-ASR_URL="$(remote_asr_url || true)"
-asr_rc=0
-asr_reachable "$ASR_URL" || asr_rc=$?
-if [[ $asr_rc -eq 2 ]]; then
-  echo "skip: could not read RADIOBOX_ASR_URL from the guest (ssh failed or /etc/radiobox/orchestrator.env missing) — is ${VM_HOST:-the guest} up and deployed?" >&2
-  exit 0
-elif [[ $asr_rc -ne 0 ]]; then
-  echo "skip: ASR unreachable at $ASR_URL — run 'make asr-server-dev' on the laptop" >&2
-  exit 0
-fi
+e2e_require_asr
 
 FIXTURE_PATH="${RADIOBOX_WAKE_VERIFY_FIXTURE_PATH:-${RADIOBOX_WAKE_FIXTURE_PATH:-/opt/radiobox/fixtures/wake-play-radio4.wav}}"
 ORCHESTRATOR_URL="${RADIOBOX_ORCHESTRATOR_URL:-http://127.0.0.1:8080}"

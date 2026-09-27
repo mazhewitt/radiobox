@@ -39,6 +39,9 @@ ASR_DRIVING_E2E = [
     REPO_ROOT / "deploy/satellite/tests/wake-stop-live-e2e.sh",
     REPO_ROOT / "deploy/satellite/tests/wake-search-live-radio-resume-e2e.sh",
 ]
+# The ASR skip block lives once in the shared e2e lib (e2e_require_asr); each
+# ASR-driving script sources the lib and calls it.
+E2E_LIB_SH = REPO_ROOT / "deploy/satellite/tests/_e2e_lib.sh"
 
 
 def run_bash(script: str, *, stubs: "StubDir | None" = None) -> subprocess.CompletedProcess:
@@ -169,11 +172,20 @@ class RemoteHelpersTests(unittest.TestCase):
         combined = result.stdout + result.stderr
         self.assertIn("URL=[]", combined, combined)
         self.assertIn("RC=2", combined, combined)
-        # and every standalone e2e script routes rc 2 to the guest-down skip
-        for script in ASR_DRIVING_E2E:
-            text = script.read_text()
-            self.assertIn("asr_rc -eq 2", text, script)
-            self.assertIn("could not read RADIOBOX_ASR_URL from the guest", text, script)
+        # and the shared e2e guard routes rc 2 to the guest-down skip, exit 0
+        lib = E2E_LIB_SH.read_text()
+        self.assertIn("asr_rc -eq 2", lib)
+        self.assertIn("could not read RADIOBOX_ASR_URL from the guest", lib)
+        guarded = subprocess.run(
+            ["bash", "-c",
+             f"set -euo pipefail; VM_HOST=h VM_USER=u _E2E_DEFER_TARGET_LOAD=1; "
+             f"source {E2E_LIB_SH}; run_remote_root() {{ return 255; }}; "
+             "e2e_require_asr; echo FELL_THROUGH"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(guarded.returncode, 0, guarded.stderr)
+        self.assertIn("skip: could not read RADIOBOX_ASR_URL from the guest", guarded.stderr)
+        self.assertNotIn("FELL_THROUGH", guarded.stdout)
 
     def test_asr_reachable_is_silent(self):
         with StubDir() as stub:
@@ -243,23 +255,21 @@ class VerifyProbeGateTests(unittest.TestCase):
 
 class StandaloneE2eAsrGuardTests(unittest.TestCase):
     def test_every_listen_driving_e2e_skips_when_asr_is_unreachable(self):
+        lib = E2E_LIB_SH.read_text()
+        self.assertIn("asr_reachable", lib, "the shared e2e guard must use asr_reachable")
+        self.assertIn(
+            "run 'make asr-server-dev' on the laptop",
+            lib,
+            "the skip must name the real cause",
+        )
+        self.assertIn("skip: ASR unreachable at", lib, "follow the skip convention")
         for path in ASR_DRIVING_E2E:
             text = path.read_text()
-            self.assertIn(
-                "asr_reachable",
+            self.assertIn("_e2e_lib.sh", text, f"{path.name}: must source the shared e2e lib")
+            self.assertRegex(
                 text,
-                f"{path.name}: /listen is ASR-mandatory — guard it with the "
-                f"shared asr_reachable helper",
-            )
-            self.assertIn(
-                "run 'make asr-server-dev' on the laptop",
-                text,
-                f"{path.name}: the skip must name the real cause",
-            )
-            self.assertIn(
-                "skip: ASR unreachable at",
-                text,
-                f"{path.name}: follow the file's own skip convention",
+                r"(?m)^e2e_require_asr$",
+                f"{path.name}: /listen is ASR-mandatory — guard it with e2e_require_asr",
             )
 
 
