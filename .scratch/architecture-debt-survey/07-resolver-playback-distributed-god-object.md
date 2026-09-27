@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -57,3 +57,32 @@ zone behaviour a per-zone strategy.
   - Import-time side effects hold (`process.on` at `mpvProcess.ts:153-171`; `IPC_SOCKET_PATH` at `mpvIpc.ts:10`, now also imported by mpvArgs; `createResolver` at `index.ts:167-178` plus Fastify, `EpisodeMemory.fromEnv`, route registration at load).
   - "Extracted verbatim from playback.ts" header: **10 files** (+ watchdogRespawn "from watchdog.ts", + liveShim.ts:166 "Moved verbatim"). After 225/84 changed lines the watchdog/watchdogRespawn headers are no longer accurate, and `watchdog.ts:1-4` still describes the removed rate-limit bookkeeping.
   - What the four commits since Aug 30 did to the knot: 6052d41d (heard-aware episode play) deliberately took state as a parameter and cites this issue — no new setter. 0ae836d2 added a module-level `lastSpawnOpts` let + 1 seam. **08b10e95 (stall backoff, 09-24) added 3 intra-knot edges, none removed, a production accessor `getWatchdogTracker()` handing the mutable tracker to watchdogRespawn, a module-level `pendingBackoffRespawn` let, and 2 seams.** One upside: `evaluateTerminalDuringEpisode(tracker, url, now)` is a pure, directly testable decision. bb668938 only exported constants.
+
+- 2026-09-27 (Maz, via Claude): **decision — how the split is grouped and how it lands.**
+
+  **Grouping: lifecycle first, domain second.** Lifecycle decides who creates, resets and destroys a piece of state, and that is where this code has bitten (bookings that outlive the episode, zombie re-registration, stale handles, the hand-written reset trios). Domain decides which module inside a lifecycle scope owns it. The knot's state falls into three *nested* scopes; a parent owns its children, so ending an episode tears down its spawn and its watchdog booking without anyone calling a reset. Rejected alternatives: a single `PlaybackSession` object (five machines in one class — the airplay sidecar's shape, issue 10); domain-only grouping (transport is spawn-scoped but resilience is episode-scoped, so each domain object would manage its own resets across spawn boundaries — today's problem in a different coat).
+
+  | Scope | Lifetime | State it owns today | Domain modules inside it |
+  |---|---|---|---|
+  | **Player** | resolver process | serial queue, IPC socket path, signal handlers, config | `serial`, `mpvArgs`, boot (`index.ts`) |
+  | **Episode** | one piece of content, `/play` → `/stop` or content change | content ref, requested start/resume options, playing/paused intent, watchdog tracker + backoff index, pending backoff-respawn timer, live-shim reopen attempts | `watchdog`, `watchdogRespawn`, `liveShimReopen`, `pauseResume`, `seek` |
+  | **Spawn** | one mpv process (an episode may run several via respawn) | child handle, IPC connection + pending-command ledger, event observers, last spawn options, exit handling | `spawnPlayback`, `mpvProcess`, `mpvIpc`, `mpvEvents` |
+
+  Outside the knot, and staying outside as peers of Player: zone / volume routing and the null-audio flag (output routing, process lifetime, own persistence); episode heard-state (`episodeMemoryHooks`, already parameterised, persisted across processes). `zone.ts` is its own item later, not part of this.
+
+  **Rules the ADR records:** (a) state lives in the scope that resets it; (b) sibling modules never import `playback.js` — they take the scope object they operate on as a parameter; (c) the no-reentrancy rule becomes "the Player feeds the Episode one event at a time through the serial queue", enforced by construction, not by comment.
+
+  **Placements still to confirm by reading (10 min each, before the ADR):** the null-audio flag (routing or episode?); live-shim reopen attempts (episode or spawn?); whether pause intent survives a respawn today (decides episode vs spawn for playing/paused).
+
+  **Not an OpenSpec change.** Specs describe user-facing capabilities, not components, and 05 set the precedent (scratch issue + seams, no change). The design goes in an ADR under `docs/adr/`; this file's programme staging below is what the loop follows. The ONE OpenSpec change is the Episode state machine at the end (unit 4), because it carries spec-visible behaviour: pause cancelling a booked respawn (`bbc-live-stall-recovery/04`), what a zone switch does mid-outage, resume position across respawns. It lands on the new shape, so it comes last.
+
+  **Order: inner-out, one scope per unit, one module per commit.** Factoring Player first would wrap the existing globals in a facade and remove nothing; factoring Spawn first yields a real object with a real constructor immediately.
+  0. **Ratchet test** (loop-able now, no design dependency): a vitest test that counts `export … __*ForTests` seams (23 today) and modules importing `playback.js` (10 today) and fails when either count goes UP. Precedent: `scripts/check_single_quadlet_source.sh`. Makes the on-touch rule enforceable while the seams land.
+  1. **Spawn**: `spawnPlayback` + `mpvProcess` + `mpvIpc` + `mpvEvents` become one object owning the child, IPC connection + ledger, observers and spawn options; tests build a Spawn with a fake mpv; the transport seams (2+2+2+3) die. Transitional: the Spawn instance sits in the one module-level variable where the mpv handle sits today — one global instead of four, gone at unit 2.
+  2. **Episode**: owns exactly one Spawn plus content ref, intent, watchdog tracker, booked respawn, reopen attempts; `watchdog`, `watchdogRespawn`, `liveShimReopen`, `pauseResume`, `seek` take an Episode; the resilience seams die; the reset trios and `resetWatchdogLedger()` calls disappear because ending the Episode drops the Spawn.
+  3. **Player**: the serial queue feeding one Episode at a time; boot side effects (`process.on` handlers at `mpvProcess.ts:153-171`, `createResolver` at `index.ts:167-178`) move behind an explicit `start()`. Small by then; touches how `index.ts` boots and how tests import, so its own critic pass.
+  4. **Episode state machine** (OpenSpec change): `episodeStep(state, event) -> actions` over events play / stop / pause / unpause / mpv-exit / stall / timer-fired / zone-change, same shape as `turn_policy` and `turn_decision`; `evaluateTerminalDuringEpisode(tracker, url, now)` from 08b10e95 is already a piece of it. Fixes `bbc-live-stall-recovery/04` as a table row.
+
+  **Gate per unit:** the seam workflow as used for 08/09 (opus-implementer → adversarial-critic → abandon-and-retry once → `make test-local`), then `make test-all`, then **a Pi deploy and about a week of real listening before the next unit starts**. This is the live audio path; per-scope soak is the main reason to land it in units rather than one change — one big change gives one big soak with nothing to bisect.
+
+  **Sequencing:** after the 08/09 workflow finishes and `make test-all` is green. `bbc-live-stall-recovery/04` waits for unit 4 rather than adding another edge to the current shape.
