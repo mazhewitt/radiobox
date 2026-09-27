@@ -1,3 +1,5 @@
+import { fetchWithTimeout, type FetchWithTimeoutOptions } from './fetchUtil.js'
+
 /**
  * Client for the `radiobox-airplay` sidecar (pipewire-airplay-zones, task 2.8).
  *
@@ -47,14 +49,8 @@ export interface AirplayStatus {
   sidecarUp: boolean
 }
 
-async function sidecarFetch(path: string, init?: RequestInit, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    return await fetch(`${SIDECAR_URL}${path}`, { ...init, signal: controller.signal })
-  } finally {
-    clearTimeout(timer)
-  }
+async function sidecarFetch(path: string, init?: Omit<FetchWithTimeoutOptions, 'timeoutMs'>, timeoutMs: number = TIMEOUT_MS): Promise<Response> {
+  return fetchWithTimeout(`${SIDECAR_URL}${path}`, { ...init, timeoutMs })
 }
 
 /**

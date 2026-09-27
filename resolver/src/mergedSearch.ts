@@ -4,6 +4,7 @@ import { scoreTitle, PHONETIC_SCORE_CAP } from './resolver/candidatePick.js'
 import { phoneticEncode, type CatalogEntry } from './catalog/directory.js'
 import { preferredOf, type ProgrammesIndexEntry } from './catalog/programmesIndex.js'
 import { BRAND_HREF_RE } from './soundsHref.js'
+import { fetchWithTimeout } from './fetchUtil.js'
 
 const HIGH_CONFIDENCE = parseFloat(
   process.env.RADIOBOX_RESOLVER_HIGH_CONFIDENCE ?? '0.9',
@@ -461,13 +462,10 @@ async function probeBrandRssFeeds(
   await Promise.all(
     brandCandidates.map(async (c) => {
       try {
-        const ac = new AbortController()
-        const timer = setTimeout(() => ac.abort(), RSS_PROBE_TIMEOUT_MS)
-        const res = await fetch(`${RSS_BASE_URL}/${c.programme_id}.rss`, {
+        const res = await fetchWithTimeout(`${RSS_BASE_URL}/${c.programme_id}.rss`, {
           method: 'HEAD',
-          signal: ac.signal,
+          timeoutMs: RSS_PROBE_TIMEOUT_MS,
         })
-        clearTimeout(timer)
         if (res.ok) promotedSet.add(c.programme_id)
       } catch {
         // timeout or network error — leave as tier3

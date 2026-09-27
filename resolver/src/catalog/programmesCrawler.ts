@@ -7,6 +7,7 @@ import {
   type AzPage,
   type ProgrammesIndexEntry,
 } from './programmesIndex.js'
+import { errorMessage, fetchWithTimeout } from '../fetchUtil.js'
 
 /**
  * Network side of the BBC `/programmes` A–Z **player** index: the 27-letter,
@@ -125,22 +126,17 @@ async function fetchPage(
   timeoutMs: number,
   doFetch: typeof fetch,
 ): Promise<Response> {
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), timeoutMs)
-  try {
-    // Same locale headers as `fetchDirectory` — the BBC serves locale-varying
-    // content and we want the GB edition of the A–Z.
-    return await doFetch(url, {
-      signal: ac.signal,
-      redirect: 'follow',
-      headers: {
-        'accept-language': 'en-GB,en;q=0.9',
-        'user-agent': 'radiobox-resolver/0.1',
-      },
-    })
-  } finally {
-    clearTimeout(timer)
-  }
+  // Same locale headers as `fetchDirectory` — the BBC serves locale-varying
+  // content and we want the GB edition of the A–Z.
+  return fetchWithTimeout(url, {
+    timeoutMs,
+    fetchImpl: doFetch,
+    redirect: 'follow',
+    headers: {
+      'accept-language': 'en-GB,en;q=0.9',
+      'user-agent': 'radiobox-resolver/0.1',
+    },
+  })
 }
 
 /**
@@ -249,7 +245,7 @@ export async function crawlAllLetters(
       all.push(...pages)
     } catch (err) {
       logger.warn(
-        `programmes A–Z: letter '${letter}' crawl failed (${err instanceof Error ? err.message : String(err)}); skipping`,
+        `programmes A–Z: letter '${letter}' crawl failed (${errorMessage(err)}); skipping`,
       )
     }
   }
@@ -362,7 +358,7 @@ export function writeIndexSnapshot(
     writeFileSync(path, raw, 'utf8')
   } catch (err) {
     logger.warn(
-      `programmes index snapshot write failed (${path}): ${err instanceof Error ? err.message : String(err)}`,
+      `programmes index snapshot write failed (${path}): ${errorMessage(err)}`,
     )
   }
 }
@@ -472,7 +468,7 @@ export class ProgrammesIndexRefresher {
   start(): void {
     this.refresh().catch((err) => {
       this.logger.warn(
-        `programmes index background crawl error: ${err instanceof Error ? err.message : String(err)}`,
+        `programmes index background crawl error: ${errorMessage(err)}`,
       )
     })
 
@@ -483,7 +479,7 @@ export class ProgrammesIndexRefresher {
         this.tick()
           .catch((err) => {
             this.logger.warn(
-              `programmes index refresh tick error: ${err instanceof Error ? err.message : String(err)}`,
+              `programmes index refresh tick error: ${errorMessage(err)}`,
             )
           })
           .finally(arm)

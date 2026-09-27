@@ -42,6 +42,7 @@ import {
   type ContentRef,
   type PlaybackState,
 } from './playback.js'
+import { errorMessage } from './fetchUtil.js'
 
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 // Brief settle window after killing the prior mpv before spawning a new one,
@@ -265,7 +266,7 @@ export async function startPlaybackBody(
     runSpawnTimeoutTeardown().catch((err) => {
       transitionTo('error', {
         reason: 'playback_failed_to_start',
-        message: `Spawn-timeout teardown failed: ${err instanceof Error ? err.message : String(err)}`,
+        message: `Spawn-timeout teardown failed: ${errorMessage(err)}`,
       })
     })
   }, SPAWN_TO_PLAYING_TIMEOUT_MS)

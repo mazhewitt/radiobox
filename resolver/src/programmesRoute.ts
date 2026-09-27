@@ -3,6 +3,7 @@ import { fetchProgrammeFeed, type FeedItem } from './tiers/tier1Rss.js'
 import { sameEdition, type EpisodeMemory } from './episodeMemory.js'
 import { hasCatalogEntry } from './mergedSearch.js'
 import { ResolverError } from './types.js'
+import { errorMessage } from './fetchUtil.js'
 
 /**
  * `GET /programmes/:programme_id/episodes` — the heard-aware episode listing
@@ -92,7 +93,7 @@ export function registerProgrammesRoute(app: FastifyInstance, deps: ProgrammesRo
       const mapped =
         err instanceof ResolverError
           ? err
-          : new ResolverError('upstream_bad', 502, err instanceof Error ? err.message : String(err))
+          : new ResolverError('upstream_bad', 502, errorMessage(err))
       return reply.status(mapped.status).send(errorPayload(mapped))
     }
 

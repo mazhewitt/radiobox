@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { buildShimManifest } from './liveShim.js'
 import { LIVE_SHIM_ROUTE } from './urls.js'
+import { errorMessage } from './fetchUtil.js'
 
 // ── /live-shim/:stationId.m3u8 ───────────────────────────────────────────────
 // Loopback-only endpoint. Returns a VOD-shaped rewrite of BBC's .rewind.m3u8
@@ -39,7 +40,7 @@ export function registerLiveShimRoute(app: FastifyInstance): void {
         .send(manifest)
     } catch (err: any) {
       req.log.error(err)
-      return reply.status(502).send({ error: err instanceof Error ? err.message : String(err) })
+      return reply.status(502).send({ error: errorMessage(err) })
     }
   })
 }

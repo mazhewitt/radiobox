@@ -29,6 +29,7 @@ import { liveShimUrl } from './urls.js'
 import { killMpvInternal } from './mpvProcess.js'
 import { startPlaybackBody } from './spawnPlayback.js'
 import type { SeekResult } from './seek.js'
+import { errorMessage, fetchWithTimeout } from './fetchUtil.js'
 
 export let liveShimReopenInFlight: boolean = false
 
@@ -90,9 +91,9 @@ export async function shimToMasterInlineBody(reason: LiveShimReopenReason): Prom
   } catch (err) {
     transitionTo('error', {
       reason: 'playback_stalled_repeatedly',
-      message: `shim→live swap failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: `shim→live swap failed: ${errorMessage(err)}`,
     })
-    return { ok: false, error: { kind: 'internal', message: err instanceof Error ? err.message : String(err) } }
+    return { ok: false, error: { kind: 'internal', message: errorMessage(err) } }
   } finally {
     liveShimReopenInFlight = false
   }
@@ -146,7 +147,7 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
     })
     return { ok: true, rewoundS, swapped: true }
   } catch (err) {
-    return { ok: false, error: { kind: 'internal', message: err instanceof Error ? err.message : String(err) } }
+    return { ok: false, error: { kind: 'internal', message: errorMessage(err) } }
   } finally {
     liveShimReopenInFlight = false
   }
@@ -193,7 +194,7 @@ export async function performLiveShimReopen(reason: LiveShimReopenReason): Promi
     // a failed swap surfaces via the existing watchdog error path.
     transitionTo('error', {
       reason: 'playback_stalled_repeatedly',
-      message: `shim→live swap failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: `shim→live swap failed: ${errorMessage(err)}`,
     })
   } finally {
     liveShimReopenInFlight = false
@@ -207,10 +208,7 @@ let _probeMasterReachableOverride: ((url: string) => Promise<boolean>) | null = 
 async function probeMasterReachable(url: string): Promise<boolean> {
   if (_probeMasterReachableOverride) return _probeMasterReachableOverride(url)
   try {
-    const ctrl = new AbortController()
-    const t = setTimeout(() => ctrl.abort(), 3000)
-    const r = await fetch(url, { method: 'HEAD', signal: ctrl.signal })
-    clearTimeout(t)
+    const r = await fetchWithTimeout(url, { method: 'HEAD', timeoutMs: 3000 })
     return r.ok
   } catch {
     return false

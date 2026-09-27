@@ -1,6 +1,7 @@
 import { XMLParser } from 'fast-xml-parser'
 import { Resolved, ResolverError, type ResolveErrorKind } from '../types.js'
 import { currentTurnId } from '../span.js'
+import { errorMessage } from '../fetchUtil.js'
 
 const RSS_BASE_URL = process.env.RADIOBOX_RSS_BASE_URL ?? 'https://podcasts.files.bbci.co.uk'
 
@@ -47,10 +48,6 @@ export type Tier1MissReason =
 // otherwise fail the whole turn — the tier1 cascade deliberately has no tier
 // fallback. Ceiling: two attempts total, never three.
 const TRANSIENT_RETRY_DELAY_MS = 200
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function tier1Error(reason: Tier1MissReason, kind: ResolveErrorKind, status: number, message: string): ResolverError {
   return new ResolverError(kind, status, message, undefined, reason)

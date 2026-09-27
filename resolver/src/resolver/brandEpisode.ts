@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from '../fetchUtil.js'
+
 /**
  * Resolve a brand PID to the playable episode vpid via the BBC Programmes
  * JSON API (last.json → children.json on the miss path → playlist.json).
@@ -110,16 +112,7 @@ function isPlayable(until: string | null | undefined): boolean {
  * turns it into `null`.
  */
 async function fetchProgrammesJson<T>(url: string): Promise<T | null> {
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), PROGRAMMES_TIMEOUT_MS)
-
-  let resp: Response
-  try {
-    resp = await fetch(url, { signal: ctl.signal })
-  }
-  finally {
-    clearTimeout(timer)
-  }
+  const resp = await fetchWithTimeout(url, { timeoutMs: PROGRAMMES_TIMEOUT_MS })
 
   if (!resp.ok) return null
 

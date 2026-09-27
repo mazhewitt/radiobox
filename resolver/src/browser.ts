@@ -1,6 +1,7 @@
 import './configureTempDir.js'
 import { chromium, Browser, BrowserContext, Page } from 'playwright'
 import fs from 'node:fs'
+import { errorMessage } from './fetchUtil.js'
 
 const STORAGE_STATE_PATH = process.env.STORAGE_STATE_PATH ?? '/app/bbc-storage-state.json'
 const CONFIGURED_CDP_PORT = parseInt(process.env.CDP_PORT ?? '9222', 10)
@@ -45,13 +46,6 @@ interface BrowserHandle {
 let handle: BrowserHandle | null = null
 let recoveryPromise: Promise<void> | null = null
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message
-  }
-  return String(error)
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -71,13 +65,13 @@ async function connectBrowserWithRetry(): Promise<Browser> {
 
       const delayMs = CDP_RETRY_DELAYS_MS[attempt]
       console.warn(
-        `[resolver] CDP connect attempt ${attempt + 1} to ${CDP_URL} failed: ${formatError(error)}. Retrying in ${delayMs}ms.`
+        `[resolver] CDP connect attempt ${attempt + 1} to ${CDP_URL} failed: ${errorMessage(error)}. Retrying in ${delayMs}ms.`
       )
       await sleep(delayMs)
     }
   }
 
-  throw new Error(`Failed to connect to Chromium CDP at ${CDP_URL}: ${formatError(lastError)}`)
+  throw new Error(`Failed to connect to Chromium CDP at ${CDP_URL}: ${errorMessage(lastError)}`)
 }
 
 async function warnIfCodecSupportRegressed(browser: Browser): Promise<void> {
@@ -96,7 +90,7 @@ async function warnIfCodecSupportRegressed(browser: Browser): Promise<void> {
       )
     }
   } catch (error) {
-    console.warn(`[resolver] WARNING: AAC codec probe failed after CDP connect: ${formatError(error)}`)
+    console.warn(`[resolver] WARNING: AAC codec probe failed after CDP connect: ${errorMessage(error)}`)
   } finally {
     await probeContext.close().catch(() => {})
   }
@@ -179,7 +173,7 @@ function scheduleBrowserRecovery(reason: string): void {
         console.info(`[resolver] Recovered Chromium CDP session at ${CDP_URL}`)
         return
       } catch (error) {
-        markBrowserCrashed(formatError(error))
+        markBrowserCrashed(errorMessage(error))
         await sleep(BROWSER_RECOVERY_RETRY_DELAY_MS)
         markBrowserRelaunching(`Retrying Chromium CDP recovery at ${CDP_URL}`)
       }
@@ -190,7 +184,7 @@ function scheduleBrowserRecovery(reason: string): void {
 }
 
 export function maybeScheduleBrowserRecovery(error: unknown): string | null {
-  const message = formatError(error)
+  const message = errorMessage(error)
 
   if (!FATAL_BROWSER_ERROR_PATTERNS.some((pattern) => pattern.test(message))) {
     return null

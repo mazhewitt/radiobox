@@ -1,4 +1,5 @@
 import { ResolverError } from './types.js'
+import { errorMessage } from './fetchUtil.js'
 
 // BBC RMS broadcasts API. Returns the live + upcoming broadcasts for a
 // service, paginated. The legacy /schedules/<pid>/<date>.json endpoint on
@@ -73,7 +74,7 @@ export async function fetchSchedule(stationPid: string, _date: string): Promise<
   try {
     response = await fetch(url, { headers: { Accept: 'application/json' } })
   } catch (err) {
-    throw new ResolverError('upstream_bad', 502, `BBC schedule fetch failed: ${err instanceof Error ? err.message : String(err)}`)
+    throw new ResolverError('upstream_bad', 502, `BBC schedule fetch failed: ${errorMessage(err)}`)
   }
 
   if (response.status === 404) {
@@ -87,7 +88,7 @@ export async function fetchSchedule(stationPid: string, _date: string): Promise<
   try {
     payload = (await response.json()) as RmsBroadcastsResponse
   } catch (err) {
-    throw new ResolverError('upstream_bad', 502, `BBC schedule returned malformed JSON for ${stationPid}: ${err instanceof Error ? err.message : String(err)}`)
+    throw new ResolverError('upstream_bad', 502, `BBC schedule returned malformed JSON for ${stationPid}: ${errorMessage(err)}`)
   }
 
   return { programmes: parseProgrammes(payload) }

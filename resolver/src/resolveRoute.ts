@@ -3,6 +3,7 @@ import { maybeScheduleBrowserRecovery, scheduleBrowserRecoveryExit } from './bro
 import { CHOSEN_CANDIDATE_BODY_SCHEMA, resolveChosenCandidate, type ChosenCandidateBody } from './chosenCandidate.js'
 import { ResolverError, ResolveKind } from './types.js'
 import type { Resolver } from './resolver/index.js'
+import { errorMessage } from './fetchUtil.js'
 
 interface ResolveBody {
   kind: ResolveKind
@@ -23,7 +24,7 @@ function withRecovery(reply: any, err: unknown): ResolverError {
   if (err instanceof ResolverError) {
     return err
   }
-  return new ResolverError('upstream_bad', 502, err instanceof Error ? err.message : String(err))
+  return new ResolverError('upstream_bad', 502, errorMessage(err))
 }
 
 function errorPayload(err: ResolverError) {

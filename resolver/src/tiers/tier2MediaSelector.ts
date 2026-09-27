@@ -1,5 +1,6 @@
 import { Resolved, ResolverError } from '../types.js'
 import { currentTurnId } from '../span.js'
+import { errorMessage } from '../fetchUtil.js'
 
 // Default live-radio manifest base. We use the UK Akamai HLS path:
 //   - hls/uk/.../aks (Akamai) requires the bbc-netns egress to be
@@ -258,7 +259,7 @@ async function resolveFromMediaSelector(
     if (response.status === 404) {
       throw new ResolverError('unknown_entity', 404, `MediaSelector had no stream for ${id}`)
     }
-    throw new ResolverError('upstream_bad', 502, `MediaSelector returned malformed JSON for ${id}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new ResolverError('upstream_bad', 502, `MediaSelector returned malformed JSON for ${id}: ${errorMessage(error)}`)
   }
 
   // BBC returns a top-level `result` field (e.g. "selectionunavailable",

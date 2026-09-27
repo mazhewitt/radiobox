@@ -9,17 +9,8 @@ import { pickBestCandidate } from './candidatePick.js'
 import { searchAudio, relevanceScore } from './searchAudio.js'
 import type { ResolverDeps } from './index.js'
 import type { LiveFeedDecision } from '../liveFeedDecision.js'
-
-async function ensureVpnReady(deps: ResolverDeps): Promise<void> {
-  const vpn = await deps.getVpnReadiness()
-  if (!vpn.connected || vpn.detected_country !== 'GB') {
-    throw new ResolverError('vpn_unavailable', 503, 'Resolver VPN is not connected to a UK endpoint')
-  }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+import { errorMessage } from '../fetchUtil.js'
+import { ensureVpnReady } from '../vpnGate.js'
 
 function ensureBrowserReady(deps: ResolverDeps): void {
   const browser = deps.getBrowserStatus()
@@ -114,7 +105,7 @@ export async function resolveAudioBySearch(
   // spans entirely. The original error is rethrown untouched so the HTTP
   // kind/status/message stay byte-identical.
   try {
-    await ensureVpnReady(deps)
+    await ensureVpnReady(deps.getVpnReadiness)
     ensureBrowserReady(deps)
   } catch (error) {
     if (error instanceof ResolverError && (error.kind === 'vpn_unavailable' || error.kind === 'browser_unavailable')) {
@@ -210,7 +201,7 @@ export async function resolveAudioByCandidate(
   }
 
   await withSpan('resolver.tier1', { outcome: 'skip', skip_reason: 'tier3_candidate' }, async () => {})
-  await ensureVpnReady(deps)
+  await ensureVpnReady(deps.getVpnReadiness)
 
   // A brand href is a catalogue node, not a playable address — resolve it to
   // its current episode's vpid via the Programmes JSON API first, since that

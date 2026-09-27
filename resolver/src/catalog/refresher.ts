@@ -8,6 +8,7 @@ import {
   type DirectoryOptions,
   type Logger,
 } from './directory.js'
+import { errorMessage } from '../fetchUtil.js'
 
 export type { CatalogEntry, CatalogSource } from './directory.js'
 
@@ -67,7 +68,7 @@ export class CatalogRefresher {
       setTimeout(() => {
         this.tick()
           .catch((err) => {
-            this.logger.warn(`catalog refresh tick error: ${err instanceof Error ? err.message : String(err)}`)
+            this.logger.warn(`catalog refresh tick error: ${errorMessage(err)}`)
           })
           .finally(arm)
       }, delay)
@@ -92,7 +93,7 @@ export class CatalogRefresher {
       this.logger.info(`catalog refreshed: ${this.cache.size} entries`)
     } catch (err) {
       this.logger.warn(
-        `catalog refresh failed (${err instanceof Error ? err.message : String(err)}); keeping ${this.cache.size} entries`,
+        `catalog refresh failed (${errorMessage(err)}); keeping ${this.cache.size} entries`,
       )
     }
   }

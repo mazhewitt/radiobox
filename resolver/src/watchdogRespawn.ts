@@ -21,6 +21,7 @@ import {
   stalledRepeatedlyMessage,
   type WatchdogDecision,
 } from './watchdog.js'
+import { errorMessage } from './fetchUtil.js'
 
 // Watchdog respawns on the Pi's C50 ALSA path needed a longer settle than the
 // 300 ms used for orchestrator-driven `/play` transitions: the kill races
@@ -110,7 +111,7 @@ export async function performWatchdogRespawn(
     if (handleTerminalDuringEpisode('respawn_failed')) return
     transitionTo('error', {
       reason: 'playback_respawn_failed',
-      message: `Watchdog respawn failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: `Watchdog respawn failed: ${errorMessage(err)}`,
     })
   } finally {
     // §2.3: reset the guard after the queue body resolves.

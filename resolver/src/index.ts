@@ -25,6 +25,7 @@ import { registerLiveShimRoute } from './liveShimRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 import { attachEpisodeMemory } from './episodeMemoryHooks.js'
 import { BBC_SOUNDS_SEARCH, resolverPort } from './urls.js'
+import { errorMessage } from './fetchUtil.js'
 
 const PORT = resolverPort()
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -45,7 +46,7 @@ function browserErrorResponse(reply: any, err: unknown) {
     return reply.status(502).send({ error: recoveryMessage })
   }
 
-  const message = err instanceof Error ? err.message : String(err)
+  const message = errorMessage(err)
   return reply.status(502).send({ error: message })
 }
 

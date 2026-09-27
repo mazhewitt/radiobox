@@ -12,13 +12,8 @@ import { OVERRIDE_UK_FIRST_PLAYING_TIMEOUT_MS } from './liveFallbackBudget.js'
 import { registerVolumeRoutes } from './volumeRoutes.js'
 import { registerZoneRoutes } from './zoneRoutes.js'
 import { registerSeekRoute } from './seekRoute.js'
-
-async function ensureVpnReady(): Promise<void> {
-  const vpn = await getVpnReadiness()
-  if (!vpn.connected || vpn.detected_country !== 'GB') {
-    throw new ResolverError('vpn_unavailable', 503, 'Resolver VPN is not connected to a UK endpoint')
-  }
-}
+import { errorMessage } from './fetchUtil.js'
+import { ensureVpnReady } from './vpnGate.js'
 
 interface PlayBody {
   kind: ResolveKind
@@ -252,7 +247,7 @@ export function registerPlayRoute(app: FastifyInstance, deps: { resolver: Resolv
         return reply.status(400).send({ error: { kind: 'validation', message: 'date must be YYYY-MM-DD' } })
       }
       try {
-        await ensureVpnReady()
+        await ensureVpnReady(getVpnReadiness)
         const schedule = await fetchSchedule(station_pid, date)
         return reply.status(200).send({
           programmes: schedule.programmes.map(p => ({
@@ -299,5 +294,5 @@ function mapPlaybackError(err: unknown): { status: number; payload: any } {
     }
     return { status: err.status, payload }
   }
-  return { status: 502, payload: { error: { kind: 'upstream_bad', message: err instanceof Error ? err.message : String(err) } } }
+  return { status: 502, payload: { error: { kind: 'upstream_bad', message: errorMessage(err) } } }
 }

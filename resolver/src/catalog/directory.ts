@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { doubleMetaphone } from 'double-metaphone'
 import { normalizeTokens } from '../resolver/candidatePick.js'
+import { errorMessage, fetchWithTimeout } from '../fetchUtil.js'
 
 const DIRECTORY_URL = process.env.RADIOBOX_PODCAST_DIRECTORY_URL ?? 'https://www.bbc.co.uk/podcasts.json'
 const FETCH_TIMEOUT_MS = 10_000
@@ -99,24 +100,20 @@ export async function fetchDirectory(options: DirectoryOptions = {}): Promise<st
   const url = options.url ?? DIRECTORY_URL
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS
   const doFetch = options.fetchImpl ?? fetch
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), timeoutMs)
-  try {
-    // BBC serves locale-varying content; match the header convention used for
-    // the userinfo probe in vpn.ts so the directory we get is the GB edition.
-    const res = await doFetch(url, {
-      signal: ac.signal,
-      redirect: 'follow',
-      headers: {
-        'accept-language': 'en-GB,en;q=0.9',
-        'user-agent': 'radiobox-resolver/0.1',
-      },
-    })
+  // BBC serves locale-varying content; match the header convention used for
+  // the userinfo probe in vpn.ts so the directory we get is the GB edition.
+  return fetchWithTimeout(url, {
+    timeoutMs,
+    fetchImpl: doFetch,
+    redirect: 'follow',
+    headers: {
+      'accept-language': 'en-GB,en;q=0.9',
+      'user-agent': 'radiobox-resolver/0.1',
+    },
+  }, async (res) => {
     if (!res.ok) throw new Error(`directory fetch returned HTTP ${res.status}`)
     return await res.text()
-  } finally {
-    clearTimeout(timer)
-  }
+  })
 }
 
 /**
@@ -135,7 +132,7 @@ export function writeSnapshot(raw: string, logger: Logger, options: DirectoryOpt
   try {
     writeFileSync(path, raw, 'utf8')
   } catch (err) {
-    logger.warn(`catalog snapshot write failed (${path}): ${err instanceof Error ? err.message : String(err)}`)
+    logger.warn(`catalog snapshot write failed (${path}): ${errorMessage(err)}`)
   }
 }
 
@@ -161,7 +158,7 @@ export async function loadCatalog(logger: Logger, options: DirectoryOptions = {}
   } catch (netErr) {
     const path = options.snapshotPath ?? defaultSnapshotPath()
     logger.warn(
-      `catalog directory fetch failed (${netErr instanceof Error ? netErr.message : String(netErr)}); falling back to snapshot`,
+      `catalog directory fetch failed (${errorMessage(netErr)}); falling back to snapshot`,
     )
     try {
       const raw = readFileSync(path, 'utf8')

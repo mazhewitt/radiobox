@@ -7,6 +7,7 @@ export {
   type LiveFeedBasis,
   type LiveFeedDecision,
 } from './liveFeedDecision.js'
+import { fetchWithTimeout } from './fetchUtil.js'
 
 const CACHE_TTL_MS = 10_000
 export const PROBE_TIMEOUT_MS = 5_000
@@ -37,26 +38,19 @@ interface CacheEntry {
 let cache: CacheEntry | null = null
 
 async function fetchUserInfo(): Promise<UserInfoResponse | null> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
-
-  try {
-    const response = await fetch(USERINFO_ENDPOINT, {
-      signal: controller.signal,
-      headers: {
-        'accept-language': 'en-GB,en;q=0.9',
-        'user-agent': 'radiobox-resolver/0.1',
-      },
-    })
-
+  return fetchWithTimeout(USERINFO_ENDPOINT, {
+    timeoutMs: PROBE_TIMEOUT_MS,
+    headers: {
+      'accept-language': 'en-GB,en;q=0.9',
+      'user-agent': 'radiobox-resolver/0.1',
+    },
+  }, async (response) => {
     if (!response.ok) {
       return null
     }
 
     return (await response.json()) as UserInfoResponse
-  } finally {
-    clearTimeout(timer)
-  }
+  })
 }
 
 async function checkVpnReadiness(nowMs: number): Promise<VpnReadiness> {
