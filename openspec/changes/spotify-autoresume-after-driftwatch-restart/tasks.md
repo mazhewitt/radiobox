@@ -16,5 +16,5 @@
 ## 3. Rollout and verification
 
 - [x] 3.1 `make test-local`, then `make test-all` (both green 2026-09-27)
-- [ ] 3.2 Deploy to the Pi from a clean workspace; confirm the driftwatch restarted with the new script
+- [x] 3.2 Deploy to the Pi from a clean workspace; confirm the driftwatch restarted with the new script
 - [ ] 3.3 On the next natural drift during listening, confirm in Loki a `spotify.autoresume` marker follows the driftwatch restart and the music resumes; check whether librespot emitted `paused`/`stopped` before the restart (would read as a user pause)
