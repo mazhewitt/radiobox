@@ -318,3 +318,126 @@ def decide_pending_arm(
     if is_reprompt:
         return ArmAction.RUN_REPROMPT_WINDOW
     return ArmAction.RUN_CLARIFICATION_WINDOW
+
+
+# --- Follow-up window state machine -----------------------------------------
+#
+# The no-wake follow-up window (``windows._run_follow_up_window``) is a loop of
+# VAD sub-captures within ONE deadline: a resolving reply closes it, a class-4
+# discard re-arms, the deadline (or input EOF) times it out. ``follow_up_step``
+# is that loop's decision half as a pure transition; the driver feeds it events
+# (clock readings, capture results, dispatch responses) and enacts the returned
+# actions (VAD reset, capture, dispatch, listen-cancel) in the order given.
+
+
+class FollowUpPhase(Enum):
+    AT_LOOP_HEAD = auto()   # about to check the deadline for another sub-capture
+    PREPARING = auto()      # VAD reset; waiting for the remaining-budget reading
+    CAPTURING = auto()      # a sub-capture is running
+    DISPATCHING = auto()    # a reply is being dispatched synchronously
+    RESOLVED = auto()       # terminal: a resolving reply closed the window
+    TIMED_OUT = auto()      # terminal: deadline / EOF without a resolving reply
+
+
+class FollowUpEventKind(Enum):
+    DEADLINE_CHECK = auto()   # ``deadline_passed``
+    REMAINING = auto()        # ``remaining_ms`` after the VAD reset
+    CAPTURED = auto()         # ``captured`` / ``speech_seen`` / ``no_speech_bailed``
+    DISPATCHED = auto()       # ``expecting_followup`` (False when no signal)
+
+
+class FollowUpActionKind(Enum):
+    RESET_VAD = auto()
+    CAPTURE = auto()          # ``no_speech_ms``
+    DISPATCH = auto()         # warm up, encode, POST /listen source=follow_up
+    CANCEL_LISTEN = auto()    # POST /listening/cancel on timeout
+
+
+@dataclass(frozen=True)
+class FollowUpState:
+    phase: FollowUpPhase
+    patience_ms: int                 # max(vad_no_speech_ms, second_window_no_speech_ms)
+    cancel_listen_on_timeout: bool   # a listen window is open (alsa); fixture never opened one
+
+
+@dataclass(frozen=True)
+class FollowUpEvent:
+    kind: FollowUpEventKind
+    deadline_passed: bool = False
+    remaining_ms: int = 0
+    captured: bool = False
+    speech_seen: bool = False
+    no_speech_bailed: bool = False
+    expecting_followup: bool = False
+
+
+@dataclass(frozen=True)
+class FollowUpAction:
+    kind: FollowUpActionKind
+    no_speech_ms: int = 0
+
+
+def follow_up_start(
+    *, vad_no_speech_ms: int, second_window_no_speech_ms: int, listen_window_open: bool
+) -> FollowUpState:
+    """Initial state: at the loop head. ``listen_window_open`` is the fact the
+    driver used to spell ``cfg.input_mode == "alsa"``."""
+    return FollowUpState(
+        phase=FollowUpPhase.AT_LOOP_HEAD,
+        patience_ms=max(vad_no_speech_ms, second_window_no_speech_ms),
+        cancel_listen_on_timeout=listen_window_open,
+    )
+
+
+def _follow_up_timeout(state: FollowUpState) -> tuple[FollowUpState, tuple[FollowUpAction, ...]]:
+    actions = (
+        (FollowUpAction(FollowUpActionKind.CANCEL_LISTEN),)
+        if state.cancel_listen_on_timeout
+        else ()
+    )
+    return _with_phase(state, FollowUpPhase.TIMED_OUT), actions
+
+
+def _with_phase(state: FollowUpState, phase: FollowUpPhase) -> FollowUpState:
+    return FollowUpState(phase, state.patience_ms, state.cancel_listen_on_timeout)
+
+
+def follow_up_step(
+    state: FollowUpState, event: FollowUpEvent
+) -> tuple[FollowUpState, tuple[FollowUpAction, ...]]:
+    """One transition of the follow-up window. Raises ValueError for an event
+    the current phase does not accept (a driver bug, never user input)."""
+    phase, kind = state.phase, event.kind
+    if phase is FollowUpPhase.AT_LOOP_HEAD and kind is FollowUpEventKind.DEADLINE_CHECK:
+        if event.deadline_passed:
+            return _follow_up_timeout(state)
+        return _with_phase(state, FollowUpPhase.PREPARING), (
+            FollowUpAction(FollowUpActionKind.RESET_VAD),
+        )
+    if phase is FollowUpPhase.PREPARING and kind is FollowUpEventKind.REMAINING:
+        if event.remaining_ms <= 0:
+            return _follow_up_timeout(state)
+        # Patient like the after-boop second window (the user is mid-reply),
+        # but never wait past the window deadline.
+        return _with_phase(state, FollowUpPhase.CAPTURING), (
+            FollowUpAction(
+                FollowUpActionKind.CAPTURE,
+                no_speech_ms=min(event.remaining_ms, state.patience_ms),
+            ),
+        )
+    if phase is FollowUpPhase.CAPTURING and kind is FollowUpEventKind.CAPTURED:
+        if not event.captured:
+            # Input exhausted (fixture EOF): stop spinning, fall to timeout.
+            return _follow_up_timeout(state)
+        if not (event.speech_seen and not event.no_speech_bailed):
+            # No speech this sub-capture — keep listening until the deadline.
+            return _with_phase(state, FollowUpPhase.AT_LOOP_HEAD), ()
+        return _with_phase(state, FollowUpPhase.DISPATCHING), (
+            FollowUpAction(FollowUpActionKind.DISPATCH),
+        )
+    if phase is FollowUpPhase.DISPATCHING and kind is FollowUpEventKind.DISPATCHED:
+        if not event.expecting_followup:
+            return _with_phase(state, FollowUpPhase.RESOLVED), ()
+        # Class-4 discard: re-arm within the SAME deadline.
+        return _with_phase(state, FollowUpPhase.AT_LOOP_HEAD), ()
+    raise ValueError(f"follow_up_step: {kind.name} not accepted in {phase.name}")

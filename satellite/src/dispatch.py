@@ -10,6 +10,7 @@ import io
 import logging
 import threading
 import wave
+from typing import Callable, Optional
 
 import numpy as np
 import requests
@@ -199,6 +200,38 @@ def dispatch_async(
     ).start()
 
 
+# A wake-dispatch WAV source: given the preroll slice and captured frames,
+# return ``(wav_bytes, synchronous)``. The caller picks it (alsa vs fixture),
+# so ``_execute_dispatch`` has no hidden input-mode branch.
+WakeWavSource = Callable[[Optional[np.ndarray], list], tuple]
+
+
+def preroll_plus_capture_wav(
+    preroll_slice: np.ndarray | None, captured: list[np.ndarray]
+) -> tuple[bytes, bool]:
+    """Live (alsa) wake source: preroll + captured frames, dispatched async."""
+    # Prepend the preroll slice so the wake phrase is in the WAV.
+    all_samples = (
+        [preroll_slice] + captured
+        if preroll_slice is not None and preroll_slice.size
+        else captured
+    )
+    return encode_wav(np.concatenate(all_samples)), False
+
+
+def fixture_file_wav(cfg: config.Config) -> WakeWavSource:
+    """Fixture wake source: the fixture file's bytes, dispatched synchronously
+    (no daemon thread), so any follow-up window arms from the return."""
+
+    def _source(
+        _preroll_slice: np.ndarray | None, _captured: list[np.ndarray]
+    ) -> tuple[bytes, bool]:
+        assert cfg.fixture_path is not None
+        return cfg.fixture_path.read_bytes(), True
+
+    return _source
+
+
 def _execute_dispatch(
     cfg: config.Config,
     action,
@@ -209,6 +242,7 @@ def _execute_dispatch(
     preroll_slice: np.ndarray | None = None,
     epoch: int = 0,
     allow_reprompt: bool = True,
+    wake_wav_source: WakeWavSource = preroll_plus_capture_wav,
 ) -> None:
     """Execute a DISPATCH ``TurnAction``: cues, WAV assembly, POST /listen.
 
@@ -218,7 +252,9 @@ def _execute_dispatch(
     contract lives in exactly one place. The decision of WHICH WAV to build
     and WHICH cues to fire is carried by ``action`` (from the turn policy);
     this function only enacts it. ``allow_reprompt=False`` is the re-prompt
-    window's one-hop guard — see `_dispatch_and_arm`.
+    window's one-hop guard — see `_dispatch_and_arm`. ``wake_wav_source``
+    builds the PREROLL_PLUS_CAPTURE WAV and says whether to dispatch
+    synchronously (fixture) or on a daemon thread (alsa).
     """
     if action.play_tick:
         ack.play_tick(cfg)
@@ -226,27 +262,17 @@ def _execute_dispatch(
         ack.schedule_deferred_ack(cfg.ack_grace_ms, turn_id=turn_id)
 
     if action.wav_source == WavSource.PREROLL_PLUS_CAPTURE:
-        if cfg.input_mode == "fixture":
-            assert cfg.fixture_path is not None
-            wav_bytes = cfg.fixture_path.read_bytes()
-            # Fixture mode dispatches synchronously (no daemon thread), so arm
-            # any follow-up window directly from the return rather than via the
-            # `_dispatch_and_arm` thread the alsa path uses.
-            signal = dispatch(
-                cfg, wav_bytes, confidence=best_score, turn_id=turn_id, epoch=epoch
+        wav_bytes, synchronous = wake_wav_source(preroll_slice, captured)
+        if synchronous:
+            _dispatch_and_arm(
+                cfg,
+                wav_bytes,
+                confidence=best_score,
+                turn_id=turn_id,
+                epoch=epoch,
+                allow_reprompt=allow_reprompt,
             )
-            if not _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
-                follow_up.arm_follow_up(
-                    signal, epoch=epoch, turn_id=turn_id, confidence=best_score
-                )
             return
-        # Prepend the preroll slice so the wake phrase is in the WAV.
-        all_samples = (
-            [preroll_slice] + captured
-            if preroll_slice is not None and preroll_slice.size
-            else captured
-        )
-        wav_bytes = encode_wav(np.concatenate(all_samples))
     elif action.wav_source == WavSource.CAPTURE_ONLY:
         wav_bytes = encode_wav(np.concatenate(captured))
     else:

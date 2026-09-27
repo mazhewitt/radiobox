@@ -29,19 +29,31 @@ except ImportError:
 try:
     from turn_policy import (
         ActionKind,
+        FollowUpActionKind,
+        FollowUpEvent,
+        FollowUpEventKind,
+        FollowUpPhase,
         LATE_BOOP_CUE,
         SecondWindowFacts,
         SecondWindowPlanFacts,
         decide_after_second_window,
+        follow_up_start,
+        follow_up_step,
         plan_second_window,
     )
 except ImportError:
     from src.turn_policy import (
         ActionKind,
+        FollowUpActionKind,
+        FollowUpEvent,
+        FollowUpEventKind,
+        FollowUpPhase,
         LATE_BOOP_CUE,
         SecondWindowFacts,
         SecondWindowPlanFacts,
         decide_after_second_window,
+        follow_up_start,
+        follow_up_step,
         plan_second_window,
     )
 
@@ -259,84 +271,114 @@ def _run_follow_up_window(
     orchestrator-side (the `rounds_used` cap).
     """
     LOG.info("follow_up.window_open epoch=%d", arm.epoch)
-    resolved = False
-    while time.monotonic_ns() < arm.deadline_ns:
-        vad.reset()
-        remaining_ms = (arm.deadline_ns - time.monotonic_ns()) // 1_000_000
-        if remaining_ms <= 0:
-            break
-        # Patient like the after-boop second window (the user is mid-reply),
-        # but never wait past the window deadline.
-        no_speech_ms = min(
-            remaining_ms,
-            max(cfg.vad_no_speech_ms, cfg.second_window_no_speech_ms),
-        )
-        with trace_span(
-            "follow_up.capture",
-            {"no_speech_ms": no_speech_ms, "epoch": arm.epoch},
-        ) as span_attrs:
-            captured, speech_seen, speech_ms, no_speech_bailed, _ = (
-                vad_capture.vad_endpointed_capture(
-                    frames,
-                    vad,
-                    max_frames=capture_frames,
-                    tail_ms=cfg.vad_tail_ms,
-                    no_speech_ms=no_speech_ms,
-                    threshold=cfg.vad_threshold,
-                    min_speech_ms=cfg.vad_min_speech_ms,
-                )
-            )
-            span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
-            span_attrs["vad_speech_ms"] = int(speech_ms)
-        # Liveness heartbeat: the window can span many seconds across discards
-        # (each capture waits up to the second-window patience), so stamp here —
-        # the main detect loop's per-frame tick doesn't run while we're in the
-        # window, and a stale clock would false-trip /health into a restart.
-        health.note_audio_loop_tick()
-        if not captured:
-            # The input stream is exhausted (fixture EOF) — no more audio will
-            # arrive, so stop spinning the loop and fall to the timeout path
-            # rather than busy-waiting until the deadline.
-            break
-        if not (speech_seen and not no_speech_bailed):
-            # No speech this sub-capture — keep listening until the deadline.
-            continue
-        # Dispatch the reply SYNCHRONOUSLY: its response decides whether the
-        # window stays open (discard) or closes (resolved). No satellite-local
-        # cue — the orchestrator's prompt/confirmation is the feedback, exactly
-        # like the after-boop second window. The ORIGINATING epoch rides the
-        # request so the orchestrator matches it to this open window.
-        fu_turn_id = new_turn_id()
-        set_turn_id(fu_turn_id)
-        # wake-speaker-warmup: a follow-up answer is a fresh spoken turn with
-        # no preceding wake in THIS loop iteration — the gate may have re-armed
-        # while the user heard the clarifying prompt and formed their reply.
-        # Warm it now, before the (synchronous) dispatch, so it is open by the
-        # time the reply plays. The same result-dispatch teardown applies.
-        warmup.start_warmup(cfg)
-        wav_bytes = dispatch.encode_wav(np.concatenate(captured))
-        LOG.info("follow_up.dispatch epoch=%d speech_ms=%d", arm.epoch, speech_ms)
-        signal = dispatch.dispatch(
-            cfg,
-            wav_bytes,
-            confidence=0.0,
-            turn_id=fu_turn_id,
-            epoch=arm.epoch,
-            source="follow_up",
-        )
-        if signal is None or not signal.expecting_followup:
+    # The decisions live in `turn_policy.follow_up_step`; this loop feeds it
+    # clock/capture/dispatch events and enacts its actions in order.
+    state = follow_up_start(
+        vad_no_speech_ms=cfg.vad_no_speech_ms,
+        second_window_no_speech_ms=cfg.second_window_no_speech_ms,
+        # Fixture mode never opened a listen window, so there is nothing to
+        # cancel on timeout.
+        listen_window_open=cfg.input_mode == "alsa",
+    )
+    event = FollowUpEvent(
+        FollowUpEventKind.DEADLINE_CHECK,
+        deadline_passed=not time.monotonic_ns() < arm.deadline_ns,
+    )
+    while True:
+        state, actions = follow_up_step(state, event)
+        if state.phase is FollowUpPhase.RESOLVED:
             LOG.info("follow_up.resolved epoch=%d — window closed", arm.epoch)
-            resolved = True
-            break
-        # Class-4 discard: window stays open, re-arm within the SAME deadline
-        # (cross-talk must not extend the window).
-        LOG.info("follow_up.discard epoch=%d — re-arming", arm.epoch)
-    if not resolved:
-        LOG.info(
-            "follow_up.timeout epoch=%d — returning to wake-listening", arm.epoch
-        )
-        # Signal deadline-expiry so the orchestrator restores the duck now
-        # rather than waiting for its listen-watchdog. Fixture mode never
-        # opened a listen window, so there is nothing to cancel.
-        if cfg.input_mode == "alsa":
-            dispatch.post_listening_cancel(cfg, listen_token)
+            return
+        if state.phase is FollowUpPhase.TIMED_OUT:
+            LOG.info(
+                "follow_up.timeout epoch=%d — returning to wake-listening", arm.epoch
+            )
+            # Signal deadline-expiry so the orchestrator restores the duck now
+            # rather than waiting for its listen-watchdog.
+            for action in actions:
+                if action.kind is FollowUpActionKind.CANCEL_LISTEN:
+                    dispatch.post_listening_cancel(cfg, listen_token)
+            return
+        if state.phase is FollowUpPhase.AT_LOOP_HEAD:
+            if event.kind is FollowUpEventKind.DISPATCHED:
+                # Class-4 discard: window stays open, re-arm within the SAME
+                # deadline (cross-talk must not extend the window).
+                LOG.info("follow_up.discard epoch=%d — re-arming", arm.epoch)
+            event = FollowUpEvent(
+                FollowUpEventKind.DEADLINE_CHECK,
+                deadline_passed=not time.monotonic_ns() < arm.deadline_ns,
+            )
+            continue
+        (action,) = actions
+        if action.kind is FollowUpActionKind.RESET_VAD:
+            vad.reset()
+            event = FollowUpEvent(
+                FollowUpEventKind.REMAINING,
+                remaining_ms=(arm.deadline_ns - time.monotonic_ns()) // 1_000_000,
+            )
+        elif action.kind is FollowUpActionKind.CAPTURE:
+            with trace_span(
+                "follow_up.capture",
+                {"no_speech_ms": action.no_speech_ms, "epoch": arm.epoch},
+            ) as span_attrs:
+                captured, speech_seen, speech_ms, no_speech_bailed, _ = (
+                    vad_capture.vad_endpointed_capture(
+                        frames,
+                        vad,
+                        max_frames=capture_frames,
+                        tail_ms=cfg.vad_tail_ms,
+                        no_speech_ms=action.no_speech_ms,
+                        threshold=cfg.vad_threshold,
+                        min_speech_ms=cfg.vad_min_speech_ms,
+                    )
+                )
+                span_attrs["vad_endpointed"] = bool(
+                    speech_seen and not no_speech_bailed
+                )
+                span_attrs["vad_speech_ms"] = int(speech_ms)
+            # Liveness heartbeat: the window can span many seconds across
+            # discards (each capture waits up to the second-window patience),
+            # so stamp here — the main detect loop's per-frame tick doesn't run
+            # while we're in the window, and a stale clock would false-trip
+            # /health into a restart.
+            health.note_audio_loop_tick()
+            event = FollowUpEvent(
+                FollowUpEventKind.CAPTURED,
+                captured=bool(captured),
+                speech_seen=bool(speech_seen),
+                no_speech_bailed=bool(no_speech_bailed),
+            )
+        elif action.kind is FollowUpActionKind.DISPATCH:
+            # Dispatch the reply SYNCHRONOUSLY: its response decides whether
+            # the window stays open (discard) or closes (resolved). No
+            # satellite-local cue — the orchestrator's prompt/confirmation is
+            # the feedback, exactly like the after-boop second window. The
+            # ORIGINATING epoch rides the request so the orchestrator matches
+            # it to this open window.
+            fu_turn_id = new_turn_id()
+            set_turn_id(fu_turn_id)
+            # wake-speaker-warmup: a follow-up answer is a fresh spoken turn
+            # with no preceding wake in THIS loop iteration — the gate may have
+            # re-armed while the user heard the clarifying prompt and formed
+            # their reply. Warm it now, before the (synchronous) dispatch, so
+            # it is open by the time the reply plays. The same result-dispatch
+            # teardown applies.
+            warmup.start_warmup(cfg)
+            wav_bytes = dispatch.encode_wav(np.concatenate(captured))
+            LOG.info(
+                "follow_up.dispatch epoch=%d speech_ms=%d", arm.epoch, speech_ms
+            )
+            signal = dispatch.dispatch(
+                cfg,
+                wav_bytes,
+                confidence=0.0,
+                turn_id=fu_turn_id,
+                epoch=arm.epoch,
+                source="follow_up",
+            )
+            event = FollowUpEvent(
+                FollowUpEventKind.DISPATCHED,
+                expecting_followup=bool(
+                    signal is not None and signal.expecting_followup
+                ),
+            )

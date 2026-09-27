@@ -282,6 +282,13 @@ def handle_wake_turn(
             captured=captured,
             preroll_slice=preroll_slice,
             epoch=epoch,
+            # Fixture mode dispatches the fixture file synchronously; live
+            # capture dispatches preroll + capture on a daemon thread.
+            wake_wav_source=(
+                dispatch.fixture_file_wav(cfg)
+                if cfg.input_mode == "fixture"
+                else dispatch.preroll_plus_capture_wav
+            ),
         )
     elif action.kind == ActionKind.OPEN_SECOND_WINDOW:
         windows._run_second_window(
