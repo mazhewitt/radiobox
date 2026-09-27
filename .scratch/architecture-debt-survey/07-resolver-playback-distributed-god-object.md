@@ -45,3 +45,15 @@ extracted modules taking it as a parameter instead of importing globals. Most
 no-reentrancy rule becomes a method-level invariant instead of caller lore.
 For zone.ts: split out the librespot event machine and the shell adapter; make
 zone behaviour a per-zone strategy.
+
+## Comments
+
+- 2026-09-27 (Claude, re-verification against HEAD 5ccc7d8f): **still valid; the knot got denser with every feature since Aug 30.**
+  - Sizes: playback 283 (was 260), spawnPlayback 289 (241), mpvIpc 222, mpvEvents 226, watchdog 357, watchdogRespawn 196, liveShimReopen 237. **9 of 10 sibling modules import `playback.js`** (mpvIpc is the exception; mpvArgs also imports it type-only); playback.ts imports 7 of them back. The cycles do not all go through playback: mpvIpc↔mpvEvents, watchdog↔watchdogRespawn, spawnPlayback↔watchdogRespawn, seek↔liveShimReopen, and a new 3-cycle watchdog→spawnPlayback→watchdogRespawn→watchdog.
+  - Setters: all four `*Internal` setters still exist (`playback.ts:105,109,271`, `mpvProcess.ts:20`) plus `killMpvInternal` (`mpvProcess.ts:36`). The no-reentrancy rule's full text is now in `playback.ts:89-91` and `serial.ts:13-15`; `mpvProcess.ts:27` points at it. `setCurrentStateInternal` is now also used as a **test seam** (5 calls in `tests/unit/episodeMemoryHooks.test.ts`).
+  - `__*ForTests` seams: **23** (was 22) — liveShimReopen 4, mpvEvents 3, playback 3, mpvIpc 2, mpvProcess 2, spawnPlayback 2, watchdog 2, watchdogRespawn 2, seek 1, volume 1, zone 1.
+  - "No unit tests" claim: **wrong for mpvArgs** (tested in `playback.test.ts` since 2026-07-25) and **partly wrong for spawnPlayback** (`resumeStartOpts` tested; seams imported). Holds in substance for mpvIpc: the transport (`connectIpc`, framing, pending ledger) has no direct test.
+  - zone.ts: 619 lines, unchanged since 2026-06-11; **12** module-level `let`s (not 8 — wrong when written); one `PipeWireController` impl + 3 test fakes; 11 comparisons against `'kitchen'`/`'living_room'`, 6 of them `if` branches.
+  - Import-time side effects hold (`process.on` at `mpvProcess.ts:153-171`; `IPC_SOCKET_PATH` at `mpvIpc.ts:10`, now also imported by mpvArgs; `createResolver` at `index.ts:167-178` plus Fastify, `EpisodeMemory.fromEnv`, route registration at load).
+  - "Extracted verbatim from playback.ts" header: **10 files** (+ watchdogRespawn "from watchdog.ts", + liveShim.ts:166 "Moved verbatim"). After 225/84 changed lines the watchdog/watchdogRespawn headers are no longer accurate, and `watchdog.ts:1-4` still describes the removed rate-limit bookkeeping.
+  - What the four commits since Aug 30 did to the knot: 6052d41d (heard-aware episode play) deliberately took state as a parameter and cites this issue — no new setter. 0ae836d2 added a module-level `lastSpawnOpts` let + 1 seam. **08b10e95 (stall backoff, 09-24) added 3 intra-knot edges, none removed, a production accessor `getWatchdogTracker()` handing the mutable tracker to watchdogRespawn, a module-level `pendingBackoffRespawn` let, and 2 seams.** One upside: `evaluateTerminalDuringEpisode(tracker, url, now)` is a pure, directly testable decision. bb668938 only exported constants.

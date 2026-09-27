@@ -14,13 +14,13 @@ compatible with shrink-on-touch + the 800-line tripwire.
 
 - 01 — ~~Committed BBC browser profile w/ cookies + stale artifacts~~ DONE 2026-08-31 — promoted to `openspec/changes/archive/2026-09-13-remove-committed-bbc-profile`; tip fix + tripwire landed, password rotated + both hosts re-authed, history purged + force-pushed (issue file removed)
 - 02 — Free deletions: dead voice_bridge.rs, archived router_race spike still in workspace, stale deploy/satellite/quadlets/ claiming source-of-truth, misc dead exports — TRIAGED 2026-08-31 `ready-for-agent`. Unit B (quadlets) PROMOTED → `openspec/changes/archive/2026-09-13-remove-stale-satellite-quadlets/`, **DONE 2026-09-13** (deleted + tripwire, change archived); Unit A (pure code deletions) DONE 2026-08-31. 2 claims falsified, 1 re-scoped (`legacy.rs` is half-live — `play` is on the live playback path); `claims_via_regex` moved to 04. Issue file kept at promotion (siblings 03–11 live in this directory)
-- 03 — Scoped-LLM-call block copy-pasted across 8 orchestrator skills (+5x classify_voice_error)
+- 03 — ~~Scoped-LLM-call block copy-pasted across 8 orchestrator skills (+5x classify_voice_error)~~ DONE 2026-09-21 (`skills/scoped_extract.rs`; archived to `.scratch/archive/architecture-debt-survey/`)
 - 04 — Command/ResolvedPlayable parallel 20-variant enums; adding a skill = ~8 edits in 3 crates
-- 05 — post_listen (~610 lines) has no pure decision core — orchestrator lacks the turn_policy the satellite has
+- 05 — post_listen (~610 lines) has no pure decision core — orchestrator lacks the turn_policy the satellite has — **code DONE 2026-09-24** (`http/listen/turn_decision.rs`, 4 seams, greenlit 09-22); only the final `make test-all` gate + archive remain
 - 06 — ServerState 37-field god struct; env reads scattered past Config; 4 error vocabularies
 - 07 — resolver playback.ts distributed god object (mutual-import knot, 22 __ForTests seams, zone.ts)
-- 08 — resolver duplication clusters: span ceremony as control flow, twin refreshers, twin search legs, 4x error mapping, 4x live-shim URL, tier taxonomy drift, CSS-selector convention violations, wrong README
-- 09 — satellite: turn_policy owns a thin slice of real policy; 4-layer config knobs (confidence already diverged 0.5 vs 0.72); import-time env reads; no conftest
+- 08 — **ready-for-agent 2026-09-27 (mechanical clusters; §1+§6 undecided)** resolver duplication clusters: span ceremony as control flow, twin refreshers, twin search legs, 4x error mapping, 4x live-shim URL, tier taxonomy drift, CSS-selector convention violations, wrong README
+- 09 — **ready-for-agent 2026-09-27 (§1, §2-part, §4, §5; §3 undecided)** satellite: turn_policy owns a thin slice of real policy; 4-layer config knobs (confidence already diverged 0.5 vs 0.72); import-time env reads; no conftest
 - 10 — airplay_sidecar.py: four concerns, staleness predicate is a buried pure decision core
 - 11 — deploy: per-service enumeration in 5 places, 4 verification surfaces, duplicated group_vars
 - 12 — ~~`content-resolution-service` spec contradicts itself on whether the orchestrator may call `/resolve` (`:8`/`:143` vs `:171`)~~ DONE 2026-09-11 — spec-only change `fix-content-resolution-service-spec-contradiction` archived: `:8` retired, delegation requirement rewritten in both `content-resolution-service` and `content-resolution` to name the real surface (`/resolve/candidates`, `/resolve/chosen`, `/play`, `/play/chosen`); issue file removed. Residual, not fixed: the playback-API requirement still lists `kind: live_radio|podcast|on_demand` while the resolver accepts `live_radio|audio` — carry it on the next `/play` delta (bbc-episode-navigation 01)
@@ -35,3 +35,25 @@ post_listen (05), airplay staleness (10), and the satellite drivers that
 outgrew the policy (09). Meanwhile the resolver shows what happens when a
 split is done by line count instead of by seam (07): four *Internal setters,
 22 test back doors, and a no-reentrancy rule enforced by comments.
+
+## Re-verification 2026-09-27 (HEAD 5ccc7d8f)
+
+Every open item (04, 06–11) was re-checked claim by claim against the current
+tree; the per-claim tables are in each file's Comments. Net: **all seven are
+still valid**, none has been partly fixed enough to close, and four got worse:
+
+- 04 — enums now 21+21 (`ListEpisodes`); the real edit-site count is 11–13, not 8; the demux fans out to 15 entry points across 12 skills; prompt+tools are now assembled in two places with no parity test.
+- 06 — ServerState 37 → 40 fields; direct access ~32 → 46 files; `waste_schedule` is now a dead field; 21 env-read sites outside Config.
+- 07 — the knot got denser with every feature: 9/10 siblings import playback.js, 3 new cycle edges + a mutable-tracker accessor from the 09-24 watchdog work, 23 test seams.
+- 08 — empty spans 12 → 17 (three features each had to add dummies); a third phonetic matcher now lives in Rust. Fixed: dead `liveShimUrl`, the `LIVE_HLS_BASE_URL` mirror, `/chosen` shared step. Wrong when written: browser/cascade/schedules *were* tested; only `auth.ts` is not.
+- 09 — satellite unchanged since Aug 30; a second knob (detector VAD 0.0 / 0 / 0.5) has diverged across the layers; the dual warm-up flag is live on the Pi.
+- 10 — sidecar untouched since June; "on next edit" never fired; today's cold-boop issue is about the very predicate it wants extracted.
+- 11 — verify surfaces all grew (verify.sh 1261, health-check.sh 736, role 667 + a 4th unit list); `_lib/remote.py` and `vm/smoke_test.py` are dead; four group_vars keys are triplicated (already in all.yml).
+
+Free deletions surfaced by the re-check (verified dead, no decision needed):
+`ServerState.waste_schedule` (06), `deploy/_lib/remote.py` + its test (11),
+`deploy/vm/smoke_test.py` + its test (11), the four triplicated group_vars keys
+(11). Stale-doc fixes: `turn_policy.py:14-15` + `test_turn_policy.py:14`
+driver name (09), `scoped_extract.rs:9-12` header (04), `watchdog.ts:1-4`
+rate-limit header + the two no-longer-verbatim "Extracted verbatim" headers
+(07), `resolver/README.md:10,14-38` (08), `detect_loop.py:239` (09).

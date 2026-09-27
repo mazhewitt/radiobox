@@ -34,3 +34,12 @@ Also: `_retry_delay` (L84) is a third hand-rolled backoff (cf.
 Extract `eiscp.py`, `fifo_reader.py`, and a pure `session_health.py`
 (staleness predicate); leave AirplaySession as connection + stream loop.
 Shrink-on-touch compatible — do it the next time the sidecar is edited.
+
+## Comments
+
+- 2026-09-27 (Claude, re-verification against HEAD 5ccc7d8f): **still valid; the sidecar has not been edited since 2026-06-11** (0298604c), so the "next time it is edited" trigger has not fired in 3.5 months.
+  - 788 lines; concern ranges hold (eISCP :133-234, `_FifoWavReader` :237-363, `AirplaySession` :365-688, HTTP :690-747; `amain`/`main` :750-788 outside all four). `AirplaySession.__init__` sets **13** attributes (not 10), 2 `asyncio.Lock`s; all five state machines present.
+  - PWR01+SLI duplication holds (`_begin_onkyo` :497/:505 vs `_stream_loop` :645-646). The duplication is a triple: the stale-reset trio (`_last_audio_monotonic=None`, `_session_started_monotonic=now`, `_stale_latched=False`) is written twice (:567-569, :589-591); `_established=False` in four places.
+  - Staleness: `_note_audio` :531, `_mark_stale` :537, `_is_stale` :541-550, `_SESSION_STALE_SECS` :60. **No test calls `_is_stale()` directly**; `tests/test_helpers.py` (615 lines, 21 tests) reaches staleness via `start_session` with `_stream_loop` stubbed and private stamps poked — the "testable only through the session" point stands. Untested: `build_app` HTTP handlers, `_parse_eiscp_payload`.
+  - Backoffs: now **three hand-rolled in code, three shapes** — closed-form `_retry_delay` :84-88 (2·2^(n-1), cap 60), `capture.py:43-44` inline doubling with reset, and the new `resolver/src/watchdog.ts:31` step table `[5,10,20,30] s` with a 10-min give-up (08b10e95, 09-24). Gluetun and driftwatch are **not** hand-rolled: systemd `RestartSec`/`RestartSteps`/`RestartMaxDelaySec` in their `.container`/`.service` templates.
+  - Relevance today: `.scratch/wake-warmup-boop-race/02` (2026-09-27, cold late-boop after ≥3 h idle) is about the A10 warm-up window, which is exactly the staleness/warm-up predicate this item wants table-testable.
