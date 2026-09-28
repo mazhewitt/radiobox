@@ -6,10 +6,10 @@
 //! `Input::text` → [`VoiceConfig::for_intent`] → `voice.intent` span →
 //! [`ollama::chat`] → `tool_call_to_command` → `resolve` — was copied into
 //! every scoped skill. It lives here once (design D7 of
-//! `bbc-episode-stepping`); `bbc.rs`, `shopping_list.rs`, `weather/mod.rs`,
-//! `timer.rs`, `maths/skill.rs` and `spotify/mod.rs` are migrated so far
-//! (spotify via the raw-tool-call entry point below), the other scoped
-//! skills still carry their copies.
+//! `bbc-episode-stepping`); every scoped skill now calls it — `bbc.rs`,
+//! `shopping_list.rs`, `weather/mod.rs`, `timer.rs`, `maths/skill.rs`,
+//! `control_lights/scoped.rs` and `spotify/mod.rs` (spotify via the
+//! raw-tool-call entry point below).
 //!
 //! `llm_fallthrough.rs` is deliberately NOT a caller: it is the aggregator,
 //! not a scoped skill, and its `voice.intent` span ends on the FULL

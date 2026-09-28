@@ -1,6 +1,6 @@
 # Voice: Command/ResolvedPlayable are parallel 20-variant enums; adding a skill = ~8 coordinated edits in 3 crates
 
-Status: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 04-A parity test, then 04-B delete `Command`; per-skill module seam, `dispatch_resolved`-as-trait-method and `claims_via_regex` stay parked on-touch, trigger = next new skill. Run BEFORE 06, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: still valid and grown (21+21 variants, 11–13 edit sites, 15 fan-out entry points, two prompt/tool assembly paths with no parity test); not yet given a go/no-go. Sequencing note: 03, 05, 08, 09 and the free parts of 11 are done, so this is the largest un-decided orchestrator item; the natural trigger is the next new skill, when the per-skill-module seam pays for itself immediately) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-agent (04-A code landed 2026-09-28, 04-B outstanding — delete `Command`; then deploy-vm + test-all, and Maz's update-pi from a clean workspace) — was: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 04-A parity test, then 04-B delete `Command`; per-skill module seam, `dispatch_resolved`-as-trait-method and `claims_via_regex` stay parked on-touch, trigger = next new skill. Run BEFORE 06, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: still valid and grown (21+21 variants, 11–13 edit sites, 15 fan-out entry points, two prompt/tool assembly paths with no parity test); not yet given a go/no-go. Sequencing note: 03, 05, 08, 09 and the free parts of 11 are done, so this is the largest un-decided orchestrator item; the natural trigger is the next new skill, when the per-skill-module seam pays for itself immediately) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (structural tax on every skill addition)
@@ -72,6 +72,26 @@ every future skill and for the mis-extraction class of bugs (cf. the
 gemma nvfp4 intent misfires) which today can hide in any of the copies.
 
 ## Comments
+
+- 2026-09-28 (scratch-loop, opus-implementer + adversarial-critic) — **04-A landed.**
+  New test `skills::assembly_snapshot_tests::default_intent_surface_matches_registry_aggregate`
+  (crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs) builds the lights-on
+  test registry and asserts: (1) `default_intent_tools()` names/order == `LlmAggregate::from_registry(..).tools()`;
+  (2) `default_intent_prompt()` byte-equal to the aggregator system prompt; (3) the test
+  builder registers the same skills in the same order as server.rs's `.skill(Box::new(X::new`
+  list (both read via `include_str!`, scan scoped to `build_test_registry_with_lights`).
+  Allow-list documented on the test: control_lights schema bytes (live zone roster) → names
+  compared, not schemas; lights-off prod has no control_lights → parity vs lights-on
+  registry; `CourtesySkill` excluded, asserted to contribute no fragment/tools.
+  **No drift found** — no production prompt/tool content changed. Deleted the hard-coded
+  `default_intent_tools_count` (`len()==21`) test in crates/radiobox-voice/src/tools.rs
+  (subsumed). Fixed stale header in skills/scoped_extract.rs (every scoped skill incl.
+  `control_lights/scoped.rs` uses the helper). Mutations (3, all red): drop
+  `maths_tools()` from `default_intent_tools()`; drop the `MathsSkill` line from the test
+  builder; (the earlier self-scan false red fixed by scoping). Gate: `cargo check
+  --workspace --tests` ok, `make test-local` EXIT=0. Deferred: openspec/specs/skill-routing/spec.md
+  aggregator order still omits control-lights and help (needs a change delta); module doc of
+  assembly_snapshot_tests.rs still lists only two structural guards. 04-B next.
 
 - 2026-09-21 (scratch-loop): a ninth coordination point was added knowingly —
   `http/tools.rs::HANDLED_TOOLS` (the MCP advertised set, `mcp-advertise-only-

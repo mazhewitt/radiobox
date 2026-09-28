@@ -532,27 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn default_intent_tools_count() {
-        // 6 original + 7 voice-timers + 1 weather + 1 spotify + 2 maths
-        // + 1 waste-collection + 1 control-lights. `play_spotify` was
-        // added to the aggregator union as an ASR-degraded safety net —
-        // see `feedback_add_play_spotify_to_aggregator`.
-        // `waste_collection_query` was added by `add-waste-collection-skill`.
-        // `control_lights_zone_set` was added by `control-lights-skill`
-        // as the aggregator-safety-net entry for lights utterances when
-        // the regex claim misses.
-        // `help` was added by `voice-help` — the retrieval-only help
-        // selector (spoken text stays human-authored).
-        // `list_episodes` was added by `bbc-episode-topic-and-list` —
-        // the spoken-list tool, part of the BBC subset and so of the
-        // aggregator union.
-        assert_eq!(
-            radiobox_common::skill_prompts::default_intent_tools().len(),
-            21
-        );
-    }
-
-    #[test]
     fn start_timer_parses() {
         let c = tool_call_to_command(&call(
             "start_timer",

@@ -470,3 +470,85 @@ fn registry_rejects_picker_advertised_without_aggregator() {
 
     let _ = SkillRegistry::builder().skill(Box::new(BadSkill)).build();
 }
+
+/// Skill type names registered via `.skill(..)` in `src`, path prefix stripped, in source order. The needle is assembled
+/// at runtime so this function's own text never matches it.
+fn registered_skill_types(src: &str) -> Vec<String> {
+    let needle = format!(".skill({}", "Box::new(");
+    src.split(needle.as_str())
+        .skip(1)
+        .map(|rest| {
+            let path = rest.split("::new(").next().unwrap_or("");
+            path.rsplit("::").next().unwrap_or("").trim().to_string()
+        })
+        .collect()
+}
+
+/// 04-A (architecture-debt-survey): the hand-kept static surface
+/// (`default_intent_prompt` / `default_intent_tools`, used by the CLI,
+/// eval, corpus replay and probes) must advertise exactly what the
+/// production aggregator (`LlmAggregate::from_registry`) sends: same
+/// prompt fragments in the same order, same tool names in the same order.
+///
+/// Allow-listed differences (by design, not compared here):
+/// - control_lights schema bytes: the registry reads the live zone roster,
+///   the static path carries a representative zone list (speech-understanding
+///   "control_lights tool schema is assembled from the live zone roster").
+///   Hence tool NAMES are compared, not schemas.
+/// - lights-off production: `ControlLightsSkill` is only registered when
+///   lights are configured; the static path always includes it. Parity is
+///   checked against the lights-on registry.
+/// - `CourtesySkill`: registered first in server.rs but absent from the
+///   test builder; it contributes no prompt fragment or tool (asserted).
+#[test]
+fn default_intent_surface_matches_registry_aggregate() {
+    use radiobox_common::skill_prompts::{default_intent_prompt, default_intent_tools};
+    use radiobox_voice::skill::Skill;
+
+    // The test builder must register the same skills as server.rs (bar
+    // Courtesy, checked below), or parity against it proves nothing.
+    let server_src = include_str!("../server.rs");
+    let this_src = include_str!("assembly_snapshot_tests.rs");
+    let builder_src = this_src
+        .split("fn build_test_registry_with_lights(")
+        .nth(1)
+        .and_then(|s| s.split("b.build()").next())
+        .expect("builder body");
+    let server_types: Vec<String> = registered_skill_types(server_src)
+        .into_iter()
+        .filter(|t| t != "CourtesySkill")
+        .collect();
+    let builder_types = registered_skill_types(builder_src);
+    assert_eq!(
+        builder_types, server_types,
+        "build_test_registry_with_lights drifted from server.rs's .skill(..) list"
+    );
+    let courtesy = super::CourtesySkill::new();
+    assert!(courtesy.system_prompt_fragment().is_none());
+    assert!(courtesy.tool_subset().is_empty());
+
+    let registry = build_test_registry_with_lights(Some(stub_lights_runtime()));
+    let aggregate = LlmAggregate::from_registry(&registry);
+
+    let names = |tools: &[serde_json::Value]| -> Vec<String> {
+        tools
+            .iter()
+            .map(|t| {
+                t["function"]["name"]
+                    .as_str()
+                    .expect("tool has function.name")
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(
+        names(&default_intent_tools()),
+        names(aggregate.tools()),
+        "default_intent_tools() tool names/order drifted from the registry aggregate"
+    );
+    assert_eq!(
+        default_intent_prompt(),
+        aggregate.system_prompt(),
+        "default_intent_prompt() drifted from the registry aggregate's prompt"
+    );
+}
