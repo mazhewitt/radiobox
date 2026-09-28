@@ -1,6 +1,6 @@
 # Orchestrator: ServerState is a 37-field god struct; Config doesn't answer "how is this box configured"
 
-Status: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 06-A delete `waste_schedule`, 06-B `PlaybackMemory`, 06-C orchestrator env reads into Config; error vocabularies + the rest of ServerState stay parked on-touch. Run AFTER 04-B, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (blocks skill-level testing; graphify god node)
@@ -52,3 +52,54 @@ strings are a TESTED wire contract) belong to the same cleanup family.
   - Env reads outside `config.rs`: **21 sites in library code, ~26 vars**, plus 7 in binaries. `eq.rs` grew to 6 (`RADIOBOX_A10_UNREACHABLE_PLAYS`). Full list: eq.rs ×6, ranking.rs ×3, on_demand.rs:362, server.rs:762/772 (warmup), health.rs:51, weather_client.rs:168/383, client.rs:15, spotify/mod.rs:64 (2 vars), ranker_probe.rs:297 (2 vars), skills/weather/clock.rs:22 (test stub read in prod), radiobox-voice/src/types.rs:39/41/71. `config.rs` is 728 lines / 44 pub fields / 49 own env reads; nothing moved into it since Aug 30 (only `Config::test_default()` was added).
   - Error vocabularies hold. `errors.rs` (533 lines) has `app_error_to_skill_failure` :168, `skill_failure_to_app_error` :196, `map_voice_error` :350, `map_resolve_error` :376 (a third resolver mapper the note missed), `map_resolver_error_for_skill` :511, `map_resolver_error` :516. `PlaybackOpsError` lives in `playback_ops/mod.rs:19-34` (not errors.rs); its Display strings are pinned by `error_display_strings_match_mcp_contract`.
   - No `PlaybackMemory`-style grouping exists; `last_playback` / `current_provider` / `last_bbc` / `last_spotify` / `schedule_cache` are still five separate top-level locks.
+
+## 2026-09-28 — Decision (Maz) + ready-for-agent units
+
+**Narrow first slice**, run AFTER 04-B lands (both touch skill files), strictly
+serial, one commit per unit. Out of scope, still parked on-touch: the four error
+vocabularies, the rest of ServerState, `new_with_lights`, the lights-runtime
+duplication, and the `with_waste_loader_registry` `Arc::get_mut` panic (note it
+in the commit if touched, don't fix).
+
+### 06-A — delete `ServerState.waste_schedule` (free)
+- `server.rs:126`; written only by the constructor (`:614`, `:630`, `:757` as of
+  09-27 — re-grep), read nowhere in `src/` or `tests/`. Delete the field, its
+  writes and its stale doc comment. Pure deletion; mutation proof n/a.
+
+### 06-B — `PlaybackMemory`: one type instead of four public locks
+- Group `last_playback` (`server.rs:38`), `current_provider` (`:92`, also handed
+  as an `Arc` to `SpotifySkill::new`), `last_bbc` (`:97`), `last_spotify`
+  (`:100`) behind one `PlaybackMemory` with methods named for what callers do
+  (e.g. "record a BBC play", "which provider is current"), not getters per
+  lock. `schedule_cache` is NOT in scope (different lifecycle).
+- First step, written into this file before any edit: list every call-site
+  pattern (~63 `current_provider`, ~25 `last_bbc` sites …) and every place two
+  of these fields are written together today. Those multi-field writes become
+  single methods.
+- Behaviour-neutral: the same lock granularity per operation as today. Do not
+  hold a lock across `.await` where today's code does not. If you find an
+  existing race between two fields, record it in this file — do not fix it
+  silently in this unit.
+- May land as two commits (type + `current_provider`; then the other three) if
+  one diff is unreviewable. SpotifySkill gets `Arc<PlaybackMemory>` (or a
+  narrow handle), not the raw provider lock.
+- Tests: unit tests on `PlaybackMemory`'s methods; existing skill tests stay
+  green unmodified apart from construction.
+
+### 06-C — orchestrator library env reads move into `Config`
+- In scope (re-grep `std::env::var` outside `config.rs`): `eq.rs` ×6,
+  `ranking.rs` ×3, `on_demand.rs` ×2, `server.rs` ×2 (warmup), `health.rs`,
+  `weather_client.rs` ×2, `client.rs`, `spotify/mod.rs`, `ranker_probe.rs` ×2.
+- Out of scope, listed on purpose: binaries (`bin/mock_spotify.rs`,
+  `bin/spotify_auth.rs`), `radiobox-voice/src/types.rs` (other crate, no
+  `Config`), and `skills/weather/clock.rs:22` (a test hook; moving it is only in
+  scope if it becomes an injected clock in <30 lines — otherwise leave it and
+  say so).
+- Env var names and defaults unchanged, so no deploy template changes. Where a
+  test today does `set_var` then calls the reading function, it now builds a
+  `Config` instead.
+- Test: `Config::from_env` reads each moved var (one table test), plus a
+  defaults test.
+
+Gate: `make test-local` alone per unit; `make deploy-vm` + `make test-all` after
+06-C. Pi: `update-pi` from a clean workspace, handed to Maz.

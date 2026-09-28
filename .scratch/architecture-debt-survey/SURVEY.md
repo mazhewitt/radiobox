@@ -27,6 +27,33 @@ compatible with shrink-on-touch + the 800-line tripwire.
 
 Filed elsewhere from this survey's review work: `.scratch/bbc-search-endpoint-missing/` — `search_bbc_sounds` calls a `GET /resolve` route the resolver never registers and never checks the status, so a 404 body reaches the user as search results; the contract test passes because its mock serves an endpoint the real resolver doesn't.
 
+## Close-out plan — decided 2026-09-28 (Maz)
+
+Every open item now has a decision; the survey closes when this queue drains.
+Run strictly serial (commits in one jj chain — memory `workflow-agents-committing-in-jj`).
+
+| Order | Unit | What | Status |
+|---|---|---|---|
+| 1 | 09b-A | wake knob code defaults → 0.72 / VAD 0.5 + drift pin | ready-for-agent |
+| 2 | 04-A | parity test: hand-kept vs registry-derived prompt/tools | ready-for-agent |
+| 3 | 04-B | delete `Command`; `resolve` = entity resolution on 3 variants | ready-for-agent |
+| 4 | 06-A | delete `ServerState.waste_schedule` | ready-for-agent |
+| 5 | 06-B | `PlaybackMemory` over the four playback locks | ready-for-agent |
+| 6 | 06-C | orchestrator env reads → `Config` | ready-for-agent |
+| 7 | 10-A | sidecar: `eiscp.py` + `fifo_reader.py` + py-modules guard | ready-for-agent |
+| 8 | 10-B | sidecar: pure `session_health.py` staleness core | ready-for-agent |
+| 9 | 11-A | classify every verification check by kind | ready-for-agent |
+| 10 | 11-B | one unit/URL list → rendered `verify-manifest.env` | ready-for-agent |
+| 11 | 11-C | delete duplicate checks; test-all VM gate → verify-vm-full | ready-for-agent |
+| 12 | 07 unit 0.5 | placements scout + ADR draft (Proposed) | ready-for-agent |
+| — | 07 units 1–4 | Spawn → Episode → Player → Episode state machine | blocked on ADR acceptance; a week of Pi soak between units |
+
+Stays parked on-touch, not blocking close-out: 04 per-skill module seam +
+`claims_via_regex` (trigger: next new skill), 06 error vocabularies, 11 §1
+quadlet loop (trigger: next new service), 08 §6 tier taxonomy (next `/play`
+contract delta). When the queue above drains, those move to their own scratch
+issues and the survey directory is archived; 07 continues as its own programme.
+
 ## The one cross-cutting observation
 
 The repo's own best pattern (satellite turn_policy: pure decision core + thin

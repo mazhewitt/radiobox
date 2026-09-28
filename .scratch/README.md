@@ -12,7 +12,15 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
-## Where we are (handoff, 2026-09-28 ~16:00)
+## Where we are (handoff, 2026-09-28 evening)
+
+**Architecture-debt close-out decided with Maz 2026-09-28:** every open survey item
+now has a decision and a `ready-for-agent` unit spec — 12 serial units (09b, 04-A/B,
+06-A/B/C, 10-A/B, 11-A/B/C, 07 unit 0.5); order and parked leftovers in
+`architecture-debt-survey/SURVEY.md` "Close-out plan". 07 units 1–4 wait on Maz
+accepting the ADR that unit 0.5 drafts.
+
+## Previous handoff (2026-09-28 ~16:00)
 
 **Architecture-debt loop, 2026-09-27 — two serial Workflow runs landed 20 refactor
 commits on main (each seam: opus-implementer → adversarial-critic → abandon-and-retry
@@ -54,7 +62,7 @@ Pushed to origin/main. Not pushed.**
   scout + ADR draft. `bbc-live-stall-recovery/04` relabelled deferred → 07 unit 4.
 - 04 / 06 / 10 re-verified (all still valid, three grew) and parked with named triggers.
 - Memories added: `workflow-agents-committing-in-jj`, `ansible-local-render-poisons-facts-cache`.
-- `ready-for-agent` queue: EMPTY (07 unit 1 needs the ADR first).
+- `ready-for-agent` queue at that time: EMPTY (superseded by the evening close-out plan above).
 
 ### Previous handoff (2026-09-22 ~05:30)
 

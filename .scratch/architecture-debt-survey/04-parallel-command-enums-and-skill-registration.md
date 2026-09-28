@@ -1,6 +1,6 @@
 # Voice: Command/ResolvedPlayable are parallel 20-variant enums; adding a skill = ~8 coordinated edits in 3 crates
 
-Status: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: still valid and grown (21+21 variants, 11–13 edit sites, 15 fan-out entry points, two prompt/tool assembly paths with no parity test); not yet given a go/no-go. Sequencing note: 03, 05, 08, 09 and the free parts of 11 are done, so this is the largest un-decided orchestrator item; the natural trigger is the next new skill, when the per-skill-module seam pays for itself immediately) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 04-A parity test, then 04-B delete `Command`; per-skill module seam, `dispatch_resolved`-as-trait-method and `claims_via_regex` stay parked on-touch, trigger = next new skill. Run BEFORE 06, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: still valid and grown (21+21 variants, 11–13 edit sites, 15 fan-out entry points, two prompt/tool assembly paths with no parity test); not yet given a go/no-go. Sequencing note: 03, 05, 08, 09 and the free parts of 11 are done, so this is the largest un-decided orchestrator item; the natural trigger is the next new skill, when the per-skill-module seam pays for itself immediately) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (structural tax on every skill addition)
@@ -87,3 +87,67 @@ gemma nvfp4 intent misfires) which today can hide in any of the copies.
   - `claims_via_regex`: still no production read; 3 test reads (new: `skills/courtesy.rs:106`); 30 writes (16 production manifests + 14 tests). Its own doc (`skill.rs:260-267`) already says "declarative only".
   - `scoped_extract.rs` (03, done) shares only the LLM call; it did not touch the enum/demux/prompt-list surface. Its header doc is stale (omits control_lights, says others "still carry their copies").
   - New since Aug 30: prompt+tools are assembled in **two** places — registry-derived `LlmAggregate::from_registry` (production aggregator) vs hand-kept `default_intent_prompt`/`default_intent_tools` (CLI, corpus replay, help, and since 09-21 `GET /mcp/tools`). No parity test between them beyond the help-topic check. The hand-kept list matters more now than when the note was written.
+
+## 2026-09-28 — Decision (Maz) + ready-for-agent units
+
+**Narrow first slice.** Two units, strictly serial, each its own commit. Out of
+scope and still parked on-touch (trigger = next new skill): the per-skill module
+seam, `dispatch_resolved` as a trait method, `claims_via_regex`, `HANDLED_TOOLS`.
+
+**Design call recorded (Claude, 2026-09-28, verified against HEAD 7f5db32a):
+delete `Command`, keep `ResolvedPlayable`.** `ResolvedPlayable::` is matched in 35
+files, 30 of them orchestrator skills; `Command` is used only inside
+`radiobox-voice` (`tools.rs` 62, `types.rs` 42, `resolve.rs` 26 sites) plus
+`skills/maths/parser.rs`. So collapsing onto `ResolvedPlayable` leaves the
+orchestrator skills untouched. Neither enum's serde form is persisted anywhere
+live (only an archived May results JSON), so variant names are free; keep
+`ResolvedPlayable`'s (`LiveStation`, `Audio`, `Playback`) since those are what
+the 35 files already say.
+
+### 04-A — parity test between the two prompt/tool assembly paths
+- Surface: `radiobox-common/src/skill_prompts.rs:992` `default_intent_prompt` /
+  `:1012` `default_intent_tools` (hand-kept; CLI, corpus replay, help,
+  `GET /mcp/tools`) vs `skills/llm_fallthrough.rs:84`
+  `LlmAggregate::from_registry` (production aggregator).
+- Add a test that builds the production registry (the same `.skill(...)` list
+  `server.rs` registers) and asserts the two paths advertise the same tool-name
+  set and the same prompt fragments, in the same order.
+- If it is red on first run, that drift IS the finding: fix the hand-kept list
+  where it is plain drift; where a difference is deliberate, put it in an
+  explicit allow-list in the test with a one-line reason each. If a difference
+  would change what the production aggregator sends to the LLM, stop and
+  escalate — do not change production prompt content in this unit.
+- Retire the hard-coded `default_intent_tools().len() == 21` assertion
+  (`voice/src/tools.rs:535-552`) if the parity test subsumes it.
+- Fix the stale `scoped_extract.rs:9-12` header (omits control_lights, says
+  others "still carry their copies").
+- Mutation proof: drop one tool from `default_intent_tools` → parity test red.
+
+### 04-B — delete `Command`; `resolve` becomes entity resolution on 3 variants
+- `tool_call_to_command` (`voice/src/tools.rs:53`) returns an unresolved wrapper
+  (e.g. `ParsedCommand { playable: ResolvedPlayable, heard_text }` — name is the
+  implementer's call) instead of `Command`. `heard_text` moves out of every
+  variant into the wrapper (it is already on `ResolvedCommand`).
+- `resolve` (`resolve.rs:49`) keeps its signature shape
+  (`ParsedCommand -> Result<ResolvedCommand>`) but only touches the three
+  variants that do work: `LiveStation` (station name → id, same
+  `VoiceError::UnresolvedEntity { kind: "station", tool: "play_live_radio" }`
+  error byte-for-byte), `WasteCollectionQuery` (lowercase), `ControlLightsZoneSet`
+  (trim + lowercase zone, description verbatim). Everything else passes through.
+  The wrapper/`ResolvedCommand` split keeps the typestate: the orchestrator can
+  still only receive a resolved command.
+- Follow-on sites: `Command::heard_text`, `lib.rs:60-82` `intent_kind`,
+  `eval.rs:363` `describe`, `skills/maths/parser.rs` (builds `Command` values),
+  `skills/shared.rs:82` `activation_args_for`, `assembly_snapshot_tests.rs`.
+- **Stop and escalate** if `Command`'s serde form (`tag = "tool"`) turns out to
+  reach a span, log line, corpus file or wire body — turn-audit / Loki joins
+  depend on span field shapes.
+- Tests: existing resolve tests keep their assertions; add one per pass-through
+  proving it is untouched, and one per working arm. Corpus replay
+  (`make test-local`) must be unchanged.
+- Expect ~130 edits concentrated in `radiobox-voice`; the orchestrator skill
+  files should be untouched apart from imports.
+
+Gate for both: `make test-local` alone (not concurrent with another gate), then
+`make deploy-vm` + `make test-all` after 04-B. Orchestrator-only change → Pi
+needs `update-pi` from a clean workspace; hand that to Maz.

@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -92,3 +92,24 @@ zone behaviour a per-zone strategy.
 `resolver/tests/unit/playbackSeamRatchet.test.ts` walks `resolver/src/**/*.ts` and pins **PINNED_TEST_SEAMS = 24** and **PINNED_PLAYBACK_IMPORTERS = 16**. Definitions: a *seam* is an `export const|let|var|function|class` named `/^__\w+ForTests?$/` (catches all 23 `…ForTests` plus `mergedSearch.ts:__searchLegsForTest`; `tier1Rss.resetFeedCacheForTests` has no `__` prefix and is not counted). An *importer* is a module with a `from`/bare `import`/dynamic `import()` specifier equal to `./playback.js` or ending `/playback.js` (comment mentions don't count). The Aug-30 figures (23/10) differ because the tree grew / counted differently. Fails both ways: above pin "a new … was added — refactor it out (see 07)", below pin "… lower PINNED_* to N in this commit"; both list file:name. Mutation: `export const __probeForTests = 1` in urls.ts → red "a new test seam was added … found 25, pinned 24 / src/urls.ts:__probeForTests"; `import './playback.js'` in urls.ts → red "a new playback.js importer was added … found 17"; un-exporting seek's seam → red "lower PINNED_TEST_SEAMS to 23". All reverted with `jj restore`. `npm run build && npm test` green (985 + 18 contract), size tripwire passes. No production code touched.
 
 - 2026-09-28 (Claude): Pi deploy of everything landed 2026-09-27 (08 R1–R7 + gate, 09 S1–S8, 11 free parts, this file's unit 0) triggered by Maz. Unit 0 is test-only, so the soak that matters for this programme starts at **unit 1 (Spawn)**; the placements scout (null-audio flag, live-shim reopen attempts, pause intent across respawn) and the ADR draft remain the next human-facing steps before unit 1 goes `ready-for-agent`. `bbc-live-stall-recovery/04` is now labelled as waiting for unit 4.
+
+## 2026-09-28 — unit 0.5 ready-for-agent: placements scout + ADR draft
+
+Deliverables, one commit (docs only):
+1. Answer the three placement questions by reading the code, with file:line
+   evidence, in this file: (a) the null-audio flag — routing peer or Episode
+   state? (b) live-shim reopen attempts — Episode or Spawn? (c) does pause
+   intent survive a watchdog respawn today — decides whether playing/paused is
+   Episode or Spawn state. If any answer contradicts the scope table above,
+   say so; don't bend the answer to fit the table.
+2. Draft `docs/adr/0001-resolver-playback-lifecycle-scopes.md` (the directory
+   does not exist yet; use the `domain-modeling` skill's ADR format), status
+   **Proposed**: the Player ⊃ Episode ⊃ Spawn scopes, the three rules (state
+   lives in the scope that resets it; siblings never import `playback.js`; the
+   no-reentrancy rule enforced by the serial queue), the placements from (1),
+   the inner-out unit order, and the ratchet test as the progress measure.
+3. Draft the unit 1 (Spawn) spec in this file, ready to flip to
+   `ready-for-agent` once the ADR is accepted.
+
+**Human gate:** Maz reviews and accepts the ADR before unit 1 is dispatched.
+Programme cadence is unchanged: a week of Pi soak between units 1–4.

@@ -1,6 +1,6 @@
 # AirPlay sidecar: four concerns in one file; the staleness predicate is a buried decision core
 
-Status: ready-for-human (parked 2026-09-28, on-touch — re-verified 2026-09-27: untouched since 2026-06-11, so the "next edit" trigger has not fired; the named trigger is now `wake-warmup-boop-race/02` (cold late boop after long idle), whose fix lives in exactly the warm-up/staleness predicate this item wants extracted as a pure, table-testable core — do the extraction as the first commit of that fix, not before) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-agent (decided 2026-09-28, Maz — extract now: units 10-A eiscp/fifo modules, 10-B pure staleness core. The 09-28 note naming `wake-warmup-boop-race/02` as the trigger was WRONG — that fix lives in the satellite (`warmup.py` poke / turn_policy wait), not the sidecar, so there is no natural trigger) — was: ready-for-human (parked 2026-09-28, on-touch — re-verified 2026-09-27: untouched since 2026-06-11, so the "next edit" trigger has not fired; the named trigger is now `wake-warmup-boop-race/02` (cold late boop after long idle), whose fix lives in exactly the warm-up/staleness predicate this item wants extracted as a pure, table-testable core — do the extraction as the first commit of that fix, not before) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: medium-high (known hot file, 788 lines, churn rank #4)
@@ -43,3 +43,43 @@ Shrink-on-touch compatible — do it the next time the sidecar is edited.
   - Staleness: `_note_audio` :531, `_mark_stale` :537, `_is_stale` :541-550, `_SESSION_STALE_SECS` :60. **No test calls `_is_stale()` directly**; `tests/test_helpers.py` (615 lines, 21 tests) reaches staleness via `start_session` with `_stream_loop` stubbed and private stamps poked — the "testable only through the session" point stands. Untested: `build_app` HTTP handlers, `_parse_eiscp_payload`.
   - Backoffs: now **three hand-rolled in code, three shapes** — closed-form `_retry_delay` :84-88 (2·2^(n-1), cap 60), `capture.py:43-44` inline doubling with reset, and the new `resolver/src/watchdog.ts:31` step table `[5,10,20,30] s` with a 10-min give-up (08b10e95, 09-24). Gluetun and driftwatch are **not** hand-rolled: systemd `RestartSec`/`RestartSteps`/`RestartMaxDelaySec` in their `.container`/`.service` templates.
   - Relevance today: `.scratch/wake-warmup-boop-race/02` (2026-09-27, cold late-boop after ≥3 h idle) is about the A10 warm-up window, which is exactly the staleness/warm-up predicate this item wants table-testable.
+
+## 2026-09-28 — Decision (Maz): extract now
+
+Correction: the 09-28 park note tied this to `wake-warmup-boop-race/02`. That
+fix lives in the satellite (`warmup.py` pw-play poke, turn_policy boop wait),
+not here, so this item had no natural trigger. Maz chose to do it now.
+
+**Packaging landmine (same as satellite, see memory
+`satellite-py-modules-manifest`):** `airplay/pyproject.toml` has
+`py-modules = ["airplay_sidecar"]`. Every new `src/*.py` must be added there, or
+local tests pass and the container crash-loops on import. Add a guard test that
+every `airplay/src/*.py` is listed in `py-modules`.
+
+Two units, serial, one commit each; behaviour-neutral.
+
+### 10-A — move out `eiscp.py` and `fifo_reader.py`
+- eISCP framing + sockets (`:133-234`) → `airplay/src/eiscp.py`;
+  `_FifoWavReader` (`:237-363`) → `airplay/src/fifo_reader.py`. Pure moves.
+- Add the missing tests for `_parse_eiscp_payload` (untested today).
+- Fold the duplicated `PWR01` + `SLI<input>` sequence (`_begin_onkyo` :497/:505
+  vs `_stream_loop` :645-646) into one eiscp helper.
+- py-modules guard test lands here.
+
+### 10-B — pure staleness core `session_health.py`
+- Extract the predicate over (last-audio stamp, session-start stamp, now,
+  latch) from `_note_audio` :531 / `_mark_stale` :537 / `_is_stale` :541-550 /
+  `_SESSION_STALE_SECS` :60 into a pure module with table tests (same shape as
+  satellite `turn_policy`). `AirplaySession` holds one state value and asks it.
+- The stale-reset trio written twice (:567-569, :589-591) becomes one reset
+  call.
+- Existing `tests/test_helpers.py` staleness tests that poke private stamps
+  move to the table tests where they test the predicate; keep the ones that
+  test session wiring.
+- Out of scope: `_retry_delay` backoff unification (three shapes across three
+  languages; not worth a shared lib), `build_app` HTTP handler tests (nice to
+  have; add only if trivial).
+
+Gate: airplay pytest, `make test-local`, `make deploy-vm` + `make test-all`
+(the VM runs the sidecar when `pipewire_enabled`; confirm the container starts
+and `/status` answers). Pi: `update-pi` from a clean workspace, handed to Maz.

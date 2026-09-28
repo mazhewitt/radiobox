@@ -1,6 +1,6 @@
 # Deploy: per-service enumeration in five places, four verification surfaces, duplicated group_vars blocks
 
-Status: ready-for-human (2026-09-28 — only §2 is open: verification-surface consolidation (verify.sh 1261 L / health-check.sh 736 L / verification role 667 L / `guarded_units` 4th unit list) needs a design call — which surface is canonical and whether the role stops shelling out to verify.sh; §1 quadlet/service_lifecycle loop DEFERRED until the next service is added; free parts DONE 2026-09-27: D1 §3 group_vars 67360fd6, D2 §4 dead libs a68a4b59, D3 `_e2e_lib.sh` 811ce447; gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27. Small residual from D3: the play/stop and wake e2e trios still share near-identical scenario bodies (stage_fixture / emit_diagnostics / on_exit) — fold on next touch) — was: ready-for-human (follow-on run 2026-09-27 — free parts DONE: D1 §3 group_vars triplicates → all.yml LANDED 67360fd6f3d1 (11 keys moved, 4 triplicates removed, become vars pinned out of all.yml by test, inventory --host diffs empty), D2 §4 dead `_lib/remote.py` + `vm/smoke_test.py` (+ tests) DELETED a68a4b59964f, D3 shared e2e preamble `deploy/satellite/tests/_e2e_lib.sh` sourced by all 15 e2e tests LANDED 811ce447f968; none escalated; gate: make deploy-vm + make test-all EXIT=0 (2nd attempt; the 1st failed at Gathering Facts on a stale /tmp/ansible-facts interpreter cache left by the implementers' `ansible -c local` renders — cache cleared, not a code fault); wakeword.env on the VM matches the S8 after-render byte-for-byte except the PROBE placeholder; §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call) — was: ready-for-agent for the free parts (decided 2026-09-27, Maz — §3 group_vars triplicates → all.yml, §4 dead `_lib/remote.py` + `vm/smoke_test.py` deletion, shared e2e preamble lib); §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-agent for §2 (decided 2026-09-28, Maz — split verification by kind: Ansible role = state checks, verify.sh = behavioural probes, scripts read a group_vars-rendered manifest; units 11-A classify, 11-B manifest, 11-C de-duplicate. §1 still DEFERRED to the next new service) — was: ready-for-human (2026-09-28 — only §2 is open: verification-surface consolidation (verify.sh 1261 L / health-check.sh 736 L / verification role 667 L / `guarded_units` 4th unit list) needs a design call — which surface is canonical and whether the role stops shelling out to verify.sh; §1 quadlet/service_lifecycle loop DEFERRED until the next service is added; free parts DONE 2026-09-27: D1 §3 group_vars 67360fd6, D2 §4 dead libs a68a4b59, D3 `_e2e_lib.sh` 811ce447; gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27. Small residual from D3: the play/stop and wake e2e trios still share near-identical scenario bodies (stage_fixture / emit_diagnostics / on_exit) — fold on next touch) — was: ready-for-human (follow-on run 2026-09-27 — free parts DONE: D1 §3 group_vars triplicates → all.yml LANDED 67360fd6f3d1 (11 keys moved, 4 triplicates removed, become vars pinned out of all.yml by test, inventory --host diffs empty), D2 §4 dead `_lib/remote.py` + `vm/smoke_test.py` (+ tests) DELETED a68a4b59964f, D3 shared e2e preamble `deploy/satellite/tests/_e2e_lib.sh` sourced by all 15 e2e tests LANDED 811ce447f968; none escalated; gate: make deploy-vm + make test-all EXIT=0 (2nd attempt; the 1st failed at Gathering Facts on a stale /tmp/ansible-facts interpreter cache left by the implementers' `ansible -c local` renders — cache cleared, not a code fault); wakeword.env on the VM matches the S8 after-render byte-for-byte except the PROBE placeholder; §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call) — was: ready-for-agent for the free parts (decided 2026-09-27, Maz — §3 group_vars triplicates → all.yml, §4 dead `_lib/remote.py` + `vm/smoke_test.py` deletion, shared e2e preamble lib); §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: medium (adding a service = 5+ edit sites; drift is the failure mode)
@@ -79,3 +79,63 @@ Deleted deploy/_lib/remote.py, deploy/_lib/tests/test_remote.py, deploy/vm/smoke
 - **Tests:** `test_env_failure_preflight` guard tests read the per-script ASR block text, so they went red on the move (2 failures) → updated: guard strings asserted in `_e2e_lib.sh`, each ASR-driving script must source the lib and call `e2e_require_asr`, plus a new behavioural check that the lib's `e2e_require_asr` with a failing `run_remote_root` prints the guest-down skip and exits 0. Gate: deploy/_lib 258 OK, update.yml --syntax-check OK, every tests/*.sh bash -n OK, size gate OK. shellcheck not installed.
 - **Mutation:** lib `listen` --max-time 90→91 → stub harness DIFFER (4 episode/follow-up logs); lib ASR skip message/rc-2 branch changed → harness DIFFER (3 ASR tests) and `test_remote_asr_url_is_empty…` RED; deleting `e2e_require_asr` from wake-stop-live → `test_every_listen_driving_e2e…` RED; all restored byte-identical (cmp), green.
 - **Deferred:** not run against a live VM (per seam rules; next `make test-all` exercises it). The play/stop and wake trios still carry near-identical scenario bodies (stage_fixture/emit_diagnostics/on_exit) — not in this seam's spec.
+
+## 2026-09-28 — §2 decision (Maz): split verification by kind
+
+Trade-off discussed with Maz: Ansible is the right home for declarative state
+(reads units/ports/URLs from group_vars, per-check pass/fail inside the deploy
+gate) and the wrong home for procedural probes (restart-then-poll, fixture round
+trips, audio: these end up as bash in `command:` blocks, cost an SSH round trip
+per task, and lose the source-and-stub testability `test_ranker_health_surfaces`
+/ `test_a10_health_surfaces` rely on). The shell scripts are right for probes
+but hard-code lists that have already drifted.
+
+**Rule: every check has exactly one home, chosen by kind.**
+- *Is the box in state X* (unit active, endpoint 200, file/env rendered, netns
+  present) → verification role only.
+- *Does behaviour Y work* (round trips, restart-and-recover J/K/L/ZW6, `/speak`
+  audio, wake fixture) → `verify.sh` only.
+- Unit / URL / port lists → one group_vars-driven list, rendered to the target
+  as a manifest the scripts read. No hard-coded lists in any script.
+- `health-check.sh` stays as the fast deploy-feedback tool (`fusion/deploy.sh:116`)
+  but reads the manifest.
+
+Units, strictly serial, one commit each:
+
+### 11-A — classify every check (docs only, no behaviour change)
+Table in this file: every check in `roles/verification/tasks/main.yml` (667 L),
+`satellite/verify.sh` (1261 L), `satellite/health-check.sh` (736 L) →
+kind (state/behaviour) → single home → duplicates to delete. Include the
+cross-surface features currently kept in step by tests (ranker `/health` block,
+A10 block) and say where each lands. Flag anything that does not classify
+cleanly instead of forcing it.
+
+### 11-B — one unit/URL list, rendered as a manifest
+- Move the conditional unit list (today `guarded_units`, role `:9-19`: base 7 +
+  librespot/spotify-mock/alloy by flag; add pipewire/airplay by
+  `pipewire_enabled`) into one var in role defaults or group_vars. Name it so
+  §1's future `radiobox_units` loop can reuse it.
+- `env_rendering` renders `{{ radiobox_env_dir }}/verify-manifest.env` (units,
+  health URLs, ports). `verify.sh` and `health-check.sh` fetch it through
+  `deploy/lib/remote.sh` and fail loudly if it is absent — no hard-coded
+  fallback list.
+- Adding a template task to an existing role: `update.yml` re-applies it, so no
+  `test-from-scratch-deployment` unless the render needs a new directory or
+  bootstrap-owned permissions (check; escalate if so).
+- Tests: extend the existing source-and-stub python tests so each script reads
+  its units from a stubbed manifest; a group_vars test that the Pi and VM
+  resolve the expected unit lists.
+
+### 11-C — delete the duplicates per the 11-A table
+- Remove the role's native re-implementations of behavioural probes and
+  `verify.sh`'s re-implementations of state checks.
+- `deploy/test-all.sh:226` runs `verify.sh` directly, so after this it would lose
+  the state checks: switch the VM gate to `ansible-playbook verify.yml
+  -e target=laptop_vms -e verify_invasive=true --limit radiobox-vm` (=
+  `make verify-vm-full`), and update `test_verify_invasive_flag.py`
+  (`test_vm_gate_runs_verify_sh_invasively`) to match.
+- Read-only vs invasive split (107998e7) must survive: bare `verify-pi` /
+  `verify-vm` stay read-only.
+
+Gate: `make deploy-vm`, then `make verify-vm`, `make verify-vm-full`,
+`make test-all`. Pi: `make verify-pi` (read-only) after Maz's next `update-pi`.
