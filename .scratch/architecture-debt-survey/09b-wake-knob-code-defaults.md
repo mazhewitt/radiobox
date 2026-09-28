@@ -1,6 +1,6 @@
 # Satellite: no-Ansible code defaults for the wake knobs lag the tuned deployed values
 
-Status: ready-for-agent (decided 2026-09-28, Maz — code defaults follow the deployed tuned values)
+Status: done (implemented 2026-09-28) — was: ready-for-agent (decided 2026-09-28, Maz — code defaults follow the deployed tuned values)
 Reported: 2026-09-28
 Reporter: architecture-debt survey 09 residual (archived `.scratch/archive/architecture-debt-survey/09-*`)
 
@@ -35,3 +35,40 @@ Do not confuse with `DEFAULT_VAD_THRESHOLD = 0.5` (`:53`), a different knob
 
 Gate: satellite pytest, `make test-local`. No deploy needed (deployed values
 unchanged).
+
+## Comments
+
+### 2026-09-28 — scratch-loop (opus-implementer + adversarial-critic)
+
+Done. Code defaults now follow the deployed tuned values; each is a single named constant.
+
+- `satellite/src/config.py`: `DEFAULT_CONFIDENCE` 0.5 → 0.72; new
+  `DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD = 0.5` (distinct from the capture-VAD
+  `DEFAULT_VAD_THRESHOLD`); `Config.wake_detector_vad_threshold` defaults to it
+  (critic finding: it was a stale 0.0 — fixed); `load_config` env fallback uses
+  `str(DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD)` instead of `"0"`; stale "all default
+  OFF" comment corrected.
+- `satellite/tests/conftest.py`: `_CFG_BASE` sets `wake_detector_vad_threshold=0.0`
+  explicitly — fake `Model` constructors reject the `vad_threshold` kwarg
+  `detect_loop.py` passes when > 0 (40 tests TypeError'd otherwise). Fixture, not
+  a default assertion.
+- `satellite/tests/test_wakeword_dispatch.py`: knobs-unset default test now
+  expects 0.5; new `test_load_config_wake_confidence_default_is_tuned_value`.
+- `deploy/_lib/tests/test_satellite_defaults.py`: new `WakeKnobCodeDefaultsPinTests`
+  (`test_code_defaults_match_group_vars`, `test_config_dataclass_defaults_match_group_vars`)
+  pinning module constants and the dataclass default to `group_vars/all.yml`.
+
+Tests: RED first (dataclass pin `0.5 != 0.0`), then GREEN. Mutations (field
+default → 0.0, `DEFAULT_CONFIDENCE` → 0.5) all went red as expected and were
+restored byte-identically. Satellite pytest 376 passed / 4 skipped;
+`make test-local` EXIT=0.
+
+Rendered `wakeword.env` is byte-identical by construction — nothing under
+`deploy/ansible` changed. No deploy needed.
+
+Deliberate deviation: the `-0.5` clamp test
+(`test_load_config_negative_vad_threshold_warns_and_disables`) still asserts 0.0.
+`_non_negative_float` clamps negatives to "disabled (0)" — that is clamp
+behaviour, not a code default, so changing it would exceed this task.
+
+Deferred: nothing.

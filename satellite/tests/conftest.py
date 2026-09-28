@@ -36,6 +36,9 @@ _CFG_BASE = dict(
     orchestrator_url="http://127.0.0.1:9999",
     request_timeout_s=30,
     listening_start_timeout_s=0.5,
+    # Fake detector models take only `wakeword_models`; pin the detector VAD
+    # off so run_loop constructs them bare (the code default is the tuned 0.5).
+    wake_detector_vad_threshold=0.0,
 )
 
 

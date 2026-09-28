@@ -311,8 +311,9 @@ def _set_required_load_config_env(monkeypatch):
 
 
 def test_load_config_detector_hardening_defaults_are_off(monkeypatch):
-    """With none of the three knobs set, load_config() must reproduce
-    today's behaviour: patience disabled, VAD threshold unset, speex off."""
+    """With none of the three knobs set, load_config() gives patience
+    disabled, speex off, and the tuned detector VAD default (0.5, matching
+    group_vars wake_detector_vad_threshold)."""
     _set_required_load_config_env(monkeypatch)
     for name in (
         "RADIOBOX_WAKE_PATIENCE",
@@ -324,8 +325,21 @@ def test_load_config_detector_hardening_defaults_are_off(monkeypatch):
     cfg = config.load_config()
 
     assert cfg.wake_patience == 0
-    assert cfg.wake_detector_vad_threshold == 0.0
+    assert cfg.wake_detector_vad_threshold == 0.5
+    assert cfg.wake_detector_vad_threshold == config.DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD
     assert cfg.wake_speex_ns is False
+
+
+def test_load_config_wake_confidence_default_is_tuned_value(monkeypatch):
+    """Without RADIOBOX_WAKE_CONFIDENCE, the code default follows the tuned
+    deployed value (group_vars wake_confidence 0.72)."""
+    _set_required_load_config_env(monkeypatch)
+    monkeypatch.delenv("RADIOBOX_WAKE_CONFIDENCE", raising=False)
+
+    cfg = config.load_config()
+
+    assert cfg.confidence == 0.72
+    assert cfg.confidence == config.DEFAULT_CONFIDENCE
 
 
 def test_load_config_reads_detector_hardening_knobs(monkeypatch):

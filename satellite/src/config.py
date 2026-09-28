@@ -13,7 +13,10 @@ from pathlib import Path
 LOG = logging.getLogger("radiobox.wakeword")
 
 
-DEFAULT_CONFIDENCE = 0.5
+DEFAULT_CONFIDENCE = 0.72
+# OpenWakeWord detector-side VAD gate (RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD);
+# 0.0 = off. Not DEFAULT_VAD_THRESHOLD, which is the post-wake capture VAD.
+DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD = 0.5
 DEFAULT_CAPTURE_MS = 4000
 DEFAULT_MODEL = "hey_jarvis"
 DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
@@ -157,20 +160,20 @@ class Config:
     # kitchen amplifier's signal-sensing input gate is open before the reply.
     warmup_enabled: bool = False
     # detector-config-hardening: three independent, env-gated false-wake
-    # defences. All default OFF (0 / unset / False) so dev VMs and fixtures
-    # keep today's single-frame-fires-bare-Model behaviour unless a knob is
-    # explicitly set — live tuning (which values, one at a time) is a later,
-    # human-driven step (.scratch/wake-false-activation-reduction).
+    # defences. Patience and speex default OFF (0 / False); the detector VAD
+    # defaults to the tuned deployed value (group_vars
+    # wake_detector_vad_threshold, pinned by
+    # deploy/_lib/tests/test_satellite_defaults.py).
     #
     # Require N consecutive frames above `confidence` before predict() fires
     # (openwakeword's `patience` mechanism). 0 = off (today's single-frame
     # behaviour). Costs up to N * FRAME_MS of wake latency.
     wake_patience: int = 0
     # Constructs the detector Model with Silero VAD gating the trigger
-    # pre-fire (`Model(vad_threshold=X)`). 0 = unset/off — bare construction.
+    # pre-fire (`Model(vad_threshold=X)`). 0 = off — bare construction.
     # Distinct from `vad_threshold` above, which gates the POST-wake capture
     # endpoint, not the detector itself.
-    wake_detector_vad_threshold: float = 0.0
+    wake_detector_vad_threshold: float = DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD
     # Constructs the detector Model with Speex noise suppression
     # (`Model(enable_speex_noise_suppression=True)`), Linux-only.
     wake_speex_ns: bool = False
@@ -281,7 +284,10 @@ def load_config() -> Config:
         ),
         wake_detector_vad_threshold=_non_negative_float(
             "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD",
-            float(os.environ.get("RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD", "0")),
+            float(os.environ.get(
+                "RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD",
+                str(DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD),
+            )),
         ),
         wake_speex_ns=_bool("RADIOBOX_WAKE_SPEEX_NS", False),
     )

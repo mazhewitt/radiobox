@@ -94,5 +94,46 @@ class WakewordDefaultTests(unittest.TestCase):
             self.assertIn(key, script)
 
 
+class WakeKnobCodeDefaultsPinTests(unittest.TestCase):
+    """Satellite no-Ansible code defaults must equal the tuned group_vars."""
+
+    def _config(self):
+        import importlib.util
+        import sys
+
+        spec = importlib.util.spec_from_file_location(
+            "_satellite_config_pin", REPO_ROOT / "satellite/src/config.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod  # dataclasses resolve their module
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.modules.pop(spec.name, None)
+        return mod
+
+    def test_code_defaults_match_group_vars(self):
+        cfg = self._config()
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(float(group["wake_confidence"]), cfg.DEFAULT_CONFIDENCE)
+        self.assertEqual(
+            float(group["wake_detector_vad_threshold"]),
+            cfg.DEFAULT_WAKE_DETECTOR_VAD_THRESHOLD,
+        )
+
+    def test_config_dataclass_defaults_match_group_vars(self):
+        """Direct Config(...) construction (test fixtures) must not carry a
+        second, stale default for the detector VAD knob."""
+        import dataclasses
+
+        cfg = self._config()
+        group = _top_level_scalars(ALL_YML)
+        defaults = {f.name: f.default for f in dataclasses.fields(cfg.Config)}
+        self.assertEqual(
+            float(group["wake_detector_vad_threshold"]),
+            defaults["wake_detector_vad_threshold"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
