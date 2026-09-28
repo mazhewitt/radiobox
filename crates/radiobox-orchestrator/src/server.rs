@@ -22,7 +22,7 @@ use crate::skills::{
 use crate::spotify::{Provider, SpotifyClient};
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
-use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry, WasteSchedule};
+use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry};
 use crate::weather_client::{Geocoder, WeatherClient};
 use crate::whatsapp::BridgeClient;
 use crate::whatsapp_inbound::DedupLru;
@@ -119,11 +119,6 @@ pub struct ServerState {
     /// "is the bridge actually pushing?" diagnostics. `None` until the
     /// first receipt after process start.
     pub inbound_last_seen_at: RwLock<Option<String>>,
-    /// Hand-curated household waste-collection calendar for the current
-    /// year. `None` when no embedded YAML covers the current year — the
-    /// skill replies with the freshness failure on every query in that
-    /// case, and the orchestrator logs a warn at boot.
-    pub waste_schedule: Option<Arc<WasteSchedule>>,
     /// Lighting zones for `ControlLightsSkill`. `Some` when the host has
     /// at least one zone configured in lights.yaml. Held on
     /// `ServerState` so the aggregator-path dispatch
@@ -134,9 +129,7 @@ pub struct ServerState {
     /// Per-stream loader registry — dispatches municipal queries to
     /// the embedded YAML and Mr. Green queries to the live API.
     /// Replaces the direct `waste_schedule` read at the dispatch
-    /// boundary (`WasteCollectionSkill::dispatch`); the
-    /// `waste_schedule` field stays alongside it for code that still
-    /// reads the raw municipal calendar.
+    /// boundary (`WasteCollectionSkill::dispatch`).
     pub waste_loader_registry: Arc<StreamLoaderRegistry>,
     /// Config for the content-aware A10 speaker EQ side effect (read from
     /// env at boot). Disabled by default — only the Pi host turns it on.
@@ -627,7 +620,7 @@ impl ServerState {
         // it would mean missing TLS roots), we fall back to a
         // Mr-Green-less registry and log; the dispatch path then
         // renders the network-failure message for Mr. Green queries.
-        let yaml_loader = EmbeddedYamlLoader::new(waste_schedule.clone());
+        let yaml_loader = EmbeddedYamlLoader::new(waste_schedule);
         let waste_loader_registry = match ReqwestMrGreenClient::new() {
             Ok(client) => Arc::new(
                 StreamLoaderRegistry::new(Box::new(yaml_loader))
@@ -754,7 +747,6 @@ impl ServerState {
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),
             inbound_last_seen_at: RwLock::new(None),
-            waste_schedule,
             waste_loader_registry,
             lights_runtime,
             eq_config: eq_config_for_state.clone(),

@@ -1,6 +1,6 @@
 # Orchestrator: ServerState is a 37-field god struct; Config doesn't answer "how is this box configured"
 
-Status: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 06-A delete `waste_schedule`, 06-B `PlaybackMemory`, 06-C orchestrator env reads into Config; error vocabularies + the rest of ServerState stay parked on-touch. Run AFTER 04-B, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: code landed 2026-09-28 (06-A only), 06-B / 06-C + update-pi outstanding — was: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 06-A delete `waste_schedule`, 06-B `PlaybackMemory`, 06-C orchestrator env reads into Config; error vocabularies + the rest of ServerState stay parked on-touch. Run AFTER 04-B, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (blocks skill-level testing; graphify god node)
@@ -52,6 +52,22 @@ strings are a TESTED wire contract) belong to the same cleanup family.
   - Env reads outside `config.rs`: **21 sites in library code, ~26 vars**, plus 7 in binaries. `eq.rs` grew to 6 (`RADIOBOX_A10_UNREACHABLE_PLAYS`). Full list: eq.rs ×6, ranking.rs ×3, on_demand.rs:362, server.rs:762/772 (warmup), health.rs:51, weather_client.rs:168/383, client.rs:15, spotify/mod.rs:64 (2 vars), ranker_probe.rs:297 (2 vars), skills/weather/clock.rs:22 (test stub read in prod), radiobox-voice/src/types.rs:39/41/71. `config.rs` is 728 lines / 44 pub fields / 49 own env reads; nothing moved into it since Aug 30 (only `Config::test_default()` was added).
   - Error vocabularies hold. `errors.rs` (533 lines) has `app_error_to_skill_failure` :168, `skill_failure_to_app_error` :196, `map_voice_error` :350, `map_resolve_error` :376 (a third resolver mapper the note missed), `map_resolver_error_for_skill` :511, `map_resolver_error` :516. `PlaybackOpsError` lives in `playback_ops/mod.rs:19-34` (not errors.rs); its Display strings are pinned by `error_display_strings_match_mcp_contract`.
   - No `PlaybackMemory`-style grouping exists; `last_playback` / `current_provider` / `last_bbc` / `last_spotify` / `schedule_cache` are still five separate top-level locks.
+
+- 2026-09-28 (scratch-loop, opus-implementer + adversarial-critic): unit 06-A landed.
+  Deleted the unused `pub waste_schedule` field from `ServerState` (its doc comment and
+  the literal entry), trimmed the stale "stays alongside it" note on
+  `waste_loader_registry`, dropped the now-unused `WasteSchedule` import. The startup
+  `waste_schedule::load_for_year(...)` + missing-year warning are kept (spec requires
+  both); the schedule is now moved into `EmbeddedYamlLoader::new` instead of cloned.
+  File: `crates/radiobox-orchestrator/src/server.rs` only. Tests added: none (pure
+  field deletion, no behaviour change); mutation test: n/a (0 mutations, all red).
+  Evidence nothing read it: `cargo build -p radiobox-orchestrator --all-targets` clean;
+  `--lib waste_collection` 61 passed; `waste_collection_mr_green_e2e` 5 passed. Gate:
+  `make test-local` exit 0. Deferred: `make test-all` (Fusion VM) not run (planned
+  after 06-C); `cargo clippy -D warnings` red on pre-existing lints in untouched crates
+  (`radiobox-common/src/skill_prompts.rs:914` empty line after doc comment,
+  `radiobox-asr-client/build.rs:13` deprecated `tonic_build` `compile`);
+  `with_waste_loader_registry` `Arc::get_mut` panic untouched. 06-B, 06-C next.
 
 ## 2026-09-28 — Decision (Maz) + ready-for-agent units
 
