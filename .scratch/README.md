@@ -226,6 +226,10 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 Not loop-able — each needs a judgement, hardware, or data that does not exist
 yet. The ones worth deciding first, because a one-line answer unblocks work:
 
+- `gemini-web-query-skill/` — **needs-triage (family feature request, filed 2026-05-27, salvaged
+  2026-09-28 from a deleted branch)**: web-grounded answers ("when does Migros close today?") via
+  the Gemini API with Google Search grounding — the first cloud dependency and first transcript to leave
+  the LAN. Decide whether we want it at all before designing.
 - `a10-silent-line-in/01` — **needs-triage (filed 2026-09-28)**: two faults in one
   test. (1) A10 line-in stage dead while mpv/sink-monitor/XVF PCM/A10 API/mic all said
   sound; A10 power cycle alone fixed it — decide: accept-and-record the recipe or hunt an
