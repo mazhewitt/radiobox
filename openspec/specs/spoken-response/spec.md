@@ -3,7 +3,9 @@
 ## Purpose
 
 The system SHALL synthesise and play spoken responses (confirmations and error messages) to the user during voice-controlled interactions, without interfering with the primary JSON response or disrupting playback outcomes.
+
 ## Requirements
+
 ### Requirement: Orchestrator delegates speech synthesis to a local TTS service
 
 The orchestrator SHALL provide a `tts.speak(text)` abstraction that calls a local TTS service and blocks until synthesis and playback have completed or failed. The abstraction SHALL use logical text only; it SHALL NOT expose audio device details to voice-pipeline callers.
@@ -136,7 +138,7 @@ The required canned WAVs SHALL be:
 - "No timer running"
 - "Stopped everything"
 
-> The `i-didnt-catch-that.wav` asset was baked alongside the timer set above (it lived in `sounds/canned/manifest.toml` for the original pre-parser reject path). With the Gemma-tool dispatch (Decision 1, revised), no code path emits this WAV — the orchestrator returns whatever tool Gemma selected, including refusals via the existing no-tool-call error response. The WAV remains in the satellite image as a no-op; remove it from the manifest in a follow-up if it stays unreferenced.
+> The `i-didnt-catch-that.wav` asset stays baked in `[timers_fixed]` of `sounds/canned/manifest.toml`. The orchestrator never emits it — error phrases go through Piper `speak_error` — but the satellite plays it as the double no-speech-bail cue (capability `wake-word-loop`), so it SHALL stay in the manifest.
 
 Canned WAVs SHALL be generated at image build time using the same Piper voice configured for the deployment, ensuring consistent vocal identity between canned and dynamic responses. They SHALL be served by the satellite's existing canned-ack playback handler (the same one used today for wake-word "I heard you" acks), with the WAV filename selected by the orchestrator's tool-dispatch arms in `execute_voice_resolved_command`.
 
@@ -330,4 +332,3 @@ This guarantee is the single-response half of reifying the conversation entity; 
 - **AND** a new wake fires, minting turn 2 with a newer epoch, and the satellite's active epoch advances
 - **THEN** the satellite stops turn 1's still-playing response on supersede
 - **AND** turn 2's response is the only one the user continues to hear
-

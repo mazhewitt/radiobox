@@ -1,10 +1,12 @@
 ## Purpose
 
 Voice-driven Spotify playback control enables discovery and playback management through the Spotify Web API, with track skip, restart, and volume control across the family's kitchen device.
+
 ## Requirements
+
 ### Requirement: Voice-initiated Spotify track, album, artist, and playlist playback
 
-The orchestrator SHALL accept voice utterances of the form "play \<query\> on Spotify" (and natural variants) and respond by playing a Spotify track, album, artist, playlist, or show (podcast) whose metadata best matches the user's intent, on the household's kitchen-paired Spotify Connect receiver. The scoped LLM call SHALL extract structured fields (`track`, `album`, `artist`, `playlist`, `show`, `genre`, `year`) from the utterance and pass them to the search builder. The search builder SHALL construct a Spotify Web API query using the field-filter syntax (`track:`, `album:`, `artist:`, `genre:`, `year:` — and a freeform `q=<X>` for `playlist` and `show`) and SHALL select `type=` to match the dominant field. When a structured search (one or more of `track`/`album`/`artist`/`playlist`/`show`/`genre`/`year` set) returns zero results, the orchestrator SHALL retry the search exactly once as a free-text query — the same populated fields joined as plain words with no `field:` qualifiers and no quoting — against the SAME `type=` selection, before falling through to the zero-result response; when the free-text rendering would be identical to the structured query already sent (e.g. an artist-only, playlist-only, or freeform-`query` search, which are already bare), the retry SHALL be skipped. The free-text rendering SHALL mirror the structured builder's `show`-dominance short-circuit: when `show` is set and neither `track` nor `album` is set, the free-text query SHALL be the show name alone, with any other populated field (e.g. a stray or hallucinated `artist`) ignored — this keeps the free-text rendering identical to the structured one for every show-dominant query, so the retry is always skipped rather than ever sending a broadened `type=show` relevance search built from a garbled query that could match a different show. When the LLM emits no structured fields, the search SHALL fall back to a freeform query against `type=artist,album,playlist` using the previous heuristic (artist exact-match → Spotify-owned playlist → top album → fallback playlist). The `show` field SHALL NOT participate in the no-fields fallback; show resolution requires an explicit marker.
+The orchestrator SHALL accept voice utterances of the form "play \<query\> on Spotify" (and natural variants) and respond by playing a Spotify track, album, artist, playlist, or show (podcast) whose metadata best matches the user's intent, on the household's kitchen-paired Spotify Connect receiver. The scoped LLM call SHALL extract structured fields (`track`, `album`, `artist`, `playlist`, `show`, `genre`, `year`) from the utterance and pass them to the search builder. The search builder SHALL construct a Spotify Web API query using the field-filter syntax (`track:`, `album:`, `artist:`, `genre:`, `year:` — and a freeform `q=<X>` for `playlist` and `show`) and SHALL select `type=` to match the dominant field. When a structured search (one or more of `track`/`album`/`artist`/`playlist`/`show`/`genre`/`year` set) returns zero results, the orchestrator SHALL retry the search exactly once as a free-text query — the same populated fields joined as plain words with no `field:` qualifiers and no quoting — against the SAME `type=` selection, before falling through to the zero-result response; when the free-text rendering would be identical to the structured query already sent (e.g. an artist-only, playlist-only, or freeform-`query` search, which are already bare), the retry SHALL be skipped. The free-text rendering SHALL mirror the structured builder's `show`-dominance short-circuit: when `show` is set and neither `track` nor `album` is set, the free-text query SHALL be the show name alone, with any other populated field (e.g. a stray or hallucinated `artist`) ignored — this keeps the free-text rendering identical to the structured one for every show-dominant query, so the retry is always skipped rather than ever sending a broadened `type=show` relevance search built from a garbled query that could match a different show. When the LLM emits no structured fields, the search SHALL fall back to a freeform query against `type=artist,album,playlist` using the previous heuristic (artist exact-match → Spotify-owned playlist → top album → fallback playlist). The artist exact-match step SHALL consider every returned artist, not only the first: an artist whose name matches the query exactly after normalisation (lowercase, non-alphanumerics dropped) SHALL win. For an artist-only request (the `artist` field set; not a freeform `query`), when no returned artist matches exactly the orchestrator SHALL compare Double Metaphone codes (ignoring codes shorter than 2 characters) of the normalised artist field and each artist name, and pick the most popular artist whose code matches (a sound-alike), preferring the earlier Spotify rank on equal or absent popularity, before the Spotify-owned playlist step. An exact match SHALL always win over a sound-alike, however popular. A sound-alike pick SHALL play immediately, without confirmation, and the orchestrator SHALL speak "Playing \<artist name\>" using the artist's Spotify name so a wrong guess costs one "stop"; every other pick stays silent (the music itself is the ack). The `spotify search attempt` log line SHALL carry the picked name, kind and URI, whether the pick was a sound-alike, and the top returned artist's name when the artist steps did not take the pick. The `show` field SHALL NOT participate in the no-fields fallback; show resolution requires an explicit marker.
 
 When the utterance contains an explicit type-marker noun adjacent to the target name — i.e. `the track <X>` / `<X> track`, `the album <X>` / `<X> album`, `the playlist <X>` / `<X> playlist`, or `the podcast <X>` / `<X> podcast` (and the `the <X> <marker>` variant of any of these) — the scoped LLM SHALL set the matching structured field deterministically (`track`, `album`, `playlist`, or `show` respectively) regardless of lexical-cue guessing. The marker noun itself SHALL be stripped from the field value. When a `by <Y>` clause is also present and the marker is `track` or `album`, `artist` SHALL be set from `Y`. The `by <Y>` clause SHALL NOT apply when the marker is `podcast` — podcast names are passed through to Spotify's search verbatim, including any trailing host or descriptor clause.
 
@@ -56,6 +58,29 @@ When the scoped LLM emits `play_spotify` with an empty structured query AND no f
 - **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:artist:<id>"}` and the librespot device's id
 - **AND** Spotify plays the artist's top tracks in popularity order
 - **AND** no spoken confirmation is produced (the music itself is the ack)
+
+#### Scenario: A sound-alike artist plays and is named
+
+- **WHEN** the user utters "play love cat on Spotify"
+- **AND** the scoped LLM emits `play_spotify(artist = "love cat")`
+- **AND** no artist in the `type=artist,album,playlist` response is named "love cat" after normalisation, but the returned artists include "Luvcat" (Double Metaphone `LFKT`, the same code as "lovecat")
+- **THEN** the orchestrator picks the most popular returned artist whose code matches, here Luvcat
+- **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:artist:<id>"}` without asking for confirmation
+- **AND** speaks "Playing Luvcat"
+
+#### Scenario: An exact artist match beats a sound-alike
+
+- **WHEN** the user utters "play wren on Spotify"
+- **AND** the returned artists include "Wren" (low popularity) and the sound-alike "Ren" (higher popularity)
+- **THEN** the orchestrator plays the exact match "Wren", whichever position it holds among the returned artists
+- **AND** no spoken confirmation is produced
+
+#### Scenario: No exact or sound-alike artist keeps the fallback
+
+- **WHEN** the scoped LLM emits `play_spotify(artist = "love cat")`
+- **AND** no returned artist matches the query exactly or by Double Metaphone code (e.g. only "Lovecats" and "Lovecat Tribute")
+- **THEN** the orchestrator continues with the Spotify-owned playlist → top album → fallback playlist steps, unchanged
+- **AND** no spoken confirmation is produced
 
 #### Scenario: User asks to play a genre or mood
 
@@ -582,4 +607,3 @@ The selector behaviour (default-latest override, selector-miss spoken errors, an
 - **WHEN** the aggregator (ASR-degraded safety-net) path dispatches `play_spotify(show = "Hard Fork", episode = "previous")`
 - **THEN** the orchestrator resolves the selected episode and plays `{"uris": ["spotify:episode:<id>"]}`
 - **AND** the behaviour (default-latest override, selector resolution, spoken misses, and the lookup-failure fallback) matches the regex-claim path
-

@@ -146,7 +146,7 @@ The resolver SHALL check VPN readiness before performing Tier 2 BBC API requests
 
 #### Scenario: VPN is not available, live radio degrades to the international feed
 - **WHEN** the resolver receives a live-radio request
-- **AND** the in-netns readiness probe fails or reports the exit is not UK-eligible
+- **AND** the in-netns readiness probe fails or reports the exit is not UK-eligible, other than a timeout covered by the transient-timeout scenario below
 - **THEN** the resolver SHALL resolve the station against BBC's international (WW) simulcast feed instead of failing the request
 - **AND** the returned `stream_url` SHALL be the deterministic WW manifest for that station
 - **AND** the resolver SHALL NOT call MediaSelector, which answers `selectionunavailable` for most stations from a non-UK IP
@@ -168,9 +168,18 @@ BBC audio — which it did on 2026-08-06.
 
 #### Scenario: Health check cannot be determined, Tier 2 API request is deferred
 - **WHEN** the in-netns geo-IP probe times out or errors
+- **AND** the request is not a live-radio request covered by the transient-timeout scenario below
 - **THEN** the resolver treats VPN as unavailable
 - **AND** does not attempt Tier 2 / Tier 3 paths that require it
 - **AND** falls back to Tier 1 if applicable, otherwise returns HTTP 503
+
+#### Scenario: A transient probe timeout after a recent good UK answer keeps live radio on the UK feed
+- **WHEN** the resolver receives a live-radio request
+- **AND** the probe timed out, the last positive UK answer is at most 10 minutes old, and fewer than 3 consecutive probes have timed out
+- **THEN** the resolver SHALL resolve the deterministic UK manifest for that station
+- **AND** SHALL NOT call MediaSelector for it (the tunnel just timed out, and a MediaSelector failure would pre-empt the play-failure fallback to WW)
+- **AND** the `resolver.tier2` span SHALL carry `outcome: "win"`, `feed: "uk"`, `degraded: false` and `feed_basis: "timeout_recent_gb"`
+- **AND** on-demand requests are unaffected: they still treat the timeout as VPN unavailable
 
 ### Requirement: Orchestrator delegates all content resolution to the resolver
 

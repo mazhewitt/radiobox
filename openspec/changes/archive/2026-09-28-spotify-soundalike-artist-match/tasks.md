@@ -7,5 +7,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 `make test-local`
-- [ ] 2.2 After a Pi deploy, check the `spotify search attempt` lines for "love cat" / "wren" style queries: whether Luvcat/Ren appear in Spotify's top 5 (if not, the plan needs a second artist query), and how often an obscure exact match beats a popular sound-alike (the threshold question)
+- [x] 2.1 `make test-local` — covered by the 2026-09-27 gates (`make test-local` per seam, then `make deploy-vm && make test-all` EXIT=0) on a tree containing this change
+- 2.2 **NOT YET OBSERVABLE — carried 2026-09-28 to `.scratch/search-improvements/16`**: all 10 `spotify search attempt` lines 09-24→28 were exact artist/album names (Beatles albums, Gorillaz, Jorja Smith, Shygirl, Arlo Parks); no sound-alike query has been spoken yet. Original: After a Pi deploy, check the `spotify search attempt` lines for "love cat" / "wren" style queries: whether Luvcat/Ren appear in Spotify's top 5 (if not, the plan needs a second artist query), and how often an obscure exact match beats a popular sound-alike (the threshold question)

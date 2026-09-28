@@ -1,6 +1,6 @@
 # BBC live radio: a short network blip means silence until someone says "resume"
 
-Status: triaged 2026-09-23 (Maz) — 01 + 03 code landed 2026-09-24, Pi rollout LIVE 2026-09-28 (deploy + voice round-trip verified 15:55; the recovery path itself is only provable on the next real stall — watch for the readiness-timeout span in Loki, then close 01+03); 02 deferred until the Wi-Fi fix settles; 04 deferred to `architecture-debt-survey/07` unit 4 (Episode state machine), decided 2026-09-27
+Status: triaged 2026-09-23 (Maz) — 01 DONE (verified live 09-28 15:45–47: backoff respawn curve `consecutive` 1→2, no give-up) and 03 DONE (deployed; the timeout rule awaits its first live readiness timeout — reopen if a `resolver.tier2` span shows WW with `feed_basis: timeout_recent_gb` missing); both OpenSpec changes archived 2026-09-28; 02 deferred until the Wi-Fi fix settles; 04 deferred to `architecture-debt-survey/07` unit 4 (Episode state machine), decided 2026-09-27
 Reported: 2026-09-23
 Reporter: mazda (symptom) / Claude (diagnosis)
 

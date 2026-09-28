@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change shopping-list-add. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: User can add an item to the shopping list by voice
 
 The system SHALL accept a voice utterance of the form "add &lt;item&gt; to the shopping list" (or close grammatical variants) and post a single WhatsApp message containing the item to a per-host configured group chat. Each utterance produces exactly one WhatsApp message; the system SHALL NOT batch, deduplicate, or modify previously posted messages.
@@ -44,6 +46,7 @@ The system SHALL NOT silently fail. When the WhatsApp bridge is unreachable, ret
 
 - **WHEN** the user says "add spaghetti to the shopping list"
 - **AND** the WhatsApp bridge container is not running OR is unreachable on its configured address
+- **AND** the host unpaired sentinel is absent
 - **THEN** the orchestrator speaks "I couldn't reach WhatsApp, please try again"
 - **AND** the response envelope is `{ ok: false, tool: "add_to_shopping_list", error: { kind: "whatsapp_unreachable", message: "..." } }` with HTTP 503
 - **AND** no retry is attempted
@@ -94,3 +97,24 @@ The `POST /mcp/tools/add_to_shopping_list` endpoint SHALL NOT trigger TTS. Spoke
 - **AND** the response is the standard JSON envelope
 - **AND** Piper TTS is NOT invoked
 
+### Requirement: Unpaired bridge failure is spoken as a re-pair notice
+
+When a shopping-list add fails because the WhatsApp bridge is unreachable AND the host's unpaired sentinel (written by the bridge's paired-check on a confirmed 0-device store) is present, the system SHALL speak a re-pair notice instead of the generic unreachable reply. The response envelope, HTTP status and no-retry behaviour SHALL be unchanged. The system SHALL log a marker `whatsapp.failure=unpaired` or `whatsapp.failure=down` on every bridge-unreachable failure.
+
+#### Scenario: Bridge unreachable while unpaired speaks a re-pair notice
+
+- **WHEN** the user says "add spaghetti to the shopping list"
+- **AND** the WhatsApp bridge is unreachable
+- **AND** the host unpaired sentinel is present
+- **THEN** the orchestrator speaks "WhatsApp is logged out and needs re-pairing"
+- **AND** the response envelope carries `error.kind: "whatsapp_unreachable"` with HTTP 503
+- **AND** no retry is attempted
+- **AND** the orchestrator logs `whatsapp.failure=unpaired`
+
+#### Scenario: Bridge unreachable without the sentinel keeps the generic reply
+
+- **WHEN** the user says "add spaghetti to the shopping list"
+- **AND** the WhatsApp bridge is unreachable
+- **AND** the host unpaired sentinel is absent
+- **THEN** the orchestrator speaks "I couldn't reach WhatsApp, please try again"
+- **AND** the orchestrator logs `whatsapp.failure=down`

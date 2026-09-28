@@ -1,6 +1,6 @@
 # "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
 
-Status: code landed 2026-09-23, Pi rollout (deploy + live re-pair validation) outstanding — was: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
+Status: ready-for-human (2026-09-28 — deployed 09-27 (orchestrator mounts `/var/lib/radiobox/whatsapp-state` read-only, verified by `podman inspect`); change `whatsapp-unpaired-failure-notice` archived 2026-09-28. Live re-pair validation needs a real logout — none in 90 days — close on the next one) — was: code landed 2026-09-23, Pi rollout (deploy + live re-pair validation) outstanding — was: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod)

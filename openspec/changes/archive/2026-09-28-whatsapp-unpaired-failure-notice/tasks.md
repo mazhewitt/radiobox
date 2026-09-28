@@ -8,4 +8,4 @@
 
 ## 2. Rollout (human)
 
-- [ ] 2.1 Deploy to the Pi and confirm the orchestrator starts with the new Volume
+- [x] 2.1 Deploy to the Pi and confirm the orchestrator starts with the new Volume — verified 2026-09-28: `podman inspect radiobox-orchestrator` shows `/var/lib/radiobox/whatsapp-state` mounted read-only, the host dir exists since the 2026-09-27 deploy, orchestrator healthy across two deploys

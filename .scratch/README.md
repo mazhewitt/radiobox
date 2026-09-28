@@ -29,7 +29,13 @@ USB 5× in 80 s → the D4 replug self-heal fired, but the wakeword container hu
 PortAudio spin until its health kill, twice → ~3 min wake outage; Maz rebooted the Pi
 at 15:49 (not needed, it was recovering). Neither is a deploy regression. Filed as
 `.scratch/a10-silent-line-in/01` (needs-triage) + a dated comment on
-`xvf-udev-self-heal-producer-resync`. Not pushed.**
+`xvf-udev-self-heal-producer-resync`. **OpenSpec tidy 2026-09-28: all seven active changes
+archived** (fix-stale-didnt-catch-that-note, start-timer-silences-chime,
+whatsapp-unpaired-failure-notice, live-readiness-timeout-not-geoblock, live-stall-backoff-retry,
+spotify-autoresume-after-driftwatch-restart, spotify-soundalike-artist-match); spec diffs read
+line by line, no prose regressed; the unfinished rollout tasks are carried, verbatim and
+unticked, to `health-hangs…/01`, `search-improvements/16`, `librespot-connect-session-drift/01`.
+Pushed to origin/main. Not pushed.**
 - `architecture-debt-survey/05` — done, archived (orchestrator `turn_decision.rs`).
 - `architecture-debt-survey/08` — done, archived: R1–R7 + §7 debug-route gate
   (`urls.ts`, `errorMessage`/`fetchWithTimeout`/`ensureVpnReady`, one route error
@@ -143,11 +149,12 @@ These are the ones the scratch-loop can pick up without a human first.
   POSTs `{"event":"restarted"}` to the orchestrator's `/spotify/event`; orchestrator transfers
   back with `play:true` if Spotify was playing ≤2 min before. ADDED requirement on
   `spotify-connect-drift-recovery` (`/opsx:propose` first).~~
-  (code landed 2026-09-27 as `openspec/changes/spotify-autoresume-after-driftwatch-restart`;
-  Pi deploy + next-drift Loki confirmation outstanding)
+  (code landed 2026-09-27, deployed, OpenSpec change archived 2026-09-28; guard leg observed 09-28
+  09:38 (`skipped_guard`/`provider_not_spotify`); resume leg awaits a drift mid-listen)
 - `whatsapp-bridge-stability/03` — ~~"needs re-pairing" reply on a *failed WhatsApp action*
   (not unprompted); paired-check script writes an `unpaired` sentinel the orchestrator reads.~~
-  (code landed 2026-09-23; Pi rollout outstanding)
+  (code landed 2026-09-23, deployed 09-27 with the state mount verified, OpenSpec change archived
+  2026-09-28; live re-pair validation needs a real logout)
 - `timer-improvements/06` — ~~starting a timer silences a ringing chime~~ (landed 2026-09-23); fix the stale
   "`i-didnt-catch-that` is unused" notes (the satellite DOES play it — keep the bake).
 

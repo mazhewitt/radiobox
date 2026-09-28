@@ -1,6 +1,6 @@
 # Stall watchdog respawns once into a still-dead network, then stops trying
 
-Status: code landed 2026-09-24; Pi rollout + verification (openspec change live-stall-backoff-retry task 2.2) outstanding, then archive the change — was: ready-for-agent (decided 2026-09-23, Maz — backoff 5/10/20/30 s then every 30 s, 10 min ceiling, give up silently; see Comments) — was: needs-triage
+Status: done (2026-09-28 — deployed 09-27, change `live-stall-backoff-retry` archived 2026-09-28; VERIFIED LIVE 09-28 15:45–15:47 during the XVF3800 USB storm: the watchdog respawned with backoff, `consecutive` 1→2 (stall→exited), 1, 1→2, reasons 4× stall / 1× exited, all `ok:true`, no give-up, no fresh-start respawns in four days of plays. A Wi-Fi-caused episode is still to be seen, but the give-up-after-one-respawn defect is gone) — was: code landed 2026-09-24; Pi rollout + verification (openspec change live-stall-backoff-retry task 2.2) outstanding, then archive the change — was: ready-for-agent (decided 2026-09-23, Maz — backoff 5/10/20/30 s then every 30 s, 10 min ceiling, give up silently; see Comments) — was: needs-triage
 Reported: 2026-09-23
 Reporter: Claude (from the 2026-09-23 Radio 4 incident, see README)
 

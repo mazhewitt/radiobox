@@ -6,7 +6,7 @@ Resolve and play BBC live radio stations by name, using the simplest content tie
 ## Requirements
 
 ### Requirement: Play a live radio station by name
-The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback with a UK-eligible egress, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. When the egress is NOT UK-eligible the resolver SHALL instead return the international feed (`hls/nonuk/.../cfs`) so the station still plays; see the degraded-mode requirement below. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
+The orchestrator SHALL resolve a human-friendly station name to a playable stream and deliver it to the configured playback target (see the `playback` capability for target semantics and selection). For initial live playback with a UK-eligible egress, the resolved playable URL SHALL be BBC's master live HLS manifest URL (`hls/uk/.../aks` on Akamai) — the normal forward-only live HLS sliding window. When the egress is NOT UK-eligible the resolver SHALL instead return the international feed (`hls/nonuk/.../cfs`) so the station still plays; see the degraded-mode requirement below. A readiness probe that merely times out is not evidence that the egress is not UK-eligible: while the last positive UK answer is at most 10 minutes old and fewer than 3 consecutive probes have timed out, live radio SHALL stay on the UK feed (see the transient-timeout scenarios below). A positive non-UK answer, a probe failure other than a timeout, or the 3rd consecutive timeout still selects the international feed. The local manifest-shim URL (`http://127.0.0.1:<resolver-port>/live-shim/<station_id>.m3u8`) is used only when the user requests a rewind seek (see the rewind requirement below) and serves a VOD-shaped transformation of BBC's `.rewind.m3u8` variant so that mpv can deep-seek into BBC's broadcast history.
 
 The rewind-capable variant SHALL be derived from the same feed the current session was resolved with, read back off the session's own URL rather than from a fresh readiness check (readiness can flip mid-session, and a session SHALL NOT mix the two feeds). For a UK-eligible session that is BBC's UK-rights HLS feed (`hls/uk/.../aks`, served by Akamai), so that rights-restricted UK content (Radio 1 chart shows, 5 Live cricket and football, F1 sessions, etc.) plays as broadcast rather than being silently substituted. For a degraded session — already playing the international Cloudfront WW feed (`hls/nonuk/.../cfs`) — the rewind variant SHALL be the WW one, so rewind works in degraded mode at the same accepted substitution cost as degraded live playback.
 
@@ -60,12 +60,35 @@ than a reason to fail.
 #### Scenario: UK-rights regression that the probe misses still surfaces loudly
 - **WHEN** readiness reports UK-eligible (for example its ~10 s cache is stale, or eligibility flips between the probe and the segment fetch)
 - **AND** Tier 2 therefore returns the UK Akamai URL
+- **AND** that UK feed was chosen on a positive UK answer, not on the transient-timeout rule below
 - **THEN** segment fetches from mpv return 403 and the playback contract reports `error` rather than `playing`
 - **AND** the failure mode is observable in resolver logs and in the playback state
 
 Degraded mode narrows this window but cannot close it: the readiness probe and
 the segment fetch are separate events, so a flip between them still produces the
 loud 403 path. That path therefore remains specified, not removed.
+
+#### Scenario: A transient readiness timeout after a recent good UK answer stays on the UK feed
+- **WHEN** the readiness probe times out (`reason: "check_timeout"`)
+- **AND** the last positive UK answer is at most 10 minutes old and fewer than 3 consecutive probes have timed out
+- **THEN** Tier 2 SHALL return BBC's deterministic UK Akamai URL without calling MediaSelector, the station plays, and the `resolver.tier2` span carries `degraded: false` and `feed_basis: "timeout_recent_gb"`
+- **AND** `/health` and the periodic readiness log line still report the probe's own answer (`connected: false`, `reason: "check_timeout"`), because operator alerts key off them
+- **AND** when the cached readiness is stale and its last answer is already such a timeout, the live-radio play SHALL NOT wait on a fresh probe; it resolves UK at once and the probe refreshes in the background
+- **AND** on the 3rd consecutive timeout, or once the last positive UK answer is older than 10 minutes, Tier 2 returns the WW URL with `degraded: true`
+
+A timeout is a transient network failure, not a geo-block: on 2026-09-23 one
+timeout during a Wi-Fi blip pinned a resumed Radio 4 session to the WW feed for
+the rest of the session, because nothing moves a session back to UK.
+
+#### Scenario: A UK play chosen on the timeout rule falls back to WW when it fails
+- **WHEN** a live-radio `/play` resolved the UK feed on the transient-timeout rule (not on a positive UK answer)
+- **AND** that UK stream fails to reach first-playing (403, mpv exit, or no `playback-time` advance) within a shortened 6 s first-playing window
+- **THEN** the resolver SHALL re-resolve the same station on the WW feed and spawn it once, within the same `/play`
+- **AND** that second `resolver.tier2` span carries `degraded: true` and `feed_basis: "uk_play_failed"`
+- **AND** `/play` returns once the WW mpv has spawned, reporting its state then (typically `loading`), without waiting on WW first-playing; the spawn-to-playing timeout and the stall watchdog own the WW stream after that, and there is no further feed retry
+- **AND** the replaced UK spawn's spawn-to-playing timeout SHALL NOT act on the WW spawn
+- **AND** the resolver's own worst-case ceilings on this path (readiness probe, both spawns including their mpv IPC connect and property subscription, the UK first-playing window), zone setup excluded, SHALL sum to at most 22 s
+- **AND** a UK play chosen on a positive UK answer that fails does NOT fall back (the loud-403 scenario above is unchanged)
 
 #### Scenario: Unknown station name
 - **WHEN** the user runs `radiobox play radio99`
@@ -142,10 +165,56 @@ A live-radio session that has reached `state: "playing"` SHALL recover from a mi
 
 #### Scenario: Repeated stalls surface as a playback error rather than silence
 
-- **WHEN** live-radio playback stalls and the watchdog respawn rate-limit (one per 30 seconds per URL) is exceeded
+- **WHEN** live-radio playback stalls and the watchdog has kept retrying for 10 minutes since the first stall of the episode without playback advancing
 - **THEN** the resolver `/state` reports the `error` state with `error.message` containing `"playback_stalled_repeatedly"`
 - **AND** the failure is observable to the orchestrator via the existing `/state` polling path (per the `playback` capability)
 - **AND** the live-radio capability does NOT mask the failure as silent audio
+- **AND** no spoken notice is given for the give-up
+
+#### Scenario: A second stall shortly after a respawn is retried after a backoff, not surfaced as an error
+
+- **WHEN** the watchdog has respawned mpv after a stall
+- **AND** the respawned stream stalls again within 30 seconds (the network is still bad)
+- **THEN** the watchdog respawns mpv again once the backoff since the previous respawn has elapsed, rather than transitioning to `error`
+- **AND** while the stall persists, successive respawns are spaced at least 5 s, 10 s, 20 s, 30 s, then every 30 s after the previous respawn
+- **AND** each respawn reuses the session's `ContentRef` (same URL and feed)
+
+#### Scenario: Playing without any playback-time is a stall
+
+- **WHEN** mpv has entered `playing` (initially or after a respawn) but reports no `playback-time` for 10 seconds
+- **THEN** the watchdog treats it as a stall and it feeds the same backoff schedule
+- **AND** `/state` does NOT report a silent `playing` indefinitely
+
+#### Scenario: Retrying stops when the content is no longer wanted or playback recovers
+
+- **WHEN** a stall episode is in progress
+- **AND** playback advances again, or the user stops, or the content changes
+- **THEN** the watchdog ends the episode: the next stall starts a fresh backoff with `consecutive` back at 1 and a fresh 10-minute ceiling
+- **AND** a pending backoff respawn is cancelled and does not restart playback
+
+#### Scenario: A pause suspends retrying without resetting the episode
+
+- **WHEN** a stall episode is in progress
+- **AND** the stream is paused (including the orchestrator's pause for the listen window on every wake)
+- **THEN** the watchdog does not evaluate or respawn while paused
+- **AND** the episode's `consecutive` count and 10-minute ceiling are kept, not reset
+
+#### Scenario: A fast-failing respawn feeds the backoff instead of ending playback
+
+- **WHEN** a stall episode is in progress (at least one watchdog respawn already happened for this content)
+- **AND** the respawned mpv exits, reaches end of stream / idle, fails to reach `playing` within the spawn timeout, or the respawn itself fails
+- **AND** the 10-minute ceiling has not been reached
+- **THEN** the resolver does NOT transition to `error` (`playback_exited`, `playback_failed_to_start`, `playback_respawn_failed`) or `stopped`
+- **AND** `/state` reports `loading` while the next respawn waits for its backoff step
+- **AND** at the ceiling it ends in `error` with `playback_stalled_repeatedly`
+- **AND** with no stall episode in progress (e.g. a fresh `/play` that fails) those outcomes behave exactly as before
+
+#### Scenario: A fresh play of the same station resets the retry ledger
+
+- **WHEN** a stall episode on a station has recorded one or more respawns
+- **AND** the user issues a new `/play` of the same station
+- **THEN** the watchdog's respawn ledger is reset, so a subsequent stall respawns immediately with `consecutive` 1
+- **AND** a voice "resume" (a `/pause` followed by a fresh `/play`) resets it the same way
 
 ### Requirement: Live-radio playback supports deep rewind into broadcast history
 

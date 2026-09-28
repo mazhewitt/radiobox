@@ -1,6 +1,6 @@
 # One transient VPN readiness timeout pins the whole live session to the degraded WW feed
 
-Status: code landed 2026-09-24; Pi rollout + verification (openspec change live-readiness-timeout-not-geoblock tasks 2.x) outstanding, then archive the change — was: ready-for-agent (decided 2026-09-23, Maz — option 1, bundled with the `/health` fix from health-hangs-during-vpn-readiness-timeout/01; see Comments) — was: needs-triage
+Status: done (2026-09-28 — deployed 09-27, change `live-readiness-timeout-not-geoblock` archived 2026-09-28; the timeout rule has not fired live yet (`feed_basis` = `probe_gb` only, 09-24→28), so nothing to do until it does: the next readiness timeout during live radio should show `feed_basis: timeout_recent_gb` on the `resolver.tier2` span and a UK feed — reopen if it shows WW. The `/health` VM repro lives in `health-hangs-during-vpn-readiness-timeout/01`) — was: code landed 2026-09-24; Pi rollout + verification (openspec change live-readiness-timeout-not-geoblock tasks 2.x) outstanding, then archive the change — was: ready-for-agent (decided 2026-09-23, Maz — option 1, bundled with the `/health` fix from health-hangs-during-vpn-readiness-timeout/01; see Comments) — was: needs-triage
 Reported: 2026-09-23
 Reporter: Claude (from the 2026-09-23 Radio 4 incident, see README)
 

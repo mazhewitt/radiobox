@@ -223,7 +223,7 @@ The resolver component SHALL emit spans for the following stages while handling 
 - `resolver.tier2` — BBC API attempt.
 - `resolver.tier3` — Playwright browser attempt.
 - `resolver.mpv.first_playing` — interval from mpv launch to first observed `playback-time` advance (≥ 0.5 s within a 5 s outer timeout). On timeout the span emits `ok: false` with `attrs.reason: "no_playback_time_advance"`.
-- `resolver.mpv.respawn` — emitted whenever the playback watchdog kills and respawns mpv on a stalled live-radio HLS stream, or surfaces a repeat-stall failure as `error`. Carries `attrs.reason` (`"stall"` or `"playback_stalled_repeatedly"`), `attrs.stall_ms`, `attrs.last_playback_time`, `attrs.consecutive`, `attrs.url_tier`, and (for live-radio) `attrs.station`.
+- `resolver.mpv.respawn` — emitted whenever the playback watchdog kills and respawns mpv on a stalled live-radio HLS stream, or surfaces a repeat-stall failure as `error` once the retry ceiling is reached. Carries `attrs.reason` (`"stall"`; `"exited"`, `"ended"`, `"failed_to_start"` or `"respawn_failed"` for a backoff respawn after the previous attempt's mpv exited, reached end of stream, failed to start, or failed to respawn; or `"playback_stalled_repeatedly"`), `attrs.stall_ms`, `attrs.last_playback_time`, `attrs.consecutive`, `attrs.url_tier`, and (for live-radio) `attrs.station`; the `"playback_stalled_repeatedly"` span additionally carries `attrs.attempts`, the number of respawns made in the stall episode.
 
 For each tier span, `attrs.outcome` SHALL be one of `"win"` (this tier produced the result), `"miss"` (tried but did not produce a result), or `"skip"` (not attempted, e.g., because a higher-priority tier already won).
 
@@ -261,14 +261,21 @@ There is deliberately no `"timeout"` value. The Tier 1 fetch sets no deadline of
 
 - **WHEN** the resolver's playback watchdog kills mpv and respawns it on the same `ContentRef.url` after a mid-stream stall
 - **THEN** a `resolver.mpv.respawn` span is emitted with `attrs.reason: "stall"` and `attrs.stall_ms` reflecting the wall-clock time since the last advancing `playback-time`
-- **AND** `attrs.consecutive` reflects the number of recent watchdog respawns recorded for the same URL inside the rate-limit window
+- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user pauses, stops or issues a fresh `/play`, or the content changes)
 
 #### Scenario: Repeat-stall span surfaces as error rather than respawn
 
-- **WHEN** the watchdog detects a stall while a previous respawn already occurred for the same URL inside the 30 s rate-limit window
-- **THEN** the resolver does NOT spawn a third mpv process
-- **AND** emits a `resolver.mpv.respawn` span with `attrs.reason: "playback_stalled_repeatedly"` and `attrs.consecutive >= 2`
+- **WHEN** the watchdog detects a stall and 10 minutes have passed since the first stall of the current stall episode
+- **THEN** the resolver does NOT spawn another mpv process
+- **AND** emits a `resolver.mpv.respawn` span with `attrs.reason: "playback_stalled_repeatedly"`, `attrs.consecutive >= 2` and `attrs.attempts` set to the number of respawns made in the episode
 - **AND** transitions `/state` into `error` so the orchestrator can surface the failure
+
+#### Scenario: Backoff respawns each emit a span
+
+- **WHEN** a stream stays stalled after a watchdog respawn
+- **THEN** each further respawn, spaced by the 5 s / 10 s / 20 s / 30 s / every-30 s backoff, emits its own `resolver.mpv.respawn` span with `attrs.reason: "stall"` and `attrs.consecutive` one higher than the previous span
+- **AND** a stall of the "playing but no `playback-time` for 10 s" kind emits the same span, with `attrs.stall_ms` measured from entering `playing`
+- **AND** a respawn booked because the previous attempt's mpv exited, reached end of stream, failed to start, or failed to respawn emits the span with `attrs.reason` `"exited"`, `"ended"`, `"failed_to_start"` or `"respawn_failed"` respectively, `attrs.stall_ms` measured from the first stall of the episode, and `attrs.consecutive` one higher than the previous span
 
 ### Requirement: Offline collector and waterfall report
 

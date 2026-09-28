@@ -44,7 +44,7 @@ The endpoint MUST return HTTP 200 for all self-reportable conditions — infrast
 #### Scenario: VPN status check times out
 - **WHEN** a GET request is made to `/health`
 - **AND** the underlying VPN status check exceeds its timeout
-- **THEN** the response body contains `{ "vpn": { "connected": false, "detected_country": null, "last_check": "...", "reason": "check_timeout" }, ... }`
+- **THEN** the first response returned after that check completes contains `{ "vpn": { "connected": false, "detected_country": null, "last_check": "...", "reason": "check_timeout" }, ... }`
 - **AND** the HTTP status is 200
 
 #### Scenario: Browser process has crashed
@@ -56,7 +56,7 @@ The endpoint MUST return HTTP 200 for all self-reportable conditions — infrast
 #### Scenario: VPN status is cached with timestamp
 - **WHEN** a GET request is made to `/health`
 - **THEN** the response includes a `vpn.last_check` ISO-8601 timestamp
-- **AND** the timestamp reflects when VPN status was last verified (may be up to 10 seconds old due to caching)
+- **AND** the timestamp reflects when VPN status was last verified. `/health` returns the last known status without waiting on a fresh check, so for a caller polling every P seconds it may be up to the cache TTL (10 s) + P + the check timeout (5 s) old: about 30 seconds at the resolver healthcheck's 15 s interval
 - **AND** callers can use this timestamp to decide whether to re-check or fall back
 
 ### Requirement: Orchestrator gates Tier 2 and Tier 3 on /health

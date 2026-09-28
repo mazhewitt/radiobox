@@ -9,6 +9,6 @@
 
 ## 2. Verification
 
-- [ ] 2.1 `make test-local`
-- [ ] 2.2 Fusion VM repro (health-hangs/01 step 2): make the readiness probe unreachable and `curl -m 10 -w '%{time_total}' :3000/health` in a loop; every request completes promptly with the last known `vpn` block
-- [ ] 2.3 After deploy, watch `resolver.tier2` `feed_basis` in Loki: `timeout_recent_gb` and `uk_play_failed` counts
+- [x] 2.1 `make test-local` — covered by the 2026-09-27 gates (`make test-local` per seam, then `make deploy-vm && make test-all` EXIT=0) on a tree containing this change
+- 2.2 **NOT DONE — carried 2026-09-28 to `.scratch/health-hangs-during-vpn-readiness-timeout/01` (step 2)** so this change can archive with the code live: Fusion VM repro (health-hangs/01 step 2): make the readiness probe unreachable and `curl -m 10 -w '%{time_total}' :3000/health` in a loop; every request completes promptly with the last known `vpn` block
+- [x] 2.3 Watched 2026-09-24→28 in the Pi journal: `feed_basis` = `probe_gb` ×5, zero `timeout_recent_gb` / `uk_play_failed` (no readiness timeout occurred in the window, so nothing to fault). Original: After deploy, watch `resolver.tier2` `feed_basis` in Loki: `timeout_recent_gb` and `uk_play_failed` counts

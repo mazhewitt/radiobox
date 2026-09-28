@@ -8,5 +8,5 @@
 
 ## 2. Verification
 
-- [ ] 2.1 `make test-local`
-- [ ] 2.2 Deploy to the Pi and confirm a Wi-Fi blip produces a `resolver.mpv.respawn` curve with rising `consecutive` in Loki; check the `attrs.reason` distribution of `resolver.mpv.respawn` spans on fresh starts (consecutive 1 shortly after `/play`) to see how often the 10 s no-playback-time bound pre-empts a slow but healthy start
+- [x] 2.1 `make test-local` — covered by the 2026-09-27 gates (`make test-local` per seam, then `make deploy-vm && make test-all` EXIT=0) on a tree containing this change
+- [x] 2.2 Observed on the Pi 2026-09-28 15:45–15:47 during the XVF3800 USB re-enumeration storm (audio-device loss, not a Wi-Fi blip — the mechanism is the same): five `resolver.mpv.respawn` spans, all `ok:true`, `consecutive` 1→2 (stall→exited), 1, 1→2, reasons 4× `stall` / 1× `exited`, `stall_ms` ≈6000; zero fresh-start respawns (`consecutive` 1 shortly after `/play`) across four days of plays. A Wi-Fi-caused curve is still to be seen — tracked in `.scratch/bbc-live-stall-recovery/README.md`. Original: Deploy to the Pi and confirm a Wi-Fi blip produces a `resolver.mpv.respawn` curve with rising `consecutive` in Loki; check the `attrs.reason` distribution of `resolver.mpv.respawn` spans on fresh starts (consecutive 1 shortly after `/play`) to see how often the 10 s no-playback-time bound pre-empts a slow but healthy start

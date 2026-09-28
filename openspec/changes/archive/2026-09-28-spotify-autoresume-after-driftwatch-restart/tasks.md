@@ -17,4 +17,4 @@
 
 - [x] 3.1 `make test-local`, then `make test-all` (both green 2026-09-27)
 - [x] 3.2 Deploy to the Pi from a clean workspace; confirm the driftwatch restarted with the new script
-- [ ] 3.3 On the next natural drift during listening, confirm in Loki a `spotify.autoresume` marker follows the driftwatch restart and the music resumes; check whether librespot emitted `paused`/`stopped` before the restart (would read as a user pause)
+- 3.3 **PARTIAL — carried 2026-09-28 to `.scratch/librespot-connect-session-drift/README.md`**: four natural signature-C drifts since 09-25 (09-25 16:40, 09-26 04:45, 09-27 10:31, 09-28 09:38), none during Spotify listening; on 09-28 09:38 the driftwatch→orchestrator notification fired and the orchestrator logged `spotify.autoresume="skipped_guard" reason="provider_not_spotify"` — the guard leg works, the resume leg awaits a drift mid-listen. Original: On the next natural drift during listening, confirm in Loki a `spotify.autoresume` marker follows the driftwatch restart and the music resumes; check whether librespot emitted `paused`/`stopped` before the restart (would read as a user pause)

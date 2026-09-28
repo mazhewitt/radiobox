@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change voice-timers. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Voice command starts a timer
 
 The system SHALL accept voice utterances of the form "set a [N] [unit] timer" or "set a timer for [N] [unit]", where unit is `second(s)`, `minute(s)`, or `hour(s)`, and SHALL start an in-memory countdown timer of duration N. Gemma SHALL convert the duration phrase to integer seconds and select the `start_timer` tool; the orchestrator SHALL dispatch directly to `TimerService` with no further parsing.
@@ -259,3 +261,22 @@ Utterances that don't match a timer tool SHALL be dispatched by Gemma to the app
 - **THEN** Gemma refuses in one short sentence per the system prompt's out-of-scope rule
 - **AND** the orchestrator returns an error response per the existing no-tool-call behaviour
 
+### Requirement: Starting a timer silences an active chime
+
+When a timer chime is firing (`chime.is_active()`) and the user starts a new timer, the system SHALL silence the chime (`chime.silence()`, which POSTs satellite `/chime/stop`) and SHALL then start the new timer as usual. The spoken start acknowledgement SHALL be unchanged, with no extra phrase. The orchestrator SHALL NOT restore the volume itself. The chime task's restore step un-ducks the radio, so duck and restore stay balanced. When no chime is active, starting a timer SHALL behave exactly as before.
+
+#### Scenario: Starting a timer while the chime rings silences it
+
+- **WHEN** a chime is active
+- **AND** the user says "set a 10 minute timer"
+- **THEN** the orchestrator calls `chime.silence()`
+- **AND** a new 10-minute timer is running
+- **AND** the response carries the normal start acknowledgement
+- **AND** a ducked radio is restored by the chime task's restore step
+
+#### Scenario: Starting a timer with no chime active is unchanged
+
+- **WHEN** no chime is active
+- **AND** the user says "set a 10 minute timer"
+- **THEN** no `/chime/stop` is sent
+- **AND** the timer starts with the normal acknowledgement
