@@ -1,0 +1,31 @@
+# Architecture-debt survey — close-out queue
+
+Staging order for `/scratch-loop architecture-debt-survey` and the `scratch-loop`
+Workflow. Source of truth: `SURVEY.md` § "Close-out plan — decided 2026-09-28 (Maz)".
+
+**Each UNIT below is its own queue item** (several units share one file: emit one
+item per unit, title = the unit id, readmeOrder = the number below). One unit per
+iteration, strictly in this order — later units in the same file build on the
+earlier ones. If an earlier unit in the same file was escalated, the later units of
+that file are NOT loop-able this run (skipReason: predecessor escalated).
+
+## Loop-able now
+
+1. 09b-A — `09b-wake-knob-code-defaults.md` — wake knob code defaults → 0.72 / VAD 0.5 + drift pin
+2. 04-A — `04-parallel-command-enums-and-skill-registration.md` — parity test, hand-kept vs registry-derived prompt/tools
+3. 04-B — same file — delete `Command`; `resolve` = entity resolution on 3 variants
+4. 06-A — `06-serverstate-god-struct-and-config-scatter.md` — delete `ServerState.waste_schedule`
+5. 06-B — same file — `PlaybackMemory` over the four playback locks
+6. 06-C — same file — orchestrator env reads → `Config`
+7. 10-A — `10-airplay-sidecar-seams.md` — `eiscp.py` + `fifo_reader.py` + py-modules guard
+8. 10-B — same file — pure `session_health.py` staleness core
+9. 11-A — `11-deploy-duplication.md` — classify every verification check by kind
+10. 11-B — same file — one unit/URL list → rendered `verify-manifest.env`
+11. 11-C — same file — delete duplicate checks; test-all VM gate → verify-vm-full
+
+## Not for the loop
+
+- 07 unit 0.5 (placements scout + ADR draft) — writes `docs/adr/`, outside
+  `.scratch`, and ends at a human gate; run by hand after the queue, not by the
+  Workflow (kind is neither "code" nor "measure").
+- 07 units 1–4 — blocked on ADR acceptance.
