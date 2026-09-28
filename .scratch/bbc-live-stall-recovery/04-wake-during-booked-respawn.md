@@ -1,6 +1,6 @@
 # A wake while a backoff respawn is booked doesn't duck it: the respawn starts audio under the voice turn
 
-Status: needs-triage
+Status: deferred (decided 2026-09-27, Maz, via architecture-debt-survey/07 — fixed as a table row of the Episode state machine, unit 4 of the resolver playback split (pause cancels a booked respawn); not patched on the current shape so as not to add another edge to the knot) — was: needs-triage
 Reported: 2026-09-24
 Reporter: Claude (residual found while landing 01)
 

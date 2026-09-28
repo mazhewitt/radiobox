@@ -1,7 +1,7 @@
 // Import-free home for the resolver's own URL shapes (live-shim loopback URL,
 // its Fastify route and matcher) and shared BBC endpoints. Must not import
 // anything from src/ — that is what keeps it free of import cycles.
-// See .scratch/architecture-debt-survey/08-resolver-duplication-and-seams.md (R1).
+// See .scratch/archive/architecture-debt-survey/08-resolver-duplication-and-seams.md (R1).
 
 /** The resolver's listen port. Read from env on each call, as both prior call sites did. */
 export function resolverPort(): number {

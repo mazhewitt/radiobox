@@ -1,6 +1,6 @@
 # Orchestrator: ServerState is a 37-field god struct; Config doesn't answer "how is this box configured"
 
-Status: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (blocks skill-level testing; graphify god node)

@@ -1,6 +1,6 @@
 /**
  * Characterisation of the tier spans every resolver path emits (R7,
- * .scratch/architecture-debt-survey/08-resolver-duplication-and-seams.md).
+ * .scratch/archive/architecture-debt-survey/08-resolver-duplication-and-seams.md).
  *
  * Each case records ONE ordered event log: every `radiobox.span/v1` line
  * (stage, attrs snapshotted at emit time the way a real transport serialises

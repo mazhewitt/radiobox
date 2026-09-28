@@ -1,6 +1,6 @@
 # BBC live radio: a short network blip means silence until someone says "resume"
 
-Status: triaged 2026-09-23 (Maz) — 01 + 03 ready-for-agent (03 bundles health-hangs-during-vpn-readiness-timeout/01); 02 deferred until the Wi-Fi fix settles
+Status: triaged 2026-09-23 (Maz) — 01 + 03 code landed 2026-09-24, Pi rollout triggered 2026-09-28 (verification owed); 02 deferred until the Wi-Fi fix settles; 04 deferred to `architecture-debt-survey/07` unit 4 (Episode state machine), decided 2026-09-27
 Reported: 2026-09-23
 Reporter: mazda (symptom) / Claude (diagnosis)
 

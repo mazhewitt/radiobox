@@ -12,7 +12,37 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
-## Where we are (handoff, 2026-09-22 ~05:30)
+## Where we are (handoff, 2026-09-28 ~09:45)
+
+**Architecture-debt loop, 2026-09-27 — two serial Workflow runs landed 20 refactor
+commits on main (each seam: opus-implementer → adversarial-critic → abandon-and-retry
+once), final gates `make deploy-vm` + `make test-all` EXIT=0 twice. Pi deploy
+run by Maz 2026-09-28, finished ~10:49: orchestrator/resolver/wakeword/gluetun all
+active, `/health` green, Pi resolver env has `RADIOBOX_RESOLVER_DEBUG_ROUTES=0`, wakeword env
+renders 0.72 / VAD 0.5 / `WARMUP_ENABLED=True` from the new no-default template. The
+orchestrator was not restarted (no crate changed) — expected. Live wake round-trip still
+owed by ear. Not pushed.**
+- `architecture-debt-survey/05` — done, archived (orchestrator `turn_decision.rs`).
+- `architecture-debt-survey/08` — done, archived: R1–R7 + §7 debug-route gate
+  (`urls.ts`, `errorMessage`/`fetchWithTimeout`/`ensureVpnReady`, one route error
+  mapping, `SnapshotRefresher<T>`, `searchCorpus`, README/headers/`auth.ts` tests,
+  `tierSpans.ts` runTiers, `/snapshot` + `/evaluate` off on the Pi). §6 tier taxonomy
+  deferred to the next `/play` contract delta with item 12's residual.
+- `architecture-debt-survey/09` — done, archived: S1–S8 (shared conftest, `play_cue`,
+  one warm-up flag, turn_policy takes raw facts / plans the second window / owns the
+  follow-up rules and step, `wakeword.env.j2` has no `| default(` layer). Knob
+  divergence (confidence 0.72 vs 0.5, VAD 0.5 vs 0.0) is now a one-file decision for Maz.
+- `architecture-debt-survey/11` — free parts done (group_vars → all.yml, dead
+  `remote.py`/`smoke_test.py` deleted, `_e2e_lib.sh` shared by the 15 e2e tests);
+  §2 verification-surface consolidation still a design call.
+- `architecture-debt-survey/07` — design decided (lifecycle-first Player ⊃ Episode ⊃
+  Spawn, inner-out, ADR not OpenSpec), unit 0 ratchet test landed; next = placements
+  scout + ADR draft. `bbc-live-stall-recovery/04` relabelled deferred → 07 unit 4.
+- 04 / 06 / 10 re-verified (all still valid, three grew) and parked with named triggers.
+- Memories added: `workflow-agents-committing-in-jj`, `ansible-local-render-poisons-facts-cache`.
+- `ready-for-agent` queue: EMPTY (07 unit 1 needs the ADR first).
+
+### Previous handoff (2026-09-22 ~05:30)
 
 **Scratch loop, 2026-09-21 → 22 — six iterations landed on main, PUSHED and
 DEPLOYED to the Pi at 2026-09-22 ~07:05 (`update-pi` ok=184 failed=0; orchestrator
@@ -129,11 +159,11 @@ Also closed that day: `voice-turn-mixup/02` residual 1 (wontfix), `bbc-vpn-uk-ex
    on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.~~ measured 2026-09-22
 4. ~~`satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
    at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.~~ blocked 2026-09-22 (clips end at the bail; needs-info)
-5. `architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
-   `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.
-   04 and 06–11 stay parked.
-   Seam 1 (empty/non-speech/courtesy short-circuit) landed 2026-09-23; seam 2 (follow-up
-   resolution) landed 2026-09-23 (test-all owed); seams 3–4 next.
+5. ~~`architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
+   `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.~~
+   done 2026-09-27 (4 seams, archived). 08 and 09 followed the same shape via two
+   Workflow runs and are done + archived 2026-09-28; 11's free parts done; 07 unit 0 done.
+   Nothing `ready-for-agent` remains in the survey until the 07 ADR is reviewed.
 
 **Earlier list (all landed):**
 **Twelve as of 2026-09-13** (triage sweep that day, plus four hoisted when the last
@@ -148,9 +178,9 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
   throws before the `resolver.tier2` span opens, so the turn's span stream just
   stops; open the span first, keep the 503. Hoisted from the archived
   `brand-episode-play-resolution` (its 3b.7).
-- `architecture-debt-survey/03` — migrate the seven remaining scoped skills onto
+- ~~`architecture-debt-survey/03` — migrate the seven remaining scoped skills onto
   the `skills::scoped_extract` helper that `bbc-episode-stepping` landed
-  (one skill per commit; keep the per-skill divergences). Next loop pick.
+  (one skill per commit; keep the per-skill divergences).~~ done 2026-09-21, archived.
 - ~~`bbc-vpn-uk-exit-blocked/02`~~ — **shipped 2026-09-20** (`vpn-geo-blocked.yml`: impact
   + proactive rules; resolver `vpn readiness` line every 60 s) → `ready-for-human`
   for the live proof. Delivery is still Grafana alert state (no contact point).
@@ -222,8 +252,11 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
   around 05:00 UTC (19 in 30 d); pick a mitigation.
 - `librespot-connect-session-drift/01` — is "resume after an autonomous
   restart" a new requirement on `spotify-connect-drift-recovery` or a change?
-- `architecture-debt-survey/04`–`11` — refactor programmes; need a go and an
-  order against `SURVEY.md`.
+- `architecture-debt-survey/04`, `06`, `10` — refactor programmes still parked, re-verified
+  2026-09-27 (all valid, three grew); 04 + 06 want one joint go/no-go, 10 is on-touch with
+  `wake-warmup-boop-race/02` as the trigger. `07` — design decided, ADR draft + placements
+  scout owed before unit 1. `11` — §2 verification-surface consolidation is a design call.
+  `09` residual — confidence 0.72 vs 0.5 and VAD 0.5 vs 0.0 layer divergence, one-file decision.
 - `satellite-post-wake-endpointing/01` — 33 vad-bail turns/month; pick the
   window-1 no-speech grace via a corpus sweep (filed 2026-09-20).
 - `turn-audit-orchestrator-join-gap/01` — `needs-info`: 165 turns with no
@@ -257,7 +290,8 @@ genuinely needs an event that hasn't happened:
   `whatsapp-bridge-stability/`, `wake-false-activation-reduction/`,
   `bbc-vpn-uk-exit-blocked/` — each has a README staging its issues in
   dependency order, and **that order beats smallest-first**
-- `architecture-debt-survey/` — `SURVEY.md` is the index; 01/02/12 done
+- `architecture-debt-survey/` — `SURVEY.md` is the index; 01/02/03/05/08/09/12 done
+  (03/05/08/09 files archived under `archive/architecture-debt-survey/`)
 
 ## `archive/`
 

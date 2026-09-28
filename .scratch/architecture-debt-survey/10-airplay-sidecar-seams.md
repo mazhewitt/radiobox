@@ -1,6 +1,6 @@
 # AirPlay sidecar: four concerns in one file; the staleness predicate is a buried decision core
 
-Status: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: ready-for-human (parked 2026-09-28, on-touch — re-verified 2026-09-27: untouched since 2026-06-11, so the "next edit" trigger has not fired; the named trigger is now `wake-warmup-boop-race/02` (cold late boop after long idle), whose fix lives in exactly the warm-up/staleness predicate this item wants extracted as a pure, table-testable core — do the extraction as the first commit of that fix, not before) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: medium-high (known hot file, 788 lines, churn rank #4)
