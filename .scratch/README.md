@@ -12,7 +12,7 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
-## Where we are (handoff, 2026-09-28 ~09:45)
+## Where we are (handoff, 2026-09-28 ~16:00)
 
 **Architecture-debt loop, 2026-09-27 — two serial Workflow runs landed 20 refactor
 commits on main (each seam: opus-implementer → adversarial-critic → abandon-and-retry
@@ -20,8 +20,13 @@ once), final gates `make deploy-vm` + `make test-all` EXIT=0 twice. Pi deploy
 run by Maz 2026-09-28, finished ~10:49: orchestrator/resolver/wakeword/gluetun all
 active, `/health` green, Pi resolver env has `RADIOBOX_RESOLVER_DEBUG_ROUTES=0`, wakeword env
 renders 0.72 / VAD 0.5 / `WARMUP_ENABLED=True` from the new no-default template. The
-orchestrator was not restarted (no crate changed) — expected. Live wake round-trip still
-owed by ear. Not pushed.**
+orchestrator was not restarted (no crate changed) — expected. **Live wake round-trip
+VERIFIED by ear 2026-09-28 ~15:55 (play World Service, stop, weather) — but only after
+Maz power-cycled the A10 and rebooted the Pi.** The first two attempts (13:47) were
+silent in the room while every telemetry point said sound (mpv playing, sink monitor
+−25 dBFS, XVF PCM 70 %, A10 API `mode 60 / status play / vol 100 / mute 0`, kitchen
+mic −18 dBFS); not a regression from the deploy — filed as
+`.scratch/a10-silent-line-in/01-…` (needs-triage). Not pushed.**
 - `architecture-debt-survey/05` — done, archived (orchestrator `turn_decision.rs`).
 - `architecture-debt-survey/08` — done, archived: R1–R7 + §7 debug-route gate
   (`urls.ts`, `errorMessage`/`fetchWithTimeout`/`ensureVpnReady`, one route error
@@ -211,6 +216,11 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 Not loop-able — each needs a judgement, hardware, or data that does not exist
 yet. The ones worth deciding first, because a one-line answer unblocks work:
 
+- `a10-silent-line-in/01` — **needs-triage (filed 2026-09-28)**: kitchen totally
+  silent while mpv/sink-monitor/XVF PCM/A10 API/mic all said sound; A10 power
+  cycle (+ Pi reboot) fixed it. Decide: accept-and-record the recipe (power-cycle
+  the A10 first, reboot the Pi only if still silent) or look for a probe that can
+  see a dead A10 input stage. `getPlayerStatus` `status play` is NOT that probe.
 - ~~`aggregator-cold-prefill-deadline/01`~~ — **done 2026-09-20**: on the Pi since
   the 09-19 deploy, 0 `ollama_unreachable` in Loki, aggregator turns ~1 s.
 - `wake-false-activation-reduction/01` — **decided + deployed 2026-09-20**: VAD 0.5 live; one confirmation week owed. Was: ship `RADIOBOX_WAKE_DETECTOR_VAD_THRESHOLD=0.5`?

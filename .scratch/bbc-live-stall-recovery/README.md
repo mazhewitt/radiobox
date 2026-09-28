@@ -1,6 +1,6 @@
 # BBC live radio: a short network blip means silence until someone says "resume"
 
-Status: triaged 2026-09-23 (Maz) — 01 + 03 code landed 2026-09-24, Pi rollout triggered 2026-09-28 (verification owed); 02 deferred until the Wi-Fi fix settles; 04 deferred to `architecture-debt-survey/07` unit 4 (Episode state machine), decided 2026-09-27
+Status: triaged 2026-09-23 (Maz) — 01 + 03 code landed 2026-09-24, Pi rollout LIVE 2026-09-28 (deploy + voice round-trip verified 15:55; the recovery path itself is only provable on the next real stall — watch for the readiness-timeout span in Loki, then close 01+03); 02 deferred until the Wi-Fi fix settles; 04 deferred to `architecture-debt-survey/07` unit 4 (Episode state machine), decided 2026-09-27
 Reported: 2026-09-23
 Reporter: mazda (symptom) / Claude (diagnosis)
 

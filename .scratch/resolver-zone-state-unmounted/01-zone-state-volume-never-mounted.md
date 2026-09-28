@@ -72,3 +72,10 @@ Adding or removing a `.volume` unit is a structural change per CLAUDE.md
   = `{"zone":"kitchen","preference":"kitchen","active":true}`. Still owed for
   close: pick a zone by voice, `systemctl restart radiobox-resolver`, `/output/zone`
   keeps the preference (needs a daytime session with the living-room receiver on).
+
+- 2026-09-28 (Claude, read-only Pi check after the day's deploy + a Pi reboot): the
+  volume is mounted but `radiobox-zone-state/_data` is still EMPTY (dir dated
+  09-21, no file) and `/output/zone` reports the default `kitchen` — nobody has
+  picked a zone by voice since the fix landed, so the reboot proves nothing. The
+  live check still needs the voice pick first (say a living-room zone, then
+  `systemctl restart radiobox-resolver`, then `/output/zone`).
