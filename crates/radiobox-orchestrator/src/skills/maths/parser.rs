@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use radiobox_voice::types::Command;
+use radiobox_voice::types::{ParsedCommand, ResolvedPlayable};
 use regex::Regex;
 
 use super::units::{normalise_ingredient, normalise_unit};
@@ -287,12 +287,12 @@ pub fn parse_number(s: &str) -> Option<(f64, String)> {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers for building Command values
+// Helpers for building ParsedCommand values
 // ---------------------------------------------------------------------------
 
-fn make_calculate(utterance: &str, expression: String) -> Command {
-    Command::Calculate {
-        expression,
+fn make_calculate(utterance: &str, expression: String) -> ParsedCommand {
+    ParsedCommand {
+        playable: ResolvedPlayable::Calculate { expression },
         heard_text: utterance.to_string(),
     }
 }
@@ -303,12 +303,14 @@ fn make_convert(
     from_unit: impl Into<String>,
     to_unit: impl Into<String>,
     ingredient: Option<String>,
-) -> Command {
-    Command::Convert {
-        value,
-        from_unit: from_unit.into(),
-        to_unit: to_unit.into(),
-        ingredient,
+) -> ParsedCommand {
+    ParsedCommand {
+        playable: ResolvedPlayable::Convert {
+            value,
+            from_unit: from_unit.into(),
+            to_unit: to_unit.into(),
+            ingredient,
+        },
         heard_text: utterance.to_string(),
     }
 }
@@ -328,7 +330,7 @@ fn strip_trailing_unit(s: &str) -> &str {
     s
 }
 
-fn match_percent(utterance: &str, norm: &str) -> Option<Command> {
+fn match_percent(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(.+?)\s*(?:percent\s+of|%\s*of)\s+(.+)$").unwrap());
     let caps = RE.captures(norm)?;
@@ -343,7 +345,7 @@ fn match_percent(utterance: &str, norm: &str) -> Option<Command> {
     ))
 }
 
-fn match_fraction_of(utterance: &str, norm: &str) -> Option<Command> {
+fn match_fraction_of(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     let (_, frac_expr, frac_len) = match_fraction_prefix(norm)?;
     let rest = norm[frac_len..].trim_start();
     let rest = rest.strip_prefix("of ")?;
@@ -355,7 +357,7 @@ fn match_fraction_of(utterance: &str, norm: &str) -> Option<Command> {
     Some(make_calculate(utterance, format!("{frac_expr}*{rhs_expr}")))
 }
 
-fn match_arithmetic(utterance: &str, norm: &str) -> Option<Command> {
+fn match_arithmetic(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(.+?)\s+(plus|minus|times|divided\s+by|\+|-|\*|/)\s+(.+)$").unwrap()
     });
@@ -379,7 +381,7 @@ fn match_arithmetic(utterance: &str, norm: &str) -> Option<Command> {
     ))
 }
 
-fn match_multiplier_verb(utterance: &str, norm: &str) -> Option<Command> {
+fn match_multiplier_verb(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(triple|double|halve)\s+(.+)$").unwrap());
     let caps = RE.captures(norm)?;
@@ -396,7 +398,7 @@ fn match_multiplier_verb(utterance: &str, norm: &str) -> Option<Command> {
     Some(make_calculate(utterance, expr))
 }
 
-fn match_recipe_scaling(utterance: &str, norm: &str) -> Option<Command> {
+fn match_recipe_scaling(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     // Only attempt when "scale" prefix OR servings/portions/people/guests anchor.
     let has_scale = norm.starts_with("scale");
     let has_anchor = norm.contains("serving")
@@ -458,12 +460,12 @@ fn split_num_vol_unit(s: &str) -> Option<(f64, &'static str)> {
     }
 }
 
-fn match_convert_explicit(utterance: &str, norm: &str) -> Option<Command> {
+fn match_convert_explicit(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     let body = norm.strip_prefix("convert ")?;
     match_bare_convert(utterance, body)
 }
 
-fn match_how_many(utterance: &str, norm: &str) -> Option<Command> {
+fn match_how_many(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^how\s+many\s+(.+?)\s+in\s+(a|an|one|\d+(?:\.\d+)?)\s+(.+)$").unwrap()
     });
@@ -480,7 +482,7 @@ fn match_how_many(utterance: &str, norm: &str) -> Option<Command> {
     Some(make_convert(utterance, value, from_unit, to_unit, None))
 }
 
-fn match_bare_convert(utterance: &str, norm: &str) -> Option<Command> {
+fn match_bare_convert(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(.+?)\s+(?:in|to)\s+(.+)$").unwrap());
     let caps = RE.captures(norm)?;
@@ -496,7 +498,7 @@ fn match_bare_convert(utterance: &str, norm: &str) -> Option<Command> {
 // ---------------------------------------------------------------------------
 
 // "how much does (a|one|<num>) <vol-unit> of <ingredient> weigh"
-fn match_how_much_weigh(utterance: &str, norm: &str) -> Option<Command> {
+fn match_how_much_weigh(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"^(?:how\s+much\s+does\s+)?(a|an|one|\d+(?:\.\d+)?)\s+(.+?)\s+of\s+(.+?)\s+weigh$",
@@ -523,7 +525,7 @@ fn match_how_much_weigh(utterance: &str, norm: &str) -> Option<Command> {
 }
 
 // "how many <unit> in (a|an|one|<num>) <vol-unit> of <ingredient>"
-fn match_how_many_ingredient(utterance: &str, norm: &str) -> Option<Command> {
+fn match_how_many_ingredient(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^how\s+many\s+(.+?)\s+in\s+(a|an|one|\d+(?:\.\d+)?)\s+(.+?)\s+of\s+(.+)$")
             .unwrap()
@@ -551,7 +553,7 @@ fn match_how_many_ingredient(utterance: &str, norm: &str) -> Option<Command> {
 
 // "<frac|num> <vol-unit> of <ingredient> in/to <mass-unit>"
 // Also handles: "<frac> of (a|an|one|N) <vol-unit> of <ingredient> in/to <mass-unit>"
-fn match_vol_ingredient_in_unit(utterance: &str, norm: &str) -> Option<Command> {
+fn match_vol_ingredient_in_unit(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(.+?)\s+(?:in|to)\s+(.+)$").unwrap());
     let caps = RE.captures(norm)?;
@@ -594,7 +596,7 @@ fn parse_frac_count_vol_ingredient(
     s: &str,
     frac_val: f64,
     to_unit: &'static str,
-) -> Option<Command> {
+) -> Option<ParsedCommand> {
     // s is e.g. "a cup of sugar"
     let of_pos = s.find(" of ")?;
     let count_vol = &s[..of_pos]; // "a cup"
@@ -622,7 +624,7 @@ fn parse_frac_count_vol_ingredient(
 // 4.5  Stick matcher
 // ---------------------------------------------------------------------------
 
-fn match_stick(utterance: &str, norm: &str) -> Option<Command> {
+fn match_stick(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(a|an|one|\d+(?:\.\d+)?)\s+sticks?\s*(?:of\s+butter\s+)?(?:in|to)\s+(.+)$")
             .unwrap()
@@ -642,7 +644,7 @@ fn match_stick(utterance: &str, norm: &str) -> Option<Command> {
 // 4.6  Semantic-oven matcher
 // ---------------------------------------------------------------------------
 
-fn match_semantic_oven(utterance: &str, norm: &str) -> Option<Command> {
+fn match_semantic_oven(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     // Allow optional leading "a " or "an ".
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -668,7 +670,7 @@ fn match_semantic_oven(utterance: &str, norm: &str) -> Option<Command> {
 // 4.7  Gas-mark matchers
 // ---------------------------------------------------------------------------
 
-fn match_temp_to_gas_mark(utterance: &str, norm: &str) -> Option<Command> {
+fn match_temp_to_gas_mark(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(.+?)\s+(f|fahrenheit|c|celsius)\s+(?:in|to)\s+gas\s+mark$").unwrap()
     });
@@ -680,7 +682,7 @@ fn match_temp_to_gas_mark(utterance: &str, norm: &str) -> Option<Command> {
     Some(make_convert(utterance, value, from_unit, "gas_mark", None))
 }
 
-fn match_gas_mark_to_temp(utterance: &str, norm: &str) -> Option<Command> {
+fn match_gas_mark_to_temp(utterance: &str, norm: &str) -> Option<ParsedCommand> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^gas\s+mark\s+(.+?)\s+(?:in|to)\s+(celsius|fahrenheit|c|f)$").unwrap()
     });
@@ -696,7 +698,7 @@ fn match_gas_mark_to_temp(utterance: &str, norm: &str) -> Option<Command> {
 // 4.9  Top-level parse_maths — priority order
 // ---------------------------------------------------------------------------
 
-/// Parse a natural-language maths or conversion utterance into a `Command`.
+/// Parse a natural-language maths or conversion utterance into a `ParsedCommand`.
 ///
 /// Priority order (most-specific first):
 ///   1. ingredient-density (how much does X weigh, how many units in N vol of ing, frac/num of vol of ing in unit)
@@ -710,7 +712,7 @@ fn match_gas_mark_to_temp(utterance: &str, norm: &str) -> Option<Command> {
 ///   9. percent / %
 ///  10. simple arithmetic <num> <op> <num>
 ///  11. bare convert shapes (how many X in N Y, X in/to Y) — most permissive, last
-pub fn parse_maths(utterance: &str) -> Option<Command> {
+pub fn parse_maths(utterance: &str) -> Option<ParsedCommand> {
     let norm = normalise_input(utterance);
     if norm.is_empty() {
         return None;
@@ -796,16 +798,16 @@ pub fn parse_maths(utterance: &str) -> Option<Command> {
 mod tests {
     use super::*;
 
-    fn calc_expr(cmd: &Command) -> &str {
-        match cmd {
-            Command::Calculate { expression, .. } => expression,
+    fn calc_expr(cmd: &ParsedCommand) -> &str {
+        match &cmd.playable {
+            ResolvedPlayable::Calculate { expression, .. } => expression,
             _ => panic!("expected Calculate, got {cmd:?}"),
         }
     }
 
-    fn conv_fields(cmd: &Command) -> (f64, &str, &str, Option<&str>) {
-        match cmd {
-            Command::Convert {
+    fn conv_fields(cmd: &ParsedCommand) -> (f64, &str, &str, Option<&str>) {
+        match &cmd.playable {
+            ResolvedPlayable::Convert {
                 value,
                 from_unit,
                 to_unit,
@@ -827,7 +829,7 @@ mod tests {
     fn twenty_percent_of_eighty_word() {
         let cmd = parse_maths("twenty percent of eighty").unwrap();
         assert_eq!(calc_expr(&cmd), "(20/100)*80");
-        assert_eq!(cmd.heard_text(), "twenty percent of eighty");
+        assert_eq!(cmd.heard_text, "twenty percent of eighty");
     }
 
     #[test]
@@ -1088,8 +1090,8 @@ mod tests {
     #[test]
     fn wake_phrase_and_question_prefix_both_stripped() {
         let cmd = parse_maths("hey jarvis what's gas mark 4 in celsius").unwrap();
-        match cmd {
-            Command::Convert {
+        match cmd.playable {
+            ResolvedPlayable::Convert {
                 value,
                 from_unit,
                 to_unit,
@@ -1111,8 +1113,8 @@ mod tests {
         // after the wake phrase and a trailing `?`. Both must be stripped
         // before the ingredient-density matcher runs.
         let cmd = parse_maths("jarvis, what's 9 cups of flour in grams?").unwrap();
-        match cmd {
-            Command::Convert {
+        match cmd.playable {
+            ResolvedPlayable::Convert {
                 value,
                 from_unit,
                 to_unit,
@@ -1131,8 +1133,8 @@ mod tests {
     #[test]
     fn hey_jarvis_with_comma_wake_strips() {
         let cmd = parse_maths("hey jarvis, what's twenty percent of eighty").unwrap();
-        match cmd {
-            Command::Calculate { expression, .. } => {
+        match cmd.playable {
+            ResolvedPlayable::Calculate { expression, .. } => {
                 assert_eq!(expression, "(20/100)*80");
             }
             other => panic!("expected Calculate, got {other:?}"),
@@ -1142,8 +1144,8 @@ mod tests {
     #[test]
     fn trailing_question_mark_alone_strips() {
         let cmd = parse_maths("what's 60 percent of 400?").unwrap();
-        match cmd {
-            Command::Calculate { expression, .. } => {
+        match cmd.playable {
+            ResolvedPlayable::Calculate { expression, .. } => {
                 assert_eq!(expression, "(60/100)*400");
             }
             other => panic!("expected Calculate, got {other:?}"),

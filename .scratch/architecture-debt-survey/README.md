@@ -13,7 +13,7 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 
 1. ~~09b-A — `09b-wake-knob-code-defaults.md` — wake knob code defaults → 0.72 / VAD 0.5 + drift pin~~ — landed 2026-09-28
 2. ~~04-A — `04-parallel-command-enums-and-skill-registration.md` — parity test, hand-kept vs registry-derived prompt/tools~~ — landed 2026-09-28
-3. 04-B — same file — delete `Command`; `resolve` = entity resolution on 3 variants
+3. ~~04-B — same file — delete `Command`; `resolve` = entity resolution on 3 variants~~ — landed 2026-09-28 (deploy-vm + test-all, update-pi outstanding)
 4. 06-A — `06-serverstate-god-struct-and-config-scatter.md` — delete `ServerState.waste_schedule`
 5. 06-B — same file — `PlaybackMemory` over the four playback locks
 6. 06-C — same file — orchestrator env reads → `Config`

@@ -1,10 +1,11 @@
-//! Tool-schema constants and `ToolCall` → `Command` conversion.
+//! Tool-schema constants and `ToolCall` → `ParsedCommand` conversion.
 //!
 //! These schemas are the single source of truth: shipped to Gemma as the
-//! function-calling surface, and destructured here into typed [`Command`]s.
+//! function-calling surface, and destructured here into typed
+//! [`ParsedCommand`]s.
 //! When the MCP server is added later, it will reuse the same schemas.
 
-use crate::types::{Command, PlaybackAction, VoiceError};
+use crate::types::{ParsedCommand, PlaybackAction, ResolvedPlayable, VoiceError};
 use anyhow::Result;
 use serde_json::Value;
 
@@ -48,18 +49,19 @@ impl ToolCall {
     }
 }
 
-/// Convert a parsed `ToolCall` into a typed `Command`, rejecting unknown tool
-/// names and missing required fields.
-pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
+/// Convert a parsed `ToolCall` into a typed, not-yet-resolved
+/// [`ParsedCommand`], rejecting unknown tool names and missing required
+/// fields. Entity names stay as the model emitted them; see
+/// [`crate::resolve::resolve`].
+pub fn tool_call_to_command(call: &ToolCall) -> Result<ParsedCommand> {
     let args = &call.arguments;
     let heard_text = str_arg(&call.name, args, "heard_text")?.to_string();
 
-    let cmd = match call.name.as_str() {
-        "play_live_radio" => Command::PlayLiveRadio {
-            station: str_arg(&call.name, args, "station")?.to_string(),
-            heard_text,
-        },
-        "play_audio" => Command::PlayAudio {
+    let playable = match call.name.as_str() {
+        "play_live_radio" => {
+            ResolvedPlayable::LiveStation(str_arg(&call.name, args, "station")?.to_string())
+        }
+        "play_audio" => ResolvedPlayable::Audio {
             name: str_arg(&call.name, args, "name")?.to_string(),
             episode: args
                 .get("episode")
@@ -67,16 +69,13 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
-            heard_text,
         },
-        "list_episodes" => Command::ListEpisodes {
+        "list_episodes" => ResolvedPlayable::ListEpisodes {
             name: str_arg(&call.name, args, "name")?.to_string(),
-            heard_text,
         },
-        "search_bbc_sounds" => Command::Search {
-            query: str_arg(&call.name, args, "query")?.to_string(),
-            heard_text,
-        },
+        "search_bbc_sounds" => {
+            ResolvedPlayable::Search(str_arg(&call.name, args, "query")?.to_string())
+        }
         "playback_control" => {
             let raw = str_arg(&call.name, args, "action")?;
             let action = parse_action(raw).ok_or_else(|| VoiceError::BadArgument {
@@ -84,26 +83,23 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 arg: "action".to_string(),
                 got: raw.to_string(),
             })?;
-            Command::PlaybackControl { action, heard_text }
+            ResolvedPlayable::Playback(action)
         }
-        "now_playing" => Command::NowPlaying { heard_text },
-        "add_to_shopping_list" => Command::AddToShoppingList {
-            item: str_arg(&call.name, args, "item")?.to_string(),
-            heard_text,
-        },
-        "start_timer" => Command::StartTimer {
+        "now_playing" => ResolvedPlayable::NowPlaying,
+        "add_to_shopping_list" => {
+            ResolvedPlayable::AddToShoppingList(str_arg(&call.name, args, "item")?.to_string())
+        }
+        "start_timer" => ResolvedPlayable::StartTimer {
             duration_secs: u64_arg(&call.name, args, "duration_secs")?,
-            heard_text,
         },
-        "cancel_timer" => Command::CancelTimer { heard_text },
-        "pause_timer" => Command::PauseTimer { heard_text },
-        "resume_timer" => Command::ResumeTimer { heard_text },
-        "extend_timer" => Command::ExtendTimer {
+        "cancel_timer" => ResolvedPlayable::CancelTimer,
+        "pause_timer" => ResolvedPlayable::PauseTimer,
+        "resume_timer" => ResolvedPlayable::ResumeTimer,
+        "extend_timer" => ResolvedPlayable::ExtendTimer {
             delta_secs: u64_arg(&call.name, args, "delta_secs")?,
-            heard_text,
         },
-        "query_timer" => Command::QueryTimer { heard_text },
-        "stop_everything" => Command::StopEverything { heard_text },
+        "query_timer" => ResolvedPlayable::QueryTimer,
+        "stop_everything" => ResolvedPlayable::StopEverything,
         "weather_query" => {
             // The prompts say "default to today when the user doesn't
             // specify a horizon" — but Gemma sometimes interprets that
@@ -132,11 +128,7 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
-            Command::WeatherQuery {
-                horizon,
-                location,
-                heard_text,
-            }
+            ResolvedPlayable::WeatherQuery { horizon, location }
         }
         "play_spotify" => {
             let pick = |name: &str| -> Option<String> {
@@ -146,7 +138,7 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
             };
-            Command::PlaySpotify {
+            ResolvedPlayable::PlaySpotify {
                 track: pick("track"),
                 album: pick("album"),
                 artist: pick("artist"),
@@ -156,12 +148,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 year: pick("year"),
                 episode: pick("episode"),
                 query: pick("query"),
-                heard_text,
             }
         }
-        "calculate" => Command::Calculate {
+        "calculate" => ResolvedPlayable::Calculate {
             expression: str_arg(&call.name, args, "expression")?.to_string(),
-            heard_text,
         },
         "convert" => {
             let pick_opt = |name: &str| -> Option<String> {
@@ -171,22 +161,19 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
             };
-            Command::Convert {
+            ResolvedPlayable::Convert {
                 value: f64_arg(&call.name, args, "value")?,
                 from_unit: str_arg(&call.name, args, "from_unit")?.to_string(),
                 to_unit: str_arg(&call.name, args, "to_unit")?.to_string(),
                 ingredient: pick_opt("ingredient"),
-                heard_text,
             }
         }
-        "waste_collection_query" => Command::WasteCollectionQuery {
+        "waste_collection_query" => ResolvedPlayable::WasteCollectionQuery {
             stream: str_arg(&call.name, args, "stream")?.to_string(),
-            heard_text,
         },
-        "help" => Command::Help {
+        "help" => ResolvedPlayable::Help {
             topic: opt_str_arg(args, "topic"),
             subtopic: opt_str_arg(args, "subtopic"),
-            heard_text,
         },
         "control_lights_zone_set" => {
             // A lights command is EITHER a binary `state` ({on, off}) OR a
@@ -201,11 +188,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
             if let Some(description) = description {
-                Command::ControlLightsZoneSet {
+                ResolvedPlayable::ControlLightsZoneSet {
                     zone,
                     on: true,
                     description: Some(description),
-                    heard_text,
                 }
             } else {
                 let state = str_arg(&call.name, args, "state")?;
@@ -221,11 +207,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
                         .into())
                     }
                 };
-                Command::ControlLightsZoneSet {
+                ResolvedPlayable::ControlLightsZoneSet {
                     zone,
                     on,
                     description: None,
-                    heard_text,
                 }
             }
         }
@@ -237,7 +222,10 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<Command> {
         }
     };
 
-    Ok(cmd)
+    Ok(ParsedCommand {
+        playable,
+        heard_text,
+    })
 }
 
 fn u64_arg(tool: &str, args: &Value, key: &str) -> Result<u64> {
@@ -324,8 +312,8 @@ mod tests {
             json!({"topic": "timers", "subtopic": "multiple", "heard_text": "can I set two timers"}),
         ))
         .unwrap();
-        match c {
-            Command::Help {
+        match c.playable {
+            ResolvedPlayable::Help {
                 topic, subtopic, ..
             } => {
                 assert_eq!(topic.as_deref(), Some("timers"));
@@ -340,8 +328,8 @@ mod tests {
         let c =
             tool_call_to_command(&call("help", json!({"heard_text": "what can you do"}))).unwrap();
         assert!(matches!(
-            c,
-            Command::Help {
+            c.playable,
+            ResolvedPlayable::Help {
                 topic: None,
                 subtopic: None,
                 ..
@@ -358,8 +346,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::Help {
+            c.playable,
+            ResolvedPlayable::Help {
                 topic: None,
                 subtopic: None,
                 ..
@@ -374,8 +362,10 @@ mod tests {
             json!({"station": "Radio 4", "heard_text": "play Radio 4"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::PlayLiveRadio { ref station, .. } if station == "Radio 4"));
-        assert_eq!(c.heard_text(), "play Radio 4");
+        assert!(
+            matches!(c.playable, ResolvedPlayable::LiveStation(ref station) if station == "Radio 4")
+        );
+        assert_eq!(c.heard_text, "play Radio 4");
     }
 
     #[test]
@@ -385,7 +375,9 @@ mod tests {
             json!({"name": "Desert Island Discs", "heard_text": "play Desert Island Discs"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::PlayAudio { ref name, .. } if name == "Desert Island Discs"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::Audio { ref name, .. } if name == "Desert Island Discs")
+        );
     }
 
     #[test]
@@ -399,8 +391,8 @@ mod tests {
             }),
         ))
         .unwrap();
-        match c {
-            Command::PlayAudio { name, episode, .. } => {
+        match c.playable {
+            ResolvedPlayable::Audio { name, episode, .. } => {
                 assert_eq!(name, "More or Less");
                 assert_eq!(episode.as_deref(), Some("previous"));
             }
@@ -418,17 +410,13 @@ mod tests {
             }),
         ))
         .unwrap();
-        match c {
-            Command::ListEpisodes {
-                ref name,
-                ref heard_text,
-            } => {
+        match c.playable {
+            ResolvedPlayable::ListEpisodes { ref name } => {
                 assert_eq!(name, "More or Less");
-                assert_eq!(heard_text, "what other more or less episodes are there");
             }
-            other => panic!("expected ListEpisodes, got {other:?}"),
+            ref other => panic!("expected ListEpisodes, got {other:?}"),
         }
-        assert_eq!(c.tool_name(), "list_episodes");
+        assert_eq!(c.heard_text, "what other more or less episodes are there");
     }
 
     #[test]
@@ -438,8 +426,8 @@ mod tests {
             json!({"name": "More or Less", "episode": "   ", "heard_text": "play More or Less"}),
         ] {
             let c = tool_call_to_command(&call("play_audio", args)).unwrap();
-            match c {
-                Command::PlayAudio { episode, .. } => assert_eq!(episode, None),
+            match c.playable {
+                ResolvedPlayable::Audio { episode, .. } => assert_eq!(episode, None),
                 other => panic!("expected PlayAudio, got {other:?}"),
             }
         }
@@ -452,7 +440,9 @@ mod tests {
             json!({"query": "nature programmes", "heard_text": "search for nature programmes"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::Search { ref query, .. } if query == "nature programmes"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::Search(ref query) if query == "nature programmes")
+        );
     }
 
     #[test]
@@ -463,11 +453,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::PlaybackControl {
-                action: PlaybackAction::Pause,
-                ..
-            }
+            c.playable,
+            ResolvedPlayable::Playback(PlaybackAction::Pause)
         ));
     }
 
@@ -479,11 +466,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::PlaybackControl {
-                action: PlaybackAction::VolumeUp,
-                ..
-            }
+            c.playable,
+            ResolvedPlayable::Playback(PlaybackAction::VolumeUp)
         ));
     }
 
@@ -494,7 +478,7 @@ mod tests {
             json!({"heard_text": "what's playing"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::NowPlaying { .. }));
+        assert!(matches!(c.playable, ResolvedPlayable::NowPlaying));
     }
 
     #[test]
@@ -539,11 +523,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::StartTimer {
-                duration_secs: 600,
-                ..
-            }
+            c.playable,
+            ResolvedPlayable::StartTimer { duration_secs: 600 }
         ));
     }
 
@@ -561,7 +542,7 @@ mod tests {
             json!({"heard_text": "cancel the timer"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::CancelTimer { .. }));
+        assert!(matches!(c.playable, ResolvedPlayable::CancelTimer));
     }
 
     #[test]
@@ -571,8 +552,8 @@ mod tests {
             json!({"zone": "kitchen", "state": "on", "heard_text": "kitchen lights on"}),
         ))
         .unwrap();
-        match c {
-            Command::ControlLightsZoneSet { zone, on, .. } => {
+        match c.playable {
+            ResolvedPlayable::ControlLightsZoneSet { zone, on, .. } => {
                 assert_eq!(zone, "kitchen");
                 assert!(on);
             }
@@ -587,8 +568,8 @@ mod tests {
             json!({"zone": "balcony", "state": "off", "heard_text": "balcony lights off"}),
         ))
         .unwrap();
-        match c {
-            Command::ControlLightsZoneSet { zone, on, .. } => {
+        match c.playable {
+            ResolvedPlayable::ControlLightsZoneSet { zone, on, .. } => {
                 assert_eq!(zone, "balcony");
                 assert!(!on);
             }
@@ -603,8 +584,8 @@ mod tests {
             json!({"zone": "balcony", "description": "sea green", "heard_text": "balcony lights sea green"}),
         ))
         .unwrap();
-        match c {
-            Command::ControlLightsZoneSet {
+        match c.playable {
+            ResolvedPlayable::ControlLightsZoneSet {
                 zone,
                 on,
                 description,
@@ -628,8 +609,8 @@ mod tests {
             json!({"zone": "balcony", "state": "off", "description": "amber", "heard_text": "balcony amber"}),
         ))
         .unwrap();
-        match c {
-            Command::ControlLightsZoneSet {
+        match c.playable {
+            ResolvedPlayable::ControlLightsZoneSet {
                 description, on, ..
             } => {
                 assert_eq!(description.as_deref(), Some("amber"));
@@ -657,11 +638,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::ExtendTimer {
-                delta_secs: 300,
-                ..
-            }
+            c.playable,
+            ResolvedPlayable::ExtendTimer { delta_secs: 300 }
         ));
     }
 
@@ -672,7 +650,7 @@ mod tests {
             json!({"heard_text": "stop everything"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::StopEverything { .. }));
+        assert!(matches!(c.playable, ResolvedPlayable::StopEverything));
     }
 
     #[test]
@@ -686,8 +664,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::WasteCollectionQuery { ref stream, .. } if stream == "karton"
+            c.playable,
+            ResolvedPlayable::WasteCollectionQuery { ref stream, .. } if stream == "karton"
         ));
     }
 
@@ -699,8 +677,8 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(
-            c,
-            Command::WasteCollectionQuery { ref stream, .. } if stream == "any"
+            c.playable,
+            ResolvedPlayable::WasteCollectionQuery { ref stream, .. } if stream == "any"
         ));
     }
 
@@ -723,7 +701,9 @@ mod tests {
             json!({"item": "spaghetti", "heard_text": "add spaghetti to the shopping list"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::AddToShoppingList { ref item, .. } if item == "spaghetti"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::AddToShoppingList(ref item) if item == "spaghetti")
+        );
     }
 
     #[test]
@@ -733,7 +713,9 @@ mod tests {
             json!({"horizon": "today", "heard_text": "what's the weather"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "today"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::WeatherQuery { ref horizon, .. } if horizon == "today")
+        );
     }
 
     #[test]
@@ -743,7 +725,9 @@ mod tests {
             json!({"horizon": "tomorrow", "heard_text": "what's the weather tomorrow"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "tomorrow"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::WeatherQuery { ref horizon, .. } if horizon == "tomorrow")
+        );
     }
 
     #[test]
@@ -753,7 +737,9 @@ mod tests {
             json!({"horizon": "this_week", "heard_text": "what's the forecast for this week"}),
         ))
         .unwrap();
-        assert!(matches!(c, Command::WeatherQuery { ref horizon, .. } if horizon == "this_week"));
+        assert!(
+            matches!(c.playable, ResolvedPlayable::WeatherQuery { ref horizon, .. } if horizon == "this_week")
+        );
     }
 
     #[test]
@@ -763,8 +749,8 @@ mod tests {
             json!({"horizon": "today", "location": "Flims", "heard_text": "what's the weather in Flims"}),
         ))
         .unwrap();
-        match c {
-            Command::WeatherQuery {
+        match c.playable {
+            ResolvedPlayable::WeatherQuery {
                 horizon, location, ..
             } => {
                 assert_eq!(horizon, "today");
@@ -781,8 +767,8 @@ mod tests {
             json!({"horizon": "today", "heard_text": "what's the weather"}),
         ))
         .unwrap();
-        match c {
-            Command::WeatherQuery {
+        match c.playable {
+            ResolvedPlayable::WeatherQuery {
                 horizon, location, ..
             } => {
                 assert_eq!(horizon, "today");
@@ -800,8 +786,8 @@ mod tests {
                 json!({"horizon": "today", "location": empty, "heard_text": "weather"}),
             ))
             .unwrap();
-            match c {
-                Command::WeatherQuery { location, .. } => {
+            match c.playable {
+                ResolvedPlayable::WeatherQuery { location, .. } => {
                     assert_eq!(
                         location, None,
                         "empty/whitespace location {empty:?} should become None"
@@ -833,8 +819,8 @@ mod tests {
             json!({"heard_text": "what's the weather"}),
         ))
         .unwrap();
-        match c {
-            Command::WeatherQuery {
+        match c.playable {
+            ResolvedPlayable::WeatherQuery {
                 horizon, location, ..
             } => {
                 assert_eq!(horizon, "today");
@@ -851,8 +837,8 @@ mod tests {
             json!({"location": "Toodle Bumpf", "heard_text": "what's the weather in toodle bumpf"}),
         ))
         .unwrap();
-        match c {
-            Command::WeatherQuery {
+        match c.playable {
+            ResolvedPlayable::WeatherQuery {
                 horizon, location, ..
             } => {
                 assert_eq!(horizon, "today");
@@ -869,15 +855,13 @@ mod tests {
             json!({"query": "blur", "heard_text": "play blur on spotify"}),
         ))
         .unwrap();
-        match c {
-            Command::PlaySpotify {
-                query, heard_text, ..
-            } => {
+        match c.playable {
+            ResolvedPlayable::PlaySpotify { ref query, .. } => {
                 assert_eq!(query.as_deref(), Some("blur"));
-                assert_eq!(heard_text, "play blur on spotify");
             }
-            other => panic!("expected PlaySpotify, got {other:?}"),
+            ref other => panic!("expected PlaySpotify, got {other:?}"),
         }
+        assert_eq!(c.heard_text, "play blur on spotify");
     }
 
     #[test]
@@ -891,8 +875,8 @@ mod tests {
             }),
         ))
         .unwrap();
-        match c {
-            Command::PlaySpotify {
+        match c.playable {
+            ResolvedPlayable::PlaySpotify {
                 track,
                 artist,
                 query,
@@ -913,8 +897,8 @@ mod tests {
             json!({"query": "", "track": "  ", "heard_text": "hey jarvis play spotify"}),
         ))
         .unwrap();
-        match c {
-            Command::PlaySpotify { track, query, .. } => {
+        match c.playable {
+            ResolvedPlayable::PlaySpotify { track, query, .. } => {
                 assert_eq!(track, None);
                 assert_eq!(query, None);
             }
@@ -939,16 +923,13 @@ mod tests {
             json!({"expression": "(20/100)*80", "heard_text": "twenty percent of eighty"}),
         ))
         .unwrap();
-        match c {
-            Command::Calculate {
-                ref expression,
-                ref heard_text,
-            } => {
+        match c.playable {
+            ResolvedPlayable::Calculate { ref expression } => {
                 assert_eq!(expression, "(20/100)*80");
-                assert_eq!(heard_text, "twenty percent of eighty");
             }
-            other => panic!("expected Calculate, got {other:?}"),
+            ref other => panic!("expected Calculate, got {other:?}"),
         }
+        assert_eq!(c.heard_text, "twenty percent of eighty");
     }
 
     #[test]
@@ -958,8 +939,8 @@ mod tests {
             json!({"value": 500, "from_unit": "ml", "to_unit": "cup", "heard_text": "how many cups in 500 ml"}),
         ))
         .unwrap();
-        match c {
-            Command::Convert {
+        match c.playable {
+            ResolvedPlayable::Convert {
                 value,
                 ref from_unit,
                 ref to_unit,
@@ -982,8 +963,8 @@ mod tests {
             json!({"value": 1, "from_unit": "cup", "to_unit": "g", "ingredient": "flour", "heard_text": "how many grams in a cup of flour"}),
         ))
         .unwrap();
-        match c {
-            Command::Convert { ingredient, .. } => {
+        match c.playable {
+            ResolvedPlayable::Convert { ingredient, .. } => {
                 assert_eq!(ingredient, Some("flour".to_string()));
             }
             other => panic!("expected Convert, got {other:?}"),
@@ -998,8 +979,8 @@ mod tests {
                 json!({"value": 1, "from_unit": "cup", "to_unit": "ml", "ingredient": empty, "heard_text": "one cup to ml"}),
             ))
             .unwrap();
-            match c {
-                Command::Convert { ingredient, .. } => {
+            match c.playable {
+                ResolvedPlayable::Convert { ingredient, .. } => {
                     assert_eq!(
                         ingredient, None,
                         "ingredient {:?} should become None",
@@ -1074,11 +1055,8 @@ mod tests {
             .unwrap();
             assert!(
                 matches!(
-                    c,
-                    Command::PlaybackControl {
-                        action: PlaybackAction::Restart,
-                        ..
-                    }
+                    c.playable,
+                    ResolvedPlayable::Playback(PlaybackAction::Restart)
                 ),
                 "alias {:?} did not map to PlaybackAction::Restart",
                 alias
@@ -1099,15 +1077,84 @@ mod tests {
             .unwrap();
             assert!(
                 matches!(
-                    c,
-                    Command::PlaybackControl {
-                        action: PlaybackAction::BackToLive,
-                        ..
-                    }
+                    c.playable,
+                    ResolvedPlayable::Playback(PlaybackAction::BackToLive)
                 ),
                 "alias {:?} did not map to PlaybackAction::BackToLive",
                 alias
             );
         }
+    }
+
+    /// `heard_text` moved out of every variant into the `ParsedCommand`
+    /// wrapper. Corpus replay compares resolved playables and cannot see a
+    /// dropped or altered transcript, so pin it here for every tool.
+    #[test]
+    fn every_tool_carries_heard_text_verbatim_into_the_wrapper() {
+        let cases = [
+            ("play_live_radio", json!({"station": "Radio 4"})),
+            ("play_audio", json!({"name": "More or Less"})),
+            ("list_episodes", json!({"name": "More or Less"})),
+            ("search_bbc_sounds", json!({"query": "nature"})),
+            ("playback_control", json!({"action": "pause"})),
+            ("now_playing", json!({})),
+            ("add_to_shopping_list", json!({"item": "eggs"})),
+            ("start_timer", json!({"duration_secs": 60})),
+            ("cancel_timer", json!({})),
+            ("pause_timer", json!({})),
+            ("resume_timer", json!({})),
+            ("extend_timer", json!({"delta_secs": 60})),
+            ("query_timer", json!({})),
+            ("stop_everything", json!({})),
+            ("weather_query", json!({"horizon": "today"})),
+            ("play_spotify", json!({"query": "blur"})),
+            ("calculate", json!({"expression": "1+1"})),
+            (
+                "convert",
+                json!({"value": 1, "from_unit": "cup", "to_unit": "ml"}),
+            ),
+            ("waste_collection_query", json!({"stream": "karton"})),
+            (
+                "control_lights_zone_set",
+                json!({"zone": "kitchen", "state": "on"}),
+            ),
+            ("help", json!({})),
+        ];
+        for (tool, mut args) in cases {
+            let heard = format!("  Heard For {tool}, Verbatim ");
+            args["heard_text"] = json!(heard);
+            let c = tool_call_to_command(&call(tool, args)).unwrap();
+            assert_eq!(c.heard_text, heard, "tool {tool}");
+        }
+    }
+
+    /// The pre-resolution field mapping for the multi-field variants the
+    /// resolve pass-through tests build by hand — a field lost here would
+    /// be invisible to them.
+    #[test]
+    fn play_spotify_maps_every_field() {
+        let c = tool_call_to_command(&call(
+            "play_spotify",
+            json!({
+                "track": "t", "album": "a", "artist": "ar", "playlist": "p",
+                "show": "s", "genre": "g", "year": "1997", "episode": "e",
+                "query": "q", "heard_text": "h",
+            }),
+        ))
+        .unwrap();
+        assert_eq!(
+            c.playable,
+            ResolvedPlayable::PlaySpotify {
+                track: Some("t".to_string()),
+                album: Some("a".to_string()),
+                artist: Some("ar".to_string()),
+                playlist: Some("p".to_string()),
+                show: Some("s".to_string()),
+                genre: Some("g".to_string()),
+                year: Some("1997".to_string()),
+                episode: Some("e".to_string()),
+                query: Some("q".to_string()),
+            }
+        );
     }
 }

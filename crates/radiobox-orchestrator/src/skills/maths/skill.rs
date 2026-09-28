@@ -9,7 +9,7 @@ use radiobox_common::skill_prompts::{maths_tools, MATHS_PROMPT_FRAGMENT};
 use radiobox_voice::skill::{
     Claim, IntentVia, Skill, SkillFailure, SkillFailureKind, SkillManifest, SkillOutcome, Utterance,
 };
-use radiobox_voice::types::{Command, ResolvedPlayable};
+use radiobox_voice::types::{ParsedCommand, ResolvedPlayable};
 use radiobox_voice::{ResolvedCommand, VoiceError};
 use serde_json::{json, Value};
 use tracing::warn;
@@ -172,7 +172,7 @@ impl Skill<OrchestratorContext> for MathsSkill {
                     fallback_template(ctx, IntentVia::Llm, &utt.text).await
                 }
                 // The resolve step is new on this path (the hand-rolled
-                // block dispatched the unresolved `Command`). It can only
+                // block dispatched the unresolved command). It can only
                 // fail for a playable entity, i.e. a hallucinated non-maths
                 // tool — which the old code ended as an `Internal` failure
                 // in `dispatch_maths_command`'s catch-all arm, so it does
@@ -190,25 +190,27 @@ impl Skill<OrchestratorContext> for MathsSkill {
     }
 }
 
-/// Dispatch a `Command::Calculate` or `Command::Convert` to the appropriate
+/// Dispatch a parsed `Calculate` or `Convert` command to the appropriate
 /// handler. Called from both `MathsSkill::dispatch` (picker path) and
 /// `dispatch_maths_resolved` (aggregator demux path).
 pub(crate) async fn dispatch_maths_command(
     ctx: &OrchestratorContext,
-    command: Command,
+    command: ParsedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    match command {
-        Command::Calculate {
-            expression,
-            heard_text,
-        } => dispatch_calculate(ctx, &expression, &heard_text, via).await,
-        Command::Convert {
+    let ParsedCommand {
+        playable,
+        heard_text,
+    } = command;
+    match playable {
+        ResolvedPlayable::Calculate { expression } => {
+            dispatch_calculate(ctx, &expression, &heard_text, via).await
+        }
+        ResolvedPlayable::Convert {
             value,
             from_unit,
             to_unit,
             ingredient,
-            heard_text,
         } => {
             dispatch_convert(
                 ctx,

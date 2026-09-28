@@ -20,8 +20,8 @@ pub use skill::{
     SkillOutcome, Utterance,
 };
 pub use types::{
-    Command, Input, PlaybackAction, ResolvedCommand, ResolvedPlayable, ResumeTarget, VoiceConfig,
-    VoiceError,
+    Input, ParsedCommand, PlaybackAction, ResolvedCommand, ResolvedPlayable, ResumeTarget,
+    VoiceConfig, VoiceError,
 };
 
 use anyhow::Result;

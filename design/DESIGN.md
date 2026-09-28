@@ -327,7 +327,7 @@ The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but 
 CLI commands still exposed by the same binary:
 - `radiobox play radio4`
 - `radiobox play podcast in-our-time`
-- `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ResolvedCommand` → resolve → playback)
+- `radiobox listen sounds/play-radio-4.wav` (voice pipeline: WAV → Ollama/Gemma → `ParsedCommand` → resolve → `ResolvedCommand` → playback)
 
 **radiobox-piper (Rust, on the VM)** — Axum HTTP wrapper around the Piper TTS binary, running as `radiobox-piper.service` (Quadlet), loopback-bound at `127.0.0.1:8091`. Accepts `POST /speak { "text": "..." }`, synthesises WAV with Piper, and plays via `aplay` (ALSA) or discards (null mode). `RADIOBOX_TTS_AUDIO_OUT=alsa|null` is set by provisioning based on ALSA device presence. `/dev/snd` is passed through to the container; the container user is in the `audio` group so non-root `aplay` access works. Endpoints:
 
