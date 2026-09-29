@@ -7,3 +7,16 @@ members = [
     "crates/radiobox-asr-server",
     "crates/radiobox-asr-client",
 ]
+
+# No debuginfo in dev/test builds. On macOS the default (split-debuginfo =
+# "unpacked") keeps every codegen unit's .o beside its binary in
+# target/debug/deps and cargo never deletes superseded ones: ~7,300 orphans per
+# orchestrator rebuild. By 2026-09-29 that was 2.3M files / 169 GB, and every
+# rustc/link invocation paid for the directory size — a one-file orchestrator
+# edit took 5m22s to rebuild the test binaries vs 11s from a fresh target dir.
+# With debug = false nothing is kept and the rebuild stays ~10s. Panic messages
+# keep file:line (#[track_caller]); only backtrace line numbers and lldb
+# stepping are lost. Need them for a session: CARGO_PROFILE_DEV_DEBUG=true
+# (one full rebuild each way). Release builds are unaffected.
+[profile.dev]
+debug = false

@@ -112,15 +112,15 @@ run_local() {
     npm run build
     npm test
   )
-  (
-    # Resolver <-> orchestrator contract fixtures, orchestrator side: the
-    # conformance test over contracts/resolver/**. The resolver side ran
-    # inside `npm test` above (`test:contract`, which sets CI=1 so a missing
-    # snapshot is a failure, never a silent write).
-    # See .scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md.
-    cd "$REPO_ROOT"
-    cargo test -p radiobox-orchestrator --lib contracts
-  )
+  # Resolver <-> orchestrator contract fixtures: the resolver side ran inside
+  # `npm test` above (`test:contract`, which sets CI=1 so a missing snapshot is
+  # a failure, never a silent write); the orchestrator-side conformance tests
+  # (`--lib contracts`) already ran in the workspace `cargo test` at the top.
+  # No separate `cargo test -p radiobox-orchestrator` leg: `-p` resolves
+  # features differently from the workspace build, so it recompiled
+  # common/voice/orchestrator (~60 s) to re-run the same 8 tests.
+  # `make test-contracts` still runs both sides on their own.
+  # See .scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md.
   (
     cd "$REPO_ROOT"
     python3 -m unittest discover -s deploy/_lib/tests -t .
