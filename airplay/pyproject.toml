@@ -19,7 +19,7 @@ radiobox-airplay = "airplay_sidecar:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["airplay_sidecar", "eiscp", "fifo_reader"]
+py-modules = ["airplay_sidecar", "eiscp", "fifo_reader", "session_health"]
 
 [dependency-groups]
 dev = [

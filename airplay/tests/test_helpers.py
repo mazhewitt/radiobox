@@ -12,6 +12,7 @@ import struct
 import pytest
 
 sc = pytest.importorskip("airplay_sidecar")
+import session_health  # noqa: E402
 
 
 def _cfg():
@@ -157,11 +158,13 @@ def test_start_session_restarts_a_stale_idle_session(monkeypatch):
         await session.start_session()  # 1st stream loop spins up
         await asyncio.sleep(0.01)
         # Simulate a long-idle session: no real audio for well past the window.
-        session._last_audio_monotonic = None
-        session._session_started_monotonic = time.monotonic() - 3600
+        session._health = session_health.SessionHealth(
+            started=time.monotonic() - 3600
+        )
         await session.start_session()  # stale → RESTART → 2nd stream loop
         await asyncio.sleep(0.01)
         n = starts
+        assert not session._is_stale()  # the restart reset the health state
         await session.stop_session()
         return n
 
@@ -199,7 +202,7 @@ def test_start_session_is_noop_when_audio_is_flowing(monkeypatch):
     async def scenario():
         await session.start_session()
         await asyncio.sleep(0.01)
-        session._last_audio_monotonic = time.monotonic()  # audio is flowing now
+        session._note_audio()  # audio is flowing now
         await session.start_session()  # healthy → no-op
         await asyncio.sleep(0.01)
         n = starts
@@ -235,7 +238,7 @@ def test_fifo_reader_notes_real_audio_via_callback(tmp_path):
 
 
 def test_start_session_reattaches_when_reader_latched_stale(monkeypatch):
-    """Race-free path: the reader latches `_stale_latched` DURING the idle (well
+    """Race-free path: the reader latches stale DURING the idle (well
     before the next play's audio), so even though that audio could ping the
     liveness clock, the latch still forces a re-attach on the next start."""
     session = sc.AirplaySession(_cfg())
@@ -269,6 +272,13 @@ def test_start_session_reattaches_when_reader_latched_stale(monkeypatch):
         await session.start_session()  # latched → RESTART
         await asyncio.sleep(0.01)
         n = starts
+        assert not session._is_stale()  # the re-attach cleared the latch
+        # A latched session that is stopped then freshly started is not stale.
+        session._mark_stale()
+        await session.stop_session()
+        await session.start_session()
+        await asyncio.sleep(0.01)
+        assert not session._is_stale()
         await session.stop_session()
         return n
 

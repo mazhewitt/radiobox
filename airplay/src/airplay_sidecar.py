@@ -53,6 +53,7 @@ from eiscp import (  # noqa: F401 — re-exports
     power_on_and_select_airplay,
 )
 from fifo_reader import _FifoWavReader, _wav_header  # noqa: F401 — re-exports
+import session_health
 
 # pyatv and aiohttp are imported lazily (inside the methods/builders that use
 # them) so the pure session/state logic is importable — and unit-testable —
@@ -170,11 +171,10 @@ class AirplaySession:
         # when a session begins (or a stream restarts); `_last_audio` is bumped by
         # the FIFO reader on every real-audio chunk. A session that's gone past
         # `_SESSION_STALE_SECS` with no real audio is re-attached on next start.
-        self._session_started_monotonic: Optional[float] = None
-        self._last_audio_monotonic: Optional[float] = None
-        # Set by the reader (race-free, during the idle) once the FIFO has been
-        # silent past the staleness window; cleared only by a (re)attach.
-        self._stale_latched = False
+        # The reader's stale latch (set race-free during the idle once the FIFO
+        # has been silent past the window) is cleared only by a (re)attach.
+        # Pure predicate + transitions live in session_health.
+        self._health = session_health.SessionHealth()
         # True once the CURRENT stream attempt has been granted by the receiver
         # (its RTP pump is pulling the reader); False between/during attaches.
         self._established = False
@@ -312,22 +312,19 @@ class AirplaySession:
         """Reader callback: real audio is flowing, so the stream is live. Does NOT
         clear the stale latch — once the reader has seen the session go idle, only
         a re-attach is trusted (audio can flow into a silently-dead RAOP stream)."""
-        self._last_audio_monotonic = time.monotonic()
+        self._health = session_health.note_audio(self._health, time.monotonic())
 
     def _mark_stale(self) -> None:
         """Reader callback: the FIFO has been idle past the window — latch stale."""
-        self._stale_latched = True
+        self._health = session_health.mark_stale(self._health)
 
     def _is_stale(self) -> bool:
         """True if this active session is known stale: the reader latched a long
         idle, OR (belt-and-braces, for a stream_file that stopped reading) it has
         carried no real audio since it started, past the window."""
-        if self._stale_latched:
-            return True
-        reference = self._last_audio_monotonic or self._session_started_monotonic
-        if reference is None:
-            return False
-        return (time.monotonic() - reference) > _SESSION_STALE_SECS
+        return session_health.is_stale(
+            self._health, time.monotonic(), _SESSION_STALE_SECS
+        )
 
     async def _restart_stream(self) -> None:
         """Heal a stale session: tear down the (possibly dead) stream task and
@@ -344,9 +341,7 @@ class AirplaySession:
             except asyncio.CancelledError:
                 pass
         await self._close_atv()
-        self._last_audio_monotonic = None
-        self._session_started_monotonic = time.monotonic()
-        self._stale_latched = False
+        self._health = session_health.reset(time.monotonic())
         self._established = False
         self._stream_task = asyncio.create_task(self._stream_loop())
         log.info("stale session re-attached (fresh AirPlay stream)")
@@ -366,9 +361,7 @@ class AirplaySession:
                     await self._restart_stream()
                 return
             self._session_active = True
-            self._session_started_monotonic = time.monotonic()
-            self._last_audio_monotonic = None
-            self._stale_latched = False
+            self._health = session_health.reset(time.monotonic())
             await self._begin_onkyo()
             self._stream_task = asyncio.create_task(self._stream_loop())
             log.info("session started")
