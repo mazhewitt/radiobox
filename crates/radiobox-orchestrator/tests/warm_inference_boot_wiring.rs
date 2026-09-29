@@ -73,13 +73,13 @@ async fn run_server_wires_the_boot_warmup_so_ollama_is_prefilled_at_startup() {
         );
     let ollama = spawn_server(app).await;
     std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
-    // Park the ranker probe well outside the test window so the only
-    // `/api/chat` traffic the stub can see is the boot warm-up.
-    std::env::set_var("RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS", "600");
-    std::env::set_var("RADIOBOX_RANKER_PROBE_INTERVAL_SECS", "600");
 
     let port = free_port();
     let mut cfg = test_config();
+    // Park the ranker probe well outside the test window so the only
+    // `/api/chat` traffic the stub can see is the boot warm-up.
+    cfg.subsystems.ranker_probe_initial_delay = Duration::from_secs(600);
+    cfg.subsystems.ranker_probe_interval = Duration::from_secs(600);
     cfg.http_listen = format!("127.0.0.1:{port}");
 
     let server = tokio::spawn(radiobox_orchestrator::server::run_server(cfg));

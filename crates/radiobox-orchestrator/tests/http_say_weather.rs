@@ -27,10 +27,8 @@ const PROSE: &str = "In Küsnacht today, mostly sunny with a high of 18 degrees 
 async fn run_say(ollama_base: &str, open_meteo_base: &str, text: &str) -> (StatusCode, Value) {
     let _guard = env_guard();
     let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
-    let prev_open_meteo = std::env::var("OPEN_METEO_BASE_URL").ok();
     let prev_weather_now = std::env::var("RADIOBOX_WEATHER_NOW_HHMM").ok();
     std::env::set_var("OLLAMA_BASE_URL", ollama_base);
-    std::env::set_var("OPEN_METEO_BASE_URL", open_meteo_base);
     // Pin the orchestrator's "now" to midday so the late-evening
     // Today → Tomorrow fall-through (weather-skill-followups §6.4) never
     // fires while these tests run, regardless of the wall-clock time at
@@ -39,7 +37,8 @@ async fn run_say(ollama_base: &str, open_meteo_base: &str, text: &str) -> (Statu
     // dispatch directly.
     std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", "12:00");
 
-    let cfg = test_config();
+    let mut cfg = test_config();
+    cfg.subsystems.open_meteo_base_url = open_meteo_base.to_string();
     let state = ServerState::new(cfg).expect("server state");
     let app = router(state);
     let (status, body) = post_say_text(app, text).await;
@@ -48,11 +47,6 @@ async fn run_say(ollama_base: &str, open_meteo_base: &str, text: &str) -> (Statu
         std::env::set_var("OLLAMA_BASE_URL", v);
     } else {
         std::env::remove_var("OLLAMA_BASE_URL");
-    }
-    if let Some(v) = prev_open_meteo {
-        std::env::set_var("OPEN_METEO_BASE_URL", v);
-    } else {
-        std::env::remove_var("OPEN_METEO_BASE_URL");
     }
     if let Some(v) = prev_weather_now {
         std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", v);

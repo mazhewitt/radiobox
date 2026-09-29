@@ -939,7 +939,7 @@ pub(crate) async fn execute_resolve_and_play(
     can_ask: bool,
     selector: Option<crate::episode_selector::EpisodeSelector>,
 ) -> Result<crate::on_demand::PlayOutcome, AppError> {
-    if content_type == ContentType::Audio && crate::on_demand::ranking_enabled() {
+    if content_type == ContentType::Audio && state.config.subsystems.on_demand_ranking {
         return crate::on_demand::execute(state, tool, name, heard_text, can_ask, selector).await;
     }
 

@@ -32,14 +32,10 @@ async fn a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged() {
         .mount(&server)
         .await;
 
-    std::env::set_var("RADIOBOX_A10_EQ_ENABLED", "1");
-    std::env::set_var(
-        "RADIOBOX_A10_EQ_HOST",
-        server.uri().trim_start_matches("http://"),
-    );
-    let state = ServerState::new(test_config()).expect("server state");
-    std::env::remove_var("RADIOBOX_A10_EQ_ENABLED");
-    std::env::remove_var("RADIOBOX_A10_EQ_HOST");
+    let mut cfg = test_config();
+    cfg.subsystems.eq.enabled = true;
+    cfg.subsystems.eq.host = server.uri().trim_start_matches("http://").to_string();
+    let state = ServerState::new(cfg).expect("server state");
 
     // apply_content_eq fires a spawned task; poll for the wiremock hit
     // count to reach `want` instead of racing a fixed sleep.

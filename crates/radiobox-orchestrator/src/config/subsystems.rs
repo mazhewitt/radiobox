@@ -1,0 +1,248 @@
+//! Env-sourced settings for orchestrator subsystems (A10 EQ, on-demand
+//! ranking, speaker warm-up, Ollama health probe, Open-Meteo, Spotify
+//! endpoints, ranker-probe cadence). Read ONCE in [`Config::from_env`]
+//! instead of ad hoc `std::env::var` calls scattered through the modules
+//! that consume them. Variable names, defaults and parse rules are exactly
+//! what those modules read before; each owning module keeps its own parser
+//! as a pure function of a lookup, so the rules stay next to their use.
+//!
+//! Kept out of `config.rs` so that module stays under the 800-line
+//! source-size tripwire.
+//!
+//! [`Config::from_env`]: super::Config::from_env
+
+use std::time::Duration;
+
+use crate::eq::EqConfig;
+use crate::ranking::Thresholds;
+
+/// Default Ollama origin the `/health` probe checks when `OLLAMA_BASE_URL`
+/// is unset.
+pub const DEFAULT_OLLAMA_BASE_URL: &str = "http://localhost:11434";
+
+/// Env lookup seam: `Some(value)` when the variable is set.
+pub type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+#[derive(Debug, Clone)]
+pub struct SubsystemConfig {
+    /// `RADIOBOX_A10_EQ_*` + `RADIOBOX_A10_UNREACHABLE_PLAYS`.
+    pub eq: EqConfig,
+    /// `RADIOBOX_RANK_HIGH_CONFIDENCE` / `_MIN_PLAUSIBLE` / `_MARGIN`.
+    pub rank_thresholds: Thresholds,
+    /// `RADIOBOX_ON_DEMAND_RANKING` — ranked on-demand path. Default off.
+    pub on_demand_ranking: bool,
+    /// `RADIOBOX_WARMUP_LEAD_IN_ENABLED`. Default off.
+    pub warmup_lead_in_enabled: bool,
+    /// `RADIOBOX_WARMUP_SKIP_SECS`. Default 0 (warm on every trigger).
+    pub warmup_skip_secs: u64,
+    /// `OLLAMA_BASE_URL`, as probed by `/health`.
+    pub ollama_base_url: String,
+    /// `OPEN_METEO_BASE_URL`.
+    pub open_meteo_base_url: String,
+    /// `OPEN_METEO_GEOCODING_BASE_URL`.
+    pub open_meteo_geocoding_base_url: String,
+    /// `RADIOBOX_SPOTIFY_ACCOUNTS_BASE`.
+    pub spotify_accounts_base: String,
+    /// `RADIOBOX_SPOTIFY_API_BASE`.
+    pub spotify_api_base: String,
+    /// `RADIOBOX_RANKER_PROBE_INTERVAL_SECS`.
+    pub ranker_probe_interval: Duration,
+    /// `RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS`.
+    pub ranker_probe_initial_delay: Duration,
+}
+
+impl SubsystemConfig {
+    /// Read every subsystem variable from the process environment.
+    pub fn from_env() -> Self {
+        Self::from_lookup(&|name| std::env::var(name).ok())
+    }
+
+    /// Pure core of [`Self::from_env`].
+    pub fn from_lookup(get: EnvLookup<'_>) -> Self {
+        let (spotify_accounts_base, spotify_api_base) = crate::spotify::resolve_bases(get);
+        Self {
+            eq: EqConfig::from_lookup(get),
+            rank_thresholds: Thresholds::from_lookup(get),
+            on_demand_ranking: crate::on_demand::ranking_enabled_from(get),
+            warmup_lead_in_enabled: get("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
+                .map(|v| {
+                    matches!(
+                        v.trim().to_ascii_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
+                })
+                .unwrap_or(false),
+            warmup_skip_secs: get("RADIOBOX_WARMUP_SKIP_SECS")
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(0),
+            ollama_base_url: get("OLLAMA_BASE_URL")
+                .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string()),
+            open_meteo_base_url: get("OPEN_METEO_BASE_URL")
+                .unwrap_or_else(|| crate::weather_client::DEFAULT_BASE_URL.to_string()),
+            open_meteo_geocoding_base_url: get("OPEN_METEO_GEOCODING_BASE_URL")
+                .unwrap_or_else(|| crate::weather_client::DEFAULT_GEOCODING_BASE_URL.to_string()),
+            spotify_accounts_base,
+            spotify_api_base,
+            ranker_probe_interval: crate::ranker_probe::probe_interval_from(get),
+            ranker_probe_initial_delay: crate::ranker_probe::probe_initial_delay_from(get),
+        }
+    }
+
+    /// Inert baseline for [`super::Config::test_default`]: every feature
+    /// off and every service URL on a closed loopback port.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_default() -> Self {
+        Self {
+            eq: EqConfig::default(),
+            rank_thresholds: Thresholds::default(),
+            on_demand_ranking: false,
+            warmup_lead_in_enabled: false,
+            warmup_skip_secs: 0,
+            ollama_base_url: "http://127.0.0.1:9".to_string(),
+            open_meteo_base_url: "http://127.0.0.1:9".to_string(),
+            open_meteo_geocoding_base_url: "http://127.0.0.1:9".to_string(),
+            spotify_accounts_base: "http://127.0.0.1:9".to_string(),
+            spotify_api_base: "http://127.0.0.1:9".to_string(),
+            ranker_probe_interval: Duration::from_secs(900),
+            ranker_probe_initial_delay: Duration::from_secs(60),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn parse(pairs: &[(&str, &str)]) -> SubsystemConfig {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        SubsystemConfig::from_lookup(&move |name| map.get(name).cloned())
+    }
+
+    /// Every moved variable at a non-default value lands in its field.
+    #[test]
+    fn table_every_moved_variable_is_read_into_its_field() {
+        let c = parse(&[
+            ("RADIOBOX_A10_EQ_ENABLED", "on"),
+            ("RADIOBOX_A10_EQ_HOST", "a10.example:8080"),
+            ("RADIOBOX_A10_EQ_MUSIC_PRESET", " rock "),
+            ("RADIOBOX_A10_EQ_VOICE_PRESET", "Speech"),
+            ("RADIOBOX_A10_EQ_TIMEOUT_MS", "750"),
+            ("RADIOBOX_A10_UNREACHABLE_PLAYS", "5"),
+            ("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99"),
+            ("RADIOBOX_RANK_MIN_PLAUSIBLE", "0.2"),
+            ("RADIOBOX_RANK_MARGIN", "0.1"),
+            ("RADIOBOX_ON_DEMAND_RANKING", "Yes"),
+            ("RADIOBOX_WARMUP_LEAD_IN_ENABLED", "TRUE"),
+            ("RADIOBOX_WARMUP_SKIP_SECS", "45"),
+            ("OLLAMA_BASE_URL", "http://studio:11434"),
+            ("OPEN_METEO_BASE_URL", "http://meteo.test"),
+            ("OPEN_METEO_GEOCODING_BASE_URL", "http://geo.test"),
+            ("RADIOBOX_SPOTIFY_ACCOUNTS_BASE", "http://acc.test"),
+            ("RADIOBOX_SPOTIFY_API_BASE", "http://api.test"),
+            ("RADIOBOX_RANKER_PROBE_INTERVAL_SECS", "30"),
+            ("RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS", "7"),
+        ]);
+        assert!(c.eq.enabled);
+        assert_eq!(c.eq.host, "a10.example:8080");
+        // Presets are verbatim (content-aware-eq spec): no trim, no case change.
+        assert_eq!(c.eq.music_preset, " rock ");
+        assert_eq!(c.eq.voice_preset, "Speech");
+        assert_eq!(c.eq.timeout, Duration::from_millis(750));
+        assert_eq!(c.eq.unreachable_plays, 5);
+        assert_eq!(c.rank_thresholds.high_confidence, 0.99);
+        assert_eq!(c.rank_thresholds.min_plausible, 0.2);
+        assert_eq!(c.rank_thresholds.margin, 0.1);
+        assert!(c.on_demand_ranking);
+        assert!(c.warmup_lead_in_enabled);
+        assert_eq!(c.warmup_skip_secs, 45);
+        assert_eq!(c.ollama_base_url, "http://studio:11434");
+        assert_eq!(c.open_meteo_base_url, "http://meteo.test");
+        assert_eq!(c.open_meteo_geocoding_base_url, "http://geo.test");
+        assert_eq!(c.spotify_accounts_base, "http://acc.test");
+        assert_eq!(c.spotify_api_base, "http://api.test");
+        assert_eq!(c.ranker_probe_interval, Duration::from_secs(30));
+        assert_eq!(c.ranker_probe_initial_delay, Duration::from_secs(7));
+    }
+
+    /// With nothing set, every field is its shipped literal default —
+    /// asserted against literals, never against `test_default()`.
+    #[test]
+    fn defaults_when_every_moved_variable_is_unset() {
+        let c = parse(&[]);
+        assert!(!c.eq.enabled);
+        assert_eq!(c.eq.host, "");
+        assert_eq!(c.eq.music_preset, "Dance");
+        assert_eq!(c.eq.voice_preset, "Spoken Word");
+        assert_eq!(c.eq.timeout, Duration::from_millis(2000));
+        assert_eq!(c.eq.unreachable_plays, 3);
+        assert_eq!(c.rank_thresholds.high_confidence, 0.9);
+        assert_eq!(c.rank_thresholds.min_plausible, 0.4);
+        assert_eq!(c.rank_thresholds.margin, 0.3);
+        assert!(!c.on_demand_ranking);
+        assert!(!c.warmup_lead_in_enabled);
+        assert_eq!(c.warmup_skip_secs, 0);
+        assert_eq!(c.ollama_base_url, "http://localhost:11434");
+        assert_eq!(c.open_meteo_base_url, "https://api.open-meteo.com");
+        assert_eq!(
+            c.open_meteo_geocoding_base_url,
+            "https://geocoding-api.open-meteo.com"
+        );
+        assert_eq!(c.spotify_accounts_base, "https://accounts.spotify.com");
+        assert_eq!(c.spotify_api_base, "https://api.spotify.com");
+        assert_eq!(c.ranker_probe_interval, Duration::from_secs(900));
+        assert_eq!(c.ranker_probe_initial_delay, Duration::from_secs(60));
+    }
+
+    /// Parse edge cases carried over from the per-module readers.
+    #[test]
+    fn malformed_values_fall_back_to_defaults() {
+        let c = parse(&[
+            ("RADIOBOX_A10_EQ_ENABLED", "nope"),
+            ("RADIOBOX_A10_EQ_MUSIC_PRESET", "   "),
+            ("RADIOBOX_A10_EQ_VOICE_PRESET", ""),
+            ("RADIOBOX_A10_EQ_TIMEOUT_MS", "0"),
+            ("RADIOBOX_A10_UNREACHABLE_PLAYS", "0"),
+            ("RADIOBOX_RANK_HIGH_CONFIDENCE", "high"),
+            ("RADIOBOX_ON_DEMAND_RANKING", "off"),
+            ("RADIOBOX_WARMUP_SKIP_SECS", "soon"),
+            ("RADIOBOX_SPOTIFY_API_BASE", "  "),
+            ("RADIOBOX_RANKER_PROBE_INTERVAL_SECS", "0"),
+            ("RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS", "15m"),
+        ]);
+        assert!(!c.eq.enabled);
+        assert_eq!(c.eq.music_preset, "Dance");
+        assert_eq!(c.eq.voice_preset, "Spoken Word");
+        assert_eq!(c.eq.timeout, Duration::from_millis(2000));
+        // Minimum 1 (content-aware-eq spec): 0 falls back to the default 3.
+        assert_eq!(c.eq.unreachable_plays, 3);
+        assert_eq!(c.rank_thresholds.high_confidence, 0.9);
+        assert!(!c.on_demand_ranking);
+        assert_eq!(c.warmup_skip_secs, 0);
+        assert_eq!(c.spotify_api_base, "https://api.spotify.com");
+        assert_eq!(c.ranker_probe_interval, Duration::from_secs(900));
+        assert_eq!(c.ranker_probe_initial_delay, Duration::from_secs(60));
+        let garbage = parse(&[("RADIOBOX_A10_UNREACHABLE_PLAYS", "many")]);
+        assert_eq!(garbage.eq.unreachable_plays, 3);
+    }
+
+    /// `Config::from_env` wires the subsystem block from the real process
+    /// env. Uses variables no other test in this binary sets.
+    #[test]
+    fn config_from_env_reads_the_subsystem_block() {
+        let _g = super::super::tests::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("RADIOBOX_ASR_URL", "http://127.0.0.1:8645");
+        std::env::set_var("RADIOBOX_A10_EQ_HOST", "from-env-a10");
+        std::env::set_var("RADIOBOX_WARMUP_SKIP_SECS", "12");
+        let cfg = super::super::Config::from_env().expect("config from env");
+        std::env::remove_var("RADIOBOX_A10_EQ_HOST");
+        std::env::remove_var("RADIOBOX_WARMUP_SKIP_SECS");
+        assert_eq!(cfg.subsystems.eq.host, "from-env-a10");
+        assert_eq!(cfg.subsystems.warmup_skip_secs, 12);
+    }
+}

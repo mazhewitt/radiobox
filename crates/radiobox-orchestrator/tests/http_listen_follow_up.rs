@@ -960,6 +960,10 @@ fn answering_config(
     cfg.dry_run = false;
     cfg.resolver_url = resolver_url;
     cfg.asr_url = asr_url;
+    // The ranked path is switched on through the process env, exactly as a
+    // deployed orchestrator's `Config::from_env` would read it.
+    cfg.subsystems.on_demand_ranking =
+        radiobox_orchestrator::config::SubsystemConfig::from_env().on_demand_ranking;
     cfg
 }
 

@@ -51,7 +51,6 @@ async fn weather_listen_writes_activation_record_with_per_skill_intent() {
     let open_meteo = spawn_open_meteo_stub().await;
     let (ollama, _calls) = spawn_weather_ollama_stub("today", PROSE).await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
-    std::env::set_var("OPEN_METEO_BASE_URL", open_meteo.base_url.clone());
     // Pin "now" to midday so the late-evening Today→Tomorrow
     // fall-through (weather-skill-followups §6.4) never fires while this
     // suite runs at arbitrary clock times.
@@ -59,6 +58,7 @@ async fn weather_listen_writes_activation_record_with_per_skill_intent() {
 
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mut cfg = test_config();
+    cfg.subsystems.open_meteo_base_url = open_meteo.base_url.clone();
     cfg.activations_enabled = true;
     cfg.activations_dir = tmp.path().to_path_buf();
     cfg.activations_cap = 100;
@@ -110,11 +110,11 @@ async fn weather_fetch_failure_records_outcome_success_with_per_skill_intent() {
     let _guard = env_guard();
     let (ollama, _calls) = spawn_weather_ollama_stub("today", "unused").await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
-    std::env::set_var("OPEN_METEO_BASE_URL", "http://127.0.0.1:1");
     std::env::set_var("RADIOBOX_WEATHER_NOW_HHMM", "12:00");
 
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let mut cfg = test_config();
+    cfg.subsystems.open_meteo_base_url = "http://127.0.0.1:1".to_string();
     cfg.activations_enabled = true;
     cfg.activations_dir = tmp.path().to_path_buf();
     cfg.activations_cap = 100;

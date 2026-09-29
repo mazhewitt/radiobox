@@ -301,6 +301,14 @@ fn dispatch_test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> Orchestra
     OrchestratorContext::new(state)
 }
 
+/// [`dispatch_test_ctx`] with `Config.subsystems.on_demand_ranking` on, so
+/// `execute_resolve_and_play` takes the ranked on-demand path.
+fn ranked_dispatch_test_ctx(dir: &tempfile::TempDir, resolver_url: String) -> OrchestratorContext {
+    let mut cfg = (*dispatch_test_ctx(dir, resolver_url).state.config).clone();
+    cfg.subsystems.on_demand_ranking = true;
+    OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"))
+}
+
 /// Real regression, not a stub: drives `BbcSkill::dispatch` (not just
 /// `match_regex`) with a `Claim` carrying `stored_resolved =
 /// ResolvedCommand { playable: Audio(NEWS_PROGRAMME_PID), .. }` and asserts the
@@ -318,7 +326,6 @@ async fn dispatch_routes_stored_resolved_audio_to_dispatch_audio_not_live_statio
     use wiremock::matchers::{body_partial_json, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    let _ranking = crate::on_demand::RankingEnv::off();
     let dir = tempfile::TempDir::new().expect("tempdir");
     let resolver = MockServer::start().await;
     Mock::given(method("POST"))
@@ -949,9 +956,8 @@ mod contract_stubs {
 // ---- episode-navigation: the heard-aware Tier 1 turn (tasks 4.3 / 4.5) ----
 //
 // These drive `crate::on_demand::execute` directly rather than through
-// `execute_resolve_and_play`, whose ranked-path gate reads the
-// `RADIOBOX_ON_DEMAND_RANKING` env var (process-global, and so racy across
-// the test binary's threads). The code under test is the same.
+// `execute_resolve_and_play`, whose ranked-path gate is
+// `Config.subsystems.on_demand_ranking`. The code under test is the same.
 mod episode_navigation {
     use super::contract_stubs::{
         candidate_entry, candidates, episode_entry, listing, play_chosen, play_chosen_tier3, with,
@@ -2815,7 +2821,7 @@ mod episode_stepping_dispatch {
     use super::contract_stubs::{
         candidates, episode_entry, listing, play_chosen, state_playing, with,
     };
-    use super::dispatch_test_ctx;
+    use super::{dispatch_test_ctx, ranked_dispatch_test_ctx};
     use crate::follow_up::{classify, resolve_decision, FollowUpAction, FollowUpDecider};
     use crate::on_demand::{EpisodeAsk, EpisodeAskKind};
     use crate::resolve::Episode;
@@ -2899,9 +2905,11 @@ mod episode_stepping_dispatch {
         resolver_url: String,
         tts_url: String,
         channel: Channel,
+        ranked: bool,
     ) -> crate::skills::OrchestratorContext {
         let mut ctx = dispatch_test_ctx(dir, resolver_url);
         let mut cfg = (*ctx.state.config).clone();
+        cfg.subsystems.on_demand_ranking = ranked;
         cfg.tts_enabled = true;
         cfg.tts_url = tts_url;
         ctx = crate::skills::OrchestratorContext::with_channel(
@@ -2926,7 +2934,7 @@ mod episode_stepping_dispatch {
             .mount(&tts)
             .await;
 
-        let ctx = ctx_with_tts(&dir, resolver.uri(), tts.uri(), Channel::Voice);
+        let ctx = ctx_with_tts(&dir, resolver.uri(), tts.uri(), Channel::Voice, false);
         let failure = episode_miss_failure(&ctx, "more or less", MissReason::OutOfRange).await;
         assert!(
             matches!(failure.kind, SkillFailureKind::UnknownEntity),
@@ -2953,7 +2961,6 @@ mod episode_stepping_dispatch {
     /// fails here rather than passing because only the MCP surface is checked.
     #[tokio::test]
     async fn dispatch_audio_carries_the_episode_token_into_the_planner() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver).await;
@@ -2979,7 +2986,7 @@ mod episode_stepping_dispatch {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = BbcSkill::new()
             .dispatch(
                 &ctx,
@@ -3002,7 +3009,6 @@ mod episode_stepping_dispatch {
     /// is the wiring.
     #[tokio::test]
     async fn dispatch_audio_speaks_the_miss_when_the_selector_resolves_nothing() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         let tts = MockServer::start().await;
@@ -3025,7 +3031,7 @@ mod episode_stepping_dispatch {
             .mount(&tts)
             .await;
 
-        let ctx = ctx_with_tts(&dir, resolver.uri(), tts.uri(), Channel::Voice);
+        let ctx = ctx_with_tts(&dir, resolver.uri(), tts.uri(), Channel::Voice, true);
         let failure = BbcSkill::new()
             .dispatch(
                 &ctx,
@@ -4293,7 +4299,7 @@ mod topic_window {
     use super::contract_stubs::{
         candidate_entry, candidates, episode_entry, listing, play_chosen, state_idle, with,
     };
-    use super::dispatch_test_ctx;
+    use super::{dispatch_test_ctx, ranked_dispatch_test_ctx};
     use crate::follow_up::{
         classify, precheck_in_window, resolve_decision, DeciderError, FollowUpAction,
         FollowUpDecider, FollowUpDecision,
@@ -4401,7 +4407,6 @@ mod topic_window {
     /// window and plays nothing.
     #[tokio::test]
     async fn an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         Mock::given(method("POST"))
@@ -4428,7 +4433,7 @@ mod topic_window {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = BbcSkill::new()
             .dispatch(
                 &ctx,
@@ -4718,7 +4723,7 @@ mod list_episodes {
         candidate_entry, candidates, episode_entry, listing, play_chosen, play_chosen_tier3,
         state_idle, state_playing, with,
     };
-    use super::dispatch_test_ctx;
+    use super::{dispatch_test_ctx, ranked_dispatch_test_ctx};
     use crate::follow_up::{
         classify, precheck_in_window, resolve_decision, DeciderError, FollowUpAction,
         FollowUpDecider, FollowUpDecision,
@@ -4828,7 +4833,6 @@ mod list_episodes {
     /// Spec: "The three newest unheard titles are spoken and offered".
     #[tokio::test]
     async fn the_three_newest_unheard_are_spoken_and_offered() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -4836,7 +4840,7 @@ mod list_episodes {
         mock_listing(&resolver, feed()).await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = dispatch(&ctx).await;
 
         let c = outcome
@@ -4869,7 +4873,6 @@ mod list_episodes {
     /// Spec: "when fewer than three are unheard it SHALL name those it has".
     #[tokio::test]
     async fn two_unheard_are_named_with_and() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -4885,7 +4888,7 @@ mod list_episodes {
         .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -4906,7 +4909,6 @@ mod list_episodes {
     /// yes/no offer over a one-candidate window.
     #[tokio::test]
     async fn one_unheard_is_offered_as_a_yes_no_question() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -4918,7 +4920,7 @@ mod list_episodes {
         .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -4935,7 +4937,6 @@ mod list_episodes {
     /// Spec scenario "Everything recent heard": no window at all.
     #[tokio::test]
     async fn everything_heard_speaks_and_opens_no_window() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -4947,7 +4948,7 @@ mod list_episodes {
         .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = dispatch(&ctx).await;
         assert!(
             outcome.follow_up.is_none(),
@@ -4963,7 +4964,6 @@ mod list_episodes {
     /// Spec scenario "A Tier 3 programme cannot be listed".
     #[tokio::test]
     async fn a_tier3_programme_cannot_be_listed() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier3").await;
@@ -4980,7 +4980,7 @@ mod list_episodes {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = dispatch(&ctx).await;
         assert!(outcome.follow_up.is_none(), "no window on a Tier 3 refusal");
         assert_eq!(
@@ -4993,7 +4993,6 @@ mod list_episodes {
     /// Spec: "when the listing cannot be obtained" — same refusal.
     #[tokio::test]
     async fn a_listing_failure_cannot_be_listed() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5005,7 +5004,7 @@ mod list_episodes {
             .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = dispatch(&ctx).await;
         assert!(outcome.follow_up.is_none());
         assert_eq!(
@@ -5021,7 +5020,6 @@ mod list_episodes {
     /// would name `w3ct01` second.
     #[tokio::test]
     async fn the_list_is_drawn_from_the_cursors_edition() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5048,7 +5046,7 @@ mod list_episodes {
             .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -5061,7 +5059,6 @@ mod list_episodes {
     /// Spec: "replying 'the last one' … plays E1 by pid and names it".
     #[tokio::test]
     async fn the_last_one_plays_the_third_candidate_by_pid_and_names_it() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5082,7 +5079,7 @@ mod list_episodes {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -5122,7 +5119,6 @@ mod list_episodes {
     /// titles and pids in the result without opening a window."
     #[tokio::test]
     async fn a_turn_that_cannot_ask_names_the_titles_and_opens_no_window() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5131,7 +5127,7 @@ mod list_episodes {
         refuse_play(&resolver).await;
 
         // Already inside a follow-up window: one question per turn.
-        let mut ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let mut ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         ctx.is_follow_up = true;
         let outcome = dispatch(&ctx).await;
 
@@ -5221,7 +5217,6 @@ mod list_episodes {
     /// the label wording), so this test is where the coupling is recorded.
     #[tokio::test]
     async fn a_bare_spoken_title_is_decided_and_plays_that_candidates_pid() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5242,7 +5237,7 @@ mod list_episodes {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -5299,7 +5294,6 @@ mod list_episodes {
     /// one-candidate offer plays THAT pid and names it.
     #[tokio::test]
     async fn yes_to_the_one_unheard_offer_plays_it_by_pid_and_names_it() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5324,7 +5318,7 @@ mod list_episodes {
             .mount(&resolver)
             .await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -5364,7 +5358,6 @@ mod list_episodes {
     /// runs nothing — the list window declares no dismissal fallback.
     #[tokio::test]
     async fn no_to_the_one_unheard_offer_plays_nothing() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5376,7 +5369,7 @@ mod list_episodes {
         .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let c = dispatch(&ctx)
             .await
             .follow_up
@@ -5404,7 +5397,6 @@ mod list_episodes {
     /// `on_demand_plan::plan_episode_list`.
     #[tokio::test]
     async fn an_edition_listing_failure_cannot_be_listed() {
-        let _ranking = crate::on_demand::RankingEnv::on();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         mock_candidates(&resolver, "tier1").await;
@@ -5426,7 +5418,7 @@ mod list_episodes {
             .await;
         refuse_play(&resolver).await;
 
-        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let ctx = ranked_dispatch_test_ctx(&dir, resolver.uri());
         let outcome = dispatch(&ctx).await;
         assert!(
             outcome.follow_up.is_none(),

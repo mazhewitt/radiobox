@@ -187,6 +187,9 @@ pub struct Config {
     /// restart. The host oneshot keeps its own cooldown backstop. Override via
     /// `RADIOBOX_FORCESTOP_COOLDOWN_MS`. Default 30000.
     pub forcestop_cooldown_ms: u64,
+    /// Subsystem settings (EQ, ranking, warm-up, Ollama/Open-Meteo/Spotify
+    /// endpoints, ranker-probe cadence). See [`subsystems`].
+    pub subsystems: SubsystemConfig,
 }
 
 /// Fallback strategy when ASR fails (timeout, unreachable, server error).
@@ -596,6 +599,7 @@ impl Config {
             forcestop_enabled,
             forcestop_sentinel_path,
             forcestop_cooldown_ms,
+            subsystems: SubsystemConfig::from_env(),
         })
     }
 
@@ -637,6 +641,9 @@ impl Config {
     }
 }
 
+pub mod subsystems;
+pub use subsystems::SubsystemConfig;
+
 #[cfg(any(test, feature = "test-support"))]
 mod test_default;
 
@@ -664,7 +671,7 @@ mod tests {
     /// Process-global guard for tests that mutate `RADIOBOX_*` env
     /// vars. `Config::from_env` reads process env directly; without
     /// serialisation, concurrent tests would race.
-    fn env_lock() -> &'static Mutex<()> {
+    pub(super) fn env_lock() -> &'static Mutex<()> {
         static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
         LOCK.get_or_init(|| Mutex::new(()))
     }

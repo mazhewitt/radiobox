@@ -33,9 +33,9 @@ pub enum EqProfile {
     Voice,
 }
 
-/// Deployment config for the A10 EQ side effect. Self-contained (read straight
-/// from env in [`EqConfig::from_env`]) so it stays off the ~30-site `Config`
-/// literal surface. Disabled by default — only the Pi host turns it on.
+/// Deployment config for the A10 EQ side effect. Parsed by
+/// [`EqConfig::from_lookup`] into `Config.subsystems.eq`. Disabled by
+/// default — only the Pi host turns it on.
 #[derive(Debug, Clone)]
 pub struct EqConfig {
     pub enabled: bool,
@@ -64,9 +64,11 @@ impl Default for EqConfig {
 }
 
 impl EqConfig {
-    pub fn from_env() -> Self {
+    /// Parse from an env lookup; read once at startup by
+    /// [`crate::config::SubsystemConfig`].
+    pub fn from_lookup(get: crate::config::subsystems::EnvLookup<'_>) -> Self {
         let d = Self::default();
-        let enabled = std::env::var("RADIOBOX_A10_EQ_ENABLED")
+        let enabled = get("RADIOBOX_A10_EQ_ENABLED")
             .map(|v| {
                 matches!(
                     v.trim().to_lowercase().as_str(),
@@ -74,23 +76,19 @@ impl EqConfig {
                 )
             })
             .unwrap_or(d.enabled);
-        let host = std::env::var("RADIOBOX_A10_EQ_HOST").unwrap_or(d.host);
-        let music_preset = std::env::var("RADIOBOX_A10_EQ_MUSIC_PRESET")
-            .ok()
+        let host = get("RADIOBOX_A10_EQ_HOST").unwrap_or(d.host);
+        let music_preset = get("RADIOBOX_A10_EQ_MUSIC_PRESET")
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(d.music_preset);
-        let voice_preset = std::env::var("RADIOBOX_A10_EQ_VOICE_PRESET")
-            .ok()
+        let voice_preset = get("RADIOBOX_A10_EQ_VOICE_PRESET")
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(d.voice_preset);
-        let timeout = std::env::var("RADIOBOX_A10_EQ_TIMEOUT_MS")
-            .ok()
+        let timeout = get("RADIOBOX_A10_EQ_TIMEOUT_MS")
             .and_then(|v| v.trim().parse::<u64>().ok())
             .filter(|&n| n > 0)
             .map(Duration::from_millis)
             .unwrap_or(d.timeout);
-        let unreachable_plays = std::env::var("RADIOBOX_A10_UNREACHABLE_PLAYS")
-            .ok()
+        let unreachable_plays = get("RADIOBOX_A10_UNREACHABLE_PLAYS")
             .and_then(|v| v.trim().parse::<u32>().ok())
             .filter(|&n| n > 0)
             .unwrap_or(d.unreachable_plays);

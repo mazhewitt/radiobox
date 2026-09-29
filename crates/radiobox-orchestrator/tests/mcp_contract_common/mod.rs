@@ -10,7 +10,7 @@ use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::config::{Config, SubsystemConfig};
 use radiobox_orchestrator::http;
 use radiobox_orchestrator::server::ServerState;
 use serde_json::{json, Value};
@@ -601,7 +601,7 @@ pub async fn spawn_orchestrator_with_options(
     tts_url: String,
     tts_enabled: bool,
 ) -> TestServer {
-    let cfg = Config {
+    let mut cfg = Config {
         resolver_url,
         dry_run,
         tts_url,
@@ -617,6 +617,12 @@ pub async fn spawn_orchestrator_with_options(
         activations_max_wav_bytes: 400_000,
         ..Config::test_default()
     };
+    // The tests drive these knobs through the process env, exactly as a
+    // deployed orchestrator's `Config::from_env` would read them.
+    let env = SubsystemConfig::from_env();
+    cfg.subsystems.on_demand_ranking = env.on_demand_ranking;
+    cfg.subsystems.rank_thresholds = env.rank_thresholds;
+    cfg.subsystems.ollama_base_url = env.ollama_base_url;
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
     spawn_server(router).await

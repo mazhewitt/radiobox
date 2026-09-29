@@ -293,24 +293,34 @@ pub async fn run_ranker_probe(
     }
 }
 
-fn duration_from_env(var: &str, default_secs: u64) -> Duration {
-    let secs = std::env::var(var)
-        .ok()
+fn duration_from_lookup(
+    get: crate::config::subsystems::EnvLookup<'_>,
+    var: &str,
+    default_secs: u64,
+) -> Duration {
+    let secs = get(var)
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&s| s > 0)
         .unwrap_or(default_secs);
     Duration::from_secs(secs)
 }
 
-/// Gap between probes, from `RADIOBOX_RANKER_PROBE_INTERVAL_SECS`.
-pub fn probe_interval() -> Duration {
-    duration_from_env("RADIOBOX_RANKER_PROBE_INTERVAL_SECS", DEFAULT_INTERVAL_SECS)
+/// Gap between probes, from `RADIOBOX_RANKER_PROBE_INTERVAL_SECS`; read once
+/// at startup into `Config.subsystems.ranker_probe_interval`.
+pub fn probe_interval_from(get: crate::config::subsystems::EnvLookup<'_>) -> Duration {
+    duration_from_lookup(
+        get,
+        "RADIOBOX_RANKER_PROBE_INTERVAL_SECS",
+        DEFAULT_INTERVAL_SECS,
+    )
 }
 
 /// Delay before the first probe, from
-/// `RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS`.
-pub fn probe_initial_delay() -> Duration {
-    duration_from_env(
+/// `RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS`; read once at startup into
+/// `Config.subsystems.ranker_probe_initial_delay`.
+pub fn probe_initial_delay_from(get: crate::config::subsystems::EnvLookup<'_>) -> Duration {
+    duration_from_lookup(
+        get,
         "RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS",
         DEFAULT_INITIAL_DELAY_SECS,
     )
@@ -462,35 +472,14 @@ mod tests {
         handle.abort();
     }
 
-    /// Serialises the process-wide env mutation in the two cadence tests.
-    fn env_lock() -> &'static std::sync::Mutex<()> {
-        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-        LOCK.get_or_init(|| std::sync::Mutex::new(()))
-    }
-
-    /// Run `f` with both cadence vars set to `value` (or unset when `None`),
-    /// restoring whatever was there before.
-    fn with_cadence_env<T>(value: Option<&str>, f: impl FnOnce() -> T) -> T {
-        const VARS: [&str; 2] = [
-            "RADIOBOX_RANKER_PROBE_INTERVAL_SECS",
-            "RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS",
-        ];
-        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let previous: Vec<_> = VARS.iter().map(|v| (*v, std::env::var(v).ok())).collect();
-        for var in VARS {
-            match value {
-                Some(v) => std::env::set_var(var, v),
-                None => std::env::remove_var(var),
-            }
-        }
-        let out = f();
-        for (var, prev) in previous {
-            match prev {
-                Some(v) => std::env::set_var(var, v),
-                None => std::env::remove_var(var),
-            }
-        }
-        out
+    /// Evaluate `f` with both cadence vars reading `value` (or unset when
+    /// `None`), through the pure lookup seam `Config` uses.
+    fn with_cadence_env<T>(
+        value: Option<&str>,
+        f: impl FnOnce(&dyn Fn(&str) -> Option<String>) -> T,
+    ) -> T {
+        let value = value.map(str::to_string);
+        f(&move |_var: &str| value.clone())
     }
 
     #[test]
@@ -499,9 +488,9 @@ mod tests {
         // hammer Ollama every nine seconds with nothing to catch it, and the
         // deploy template's defaults (orchestrator.env.j2) are written to
         // match these numbers.
-        with_cadence_env(None, || {
-            assert_eq!(probe_interval(), Duration::from_secs(900));
-            assert_eq!(probe_initial_delay(), Duration::from_secs(60));
+        with_cadence_env(None, |get| {
+            assert_eq!(probe_interval_from(get), Duration::from_secs(900));
+            assert_eq!(probe_initial_delay_from(get), Duration::from_secs(60));
         });
     }
 
@@ -509,20 +498,20 @@ mod tests {
     fn zero_and_non_numeric_cadence_values_fall_back_to_the_defaults() {
         // `tokio::time::interval` PANICS on a zero period, so a `0` in the
         // env — or a stray unit suffix like "15m" — must never reach it. The
-        // `> 0` filter in `duration_from_env` is what stands between a
+        // `> 0` filter in `duration_from_lookup` is what stands between a
         // fat-fingered deploy variable and a crash-looping orchestrator.
-        with_cadence_env(Some("0"), || {
-            assert_eq!(probe_interval(), Duration::from_secs(900));
-            assert_eq!(probe_initial_delay(), Duration::from_secs(60));
+        with_cadence_env(Some("0"), |get| {
+            assert_eq!(probe_interval_from(get), Duration::from_secs(900));
+            assert_eq!(probe_initial_delay_from(get), Duration::from_secs(60));
         });
-        with_cadence_env(Some("15m"), || {
-            assert_eq!(probe_interval(), Duration::from_secs(900));
-            assert_eq!(probe_initial_delay(), Duration::from_secs(60));
+        with_cadence_env(Some("15m"), |get| {
+            assert_eq!(probe_interval_from(get), Duration::from_secs(900));
+            assert_eq!(probe_initial_delay_from(get), Duration::from_secs(60));
         });
         // A legitimate override still takes effect.
-        with_cadence_env(Some("30"), || {
-            assert_eq!(probe_interval(), Duration::from_secs(30));
-            assert_eq!(probe_initial_delay(), Duration::from_secs(30));
+        with_cadence_env(Some("30"), |get| {
+            assert_eq!(probe_interval_from(get), Duration::from_secs(30));
+            assert_eq!(probe_initial_delay_from(get), Duration::from_secs(30));
         });
     }
 

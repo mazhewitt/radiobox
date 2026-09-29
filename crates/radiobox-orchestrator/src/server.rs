@@ -496,11 +496,16 @@ impl ServerState {
         ));
         let conversation = Conversation::new(chime.clone(), config.listen_watchdog_ms);
 
-        let weather_client =
-            Arc::new(WeatherClient::new().expect("building open-meteo weather client"));
+        let weather_client = Arc::new(
+            WeatherClient::with_base_url(config.subsystems.open_meteo_base_url.clone())
+                .expect("building open-meteo weather client"),
+        );
         let geocoder = {
-            let g = Geocoder::new(preferences.weather.geocode_country_bias.clone())
-                .expect("building open-meteo geocoder");
+            let g = Geocoder::with_base_url(
+                config.subsystems.open_meteo_geocoding_base_url.clone(),
+                preferences.weather.geocode_country_bias.clone(),
+            )
+            .expect("building open-meteo geocoder");
             // Pre-seed with the household default so default-location
             // queries never incur a geocoder fetch. Cache key is the
             // lowercased trimmed name; we pass the configured name as the
@@ -523,9 +528,12 @@ impl ServerState {
         // state (and logs a warn) so the orchestrator still boots.
         // `SpotifySkill` maps the degraded state to the "not authorised"
         // spoken error.
-        let spotify_client = Arc::new(SpotifyClient::from_token_file(
-            config.spotify_token_path.clone(),
-        ));
+        let spotify_client = Arc::new(
+            SpotifyClient::from_token_file(config.spotify_token_path.clone()).with_endpoints(
+                config.subsystems.spotify_accounts_base.clone(),
+                config.subsystems.spotify_api_base.clone(),
+            ),
+        );
         // The restart-completion stamp shares the sentinel's bind-mounted
         // trigger directory (fixed filename, mirrored in the host oneshot
         // scripts) — no separate config knob or mount needed.
@@ -701,7 +709,9 @@ impl ServerState {
         let whatsapp_inbound_lru_size = config.whatsapp_inbound_lru_size;
         // Read once: the reachability counter's threshold comes from the same
         // config the EQ applies use.
-        let eq_config_for_state = crate::eq::EqConfig::from_env();
+        let eq_config_for_state = config.subsystems.eq.clone();
+        let warmup_lead_in_enabled = config.subsystems.warmup_lead_in_enabled;
+        let warmup_skip_secs = config.subsystems.warmup_skip_secs;
 
         Ok(Arc::new(Self {
             config,
@@ -734,22 +744,8 @@ impl ServerState {
             waste_loader_registry,
             lights_runtime,
             eq_config: eq_config_for_state.clone(),
-            warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(
-                std::env::var("RADIOBOX_WARMUP_LEAD_IN_ENABLED")
-                    .map(|v| {
-                        matches!(
-                            v.trim().to_ascii_lowercase().as_str(),
-                            "1" | "true" | "yes" | "on"
-                        )
-                    })
-                    .unwrap_or(false),
-            ),
-            warmup_skip_secs: std::sync::atomic::AtomicU64::new(
-                std::env::var("RADIOBOX_WARMUP_SKIP_SECS")
-                    .ok()
-                    .and_then(|v| v.trim().parse::<u64>().ok())
-                    .unwrap_or(0),
-            ),
+            warmup_lead_in_enabled: std::sync::atomic::AtomicBool::new(warmup_lead_in_enabled),
+            warmup_skip_secs: std::sync::atomic::AtomicU64::new(warmup_skip_secs),
             warmup_last_signal: std::sync::Mutex::new(None),
             ranker_probe: Arc::new(crate::ranker_probe::RankerProbeState::default()),
             tool_call_probe: Arc::new(crate::ranker_probe::ToolCallProbeState::default()),
@@ -862,8 +858,8 @@ pub async fn run_server(config: Config) -> Result<()> {
         state.voice_config.as_ref().clone(),
         state.ranker_probe.clone(),
         state.tool_call_probe.clone(),
-        crate::ranker_probe::probe_initial_delay(),
-        crate::ranker_probe::probe_interval(),
+        state.config.subsystems.ranker_probe_initial_delay,
+        state.config.subsystems.ranker_probe_interval,
     ));
 
     // Spawn the 1Hz timer poller. Fire events trigger the chime coordinator

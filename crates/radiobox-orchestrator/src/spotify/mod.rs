@@ -60,8 +60,13 @@ const REFRESH_LEEWAY: Duration = Duration::from_secs(5 * 60);
 /// the variable is unset or blank. Unset → real Spotify (the Pi); set → a
 /// mock or alternate endpoint (the dev VM). Only *where* requests are sent
 /// changes — the request shapes are identical to the real-Spotify path.
-fn resolve_base(env_var: &str, default: &str) -> String {
-    resolve_base_value(std::env::var(env_var).ok(), default)
+/// Read once at startup into `Config.subsystems.spotify_*_base`; the server
+/// applies them with [`SpotifyClient::with_endpoints`].
+pub(crate) fn resolve_bases(get: crate::config::subsystems::EnvLookup<'_>) -> (String, String) {
+    (
+        resolve_base_value(get(ACCOUNTS_BASE_ENV), ACCOUNTS_DEFAULT),
+        resolve_base_value(get(API_BASE_ENV), API_DEFAULT),
+    )
 }
 
 /// Pure inner: chosen so the override branch is testable without mutating
@@ -140,8 +145,8 @@ impl SpotifyClient {
                 .timeout(Duration::from_secs(15))
                 .build()
                 .expect("building reqwest client"),
-            accounts_base: resolve_base(ACCOUNTS_BASE_ENV, ACCOUNTS_DEFAULT),
-            api_base: resolve_base(API_BASE_ENV, API_DEFAULT),
+            accounts_base: ACCOUNTS_DEFAULT.to_string(),
+            api_base: API_DEFAULT.to_string(),
             device_name: "Radiobox".to_string(),
             activity: autoresume::PlayerActivity::default(),
         }
@@ -171,10 +176,11 @@ impl SpotifyClient {
         )
     }
 
-    /// Test hook: override the Spotify accounts + Web API base URLs so
-    /// tests can point at a wiremock server. Not exposed outside tests.
-    #[cfg(test)]
-    pub(crate) fn with_endpoints(mut self, accounts: String, api: String) -> Self {
+    /// Override the Spotify accounts + Web API base URLs. Production applies
+    /// `Config.subsystems.spotify_*_base` here (env
+    /// `RADIOBOX_SPOTIFY_ACCOUNTS_BASE` / `_API_BASE`: a mock on the dev VM);
+    /// tests point it at a wiremock server.
+    pub fn with_endpoints(mut self, accounts: String, api: String) -> Self {
         self.accounts_base = accounts;
         self.api_base = api;
         self

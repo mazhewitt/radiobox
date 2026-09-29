@@ -956,7 +956,6 @@ mod index_probe_tests {
     /// fallthrough is never dispatched either.
     #[tokio::test]
     async fn confident_match_dispatches_bbc_and_skips_picker_entirely() {
-        let _ranking = crate::on_demand::RankingEnv::off();
         let dir = tempfile::TempDir::new().expect("tempdir");
         let resolver = MockServer::start().await;
         Mock::given(method("GET"))

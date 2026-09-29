@@ -47,8 +47,7 @@ pub(crate) async fn dependency_health(
 }
 
 async fn probe_ollama(state: &Arc<ServerState>) -> DependencyHealth {
-    let base_url =
-        std::env::var("OLLAMA_BASE_URL").unwrap_or_else(|_| "http://localhost:11434".to_string());
+    let base_url = state.config.subsystems.ollama_base_url.clone();
     let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
     match state.client.get(&url).send().await {
         Ok(resp) => DependencyHealth {

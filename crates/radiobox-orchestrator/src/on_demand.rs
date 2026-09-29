@@ -8,8 +8,7 @@ use serde_json::{json, Value};
 use crate::episode_selector::EpisodeSelector;
 use crate::http::{map_resolve_error, AppError};
 use crate::ranking::{
-    select, Candidate, ConfirmTrigger, RankDecision, ResolutionVerdict, Thresholds,
-    CONFIRM_TRIGGER_NONE,
+    select, Candidate, ConfirmTrigger, RankDecision, ResolutionVerdict, CONFIRM_TRIGGER_NONE,
 };
 use crate::resolve;
 use crate::server::ServerState;
@@ -358,8 +357,10 @@ impl PlayOutcome {
     }
 }
 
-pub(crate) fn ranking_enabled() -> bool {
-    std::env::var("RADIOBOX_ON_DEMAND_RANKING")
+/// `RADIOBOX_ON_DEMAND_RANKING`, read once at startup into
+/// `Config.subsystems.on_demand_ranking`.
+pub(crate) fn ranking_enabled_from(get: crate::config::subsystems::EnvLookup<'_>) -> bool {
+    get("RADIOBOX_ON_DEMAND_RANKING")
         .map(|v| {
             matches!(
                 v.trim().to_lowercase().as_str(),
@@ -367,53 +368,6 @@ pub(crate) fn ranking_enabled() -> bool {
             )
         })
         .unwrap_or(false)
-}
-
-/// Test-only serialiser for [`ranking_enabled`].
-///
-/// The flag is a process-global env read, so a test that needs the ranked
-/// on-demand path and one that needs the legacy `/play` path cannot run
-/// concurrently in the same binary. Every test that DEPENDS on the value
-/// takes this guard instead of calling `set_var` itself; the guard restores
-/// the previous value on drop.
-#[cfg(test)]
-pub(crate) struct RankingEnv {
-    _lock: std::sync::MutexGuard<'static, ()>,
-    prev: Option<String>,
-}
-
-#[cfg(test)]
-static RANKING_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-#[cfg(test)]
-impl RankingEnv {
-    pub(crate) fn on() -> Self {
-        Self::set("on")
-    }
-
-    pub(crate) fn off() -> Self {
-        Self::set("off")
-    }
-
-    fn set(value: &str) -> Self {
-        // A panicking test must not poison the flag for every later one.
-        let _lock = RANKING_ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let prev = std::env::var("RADIOBOX_ON_DEMAND_RANKING").ok();
-        std::env::set_var("RADIOBOX_ON_DEMAND_RANKING", value);
-        Self { _lock, prev }
-    }
-}
-
-#[cfg(test)]
-impl Drop for RankingEnv {
-    fn drop(&mut self) {
-        match self.prev.take() {
-            Some(v) => std::env::set_var("RADIOBOX_ON_DEMAND_RANKING", v),
-            None => std::env::remove_var("RADIOBOX_ON_DEMAND_RANKING"),
-        }
-    }
 }
 
 /// What resolving a programme NAME concluded, before any episode is chosen.
@@ -485,7 +439,7 @@ pub(crate) async fn resolve_programme(
     }
     .map_err(|err| map_resolve_error(tool, err))?;
 
-    let thresholds = Thresholds::default();
+    let thresholds = state.config.subsystems.rank_thresholds.clone();
     let decision = select(&candidates, &thresholds);
 
     // Every arm settles into one verdict. The `tracing::info!` calls below are a

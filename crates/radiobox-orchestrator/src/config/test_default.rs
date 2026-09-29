@@ -75,6 +75,7 @@ impl Config {
                 "/tmp/radiobox-test-forcestop.request",
             ),
             forcestop_cooldown_ms: 30_000,
+            subsystems: super::SubsystemConfig::test_default(),
         }
     }
 }

@@ -16,7 +16,7 @@ use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
-use http_common::{env_guard, spawn_server, test_config};
+use http_common::{spawn_server, test_config};
 use radiobox_orchestrator::eq::EqProfile;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
@@ -116,17 +116,12 @@ async fn wait_for_failures(state: &Arc<ServerState>, want: u64) -> Value {
 }
 
 fn state_with_a10(host: &str, threshold: &str) -> Arc<ServerState> {
-    let _guard = env_guard();
-    std::env::set_var("RADIOBOX_A10_EQ_ENABLED", "1");
-    std::env::set_var("RADIOBOX_A10_EQ_HOST", host);
-    std::env::set_var("RADIOBOX_A10_UNREACHABLE_PLAYS", threshold);
-    std::env::set_var("RADIOBOX_A10_EQ_TIMEOUT_MS", "500");
-    let state = ServerState::new(test_config()).expect("server state");
-    std::env::remove_var("RADIOBOX_A10_EQ_ENABLED");
-    std::env::remove_var("RADIOBOX_A10_EQ_HOST");
-    std::env::remove_var("RADIOBOX_A10_UNREACHABLE_PLAYS");
-    std::env::remove_var("RADIOBOX_A10_EQ_TIMEOUT_MS");
-    state
+    let mut cfg = test_config();
+    cfg.subsystems.eq.enabled = true;
+    cfg.subsystems.eq.host = host.to_string();
+    cfg.subsystems.eq.unreachable_plays = threshold.parse().expect("threshold");
+    cfg.subsystems.eq.timeout = std::time::Duration::from_millis(500);
+    ServerState::new(cfg).expect("server state")
 }
 
 async fn mount_ok(server: &MockServer) {
@@ -250,16 +245,12 @@ async fn living_room_zone_sends_no_eq_commands_and_never_records_a_failure() {
     .await;
 
     let state = {
-        let _guard = env_guard();
-        std::env::set_var("RADIOBOX_A10_EQ_ENABLED", "1");
-        std::env::set_var("RADIOBOX_A10_EQ_HOST", &host);
         let mut cfg = test_config();
+        cfg.subsystems.eq.enabled = true;
+        cfg.subsystems.eq.host = host.clone();
         cfg.dry_run = false; // dry_run short-circuits the zone read to kitchen
         cfg.resolver_url = resolver.base_url.clone();
-        let state = ServerState::new(cfg).expect("server state");
-        std::env::remove_var("RADIOBOX_A10_EQ_ENABLED");
-        std::env::remove_var("RADIOBOX_A10_EQ_HOST");
-        state
+        ServerState::new(cfg).expect("server state")
     };
 
     state.apply_content_eq(EqProfile::Music).await;

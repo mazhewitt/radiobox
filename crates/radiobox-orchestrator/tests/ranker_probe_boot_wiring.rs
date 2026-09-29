@@ -59,14 +59,14 @@ async fn health(base_url: &str) -> Option<Value> {
 async fn run_server_wires_the_background_probe_so_health_goes_unknown_then_ok() {
     let ollama = spawn_ollama_stub().await;
     std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
-    // 2s is comfortably longer than the boot + first-poll path below, so the
-    // "unknown" observation is not a race, and short enough to keep the test
-    // quick. The knob being honoured here is itself part of what's covered.
-    std::env::set_var("RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS", "2");
-    std::env::set_var("RADIOBOX_RANKER_PROBE_INTERVAL_SECS", "1");
 
     let port = free_port();
     let mut cfg = test_config();
+    // 2s is comfortably longer than the boot + first-poll path below, so the
+    // "unknown" observation is not a race, and short enough to keep the test
+    // quick. The knob being honoured here is itself part of what's covered.
+    cfg.subsystems.ranker_probe_initial_delay = Duration::from_secs(2);
+    cfg.subsystems.ranker_probe_interval = Duration::from_secs(1);
     cfg.http_listen = format!("127.0.0.1:{port}");
     let base_url = format!("http://127.0.0.1:{port}");
 

@@ -67,7 +67,8 @@ impl Candidate {
     }
 }
 
-/// Thresholds controlling ranking behaviour. Sourced from env vars at startup.
+/// Thresholds controlling ranking behaviour. Sourced from env vars at startup
+/// via `Config.subsystems.rank_thresholds`.
 #[derive(Debug, Clone)]
 pub struct Thresholds {
     /// Score above which a single candidate is taken without LLM (0.0–1.0).
@@ -79,20 +80,32 @@ pub struct Thresholds {
 }
 
 impl Default for Thresholds {
+    /// The shipped defaults, with no env overrides applied.
     fn default() -> Self {
         Self {
-            high_confidence: std::env::var("RADIOBOX_RANK_HIGH_CONFIDENCE")
-                .ok()
+            high_confidence: 0.9,
+            min_plausible: 0.4,
+            margin: 0.3,
+        }
+    }
+}
+
+impl Thresholds {
+    /// Defaults overridden by `RADIOBOX_RANK_HIGH_CONFIDENCE` /
+    /// `_MIN_PLAUSIBLE` / `_MARGIN`; read once at startup by
+    /// [`crate::config::SubsystemConfig`].
+    pub fn from_lookup(get: crate::config::subsystems::EnvLookup<'_>) -> Self {
+        let d = Self::default();
+        Self {
+            high_confidence: get("RADIOBOX_RANK_HIGH_CONFIDENCE")
                 .and_then(|v| v.parse().ok())
-                .unwrap_or(0.9),
-            min_plausible: std::env::var("RADIOBOX_RANK_MIN_PLAUSIBLE")
-                .ok()
+                .unwrap_or(d.high_confidence),
+            min_plausible: get("RADIOBOX_RANK_MIN_PLAUSIBLE")
                 .and_then(|v| v.parse().ok())
-                .unwrap_or(0.4),
-            margin: std::env::var("RADIOBOX_RANK_MARGIN")
-                .ok()
+                .unwrap_or(d.min_plausible),
+            margin: get("RADIOBOX_RANK_MARGIN")
                 .and_then(|v| v.parse().ok())
-                .unwrap_or(0.3),
+                .unwrap_or(d.margin),
         }
     }
 }

@@ -2,21 +2,28 @@
 //!
 //! Spawns the real `mock-spotify` binary on an ephemeral port, points the
 //! production env seam (`RADIOBOX_SPOTIFY_ACCOUNTS_BASE` /
-//! `RADIOBOX_SPOTIFY_API_BASE`) at it, and drives a real `SpotifyClient`
-//! through search → device lookup → play → currently-playing for each
-//! selection path. This exercises the actual HTTP/refresh code against the
-//! actual mock — no `#[cfg(test)]` hooks — so it doubles as a check that the
-//! env-configurable bases work end to end.
+//! `RADIOBOX_SPOTIFY_API_BASE`) at it, and drives the `SpotifyClient` that
+//! `ServerState::new` builds through search → device lookup → play →
+//! currently-playing for each selection path. This exercises the actual
+//! HTTP/refresh code against the actual mock — no `#[cfg(test)]` hooks — so
+//! it doubles as a check that the env-configurable bases reach the live
+//! client end to end.
 //!
-//! Single test in its own binary on purpose: it sets process-global env, so it
-//! must not race a sibling test in the same process.
+//! The env values are parsed by `SubsystemConfig::from_lookup` (the parser
+//! `Config::from_env` uses) rather than set on the process, copied into a
+//! `Config`, and handed to `ServerState::new` — so dropping or swapping the
+//! production `.with_endpoints(...)` wiring sends this test to real Spotify
+//! and fails it.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
-use radiobox_orchestrator::spotify::{
-    ContextKind, NowPlaying, SearchOutcome, SpotifyClient, StructuredQuery,
-};
+mod http_common;
+
+use http_common::test_config;
+use radiobox_orchestrator::config::SubsystemConfig;
+use radiobox_orchestrator::server::ServerState;
+use radiobox_orchestrator::spotify::{ContextKind, NowPlaying, SearchOutcome, StructuredQuery};
 use tempfile::TempDir;
 
 /// Kills the spawned mock when the test ends (incl. on panic).
@@ -25,17 +32,6 @@ impl Drop for MockProc {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-    }
-}
-
-/// Restores the Spotify base-URL env to "unset" when the test ends, even on
-/// panic, so the global-env mutation can't leak into any future test added to
-/// this binary.
-struct EnvGuard;
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        std::env::remove_var("RADIOBOX_SPOTIFY_ACCOUNTS_BASE");
-        std::env::remove_var("RADIOBOX_SPOTIFY_API_BASE");
     }
 }
 
@@ -75,14 +71,20 @@ fn write_dummy_token(dir: &TempDir) -> std::path::PathBuf {
 async fn dev_mock_serves_full_play_path_for_every_selection_kind() {
     let (_mock, addr) = spawn_mock();
     let base = format!("http://{addr}");
-    // The production seam — exactly what UTM's orchestrator.env sets.
-    let _env = EnvGuard;
-    std::env::set_var("RADIOBOX_SPOTIFY_ACCOUNTS_BASE", &base);
-    std::env::set_var("RADIOBOX_SPOTIFY_API_BASE", &base);
+    // The production seam — exactly what the dev VM's orchestrator.env sets,
+    // parsed by the same `Config` reader and wired by `ServerState::new`.
+    let sub = SubsystemConfig::from_lookup(&|name| match name {
+        "RADIOBOX_SPOTIFY_ACCOUNTS_BASE" | "RADIOBOX_SPOTIFY_API_BASE" => Some(base.clone()),
+        _ => None,
+    });
 
     let dir = TempDir::new().unwrap();
-    let token_path = write_dummy_token(&dir);
-    let client = SpotifyClient::from_token_file(token_path);
+    let mut cfg = test_config();
+    cfg.spotify_token_path = write_dummy_token(&dir);
+    cfg.subsystems.spotify_accounts_base = sub.spotify_accounts_base;
+    cfg.subsystems.spotify_api_base = sub.spotify_api_base;
+    let state = ServerState::new(cfg).expect("server state");
+    let client = state.spotify_client.clone();
     assert!(
         client.is_degraded().await.is_none(),
         "dummy token should be non-degraded"

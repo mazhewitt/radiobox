@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use radiobox_orchestrator::config::Config;
+use radiobox_orchestrator::config::{Config, SubsystemConfig};
 use radiobox_orchestrator::http;
 use radiobox_orchestrator::server::ServerState;
 use serde::Deserialize;
@@ -285,7 +285,7 @@ async fn spawn_ollama_stub(outcomes: Vec<StubOutcome>) -> TestServer {
 }
 
 async fn spawn_orchestrator(resolver_url: String) -> TestServer {
-    let cfg = Config {
+    let mut cfg = Config {
         resolver_url,
         tts_url: "http://127.0.0.1:8091".to_string(),
         tts_timeout_secs: 10,
@@ -299,6 +299,12 @@ async fn spawn_orchestrator(resolver_url: String) -> TestServer {
         activations_max_wav_bytes: 400_000,
         ..Config::test_default()
     };
+    // The tests drive these knobs through the process env, exactly as a
+    // deployed orchestrator's `Config::from_env` would read them.
+    let env = SubsystemConfig::from_env();
+    cfg.subsystems.on_demand_ranking = env.on_demand_ranking;
+    cfg.subsystems.rank_thresholds = env.rank_thresholds;
+    cfg.subsystems.ollama_base_url = env.ollama_base_url;
     let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
     spawn_server(router).await
@@ -619,7 +625,7 @@ async fn spawn_ranking_orchestrator(resolver_url: String) -> TestServer {
 /// The ranked-on-demand orchestrator config, factored out so the WhatsApp
 /// variant can override two fields rather than duplicate seventy.
 fn ranking_config(resolver_url: String) -> Config {
-    Config {
+    let mut cfg = Config {
         resolver_url,
         dry_run: false,
         tts_url: "http://127.0.0.1:8091".to_string(),
@@ -633,7 +639,14 @@ fn ranking_config(resolver_url: String) -> Config {
         activations_cap: 100,
         activations_max_wav_bytes: 400_000,
         ..Config::test_default()
-    }
+    };
+    // The tests drive these knobs through the process env, exactly as a
+    // deployed orchestrator's `Config::from_env` would read them.
+    let env = SubsystemConfig::from_env();
+    cfg.subsystems.on_demand_ranking = env.on_demand_ranking;
+    cfg.subsystems.rank_thresholds = env.rank_thresholds;
+    cfg.subsystems.ollama_base_url = env.ollama_base_url;
+    cfg
 }
 
 /// `spawn_ranking_orchestrator`, plus the WhatsApp wiring the inbound route

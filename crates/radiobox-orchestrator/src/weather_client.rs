@@ -36,7 +36,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
-const DEFAULT_BASE_URL: &str = "https://api.open-meteo.com";
+pub(crate) const DEFAULT_BASE_URL: &str = "https://api.open-meteo.com";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Horizon {
@@ -160,15 +160,9 @@ impl WeatherClient {
     /// budget in the plan: the user is waiting for a spoken reply. A
     /// single retry with 300 ms backoff is layered on top inside `fetch`.
     ///
-    /// The base URL defaults to open-meteo's public API; integration tests
-    /// override it via `OPEN_METEO_BASE_URL`, mirroring the
-    /// `OLLAMA_BASE_URL` convention used for the voice client.
-    pub fn new() -> Result<Self> {
-        let base_url =
-            std::env::var("OPEN_METEO_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
-        Self::with_base_url(base_url)
-    }
-
+    /// The base URL comes from `Config.subsystems.open_meteo_base_url`
+    /// (env `OPEN_METEO_BASE_URL`, default open-meteo's public API), which
+    /// is also how integration tests point it at a mock.
     pub fn with_base_url(base_url: String) -> Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(3))
@@ -346,7 +340,7 @@ pub enum GeocodeError {
     Http(#[from] anyhow::Error),
 }
 
-const DEFAULT_GEOCODING_BASE_URL: &str = "https://geocoding-api.open-meteo.com";
+pub(crate) const DEFAULT_GEOCODING_BASE_URL: &str = "https://geocoding-api.open-meteo.com";
 
 /// Thin wrapper around the open-meteo geocoding endpoint.
 ///
@@ -377,15 +371,9 @@ struct GeocodingResult {
 }
 
 impl Geocoder {
-    /// Construct from environment. Reads `OPEN_METEO_GEOCODING_BASE_URL`
-    /// or falls back to the public geocoding endpoint.
-    pub fn new(bias: Vec<String>) -> anyhow::Result<Self> {
-        let base_url = std::env::var("OPEN_METEO_GEOCODING_BASE_URL")
-            .unwrap_or_else(|_| DEFAULT_GEOCODING_BASE_URL.to_string());
-        Self::with_base_url(base_url, bias)
-    }
-
-    /// Construct with an explicit base URL. Used in tests.
+    /// Construct with an explicit base URL — in production
+    /// `Config.subsystems.open_meteo_geocoding_base_url` (env
+    /// `OPEN_METEO_GEOCODING_BASE_URL`, default the public endpoint).
     pub fn with_base_url(base_url: String, bias: Vec<String>) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(1))

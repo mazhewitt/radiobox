@@ -4,6 +4,7 @@
 //! private items under test unchanged.
 
 use super::*;
+use crate::ranking::Thresholds;
 
 fn candidate(id: &str, title: &str, score: f32) -> Candidate {
     Candidate {
@@ -371,7 +372,7 @@ fn confirm_trigger_is_orthogonal_to_rank_path() {
 // shortlist, not of a hand-written vector.
 
 fn thresholds() -> Thresholds {
-    // Explicit, never `Thresholds::default()`: that reads env vars, and this
+    // Explicit, never the deployed `Config.subsystems.rank_thresholds`: this
     // is asserting the shape of the shortlist, not the deployment's tuning.
     Thresholds {
         high_confidence: 0.9,

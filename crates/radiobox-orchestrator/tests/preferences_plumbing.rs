@@ -23,7 +23,6 @@ async fn server_state_threads_non_default_location_into_open_meteo() {
     let (open_meteo, captured_qs) = spawn_open_meteo_stub_capturing().await;
     let (ollama, _calls) = spawn_weather_ollama_stub("today", PROSE).await;
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
-    std::env::set_var("OPEN_METEO_BASE_URL", open_meteo.base_url.clone());
 
     // Write a Bern preferences JSON to a tempfile and point cfg at it.
     let prefs_path =
@@ -42,6 +41,7 @@ async fn server_state_threads_non_default_location_into_open_meteo() {
         .expect("write prefs file");
 
     let mut cfg = test_config();
+    cfg.subsystems.open_meteo_base_url = open_meteo.base_url.clone();
     cfg.preferences_path = prefs_path.clone();
 
     let state = ServerState::new(cfg).expect("server state");
