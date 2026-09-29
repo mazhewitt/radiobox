@@ -15,13 +15,16 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 2. ~~04-A — `04-parallel-command-enums-and-skill-registration.md` — parity test, hand-kept vs registry-derived prompt/tools~~ — landed 2026-09-28
 3. ~~04-B — same file — delete `Command`; `resolve` = entity resolution on 3 variants~~ — landed 2026-09-28 (deploy-vm + test-all, update-pi outstanding)
 4. ~~06-A — `06-serverstate-god-struct-and-config-scatter.md` — delete `ServerState.waste_schedule`~~ — landed 2026-09-28
-5. 06-B — same file — `PlaybackMemory` over the four playback locks
-6. 06-C — same file — orchestrator env reads → `Config`
-7. 10-A — `10-airplay-sidecar-seams.md` — `eiscp.py` + `fifo_reader.py` + py-modules guard
-8. 10-B — same file — pure `session_health.py` staleness core
-9. 11-A — `11-deploy-duplication.md` — classify every verification check by kind
+5. ~~06-B — same file — `PlaybackMemory` over the four playback locks~~ — landed 2026-09-28
+6. ~~06-C — same file — orchestrator env reads → `Config`~~ — landed 2026-09-28
+7. ~~10-A — `10-airplay-sidecar-seams.md` — `eiscp.py` + `fifo_reader.py` + py-modules guard~~ — landed 2026-09-28
+8. ~~10-B — same file — pure `session_health.py` staleness core~~ — landed 2026-09-28
+9. ~~11-A — `11-deploy-duplication.md` — classify every verification check by kind~~ — landed 2026-09-28
 10. 11-B — same file — one unit/URL list → rendered `verify-manifest.env`
-11. 11-C — same file — delete duplicate checks; test-all VM gate → verify-vm-full
+11. 11-C — same file — delete duplicate checks; test-all VM gate → verify-vm-full; gate the six side-effect probes behind RADIOBOX_VERIFY_INVASIVE (⚑1b)
+12. 11-D — same file — remove the Lima provider path (⚑9)
+
+11-B/11-C were escalated 2026-09-28 for want of the ⚑ decisions; all recorded 2026-09-29 (Maz), so they are loop-able again.
 
 ## Not for the loop
 
