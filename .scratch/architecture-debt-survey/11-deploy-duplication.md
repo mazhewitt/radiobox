@@ -397,3 +397,7 @@ Discrepancies: The two runs agree on the substance. Both read the same three sur
 7. **Confirmed as both runs stated:**
    - Kill-switch drift. verify.sh:113 requires both `GLUETUN_FIREWALL=on` and `FIREWALL=on`, while health-check.sh:155 accepts either.
    - Lima is still wired in: hosts.yml:13 (radiobox-lima), deploy/lib/remote.sh and test-from-scratch.sh:148.
+
+### 2026-09-28 — scratch-loop escalation (repeat dispatch)
+
+The loop dispatched this issue again, and the implementer returned blocked: "This task should not have been dispatched. The issue is escalated and its predecessor, 11-B, is not implemented: nothing in deploy/ references verify-manifest. The computed task's 'ready-for-agent' status is out of date." Nothing was changed; the working tree was already clean. The Status stays ready-for-human (escalated). The loop's queue picker should skip issues whose Status line begins with ready-for-human, even when a later "— was: ready-for-agent" clause appears in it.
