@@ -1,6 +1,6 @@
 # Deploy: per-service enumeration in five places, four verification surfaces, duplicated group_vars blocks
 
-Status: ready-for-agent for §2 (decided 2026-09-28, Maz — split verification by kind: Ansible role = state checks, verify.sh = behavioural probes, scripts read a group_vars-rendered manifest; units 11-A classify, 11-B manifest, 11-C de-duplicate. §1 still DEFERRED to the next new service) — was: ready-for-human (2026-09-28 — only §2 is open: verification-surface consolidation (verify.sh 1261 L / health-check.sh 736 L / verification role 667 L / `guarded_units` 4th unit list) needs a design call — which surface is canonical and whether the role stops shelling out to verify.sh; §1 quadlet/service_lifecycle loop DEFERRED until the next service is added; free parts DONE 2026-09-27: D1 §3 group_vars 67360fd6, D2 §4 dead libs a68a4b59, D3 `_e2e_lib.sh` 811ce447; gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27. Small residual from D3: the play/stop and wake e2e trios still share near-identical scenario bodies (stage_fixture / emit_diagnostics / on_exit) — fold on next touch) — was: ready-for-human (follow-on run 2026-09-27 — free parts DONE: D1 §3 group_vars triplicates → all.yml LANDED 67360fd6f3d1 (11 keys moved, 4 triplicates removed, become vars pinned out of all.yml by test, inventory --host diffs empty), D2 §4 dead `_lib/remote.py` + `vm/smoke_test.py` (+ tests) DELETED a68a4b59964f, D3 shared e2e preamble `deploy/satellite/tests/_e2e_lib.sh` sourced by all 15 e2e tests LANDED 811ce447f968; none escalated; gate: make deploy-vm + make test-all EXIT=0 (2nd attempt; the 1st failed at Gathering Facts on a stale /tmp/ansible-facts interpreter cache left by the implementers' `ansible -c local` renders — cache cleared, not a code fault); wakeword.env on the VM matches the S8 after-render byte-for-byte except the PROBE placeholder; §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call) — was: ready-for-agent for the free parts (decided 2026-09-27, Maz — §3 group_vars triplicates → all.yml, §4 dead `_lib/remote.py` + `vm/smoke_test.py` deletion, shared e2e preamble lib); §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-human (measured 2026-09-28; decision owed — see Comments) — was: ready-for-agent for §2 (decided 2026-09-28, Maz — split verification by kind: Ansible role = state checks, verify.sh = behavioural probes, scripts read a group_vars-rendered manifest; units 11-A classify, 11-B manifest, 11-C de-duplicate. §1 still DEFERRED to the next new service) — was: ready-for-human (2026-09-28 — only §2 is open: verification-surface consolidation (verify.sh 1261 L / health-check.sh 736 L / verification role 667 L / `guarded_units` 4th unit list) needs a design call — which surface is canonical and whether the role stops shelling out to verify.sh; §1 quadlet/service_lifecycle loop DEFERRED until the next service is added; free parts DONE 2026-09-27: D1 §3 group_vars 67360fd6, D2 §4 dead libs a68a4b59, D3 `_e2e_lib.sh` 811ce447; gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27. Small residual from D3: the play/stop and wake e2e trios still share near-identical scenario bodies (stage_fixture / emit_diagnostics / on_exit) — fold on next touch) — was: ready-for-human (follow-on run 2026-09-27 — free parts DONE: D1 §3 group_vars triplicates → all.yml LANDED 67360fd6f3d1 (11 keys moved, 4 triplicates removed, become vars pinned out of all.yml by test, inventory --host diffs empty), D2 §4 dead `_lib/remote.py` + `vm/smoke_test.py` (+ tests) DELETED a68a4b59964f, D3 shared e2e preamble `deploy/satellite/tests/_e2e_lib.sh` sourced by all 15 e2e tests LANDED 811ce447f968; none escalated; gate: make deploy-vm + make test-all EXIT=0 (2nd attempt; the 1st failed at Gathering Facts on a stale /tmp/ansible-facts interpreter cache left by the implementers' `ansible -c local` renders — cache cleared, not a code fault); wakeword.env on the VM matches the S8 after-render byte-for-byte except the PROBE placeholder; §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call) — was: ready-for-agent for the free parts (decided 2026-09-27, Maz — §3 group_vars triplicates → all.yml, §4 dead `_lib/remote.py` + `vm/smoke_test.py` deletion, shared e2e preamble lib); §1 quadlet/service_lifecycle loop rewrite DEFERRED until the next service is added; §2 verification consolidation still needs a design call — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: medium (adding a service = 5+ edit sites; drift is the failure mode)
@@ -139,3 +139,259 @@ cleanly instead of forcing it.
 
 Gate: `make deploy-vm`, then `make verify-vm`, `make verify-vm-full`,
 `make test-all`. Pi: `make verify-pi` (read-only) after Maz's next `update-pi`.
+
+### 2026-09-28 — 11-A measurement (scratch-loop measurement, ok=true)
+
+## 11-A: classification of every check (reconciled from two independent runs)
+
+### Method
+This was a read-only, offline static read of the local repo at 7f6a5102. No Pi, NAS, VM or Loki was touched, and nothing was executed against a target.
+
+**Surfaces**
+- deploy/ansible/roles/verification/tasks/main.yml: 667 L, 54 tasks. 44 of them are checks; the other 10 are non-checks (:9, :299, :317, :344, :415, :455, :522, :539, :546, :621).
+- deploy/satellite/verify.sh: 1261 L, 53 distinct probe IDs.
+- deploy/satellite/health-check.sh: 736 L, 7 check functions (:134-512).
+- The decision's `satellite/...` paths resolve to deploy/satellite/.
+
+**How the counts and lines were gathered**
+- Line counts with `wc -l`.
+- Role tasks with `grep -n '^- name:'`.
+- Probe IDs by grepping the probe_pass/probe_fail strings.
+- Every helper and probe body was read, so each check is classified by what it runs, not by its message.
+
+**Callers**
+- Role :299 runs verify.sh from the control machine with VM_PROVIDER=ssh.
+- test-all.sh:226 runs verify.sh directly with RADIOBOX_VERIFY_INVASIVE=1.
+- fusion/deploy.sh:116 runs health-check.sh.
+
+**Tests that keep the surfaces in step**
+- deploy/_lib/tests/test_ranker_health_surfaces.py: behavioural tests on health-check.sh and textual tests on the role.
+- deploy/_lib/tests/test_a10_health_surfaces.py: health-check.sh only.
+- deploy/_lib/tests/test_verify_invasive_flag.py.
+
+**Classification rule**
+- **State** (S): the check asks whether the box is in state X. Examples: unit active, endpoint status or shape, rendered file/env/Quadlet, container config, netns, systemd properties. Home: the verification role.
+- **Behaviour** (B): the check asks whether Y works. Examples: round trips, restart-and-recover, /speak, /play, fixtures, synthetic udev events. Home: verify.sh.
+- Checks that fit neither kind cleanly carry ⚑ and point to a flag below.
+- health-check.sh rows are marked **view**, meaning a report view. The decision keeps that script, so its rows are not deletion candidates (see ⚑1).
+
+Two independent runs produced this. They agreed on every kind and every home. Run A's role task count (51) was wrong and has been corrected to 54 here. Run B's extra findings were verified and are included.
+
+Key: R:n = role line, V-x = verify.sh probe (with line), H = health-check.sh function.
+
+### A. Unit liveness
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| A1 | gluetun active | R:21, V-E:422 (part), H check_gluetun:134 | S | role | active part of V-E |
+| A2 | bbc-netns active | R:27 | S | role | none |
+| A3 | chromium active | R:33 | S | role | none |
+| A4 | resolver active | R:39, V-P2:503, H:255 | S | role | V-P2 |
+| A5 | piper active | R:45, V-X:802, H:309 | S | role | V-X |
+| A6 | librespot active (flag) | R:53 | S | role | none |
+| A7 | spotify-mock active (flag) | R:60 | S | role | none |
+| A8 | driftwatch active (flag) | R:70 | S | role | none |
+| A9 | wakeword active | R:185 (unconditional), V-ZW2:1030 (only if RADIOBOX_WAKE_ENABLED=true), H:342 | S ⚑7 | role, extended with the enabled gate | V-ZW2 |
+| A10 | whatsapp active (retries 6×5s) | R:191 | S | role | none |
+| A11 | orchestrator active | R:238, V-S:698, H:166 | S | role | V-S |
+| A12 | alloy active (flag) | R:394 | S | role | none |
+| A13 | pipewire active (if installed) | H check_pipewire:432 only | S ⚑6 | role (**gap**) | none |
+| A14 | airplay active (if installed) | H check_airplay:468 only | S ⚑6 | role (**gap**) | none |
+
+### B. Health endpoints and payload shape
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| B1 | gluetun :9999 health via podman exec | R:244, V-E, H:134 | S | role | health part of V-E. ⚑10: no group_var for 9999 |
+| B2 | resolver /health 200 plus shape (running, vpn.connected, browser.running) | R:250 (status only), V-P:497 (shape), H:255 (shape, degraded if VPN or browser down) | S | role; move V-P's shape assert in | V-P |
+| B3 | resolver vpn.connected && detected_country=GB | verify.sh:692 `wait_for_resolver_vpn_ready \|\| true`, plus waits before ZW6 | ⚑5 | undecided | not a check today; its result is discarded |
+| B4 | orchestrator /health 200 plus shape (orchestrator, ollama, resolver, tts) | R:256, V-T:704 (shape), H:166 | S | role; move T's shape in | shape half of V-T. The LAN half is ⚑3 |
+| B5 | orchestrator spotify not degraded (prod) | R:269 | S | role | none |
+| B6 | piper /health 200 plus shape (ready, audio_out, model_path, voice) | R:281, V-Z2:834, H:309 | S | role; move Z2's shape in | V-Z2 |
+| B7 | whatsapp /api/health, `failed_when: false` | R:291 | ⚑8 | none | delete it, or make it a debug line |
+| B8 | spotify-mock /v1/me/player/devices 200 | R:174 | S | role | none |
+| B9 | CDP /json/version has Browser + webSocketDebuggerUrl | V-H:454 | S | role (uri on bbc_cdp_port) | V-H. It supersedes the ss grep at R:338 (C5) |
+| B10 | wakeword :8081 /health: 503 = stalled; enabled, capture visible, orchestrator reachable | H:342 only | S | role (**gap**) | none. ⚑10: no group_var for 8081 |
+| B11 | pipewire graph answers (`podman healthcheck run`) | H:432 only | S ⚑6 | role (**gap**) | none |
+| B12 | airplay :8730 /status is valid JSON (Onkyo informational) | H:468 only | S ⚑6 | role (**gap**) | none |
+| B13 | resolver GET /state reachable | V-S10:618 | S | role | V-S10 |
+
+### C. Network and namespace topology
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| C1 | bbc netns present, lo + tun0/wg0, bind inode = live gluetun netns | R:321 (bind only), V-D:373 (all three) | S | role; extend R:321 with the interfaces | V-D |
+| C2 | chromium NetworkMode = container:gluetun | V-F:438 | S | role | V-F |
+| C3 | chromium netns inode = gluetun inode | V-G:446 | S | role | V-G |
+| C4 | SOCKS relay on 127.0.0.1:bbc_socks_port | R:332 | S | role | none |
+| C5 | CDP relay on 127.0.0.1:bbc_cdp_port (ss) | R:338 | S | role | R:338. It merges into B9, the stronger shape check |
+| C6 | resolver NetworkMode = container:gluetun | V-Q:509 | S | role | V-Q |
+| C7 | 127.0.0.1:3000 listener | V-R:515 | S | role (implied by B2) | V-R, outright |
+| C8 | orchestrator NetworkMode = host | V-U:714 | S | role | V-U |
+| C9 | bbc egress UK-eligible (bbc.co.uk/userinfo) | V-A:389 | ⚑2 | verify.sh | none |
+| C10 | root netns egress country (ifconfig.co / ipinfo) | V-B:404 | ⚑2 | verify.sh, or delete | fails only if both endpoints are down; asserts no value |
+| C11 | bbc netns cannot reach the LAN gateway | V-C:411 | B (negative isolation round trip) | verify.sh | none |
+| C12 | CDP not exposed at VM_HOST:9222 (from the laptop) | V-I:464 | ⚑3 | verify.sh | none |
+| C13 | piper not exposed at VM_HOST:8091 | V-Z3:840 | ⚑3 | verify.sh | none |
+| C14 | orchestrator /health reachable over the LAN at VM_HOST:8080 | V-T (non-loopback half) | ⚑3 | verify.sh | none |
+
+### D. Rendered files, Quadlets, container and systemd config
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| D1 | Quadlet Image= prefix for 6 units | V-M:339 | S | role | V-M |
+| D2 | orchestrator Quadlet image prefix | V-V:720 | S | role | V-V (a subset of M) |
+| D3 | piper Quadlet Image= exact ref | V-Y:808 | S | role | V-Y (overlaps M) |
+| D4 | piper image exists | V-W:796 | S | role | V-W |
+| D5 | 6 units resolve to /run/systemd/generator | V-N:345 | S | role | V-N |
+| D6–D8 | legacy handwritten units / unprefixed stack / radiobox-vm-service absent | V-O:351, V-O2:357, V-O3:363 | S ⚑9 | retire, or move to the role | V-O, V-O2, V-O3 |
+| D9 | gluetun.env kill-switch on | V-E via verify.sh:113 (needs **both** GLUETUN_FIREWALL=on and FIREWALL=on), H:155 (accepts **either**, detail only) | S ⚑4 | role, once one definition is chosen | env part of V-E. Drop E's fallback to A's country result in the role version |
+| D10 | gluetun.env HEALTH_RESTART_VPN=off | R:460 | S | role | none |
+| D11 | mpv present in the resolver container | V-S7:523 | S | role | V-S7 |
+| D12 | resolver Quadlet AddDevice=/dev/snd iff host has /dev/snd | V-S8:529 | S ⚑11 | role | V-S8 |
+| D13 | piper Quadlet AddDevice (pipewire, alsa or null) | V-Z1:814 | S ⚑11 | role | V-Z1 |
+| D14 | piper.env RADIOBOX_TTS_LISTEN=127.0.0.1:8091 | V-Z4:853 | S | role | V-Z4 |
+| D15 | piper.env audio-out matches the detected backend | V-Z5:859 | S ⚑11 | role | V-Z5 |
+| D16 | piper container has /dev/snd or the pipewire-socket mount | V-Z6:868 | S | role | V-Z6 |
+| D17 | wakeword Quadlet file present | V-ZW1:1024 | S | role (implied by D1/D5) | V-ZW1 |
+| D18 | wakeword container sees a capture device | V-ZW3:1040 (all hosts), R:475 (Pi, `arecord -l`), H:342 capture_device_visible | S | role, keeping ZW3's all-host semantics | V-ZW3 and R:475 (merge into one) |
+| D19 | wakeword container sees an output device | V-ZW5:1056 | S | role | V-ZW5 |
+| D20 | wakeword has the audio GID (Pi) | R:484 | S | role | none |
+| D21–D23 | WhatsApp Restart=always / paired-check script / ExecCondition | R:205, R:219, R:231 | S | role | none |
+| D24 | reclaim dir exists and is writable | R:145 | S | role | none |
+| D25 | wake-clips spool owned by uid 10001 | R:160 | S | role | none |
+| D26–D27 | StartLimitIntervalUSec 300s / StartLimitBurst 10 on guarded_units | R:363, R:374 | S ⚑6 | role; the list moves to the 11-B manifest | none |
+| D28 | driftwatch WatchdogTimestamp ≤150s | R:89 | S | role | none |
+| D29 | driftwatch started after its script/env mtime | R:116 | S | role | none |
+
+### E. Pi audio and XVF3800
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| E1 | host-session PipeWire user units masked | R:556 | S | role | none |
+| E2 | no service-user process holds XVF card fds | R:581 | S | role | none |
+| E3 | XVF live capture rate is 48000 | V-XVF1:1107 | S | role | V-XVF1 |
+| E4a | XVF2 install: udev rule references the replug unit; the oneshot is installed | V-XVF2:1138 (part a) | S | role | part a of XVF2 |
+| E4b | XVF2 trigger: synthetic udev add restarts pipewire, which settles active | V-XVF2 (part b) | B ⚑1b | verify.sh | none |
+| E5a | XVF3 config: restore unit numid 5/6, out_gain 60, rule fires the unit, entrypoint PCM% agrees with the baseline | V-XVF3:1202 (part a) | S | role, or a render test for the pct↔steps arithmetic | part a of XVF3 |
+| E5b | XVF3 trigger: decoy amixer value plus synthetic add, then the level is restored | V-XVF3 (part b) | B ⚑1b | verify.sh | none |
+| E6 | no pcm_dmix errors in the piper journal, last 5 min | R:504 | S ⚑12 | role | none |
+| E7 | XVF presence detection | R:539 (`lsusb -d 2886:001a`) vs V-XVF1/2/3 (`arecord -l \| grep Array`) | helper ⚑10 | manifest (11-B) | align on one method |
+
+### F. Behavioural probes
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| F1 | POST /resolve live_radio returns tier2 with a UK Akamai URL | V-R2:543 | B | verify.sh | none |
+| F2 | master manifest, child manifest and first segment 200 from the bbc netns | V-R3:553 | B | verify.sh | none |
+| F3 | POST /play live_radio | V-S9:592 | B ⚑1b | verify.sh | none |
+| F4 | pause, then stop, then state is idle | V-S11:625 | B ⚑1b | verify.sh | none |
+| F5 | J/K/L: forced gluetun restart, then netns rebinds, CDP recovers, exactly one chromium | V-J/K/L:648-686 (invasive-gated) | B | verify.sh | none |
+| F6 | piper /speak smoke | V-Z7:884, R:493 (Pi, POST "verify") | B ⚑1b | verify.sh | R:493 |
+| F7 | POST /listening/start returns the pause envelope | V-ZW4:1050 | B ⚑1b | verify.sh | none |
+| F8 | fixture wake round trip to resolver "playing" | V-ZW6:1069 (invasive-gated) | B | verify.sh | none |
+| F9 | Lima guest ALSA (P0) / throwaway debian container apt-installs alsa-utils (P1) | V-P0:478, V-P1:486 (VM_PROVIDER=lima only) | S/B ⚑9 | delete if Lima is dead | P0, P1, and the Lima skip branches in I, T, Z3 and J/K/L |
+
+### G. Log shipping and observability
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| G1 | Loki /ready from the host | R:401 | S (remote dependency) | role | none |
+| G2 | a recent orchestrator line is queryable in Loki | R:421 | B ⚑13 | role, as an explicit exception (proposed) | none |
+| G3 | span/v1 lines are queryable in Loki | R:438 | B ⚑13 | role, as an explicit exception (proposed) | none |
+| G4 | the orchestrator journal has span/v1 lines (Pi) | R:513 | S ⚑12 | role | none; overlaps G3 on the Pi |
+
+### H. Cross-surface blocks pinned by tests
+| # | Check | Where today | Kind | Home | Delete in 11-C |
+|---|---|---|---|---|---|
+| H1 | ranker `ranker.status` | R:645 waits for it to leave "unknown", then R:656 asserts "ok" as the hard gate and the last task. H:197-248 reports degraded as WARN (exit 1, never failed); unknown is healthy | S ⚑1 | role is the gate; H is a non-gating view | none. The severities differ on purpose: gate vs display. test_ranker_health_surfaces.py covers both |
+| H2 | A10 `a10.reachable` | H:210-247 only. Annotates the message and never changes status | S ⚑1 | health-check.sh only. It must never gate the role | none. test_a10_health_surfaces.py stays |
+| H3 | resolver reachable as the orchestrator reports it | H:225 (degraded) | S | view (the role covers it directly through B2) | none |
+
+### Net changes for 11-C
+**verify.sh loses these state probes.**
+- Deleted outright as plain duplicates: P2, S, X, ZW2, R, V.
+- Moved into the role and then deleted from verify.sh: M, N, D, E (active, health and env parts), F, G, H, P (shape), Q, S7, S8, S10, T (shape half), U, W, Y, Z1, Z2, Z4, Z5, Z6, ZW1, ZW3, ZW5, XVF1, XVF2(a), XVF3(a).
+- Retired pending confirmation: O, O2, O3 (legacy migration guards) and P0, P1 plus the Lima skip branches (Lima path).
+
+**verify.sh keeps the behaviour probes.** These are A, B (or delete it), C, I, Z3, the LAN half of T, R2, R3, S9, S11, J/K/L, Z7, ZW4, ZW6, XVF2(b) and XVF3(b).
+
+**The role loses three tasks.**
+- R:493, the Pi /speak check. It is behaviour, and V-Z7 is the one kept.
+- R:338, the CDP ss grep. It is replaced by the V-H JSON shape check on bbc_cdp_port.
+- R:475. It is replaced by ZW3's all-host semantics.
+
+It keeps R:299, its call into verify.sh.
+
+**The role gains checks.**
+- pipewire and airplay active plus health, under their enable flags.
+- wakeword :8081 /health.
+- The shape asserts from V-P, V-T and V-Z2.
+- The netns interface list from V-D.
+- The kill-switch env check, once one definition is chosen.
+
+**Cross-surface blocks.** The ranker block stays split: the role gates and health-check.sh warns. A10 stays in health-check.sh only.
+
+### Flags (need a call or a deliberate 11-C decision)
+1. **health-check.sh is a third home that the rule does not name.** The script is kept, and all 7 of its checks are state checks that the role owns or should own. The proposed reading is that health-check.sh is a non-gating report view that reads the 11-B manifest. On that reading it is exempt from "delete duplicates", but it may hold no check the role lacks except informational ones (A10). **Maz needs to confirm this.**
+
+   **1b. Probes with side effects that bypass the invasive gate.** Only J/K/L (verify.sh:649) and ZW6 (:1070) check RADIOBOX_VERIFY_INVASIVE. The following run on every bare `make verify-pi`, which contradicts the 107998e7 claim that bare verify-pi is read-only:
+   - S9 starts Radio 4.
+   - S11 stops playback.
+   - ZW4 pauses or ducks playback.
+   - Z7 speaks aloud, and so does role R:493.
+   - XVF2(b) restarts radiobox-pipewire through a synthetic udev event.
+   - XVF3(b) writes a decoy mixer level.
+
+   11-C should gate these or accept them explicitly.
+2. **Egress probes depend on the outside world (A, B).** They ask a state question, but the answer comes from third-party round trips and can flip with no deploy change, for example when Nord re-scores an IP. They are placed in verify.sh. B asserts no value, so it can be deleted.
+3. **Checks placed by vantage, not kind (I, Z3, the LAN half of T).** They must run from the control machine against VM_HOST. Moving them to the role would need `delegate_to: localhost`. They also include a positive-control step.
+4. **The kill-switch definitions disagree.** verify.sh:113 requires GLUETUN_FIREWALL=on **and** FIREWALL=on. health-check.sh:155 accepts **either**. Pick one definition before de-duplicating. Probe E's fallback to Probe A's GB result couples a state check to an external probe, so drop the fallback in the role version.
+5. **A discarded wait.** At verify.sh:692, `wait_for_resolver_vpn_ready || true` asserts nothing, so vpn.connected && GB is not a gate anywhere. Decide whether the role should assert it.
+6. **Coverage gaps and an incomplete guarded_units.** The role never checks pipewire or airplay; only health-check.sh does. `guarded_units` (R:9-19) leaves out pipewire, airplay, bbc-netns and driftwatch, even though 11-B says to add pipewire and airplay under their flags.
+7. **The wakeword "active" condition drifts across surfaces.** The role asserts it unconditionally. ZW2 asserts it only when RADIOBOX_WAKE_ENABLED=true. health-check.sh reports "disabled" as degraded.
+8. **R:291 is a no-op.** It has `failed_when: false` and registers nothing, so it can never fail.
+9. **Legacy and Lima-only probes.** O, O2 and O3 are one-time migration guards. P0, P1 and the Lima skip branches only run under VM_PROVIDER=lima. Lima is still wired into hosts.yml:13 (radiobox-lima), deploy/lib/remote.sh:58-78 and test-from-scratch.sh:148 (bootstrap_lima_vm.py). Confirm Lima is dead before deleting these rather than moving them.
+10. **Gaps in the 11-B manifest inputs.**
+    - The wakeword health port 8081 and the gluetun health port 9999 have no group_var; both are literals.
+    - The XVF is detected two different ways: lsusb in the role, `arecord | grep Array` in verify.sh.
+    - The CDP port is hard-coded to 9222 in verify.sh, while the role uses bbc_cdp_port.
+11. **Some expected values come from runtime detection, not vars (S8, Z1, Z5).** verify.sh infers the expected audio config by probing /dev/snd and the pipewire unit. A role version driven by vars would change the semantics.
+12. **Windowed journal scans (R:504, R:513).** They are classified as state, but depend on timing: a 5-minute window for R:504, and the last 2000 lines for R:513.
+13. **Loki round trips (R:421, R:438).** By kind they are behaviour, but they are var-driven (loki_endpoint) and Pi-only. Keep them in the role as a named exception, or put loki_endpoint in the 11-B manifest and move them.
+
+### Caveats
+- This is a static read of HEAD 7f6a5102. Nothing was executed, so which paths are live or dead on the Pi and VM (Lima, O/O2/O3) is unconfirmed.
+- Line numbers will shift once 11-B or 11-C edits the files.
+- The "Home" column assumes ⚑1's reading, that health-check.sh is a non-gating view. If Maz reads the rule differently, the H rows become deletions or re-sources.
+- Verified counts: 54 role tasks (44 checks + 10 non-checks), 53 verify.sh probe IDs, 7 health-check.sh functions.
+- Probes that make several assertions (E, T, XVF2, XVF3) are split into state and behaviour rows.
+- Out of scope, noticed in passing: `spotify_mock_port` is defined in both all.yml:83 and laptop_vms.yml:61.
+- Nothing was written into the repo. This report is for pasting under "### 11-A" in .scratch/architecture-debt-survey/11-deploy-duplication.md.
+
+Discrepancies: The two runs agree on the substance. Both read the same three surfaces at 7f6a5102 (role 667 L, verify.sh 1261 L, health-check.sh 736 L). For every check they assign the same kind and the same single home, and their deletion sets for 11-C are the same apart from wording. The only disagreement on counts, plus a few omissions, came from Run A. I re-ran the decisive queries myself.
+
+1. **Role task count: Run A was wrong.** Run A said "51 role tasks, of which 7 are non-checks". `grep -c -- '^- name:'` on deploy/ansible/roles/verification/tasks/main.yml returns **54**. Ten of those are non-checks:
+   - set_fact :9
+   - the verify.sh bridge :299
+   - debug/summary tasks :317, :344, :455, :522, :621
+   - the epoch capture :415
+   - lsusb XVF detect :539
+   - UID lookup :546
+
+   That leaves **44 check tasks**, including the no-op :291. Run B's R0 to R53 listing (54 rows) is correct.
+
+2. **verify.sh probe count.** Run A said "about 55". The exact number is **53** distinct probe IDs (A through ZW6, taken from the probe_pass/probe_fail strings). Run B listed all 53 without stating a total.
+
+3. **Ungated side-effect probes: Run A's list was incomplete.** Run A's F4 left out Z7 and role :493. Both POST /speak (spoken aloud on the Pi). `grep RADIOBOX_VERIFY_INVASIVE` shows that only J/K/L (:649) and ZW6 (:1070) are gated. So S9, S11, ZW4, Z7, XVF2(b) and XVF3(b), plus role :493, all run on a bare verify-pi. Run B was right.
+
+4. **guarded_units: Run A was incomplete.** The list at role :9-19 leaves out pipewire, airplay, bbc-netns and driftwatch. Run A named only pipewire and airplay; Run B named all four.
+
+5. **Only Run B found these, and I confirmed them:**
+   - No group_var exists for the wakeword health port 8081 or the gluetun health port 9999.
+   - The role detects the XVF with `lsusb -d 2886:001a` (:539), while verify.sh uses `arecord -l | grep Array` (:1107/:1138/:1202).
+   - `wait_for_resolver_vpn_ready || true` at verify.sh:692 discards its result.
+   - Probe B asserts no value.
+   - Probe E falls back to Probe A's country result.
+   - S8, Z1 and Z5 derive the expected value from runtime detection, not from vars.
+
+6. **Judgment differences, settled below:**
+   - V-R (the :3000 listener). Run A said move it; Run B said delete it. **Delete.** Role :250 already GETs 127.0.0.1:{{resolver_port}}/health, which implies the listener.
+   - V-C (bbc netns cannot reach the LAN). Run A flagged it F2; Run B called it behaviour. **Behaviour, kept in verify.sh.** It is a negative-isolation round trip to the LAN gateway, not to a third party, so the home is the same either way.
+
+7. **Confirmed as both runs stated:**
+   - Kill-switch drift. verify.sh:113 requires both `GLUETUN_FIREWALL=on` and `FIREWALL=on`, while health-check.sh:155 accepts either.
+   - Lima is still wired in: hosts.yml:13 (radiobox-lima), deploy/lib/remote.sh and test-from-scratch.sh:148.
