@@ -1,6 +1,6 @@
 # A wake while a backoff respawn is booked doesn't duck it: the respawn starts audio under the voice turn
 
-Status: deferred (decided 2026-09-27, Maz, via architecture-debt-survey/07 — fixed as a table row of the Episode state machine, unit 4 of the resolver playback split (pause cancels a booked respawn); not patched on the current shape so as not to add another edge to the knot) — was: needs-triage
+Status: deferred to step 2 of the architecture-debt-survey/07 programme (2026-09-29, Maz review of ADR 0001: fixed on the current shape as row A of the draft OpenSpec change `openspec/changes/resolver-playback-pause-and-respawn-fixes/`, red test at the public surface first; no longer waits for the refactor; starts once ADR 0001 is accepted and step 1's fake-mpv harness has landed) — was: deferred (decided 2026-09-27, Maz, via architecture-debt-survey/07 — fixed as a table row of the Episode state machine, unit 4 of the resolver playback split (pause cancels a booked respawn); not patched on the current shape so as not to add another edge to the knot) — was: needs-triage
 Reported: 2026-09-24
 Reporter: Claude (residual found while landing 01)
 
@@ -22,3 +22,13 @@ Only reachable during an outage + wake, so it is lower priority than the silence
 ## Test surface
 
 `resolver/tests/unit/watchdog.test.ts` already drives booked respawns with fake timers. Red case: book a respawn, `/pause`, fire the timer, and assert mpv is not playing unpaused.
+
+## Comments
+
+- 2026-09-29 (Claude, from Maz's review of ADR 0001): **04 moves to step 2 of the `architecture-debt-survey/07` programme and no longer waits for the refactor.** The programme is reordered: step 1 (test harness: fake mpv plus public-surface characterisation tests), then step 2 (behaviour fixes as one OpenSpec change on the current shape), then the behaviour-preserving refactor units.
+  - 04 is **row A** of the draft change `openspec/changes/resolver-playback-pause-and-respawn-fixes/`. Its delta is the `live-radio` ADDED requirement "A paused live-radio session stays silent through stall recovery", scenario "A wake during a booked backoff respawn pauses it".
+  - Option 1 vs 2 above stays the fix's choice (task 1.2).
+  - **The red test changes surface.** It no longer goes in `watchdog.test.ts` with seams. It drives `/play` → stall → respawn → fake-mpv exit (booking) → `/pause` → advance timers through the HTTP routes against the step-1 fake mpv, and asserts `/pause` and `/state` report `paused` and no unpaused child runs.
+  - **Cross-service note found while drafting.** The orchestrator sends `/unpause` at the end of the listen window from its own `ListenDucked` intent (`crates/radiobox-orchestrator/src/conversation.rs:425-430`), whatever the resolver answered. `/unpause` today acts only from `paused`. While a respawn is booked, `/pause` answers `loading`, or `idle` if the old mpv has already exited (`pauseResume.ts:28-30`). So the fix must leave the session in `paused`, so that the end-of-listen `/unpause` resumes it; holding the spawn back is not enough. That also makes the `paused` flag returned to the satellite (`http/listening.rs`) truthful.
+  - The zone-switch residual in the paragraph above is **row D** of the same change.
+
