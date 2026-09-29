@@ -15,7 +15,7 @@ use super::bbc::{attach_tts, bbc_episode_offer_outcome, episode_miss_failure, ma
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
-use crate::http::{app_error_to_skill_failure, map_resolve_error, record_playback_envelope};
+use crate::http::{app_error_to_skill_failure, map_resolve_error};
 use crate::resolve;
 use crate::skills::episode_step::MissReason;
 
@@ -71,10 +71,10 @@ pub(super) struct SteppableProgramme {
 /// item was on-demand with a programme id (Tier 1 records one; a Tier 3 brand
 /// does not, and has no listing to step through).
 pub(super) async fn current_bbc_on_demand(ctx: &OrchestratorContext) -> Option<SteppableProgramme> {
-    if *ctx.state.current_provider.read().await != crate::spotify::Provider::Bbc {
+    if ctx.state.playback.current_provider().await != crate::spotify::Provider::Bbc {
         return None;
     }
-    let last = ctx.state.last_bbc.read().await.clone()?;
+    let last = ctx.state.playback.last_bbc().await?;
     if last.kind != crate::server::BbcContentKind::OnDemand {
         return None;
     }
@@ -258,8 +258,14 @@ pub(super) async fn play_known_episode(
         result["resume_from_s"] = json!(position_s);
     }
 
-    record_playback_envelope(&ctx.state, "play_audio", &envelope).await;
-    crate::http::record_last_bbc(&ctx.state, &ContentType::Audio, spoken_label, &envelope).await;
+    crate::http::record_bbc_play(
+        &ctx.state,
+        "play_audio",
+        &ContentType::Audio,
+        spoken_label,
+        &envelope,
+    )
+    .await;
     ctx.state
         .apply_content_eq(crate::eq::classify_bbc(
             spoken_label,
@@ -288,7 +294,10 @@ pub(super) async fn play_known_episode(
         attach_tts(&mut result, tts);
     }
 
-    *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+    ctx.state
+        .playback
+        .switch_provider(crate::spotify::Provider::Bbc)
+        .await;
     ctx.state
         .conversation
         .note_provider_playing(crate::spotify::Provider::Bbc)

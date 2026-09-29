@@ -102,7 +102,7 @@ pub(super) async fn post_listening_start(
     // Spotify Connect stream kept playing over the user's voice.
     // Pause failures are logged but don't fail /listening/start;
     // capture still runs.
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     if provider == Provider::Spotify {
         let paused = match state.spotify_client.pause().await {
             Ok(()) => true,
@@ -178,7 +178,7 @@ pub(super) async fn post_spotify_event(
         });
     }
     if event == "playing" {
-        *state.current_provider.write().await = Provider::Spotify;
+        state.playback.switch_provider(Provider::Spotify).await;
         state
             .conversation
             .note_provider_playing(Provider::Spotify)
@@ -215,7 +215,7 @@ pub async fn attempt_implicit_unpause(state: &Arc<ServerState>) {
     // Mirror the listening_start branch: if Spotify owns playback,
     // resume via the Spotify Web API. resolve::unpause would only
     // touch the resolver/mpv path and leave Spotify paused.
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     if provider == Provider::Spotify {
         if let Err(err) = state.spotify_client.resume().await {
             tracing::warn!(

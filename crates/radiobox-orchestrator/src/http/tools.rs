@@ -226,7 +226,7 @@ pub(super) async fn post_tool(
             // and avoids exposing the skill_router's internal slot.
             let skill = crate::skills::SpotifySkill::new(
                 state.spotify_client.clone(),
-                state.current_provider.clone(),
+                state.playback.clone(),
             );
             let ctx = crate::skills::OrchestratorContext::new(state.clone());
             let outcome = skill

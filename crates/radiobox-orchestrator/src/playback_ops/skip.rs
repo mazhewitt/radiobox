@@ -36,7 +36,7 @@ pub async fn skip(
     state: &Arc<ServerState>,
     direction: SkipDirection,
 ) -> Result<SkipOutcome, PlaybackOpsError> {
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     match provider {
         Provider::Bbc => Ok(SkipOutcome::BbcNotSupported),
         Provider::Spotify => {
@@ -65,7 +65,6 @@ mod tests {
 
     use serde_json::json;
     use tempfile::TempDir;
-    use tokio::sync::RwLock;
     use wiremock::matchers::{method, path, path_regex, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -155,7 +154,7 @@ mod tests {
         let base = ServerState::new(cfg).expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         Arc::new(inner)
     }
 
@@ -208,7 +207,7 @@ mod tests {
         let base = ServerState::new(cfg).expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         // Switch provider to Spotify; client is already degraded (missing token).
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         let state = Arc::new(inner);
 
         let err = skip(&state, SkipDirection::Next)

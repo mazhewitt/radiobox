@@ -36,11 +36,10 @@ use radiobox_orchestrator::skills::{
     PickerConfig, PickerKind, PlaybackControlSkill, RoutePath, RouteResult, ShoppingListSkill,
     SkillRouter, SpotifySkill, StopEverythingSkill, TimerSkill, WeatherSkill,
 };
-use radiobox_orchestrator::spotify::{Provider, SpotifyClient};
+use radiobox_orchestrator::spotify::SpotifyClient;
 use radiobox_voice::eval;
 use radiobox_voice::skill::{Skill, Utterance};
 use radiobox_voice::VoiceConfig;
-use tokio::sync::RwLock;
 
 fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -144,7 +143,7 @@ fn build_skill_router_with_spec(spec: &ArmPickerSpec) -> Arc<SkillRouter> {
     // dispatches against the client, only reads static prompt fragments
     // and tool schemas.
     let degraded_spotify = Arc::new(SpotifyClient::degraded_for_test());
-    let bbc_provider = Arc::new(RwLock::new(Provider::Bbc));
+    let bbc_provider = Arc::new(radiobox_orchestrator::playback_memory::PlaybackMemory::new());
     let aggregator_skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
         Box::new(BbcSkill::new()),
         Box::new(PlaybackControlSkill::new()),

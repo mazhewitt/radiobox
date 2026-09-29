@@ -43,7 +43,7 @@ pub enum RestartOutcome {
 /// backend. Mirrors `http/playback.rs::dispatch_restart_mcp` exactly.
 pub async fn restart(state: &Arc<ServerState>) -> Result<RestartOutcome, PlaybackOpsError> {
     // ── Spotify branch ────────────────────────────────────────────────────────
-    if *state.current_provider.read().await == Provider::Spotify {
+    if state.playback.current_provider().await == Provider::Spotify {
         if let Some(reason) = state.spotify_client.is_degraded().await {
             return Err(PlaybackOpsError::SpotifyUnauthorised(reason));
         }
@@ -198,7 +198,6 @@ mod tests {
 
     use serde_json::json;
     use tempfile::TempDir;
-    use tokio::sync::RwLock;
     use wiremock::matchers::{method, path, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -283,7 +282,7 @@ mod tests {
         .expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         Arc::new(inner)
     }
 
@@ -353,7 +352,7 @@ mod tests {
         })
         .expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other refs"));
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         let state = Arc::new(inner);
 
         let err = restart(&state).await.expect_err("degraded should error");

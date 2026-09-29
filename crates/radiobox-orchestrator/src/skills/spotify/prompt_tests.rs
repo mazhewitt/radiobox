@@ -8,11 +8,10 @@ use std::sync::Arc;
 use radiobox_common::skill_prompts::{play_spotify_schema, spotify_tools, SPOTIFY_PROMPT_FRAGMENT};
 use radiobox_voice::skill::Skill;
 use serde_json::Value;
-use tokio::sync::RwLock;
 
 use super::intent::SPOTIFY_SCOPED_SYSTEM_PROMPT;
 use super::SpotifySkill;
-use crate::spotify::{Provider, SpotifyClient};
+use crate::spotify::SpotifyClient;
 
 #[test]
 fn tool_subset_contributes_play_spotify_to_aggregator() {
@@ -20,7 +19,7 @@ fn tool_subset_contributes_play_spotify_to_aggregator() {
     // union as an ASR-degraded safety net (see
     // `feedback_add_play_spotify_to_aggregator`).
     let client = build_offline_client();
-    let provider = Arc::new(RwLock::new(Provider::Bbc));
+    let provider = Arc::new(crate::playback_memory::PlaybackMemory::new());
     let skill = SpotifySkill::new(client, provider);
     let tools = skill.tool_subset();
     let names: Vec<&str> = tools
@@ -37,7 +36,7 @@ fn tool_subset_contributes_play_spotify_to_aggregator() {
 #[test]
 fn system_prompt_fragment_describes_play_spotify() {
     let client = build_offline_client();
-    let provider = Arc::new(RwLock::new(Provider::Bbc));
+    let provider = Arc::new(crate::playback_memory::PlaybackMemory::new());
     let skill = SpotifySkill::new(client, provider);
     let frag = skill.system_prompt_fragment().expect("fragment");
     assert!(frag.contains("play_spotify"));

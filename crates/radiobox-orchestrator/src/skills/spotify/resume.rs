@@ -62,11 +62,10 @@ pub(super) async fn try_resume_bare_play(
         Ok(()) => {
             let name = ctx
                 .state
-                .last_spotify
-                .read()
+                .playback
+                .last_spotify()
                 .await
-                .as_ref()
-                .map(|last| last.name.clone())
+                .map(|last| last.name)
                 .unwrap_or_else(|| "Spotify".to_string());
             return Ok(Some(name));
         }
@@ -74,7 +73,7 @@ pub(super) async fn try_resume_bare_play(
         Err(other) => return Err(map_spotify_error_ctx(ctx, other, "Spotify").await),
     }
 
-    let last = ctx.state.last_spotify.read().await.clone();
+    let last = ctx.state.playback.last_spotify().await;
     let Some(last) = last else {
         return Ok(None);
     };

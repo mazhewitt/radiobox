@@ -76,13 +76,16 @@ async fn resume_bbc_defensively_pauses_spotify() {
         .await;
 
     let state = dual_state(resolver.uri(), &accounts, &api, &dir).await;
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "The Food Programme".to_string(),
-        programme_id: Some("b006qnmr".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "The Food Programme".to_string(),
+            programme_id: Some("b006qnmr".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Bbc))
         .await
@@ -91,7 +94,7 @@ async fn resume_bbc_defensively_pauses_spotify() {
     assert_eq!(value["target"], "bbc");
     assert_eq!(value["outcome"], "bbc_on_demand");
     assert_eq!(value["title"], "The Food Programme");
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
     // Spotify pause expect(1) is verified when `api` drops.
 }
 
@@ -102,7 +105,7 @@ async fn resume_spotify_never_played_is_nothing_playing_envelope() {
     let api = MockServer::start().await;
     // last_spotify is None → no API calls expected at all.
     let state = dual_state("http://127.0.0.1:9".to_string(), &accounts, &api, &dir).await;
-    *state.current_provider.write().await = Provider::Bbc;
+    state.playback.switch_provider(Provider::Bbc).await;
 
     let value = dispatch_resume_provider_mcp(&state, Some(ResumeProviderTarget::Spotify))
         .await
@@ -111,5 +114,5 @@ async fn resume_spotify_never_played_is_nothing_playing_envelope() {
     assert_eq!(value["outcome"], "nothing_playing");
     assert_eq!(value["status"], "nothing_playing");
     // No switch on nothing-playing.
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }

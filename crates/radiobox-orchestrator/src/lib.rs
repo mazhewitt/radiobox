@@ -14,6 +14,7 @@ pub mod http;
 pub mod non_speech;
 pub mod on_demand;
 pub mod playback_intent;
+pub mod playback_memory;
 pub mod playback_ops;
 pub mod preferences;
 pub mod ranker_probe;

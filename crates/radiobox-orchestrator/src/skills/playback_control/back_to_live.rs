@@ -494,7 +494,6 @@ mod tests {
         // Build a Spotify ctx with TTS enabled.
         use crate::spotify::{Provider, SpotifyClient};
         use std::sync::Arc;
-        use tokio::sync::RwLock;
 
         let token_path = dir.path().join("spotify-token.json");
         std::fs::write(
@@ -541,7 +540,7 @@ mod tests {
         let base = ServerState::new(cfg).expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         let ctx = OrchestratorContext::new(Arc::new(inner));
 
         let cmd = back_to_live_resolved();

@@ -12,7 +12,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::json;
 use tempfile::TempDir;
-use tokio::sync::RwLock;
 use tower::util::ServiceExt;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -111,7 +110,7 @@ async fn rig(devices: Devices) -> Rig {
     inner.spotify_client = Arc::new(
         SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
     );
-    inner.current_provider = Arc::new(RwLock::new(Provider::Bbc));
+    inner.playback.seed_provider_for_test(Provider::Bbc);
     Rig {
         state: Arc::new(inner),
         api,
@@ -160,7 +159,9 @@ impl Rig {
 }
 
 fn ago(d: Duration) -> Instant {
-    Instant::now().checked_sub(d).expect("host up longer than the test offset")
+    Instant::now()
+        .checked_sub(d)
+        .expect("host up longer than the test offset")
 }
 
 fn assert_transfer_play_true(transfers: &[serde_json::Value]) {
@@ -325,7 +326,7 @@ async fn sigkilled_librespot_with_no_event_resumes() {
     // Voice-started Spotify; librespot SIGKILLed so no `paused`/`stopped`
     // ever arrived — state still reads playing.
     let rig = rig(Devices::ListedAfter(0)).await;
-    *rig.state.current_provider.write().await = Provider::Spotify;
+    rig.state.playback.switch_provider(Provider::Spotify).await;
     rig.state
         .conversation
         .note_provider_playing(Provider::Spotify)
@@ -358,8 +359,11 @@ async fn bbc_owning_playback_is_skipped_by_the_guard() {
     // was deferred behind): no Spotify transfer over it.
     let rig = rig(Devices::ListedAfter(0)).await;
     rig.event("playing").await;
-    *rig.state.current_provider.write().await = Provider::Bbc;
-    rig.state.conversation.note_provider_playing(Provider::Bbc).await;
+    rig.state.playback.switch_provider(Provider::Bbc).await;
+    rig.state
+        .conversation
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     let outcome = run_autoresume(&rig.state, Instant::now()).await;
     assert!(
@@ -549,15 +553,21 @@ async fn bbc_started_during_device_wait_survives_the_give_up() {
     let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
     rig.await_device_probes(1).await;
     // "play Radio 4" during the device wait.
-    *rig.state.current_provider.write().await = Provider::Bbc;
-    rig.state.conversation.note_provider_playing(Provider::Bbc).await;
+    rig.state.playback.switch_provider(Provider::Bbc).await;
+    rig.state
+        .conversation
+        .note_provider_playing(Provider::Bbc)
+        .await;
 
     assert_eq!(task.await.unwrap(), AutoresumeOutcome::DeviceTimeout);
     assert!(
-        matches!(rig.state.conversation.intent().await, PlaybackIntent::Playing),
+        matches!(
+            rig.state.conversation.intent().await,
+            PlaybackIntent::Playing
+        ),
         "the give-up must not overwrite the user's newer choice"
     );
-    assert_eq!(*rig.state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(rig.state.playback.current_provider().await, Provider::Bbc);
 }
 
 #[tokio::test]
@@ -579,7 +589,10 @@ async fn listen_window_opened_during_device_wait_survives_the_give_up() {
         ),
         "the window's owed end-of-listen resume must survive the give-up"
     );
-    assert_eq!(*rig.state.current_provider.read().await, Provider::Spotify);
+    assert_eq!(
+        rig.state.playback.current_provider().await,
+        Provider::Spotify
+    );
 }
 
 #[tokio::test]
@@ -605,7 +618,10 @@ async fn voice_stop_that_fails_against_the_drifted_device_blocks_the_resume() {
     };
     let result =
         crate::skills::playback_control::dispatch_playback(&ctx, &stop, IntentVia::Regex).await;
-    assert!(result.is_err(), "the stop failed against the missing device");
+    assert!(
+        result.is_err(),
+        "the stop failed against the missing device"
+    );
     rig.post("/listening/cancel", json!({})).await;
 
     let outcome = run_autoresume(&rig.state, Instant::now()).await;

@@ -34,7 +34,7 @@ pub(super) async fn dispatch_volume(
     };
     // Read current_provider for envelope labeling only — not for routing.
     // Both providers route identically to the host ALSA mixer (§D9).
-    let provider = *ctx.state.current_provider.read().await;
+    let provider = ctx.state.playback.current_provider().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
@@ -115,7 +115,7 @@ pub(super) async fn dispatch_volume_set(
     }
 
     let percent = level * 10;
-    let provider = *ctx.state.current_provider.read().await;
+    let provider = ctx.state.playback.current_provider().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
@@ -176,7 +176,6 @@ mod tests {
     use radiobox_voice::skill::IntentVia;
     use serde_json::json;
     use tempfile::TempDir;
-    use tokio::sync::RwLock;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -286,7 +285,7 @@ mod tests {
         let mut inner = Arc::try_unwrap(base)
             .unwrap_or_else(|_| panic!("no other Arc references at this point"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         let ctx = OrchestratorContext::new(Arc::new(inner));
 
         let cmd = volume_up_resolved();
@@ -541,7 +540,9 @@ mod tests {
         let mut inner = Arc::try_unwrap(base)
             .unwrap_or_else(|_| panic!("no other Arc references at this point"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(crate::spotify::Provider::Spotify));
+        inner
+            .playback
+            .seed_provider_for_test(crate::spotify::Provider::Spotify);
         let ctx = OrchestratorContext::new(Arc::new(inner));
 
         let cmd = volume_set_resolved(7);

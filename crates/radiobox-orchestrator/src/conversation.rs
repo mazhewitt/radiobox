@@ -416,7 +416,7 @@ impl Conversation {
     /// and the after-boop reprompt path, without counting a slow turn's
     /// own LLM + TTS time against the follow-up window it opens.
     pub async fn start(self: &Arc<Self>, state: &Arc<ServerState>) -> ListenToken {
-        let provider = *state.current_provider.read().await;
+        let provider = state.playback.current_provider().await;
         let token = {
             let mut s = self.state.lock().await;
             s.counter += 1;
@@ -795,7 +795,7 @@ impl Conversation {
     ) -> bool {
         // Lock order: provider, then conversation state. `start()` reads the
         // provider before taking the state lock and never holds both.
-        let mut provider = state.current_provider.write().await;
+        let mut provider = state.playback.lock_provider_for_update().await;
         let mut s = self.state.lock().await;
         if *provider != Provider::Spotify || s.intent != expected {
             return false;

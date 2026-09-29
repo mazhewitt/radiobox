@@ -65,7 +65,7 @@ async fn listen_ducked_only_from_playing() {
 
     // Playing → ListenDucked, recording the provider currently in
     // ownership.
-    *state.current_provider.write().await = Provider::Spotify;
+    state.playback.switch_provider(Provider::Spotify).await;
     state
         .conversation
         .note_provider_playing(Provider::Spotify)

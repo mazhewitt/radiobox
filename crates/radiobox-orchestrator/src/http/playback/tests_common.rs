@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tempfile::TempDir;
-use tokio::sync::RwLock;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -45,7 +44,7 @@ pub(super) fn bbc_state_with_resolver(resolver_url: String) -> Arc<ServerState> 
 pub(super) fn degraded_spotify_state() -> Arc<ServerState> {
     let base = ServerState::new(test_config()).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
-    inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+    inner.playback.seed_provider_for_test(Provider::Spotify);
     Arc::new(inner)
 }
 
@@ -87,7 +86,7 @@ pub(super) fn attach_spotify_client(
 ) -> Arc<ServerState> {
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = client;
-    inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+    inner.playback.seed_provider_for_test(Provider::Spotify);
     Arc::new(inner)
 }
 

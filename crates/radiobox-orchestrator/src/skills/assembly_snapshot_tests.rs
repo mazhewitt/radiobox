@@ -15,8 +15,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use tokio::sync::RwLock;
-
 use super::{
     BbcSkill, ControlLightsSkill, LlmAggregate, MathsSkill, NowPlayingSkill, PlaybackControlSkill,
     ReclaimSpeakerSkill, ShoppingListSkill, SkillRegistry, SpotifySkill, StopEverythingSkill,
@@ -24,7 +22,7 @@ use super::{
 };
 use crate::skills::control_lights::runtime::LightsRuntime;
 use crate::skills::control_lights::{DeviceError as LightsDeviceError, LightZone, ZoneOutcome};
-use crate::spotify::{Provider, SpotifyClient};
+use crate::spotify::SpotifyClient;
 use async_trait::async_trait;
 
 /// Grep-based guard: the pre-S2.5 monolithic `SYSTEM_PROMPT` const and
@@ -104,16 +102,13 @@ fn build_test_registry() -> SkillRegistry {
 /// with-zones production order.
 fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -> SkillRegistry {
     let spotify_client = Arc::new(SpotifyClient::degraded_for_test());
-    let current_provider = Arc::new(RwLock::new(Provider::Bbc));
+    let playback = Arc::new(crate::playback_memory::PlaybackMemory::new());
     let mut b = SkillRegistry::builder()
         .skill(Box::new(NowPlayingSkill::new()))
         .skill(Box::new(PlaybackControlSkill::new()))
         .skill(Box::new(crate::skills::ZoneSwitchSkill::new()))
         .skill(Box::new(BbcSkill::new()))
-        .skill(Box::new(SpotifySkill::new(
-            spotify_client,
-            current_provider,
-        )))
+        .skill(Box::new(SpotifySkill::new(spotify_client, playback)))
         .skill(Box::new(ReclaimSpeakerSkill::new()))
         .skill(Box::new(StopEverythingSkill::new()))
         .skill(Box::new(TimerSkill::new()))

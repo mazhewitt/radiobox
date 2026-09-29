@@ -548,7 +548,7 @@ async fn spotify_event_playing_flips_provider_and_overrides_listen_duck() {
     let resp = app.oneshot(req).await.expect("spotify/event");
     assert_eq!(resp.status(), StatusCode::OK);
 
-    assert_eq!(*state.current_provider.read().await, Provider::Spotify);
+    assert_eq!(state.playback.current_provider().await, Provider::Spotify);
     assert!(
         matches!(state.conversation.intent().await, PlaybackIntent::Playing),
         "a playing Spotify event must override the listen duck"
@@ -582,7 +582,7 @@ async fn spotify_event_paused_is_ignored() {
         assert_eq!(resp.status(), StatusCode::OK);
     }
     assert_eq!(
-        *state.current_provider.read().await,
+        state.playback.current_provider().await,
         Provider::Bbc,
         "non-playing events must not flip the provider"
     );

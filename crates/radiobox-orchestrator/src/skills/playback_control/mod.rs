@@ -274,7 +274,7 @@ pub(crate) async fn dispatch_playback(
     // resume must hit the Spotify Web API instead of mpv. The provider
     // flag is set only by content-provider success paths — pause does
     // NOT change it, so a subsequent pause still routes correctly.
-    let provider = *ctx.state.current_provider.read().await;
+    let provider = ctx.state.playback.current_provider().await;
     tracing::info!(
         target: "spotify",
         action = action_name,

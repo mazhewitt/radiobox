@@ -32,10 +32,7 @@ use super::scoped_extract::scoped_extract;
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::confirmation::{dispatch_confirmation, speak_error};
-use crate::http::{
-    app_error_to_skill_failure, map_resolve_error, record_playback_envelope, spoken_error_message,
-    AppError,
-};
+use crate::http::{app_error_to_skill_failure, map_resolve_error, spoken_error_message, AppError};
 use crate::resolve;
 use crate::server::ServerState;
 
@@ -700,7 +697,10 @@ pub(super) async fn dispatch_live_station(
     // Content-provider switch (D1): BBC playback now owns the kitchen
     // audio stream. Stop/pause must route to mpv (resolver), not to
     // Spotify's pause endpoint.
-    *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+    ctx.state
+        .playback
+        .switch_provider(crate::spotify::Provider::Bbc)
+        .await;
     // Playback intent: a successful play transitions to `Playing` and
     // clears `UserStopped` if it was set (per playback-intent spec).
     ctx.state
@@ -815,7 +815,10 @@ pub(super) async fn dispatch_audio(
                 attach_tts(&mut result, tts);
             }
             // Content-provider switch (D1): BBC owns playback now.
-            *ctx.state.current_provider.write().await = crate::spotify::Provider::Bbc;
+            ctx.state
+                .playback
+                .switch_provider(crate::spotify::Provider::Bbc)
+                .await;
             ctx.state
                 .conversation
                 .note_provider_playing(crate::spotify::Provider::Bbc)
@@ -944,8 +947,7 @@ pub(crate) async fn execute_resolve_and_play(
         .await
         .map_err(|err| map_resolve_error(tool, err))?;
 
-    record_playback_envelope(state, tool, &envelope).await;
-    crate::http::record_last_bbc(state, &content_type, name, &envelope).await;
+    crate::http::record_bbc_play(state, tool, &content_type, name, &envelope).await;
 
     // Best-effort: match the A10 speaker EQ to the content (music vs speech).
     let kind = match content_type {

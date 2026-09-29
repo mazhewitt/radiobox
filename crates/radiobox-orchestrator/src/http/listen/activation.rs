@@ -76,7 +76,7 @@ pub(super) async fn record_listen_activation(
         Some(w) => w,
         None => return,
     };
-    let current_provider = *state.current_provider.read().await;
+    let current_provider = state.playback.current_provider().await;
     let event = crate::activations::ActivationEvent {
         turn_id,
         recorded_at: chrono::Utc::now(),

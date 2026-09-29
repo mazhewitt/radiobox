@@ -27,8 +27,8 @@ fn envelope(body: Value) -> PlaybackEnvelope {
 #[tokio::test]
 async fn boot_leaves_both_memories_empty() {
     let state = ServerState::new(test_config()).expect("state");
-    assert!(state.last_bbc.read().await.is_none());
-    assert!(state.last_spotify.read().await.is_none());
+    assert!(state.playback.last_bbc().await.is_none());
+    assert!(state.playback.last_spotify().await.is_none());
 }
 
 #[tokio::test]
@@ -48,7 +48,7 @@ async fn live_play_records_station_with_no_episode_identity() {
         ),
     )
     .await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(last.kind, BbcContentKind::Live);
     assert_eq!(last.station_or_title, "bbc_radio_fourfm");
     assert_eq!(last.programme_id, None, "live memory has no programme id");
@@ -70,7 +70,7 @@ async fn tier3_episode_identity_is_not_recorded_for_by_pid_replay() {
     let env =
         envelope(contract("play-chosen/tier3").adding_field("episode_pid", json!(EPISODE_PID)));
     record_last_bbc(&state, &ContentType::Audio, "in our time", &env).await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(last.kind, BbcContentKind::OnDemand);
     assert_eq!(last.station_or_title, "The Infinite Monkey Cage");
     assert_eq!(last.programme_id, None);
@@ -87,7 +87,7 @@ async fn on_demand_play_records_title_and_episode_identity() {
         &envelope(contract("play-chosen/tier1-by-pid")),
     )
     .await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(last.kind, BbcContentKind::OnDemand);
     assert_eq!(
         last.station_or_title, "More or Less \u{2014} Radio 4 episode 4",
@@ -122,7 +122,7 @@ async fn on_demand_records_the_programme_label_beside_a_compound_envelope_title(
         &envelope(contract("play-chosen/tier1-by-pid")),
     )
     .await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(
         last.station_or_title, "More or Less \u{2014} Radio 4 episode 4",
         "the fixture's title is the composed shape (reply beat the media-title event)"
@@ -148,7 +148,7 @@ async fn on_demand_records_the_programme_label_beside_a_bare_episode_title() {
         &envelope(contract("play-chosen/tier1-by-pid-media-title")),
     )
     .await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(last.station_or_title, "Radio 4 episode 4");
     assert_eq!(last.programme_title.as_deref(), Some("More or Less"));
     assert_eq!(last.programme_label(), "More or Less");
@@ -170,7 +170,7 @@ async fn on_demand_without_episode_identity_records_title_only() {
         ),
     )
     .await;
-    let last = state.last_bbc.read().await.clone().expect("recorded");
+    let last = state.playback.last_bbc().await.expect("recorded");
     assert_eq!(last.kind, BbcContentKind::OnDemand);
     assert_eq!(
         last.station_or_title, "More or Less \u{2014} Radio 4 episode 4",

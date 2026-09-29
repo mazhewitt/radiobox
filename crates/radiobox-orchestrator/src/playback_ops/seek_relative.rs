@@ -67,7 +67,7 @@ pub enum SeekRelativeOutcome {
 /// `adapters_do_not_call_forbidden_provider_apis_directly` keeps holding —
 /// title reads still belong inside the single-owner zone for routing.
 pub async fn best_effort_title(state: &Arc<ServerState>) -> Option<String> {
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     match provider {
         Provider::Spotify => match state.spotify_client.currently_playing().await.ok()? {
             crate::spotify::NowPlaying::Playing { title, .. } => Some(title),
@@ -92,7 +92,7 @@ pub async fn seek_relative(
     }
 
     // ── Spotify branch ────────────────────────────────────────────────────────
-    if *state.current_provider.read().await == Provider::Spotify {
+    if state.playback.current_provider().await == Provider::Spotify {
         return seek_spotify(state, delta_s).await;
     }
 
@@ -334,7 +334,6 @@ mod tests {
 
     use serde_json::json;
     use tempfile::TempDir;
-    use tokio::sync::RwLock;
     use wiremock::matchers::{method, path, path_regex, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -436,7 +435,7 @@ mod tests {
         let base = ServerState::new(cfg).expect("state");
         let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
         inner.spotify_client = spotify_client;
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         Arc::new(inner)
     }
 

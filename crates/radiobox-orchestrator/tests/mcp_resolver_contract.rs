@@ -494,7 +494,10 @@ async fn listening_start_pauses_spotify_not_resolver_when_provider_is_spotify() 
     let (orchestrator, server_state) =
         spawn_orchestrator_with_state(resolver.base_url.clone()).await;
 
-    *server_state.current_provider.write().await = Provider::Spotify;
+    server_state
+        .playback
+        .switch_provider(Provider::Spotify)
+        .await;
 
     let (status, resp) = empty_post(&orchestrator.base_url, "/listening/start").await;
     assert_eq!(status, StatusCode::OK);

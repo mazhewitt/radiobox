@@ -109,7 +109,7 @@ pub(super) async fn get_now_playing(
     let envelope: Value = resolve::playback_state(state.config.as_ref())
         .await
         .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
-    let mut current = state.last_playback.read().await.clone();
+    let mut current = state.playback.now_playing().await;
     if let Some(s) = envelope.get("state").and_then(Value::as_str) {
         current.state = s.to_string();
     }

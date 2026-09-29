@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use tokio::sync::RwLock;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -98,7 +97,7 @@ async fn spotify_state(accounts: &MockServer, api: &MockServer, dir: &TempDir) -
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = spotify_client;
     // Start on BBC so we can assert the switch to Spotify on success.
-    inner.current_provider = Arc::new(RwLock::new(Provider::Bbc));
+    inner.playback.seed_provider_for_test(Provider::Bbc);
     Arc::new(inner)
 }
 
@@ -128,14 +127,17 @@ async fn warm_bbc_unpause_keeps_position_and_switches() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.current_provider.write().await = Provider::Spotify;
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "The Food Programme".to_string(),
-        programme_id: Some("b006qnmr".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state.playback.switch_provider(Provider::Spotify).await;
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "The Food Programme".to_string(),
+            programme_id: Some("b006qnmr".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -146,7 +148,7 @@ async fn warm_bbc_unpause_keeps_position_and_switches() {
             title: "The Food Programme".to_string()
         }
     );
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }
 
 /// Live: ALWAYS rejoin the live edge via a fresh /play — never warm-unpause
@@ -169,14 +171,17 @@ async fn live_resume_rejoins_live_edge_never_unpauses() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.current_provider.write().await = Provider::Spotify;
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::Live,
-        station_or_title: "bbc_radio_fourfm".to_string(),
-        programme_id: None,
-        episode_pid: None,
-        programme_title: None,
-    });
+    state.playback.switch_provider(Provider::Spotify).await;
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::Live,
+            station_or_title: "bbc_radio_fourfm".to_string(),
+            programme_id: None,
+            episode_pid: None,
+            programme_title: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -187,7 +192,7 @@ async fn live_resume_rejoins_live_edge_never_unpauses() {
             station_id: "bbc_radio_fourfm".to_string()
         }
     );
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }
 
 /// Cold: /state idle → fetch the episode listing for the stored programme,
@@ -238,13 +243,16 @@ async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point()
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "More or Less".to_string(),
-        programme_id: Some("b006qshd".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "More or Less".to_string(),
+            programme_id: Some("b006qshd".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -255,7 +263,7 @@ async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point()
             title: "More or Less".to_string()
         }
     );
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 
     // Ordering is load-bearing: starting playback resets the resolver's
     // stored position for the episode to 0, so the listing MUST be read
@@ -318,13 +326,16 @@ async fn cold_bbc_on_demand_ignores_a_sub_floor_resume_point() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "More or Less".to_string(),
-        programme_id: Some("b006qshd".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "More or Less".to_string(),
+            programme_id: Some("b006qshd".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -367,13 +378,16 @@ async fn cold_bbc_on_demand_without_resume_point_does_not_seek() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "More or Less".to_string(),
-        programme_id: Some("b006qshd".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "More or Less".to_string(),
+            programme_id: Some("b006qshd".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -420,18 +434,21 @@ async fn cold_bbc_on_demand_listing_failure_replays_from_start() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "More or Less".to_string(),
-        programme_id: Some("b006qshd".to_string()),
-        episode_pid: Some("m0016abc".to_string()),
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "More or Less".to_string(),
+            programme_id: Some("b006qshd".to_string()),
+            episode_pid: Some("m0016abc".to_string()),
+            programme_title: None,
+        })
+        .await;
 
     resume_provider(&state, ResumeTarget::Bbc)
         .await
         .expect("ok");
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }
 
 /// Legacy / Tier 3: no stored episode pid → today's title re-resolve via
@@ -464,13 +481,16 @@ async fn cold_bbc_on_demand_without_episode_pid_re_resolves_by_title() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(LastBbc {
-        kind: BbcContentKind::OnDemand,
-        station_or_title: "More or Less".to_string(),
-        programme_id: None,
-        episode_pid: None,
-        programme_title: None,
-    });
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: "More or Less".to_string(),
+            programme_id: None,
+            episode_pid: None,
+            programme_title: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -501,7 +521,7 @@ async fn bbc_never_played_is_nothing_playing() {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.current_provider.write().await = Provider::Spotify;
+    state.playback.switch_provider(Provider::Spotify).await;
 
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
@@ -513,7 +533,7 @@ async fn bbc_never_played_is_nothing_playing() {
         }
     );
     // No switch on the nothing-playing branch.
-    assert_eq!(*state.current_provider.read().await, Provider::Spotify);
+    assert_eq!(state.playback.current_provider().await, Provider::Spotify);
 }
 
 // ── Spotify ────────────────────────────────────────────────────────
@@ -539,12 +559,15 @@ async fn warm_spotify_resume_switches_provider() {
         .await;
 
     let state = spotify_state(&accounts, &api, &dir).await;
-    *state.last_spotify.write().await = Some(LastSpotify {
-        uri: "spotify:playlist:PL1".to_string(),
-        kind: ContextKind::Playlist,
-        name: "Daily Mix 1".to_string(),
-        position_ms: None,
-    });
+    state
+        .playback
+        .remember_spotify(LastSpotify {
+            uri: "spotify:playlist:PL1".to_string(),
+            kind: ContextKind::Playlist,
+            name: "Daily Mix 1".to_string(),
+            position_ms: None,
+        })
+        .await;
 
     let outcome = resume_provider(&state, ResumeTarget::Spotify)
         .await
@@ -555,7 +578,7 @@ async fn warm_spotify_resume_switches_provider() {
             name: "Daily Mix 1".to_string()
         }
     );
-    assert_eq!(*state.current_provider.read().await, Provider::Spotify);
+    assert_eq!(state.playback.current_provider().await, Provider::Spotify);
 }
 
 /// last_spotify None + no active session → NothingPlaying, no switch.
@@ -583,7 +606,7 @@ async fn spotify_never_played_is_nothing_playing() {
             target: ResumeTarget::Spotify
         }
     );
-    assert_eq!(*state.current_provider.read().await, Provider::Bbc);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }
 
 /// The remembered `station_or_title` is the resolver's play envelope title,
@@ -667,7 +690,7 @@ async fn cold_resume_with_memory(memory: LastBbc) -> ResumeProviderOutcome {
         .await;
 
     let state = state_with_resolver(resolver.uri());
-    *state.last_bbc.write().await = Some(memory);
+    state.playback.remember_bbc(memory).await;
     resume_provider(&state, ResumeTarget::Bbc)
         .await
         .expect("ok")

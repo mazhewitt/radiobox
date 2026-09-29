@@ -40,7 +40,7 @@ pub async fn execute_playback_control_with_delta(
             .await
             .map_err(|err| map_resolve_error("playback_control", err))?,
         PlaybackControlRequestAction::Resume => {
-            let last = state.last_playback.read().await.clone();
+            let last = state.playback.now_playing().await;
             if let Some(title) = last.title.as_deref() {
                 let name = title;
                 let content_type = match last.tier.as_deref() {
@@ -117,9 +117,10 @@ pub async fn execute_playback_control_with_delta(
         }
     };
 
-    let mut current = state.last_playback.write().await;
-    update_state_from_envelope(&mut current, &envelope);
-    drop(current);
+    state
+        .playback
+        .update_now_playing(|current| update_state_from_envelope(current, &envelope))
+        .await;
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
 }
 
@@ -282,7 +283,7 @@ async fn dispatch_volume_mcp(
     delta: i32,
 ) -> Result<Value, AppError> {
     // Read current_provider for envelope labeling only — not for routing.
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
@@ -332,7 +333,7 @@ async fn dispatch_volume_set_mcp(
     // Calibrated mapping for the Pi's Apple-dongle Headphone control (dB-linear,
     // dead zone below ~25%). Level 0 stays at 0% so "volume zero" is true mute.
     let percent = if level == 0 { 0 } else { 28 + 8 * (level - 1) };
-    let provider = *state.current_provider.read().await;
+    let provider = state.playback.current_provider().await;
     let provider_name = match provider {
         Provider::Spotify => "spotify",
         Provider::Bbc => "bbc",
@@ -454,20 +455,25 @@ async fn dispatch_seek_relative_mcp(
     }
 }
 
-pub async fn record_playback_envelope(
+/// A BBC play dispatch succeeded: record the now-playing envelope and the
+/// per-provider BBC memory in one step (`PlaybackMemory::record_bbc_play`).
+/// The single entry point for every BBC play success path (live/scoped BBC
+/// dispatch, ranked on-demand, bare episode stepping).
+pub async fn record_bbc_play(
     state: &Arc<ServerState>,
     tool: &str,
+    content_type: &ContentType,
+    name: &str,
     envelope: &PlaybackEnvelope,
 ) {
-    let mut current = state.last_playback.write().await;
-    current.state = envelope.state.clone();
-    current.source = envelope.source.clone();
-    current.tool = Some(tool.to_string());
-    current.title = envelope.title.clone();
-    current.tier = envelope.tier.clone();
-    current.playback_target = None;
-    current.media_time = envelope.position_s;
-    current.duration = envelope.duration_s;
+    state
+        .playback
+        .record_bbc_play(
+            tool,
+            envelope,
+            last_bbc_from_play(content_type, name, envelope),
+        )
+        .await;
 }
 
 /// Record per-provider BBC memory on a successful play. The sole basis for
@@ -541,6 +547,17 @@ pub async fn record_last_bbc(
     name: &str,
     envelope: &PlaybackEnvelope,
 ) {
+    state
+        .playback
+        .remember_bbc(last_bbc_from_play(content_type, name, envelope))
+        .await;
+}
+
+fn last_bbc_from_play(
+    content_type: &ContentType,
+    name: &str,
+    envelope: &PlaybackEnvelope,
+) -> LastBbc {
     let (kind, station_or_title, programme_id, episode_pid, programme_title) = match content_type {
         ContentType::LiveRadio => (BbcContentKind::Live, name.to_string(), None, None, None),
         _ => {
@@ -567,13 +584,13 @@ pub async fn record_last_bbc(
             )
         }
     };
-    *state.last_bbc.write().await = Some(LastBbc {
+    LastBbc {
         kind,
         station_or_title,
         programme_id,
         episode_pid,
         programme_title,
-    });
+    }
 }
 
 fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &PlaybackEnvelope) {

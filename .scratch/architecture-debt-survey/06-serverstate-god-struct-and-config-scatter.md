@@ -1,6 +1,6 @@
 # Orchestrator: ServerState is a 37-field god struct; Config doesn't answer "how is this box configured"
 
-Status: code landed 2026-09-28 (06-A only), 06-B / 06-C + update-pi outstanding — was: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 06-A delete `waste_schedule`, 06-B `PlaybackMemory`, 06-C orchestrator env reads into Config; error vocabularies + the rest of ServerState stay parked on-touch. Run AFTER 04-B, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
+Status: code landed 2026-09-28 (06-A, 06-B), 06-C + update-pi outstanding — was: code landed 2026-09-28 (06-A only), 06-B / 06-C + update-pi outstanding — was: ready-for-agent (decided 2026-09-28, Maz — narrow first slice: units 06-A delete `waste_schedule`, 06-B `PlaybackMemory`, 06-C orchestrator env reads into Config; error vocabularies + the rest of ServerState stay parked on-touch. Run AFTER 04-B, strictly serial) — was: ready-for-human (parked 2026-09-28 — re-verified 2026-09-27: ServerState 40 pub fields / 46 direct-access files, 21 env reads outside Config, third resolver-error mapper; `waste_schedule` is a verified-dead field and a free deletion any loop may take. Not yet given a go/no-go; pairs naturally with 04 (both are orchestrator registration/config surface) — decide them together) — was: ready-for-human (triaged 2026-09-13) — a refactor programme, not a bug: needs a go/no-go and a sequencing call against `SURVEY.md` before any of it is dispatched. Note 03 is now half-done and loop-able; the survey's cross-cutting observation (pure decision core + thin driver) is the pattern the `bbc-episode-*` changes used for `decide_episode_play` / `episode_step` / `episode_topic`, so 05 has fresh in-repo precedent.
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (blocks skill-level testing; graphify god node)
@@ -119,3 +119,26 @@ in the commit if touched, don't fix).
 
 Gate: `make test-local` alone per unit; `make deploy-vm` + `make test-all` after
 06-C. Pi: `update-pi` from a clean workspace, handed to Maz.
+
+- 2026-09-28 (scratch-loop, opus-implementer + adversarial-critic): unit 06-B landed.
+  `PlaybackMemory` (`crates/radiobox-orchestrator/src/playback_memory.rs`) groups the
+  playback-memory locks; multi-field writes are single methods. Critic retry finding
+  fixed: the three BBC success paths (`skills/bbc.rs` execute_resolve_and_play,
+  `skills/bbc_step.rs` play_known_episode, `on_demand.rs` execute) wrote now-playing
+  then BBC memory back to back; they now go through `PlaybackMemory::record_bbc_play`
+  via `http::record_bbc_play` (replaces `record_playback_envelope`; pure helper
+  `last_bbc_from_play`; `record_last_bbc` kept as a thin wrapper for the unmodified
+  `last_bbc_memory_tests.rs`). Same lock order, never both locks held, none across
+  `.await`. Provider switching deliberately stays outside (happens after the spoken
+  confirmation) — moving it would be a behaviour change.
+  - Paired writes now single methods: `record_spotify_play`, `record_bbc_play`
+    (now-playing then BBC memory). **Recorded, not fixed:** neither pair is atomic —
+    each takes two locks in turn, exactly as before.
+  - Test added: `playback_memory::tests::record_bbc_play_sets_now_playing_and_bbc_memory_without_switching`
+    (envelope from the `play/tier1` contract fixture). Red before the method existed;
+    mutation testing: 3 mutations all red. Gate: `make test-local` EXIT=0.
+  - Critic findings rebutted: none (the one finding was correct and is fixed).
+  - Deferred: pre-existing `cargo fmt --check` failures in untouched files
+    (`turn_decision.rs`, `turn_decision_tests.rs`, `control_lights/scoped.rs`,
+    `llm_fallthrough.rs`, `http_say_shopping_list.rs`, `http_say_timer.rs`); 06-C; Pi
+    `update-pi` from a clean workspace, handed to Maz.

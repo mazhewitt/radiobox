@@ -6,7 +6,7 @@ use radiobox_voice::VoiceConfig;
 use serde_json::{json, Value};
 
 use crate::episode_selector::EpisodeSelector;
-use crate::http::{map_resolve_error, record_playback_envelope, AppError};
+use crate::http::{map_resolve_error, AppError};
 use crate::ranking::{
     select, Candidate, ConfirmTrigger, RankDecision, ResolutionVerdict, Thresholds,
     CONFIRM_TRIGGER_NONE,
@@ -581,8 +581,8 @@ pub(crate) async fn resolve_programme(
     // `pick` here (via `into_pick`) and play it.
     //
     // Note what does NOT happen on the `Ambiguous` arm: no `play_chosen`, no
-    // `record_playback_envelope`, no `record_last_bbc`, no EQ change. Nothing is
-    // played and no playback state moves, because the box has not been told yet
+    // `record_bbc_play`, no EQ change. Nothing is played and no playback
+    // state moves, because the box has not been told yet
     // which programme it is being asked for.
     //
     // The `tracing::info!` above is unchanged and still reads "candidate
@@ -707,12 +707,12 @@ pub(crate) async fn execute(
         resume_from_s.and(episode_title)
     };
 
-    record_playback_envelope(state, tool, &envelope).await;
     // Ranked on-demand is always BBC on-demand content.
     // The CANONICAL candidate title, not the heard text: this is the label
     // the bare stepping path speaks and re-sends as the candidate title.
-    crate::http::record_last_bbc(
+    crate::http::record_bbc_play(
         state,
+        tool,
         &radiobox_common::types::ContentType::Audio,
         &chosen.title,
         &envelope,

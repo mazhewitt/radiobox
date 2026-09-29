@@ -43,12 +43,12 @@ use radiobox_voice::skill::{
 };
 use radiobox_voice::tools::ToolCall;
 use serde_json::Value;
-use tokio::sync::RwLock;
 use tracing::warn;
 
 use super::scoped_extract::{classify_voice_error, scoped_extract_tool_call};
 use super::OrchestratorContext;
-use crate::spotify::{Provider, SpotifyClient, StructuredQuery};
+use crate::playback_memory::PlaybackMemory;
+use crate::spotify::{SpotifyClient, StructuredQuery};
 
 pub(crate) mod aggregator;
 #[cfg(test)]
@@ -74,15 +74,12 @@ const DEVICE_NAME: &str = "Radiobox";
 
 pub struct SpotifySkill {
     spotify: Arc<SpotifyClient>,
-    current_provider: Arc<RwLock<Provider>>,
+    playback: Arc<PlaybackMemory>,
 }
 
 impl SpotifySkill {
-    pub fn new(spotify: Arc<SpotifyClient>, current_provider: Arc<RwLock<Provider>>) -> Self {
-        Self {
-            spotify,
-            current_provider,
-        }
+    pub fn new(spotify: Arc<SpotifyClient>, playback: Arc<PlaybackMemory>) -> Self {
+        Self { spotify, playback }
     }
 }
 
@@ -205,7 +202,7 @@ impl SpotifySkill {
         resolve_and_play(
             ctx,
             &self.spotify,
-            &self.current_provider,
+            &self.playback,
             q,
             heard_text,
             IntentVia::Llm,
@@ -283,7 +280,7 @@ mod dispatch_tests {
         let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
         let base = ServerState::new(cfg).expect("state");
         let inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
-        let skill = SpotifySkill::new(spotify, Arc::new(RwLock::new(Provider::Bbc)));
+        let skill = SpotifySkill::new(spotify, Arc::new(PlaybackMemory::new()));
         (skill, OrchestratorContext::new(Arc::new(inner)))
     }
 

@@ -4,11 +4,11 @@
 //!
 //! Extracted verbatim from the pre-split `skills/spotify.rs`.
 
+use crate::playback_memory::PlaybackMemory;
 use radiobox_voice::skill::{
     Confirmation, IntentVia, SkillFailure, SkillFailureKind, SkillOutcome,
 };
 use serde_json::json;
-use tokio::sync::RwLock;
 
 use super::episodes::resolve_show_episode;
 use super::failure::{
@@ -40,7 +40,7 @@ use crate::spotify::{
 pub(super) async fn resolve_and_play(
     ctx: &OrchestratorContext,
     spotify: &SpotifyClient,
-    current_provider: &RwLock<Provider>,
+    playback: &PlaybackMemory,
     q: StructuredQuery,
     heard_text: &str,
     via: IntentVia,
@@ -53,7 +53,7 @@ pub(super) async fn resolve_and_play(
         // and `openspec/changes/spotify-bare-play-resume/`).
         return match try_resume_bare_play(ctx, spotify).await {
             Ok(Some(_name)) => {
-                *current_provider.write().await = Provider::Spotify;
+                playback.switch_provider(Provider::Spotify).await;
                 ctx.state
                     .conversation
                     .note_provider_playing(Provider::Spotify)
@@ -130,22 +130,22 @@ pub(super) async fn resolve_and_play(
     //    as an entity-ful play, not a bare terminal error.
     lookup_device_and_play(ctx, spotify, &search, &label).await?;
 
-    // 4. Provider switch (D1).
-    *current_provider.write().await = Provider::Spotify;
+    // 4. Provider switch (D1) + per-provider memory for "resume Spotify".
+    //    Warm resume (Connect) keeps position for the common case, so
+    //    position_ms starts `None`; a cold replay restarts the context. See
+    //    provider-named-resume design D1.
+    playback
+        .record_spotify_play(crate::server::LastSpotify {
+            uri: search.uri.clone(),
+            kind: search.kind.clone(),
+            name: search.name.clone(),
+            position_ms: None,
+        })
+        .await;
     ctx.state
         .conversation
         .note_provider_playing(Provider::Spotify)
         .await;
-
-    // Per-provider memory for "resume Spotify". Warm resume (Connect) keeps
-    // position for the common case, so position_ms starts `None`; a cold
-    // replay restarts the context. See provider-named-resume design D1.
-    *ctx.state.last_spotify.write().await = Some(crate::server::LastSpotify {
-        uri: search.uri.clone(),
-        kind: search.kind.clone(),
-        name: search.name.clone(),
-        position_ms: None,
-    });
 
     // Best-effort: match the A10 speaker EQ to the content (podcast → speech).
     ctx.state

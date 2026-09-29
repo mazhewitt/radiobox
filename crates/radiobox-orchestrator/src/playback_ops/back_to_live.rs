@@ -56,7 +56,7 @@ pub enum BackToLiveSeekOutcome {
 /// No seek is performed.
 pub async fn back_to_live_precheck(state: &Arc<ServerState>) -> BackToLivePrecheck {
     // 1. Spotify → not applicable
-    if *state.current_provider.read().await == Provider::Spotify {
+    if state.playback.current_provider().await == Provider::Spotify {
         return BackToLivePrecheck::NotApplicableSpotify;
     }
 
@@ -114,7 +114,6 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
-    use tokio::sync::RwLock;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -157,7 +156,7 @@ mod tests {
     async fn with_spotify_provider(state: Arc<ServerState>) -> Arc<ServerState> {
         let mut inner =
             Arc::try_unwrap(state).unwrap_or_else(|_| panic!("no other Arc references"));
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         Arc::new(inner)
     }
 

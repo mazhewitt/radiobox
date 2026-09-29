@@ -2563,11 +2563,10 @@ mod episode_stepping {
         assert_eq!(first["episode_pid"], "m004");
         assert_eq!(
             ctx.state
-                .last_bbc
-                .read()
+                .playback
+                .last_bbc()
                 .await
-                .as_ref()
-                .and_then(|last| last.episode_pid.clone()),
+                .and_then(|last| last.episode_pid),
             Some("m004".to_string()),
             "the stepped-to play must be recorded with the envelope's pid"
         );
@@ -2583,11 +2582,10 @@ mod episode_stepping {
         );
         assert_eq!(
             ctx.state
-                .last_bbc
-                .read()
+                .playback
+                .last_bbc()
                 .await
-                .as_ref()
-                .and_then(|last| last.episode_pid.clone()),
+                .and_then(|last| last.episode_pid),
             Some("m003".to_string()),
         );
     }
@@ -2729,7 +2727,7 @@ mod episode_stepping {
             .expect("outcome");
         let _ = played(outcome);
 
-        let last = ctx.state.last_bbc.read().await.clone().expect("recorded");
+        let last = ctx.state.playback.last_bbc().await.expect("recorded");
         assert_eq!(
             last.programme_id.as_deref(),
             Some(PROGRAMME),
@@ -2793,7 +2791,7 @@ mod episode_stepping {
             .expect("outcome");
         let _ = played(outcome);
 
-        let last = ctx.state.last_bbc.read().await.clone().expect("recorded");
+        let last = ctx.state.playback.last_bbc().await.expect("recorded");
         assert_eq!(
             last.episode_pid.as_deref(),
             Some("m002"),
@@ -3293,7 +3291,7 @@ mod episode_step_claim {
         resolver_url: String,
     ) -> crate::skills::OrchestratorContext {
         let ctx = dispatch_test_ctx(dir, resolver_url);
-        *ctx.state.current_provider.write().await = Provider::Bbc;
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
         // Seeded the way `record_last_bbc` writes it, in the shape a play
         // reply that BEAT mpv's `media-title` event produces: the resolver's
         // composed "<programme> — <episode>" envelope title in
@@ -3312,19 +3310,22 @@ mod episode_step_claim {
         station_or_title: &str,
     ) -> crate::skills::OrchestratorContext {
         let ctx = dispatch_test_ctx(dir, resolver_url);
-        *ctx.state.current_provider.write().await = Provider::Bbc;
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
         seed_bbc_on_demand(&ctx, station_or_title).await;
         ctx
     }
 
     async fn seed_bbc_on_demand(ctx: &crate::skills::OrchestratorContext, station_or_title: &str) {
-        *ctx.state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::OnDemand,
-            station_or_title: station_or_title.to_string(),
-            programme_id: Some(PROGRAMME.to_string()),
-            episode_pid: Some("m004".to_string()),
-            programme_title: Some("More or Less".to_string()),
-        });
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::OnDemand,
+                station_or_title: station_or_title.to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: Some("m004".to_string()),
+                programme_title: Some("More or Less".to_string()),
+            })
+            .await;
     }
 
     #[tokio::test]
@@ -3387,7 +3388,7 @@ mod episode_step_claim {
         let dir = tempfile::TempDir::new().expect("tempdir");
         let ctx = ctx_with_bbc_on_demand(&dir, "http://127.0.0.1:9".to_string()).await;
         // A Spotify play flips the provider; the BBC memory survives it.
-        *ctx.state.current_provider.write().await = Provider::Spotify;
+        ctx.state.playback.switch_provider(Provider::Spotify).await;
 
         assert!(
             BbcSkill::new()
@@ -3406,13 +3407,16 @@ mod episode_step_claim {
         // The live path never sets one today, so leaving it `None` would let
         // this test pass on the `programme_id?` gate alone and the
         // on-demand-kind check could be deleted with the suite green.
-        *ctx.state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::Live,
-            station_or_title: "bbc_radio_fourfm".to_string(),
-            programme_id: Some(PROGRAMME.to_string()),
-            episode_pid: None,
-            programme_title: None,
-        });
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::Live,
+                station_or_title: "bbc_radio_fourfm".to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: None,
+                programme_title: None,
+            })
+            .await;
 
         assert!(
             BbcSkill::new()
@@ -3483,14 +3487,17 @@ mod episode_step_claim {
             .await;
 
         let ctx = dispatch_test_ctx(&dir, resolver.uri());
-        *ctx.state.current_provider.write().await = Provider::Bbc;
-        *ctx.state.last_bbc.write().await = Some(LastBbc {
-            kind: BbcContentKind::OnDemand,
-            station_or_title: "Bare minimum".to_string(),
-            programme_id: Some(PROGRAMME.to_string()),
-            episode_pid: Some("m004".to_string()),
-            programme_title: Some("More or Less".to_string()),
-        });
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::OnDemand,
+                station_or_title: "Bare minimum".to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: Some("m004".to_string()),
+                programme_title: Some("More or Less".to_string()),
+            })
+            .await;
 
         let utt = Utterance::text("play the one before".to_string());
         let claim = BbcSkill::new()
@@ -3553,7 +3560,7 @@ mod episode_step_claim {
             .await
             .expect("the stepped play succeeds");
 
-        let last = ctx.state.last_bbc.read().await.clone().expect("recorded");
+        let last = ctx.state.playback.last_bbc().await.expect("recorded");
         assert_eq!(last.programme_id.as_deref(), Some(PROGRAMME));
         assert_eq!(
             last.episode_pid.as_deref(),

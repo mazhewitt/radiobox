@@ -71,7 +71,7 @@ pub(crate) async fn dispatch_play_spotify(
     resolve_and_play(
         ctx,
         &ctx.state.spotify_client,
-        &ctx.state.current_provider,
+        &ctx.state.playback,
         q,
         &resolved.heard_text,
         via,

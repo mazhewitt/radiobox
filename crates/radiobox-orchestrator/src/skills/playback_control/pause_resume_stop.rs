@@ -247,7 +247,6 @@ mod tests {
 
     use radiobox_voice::skill::IntentVia;
     use radiobox_voice::PlaybackAction;
-    use tokio::sync::RwLock;
 
     use super::super::tests_common::{resolved, test_config};
     use super::dispatch_spotify_playback;
@@ -273,7 +272,7 @@ mod tests {
         let base = ServerState::new(cfg).expect("state");
         let mut inner = Arc::try_unwrap(base)
             .unwrap_or_else(|_| panic!("no other Arc references at construction"));
-        inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
         OrchestratorContext::new(Arc::new(inner))
     }
 

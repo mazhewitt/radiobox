@@ -317,7 +317,7 @@ async fn claim_cost_bounded() {
             "spotify",
             Box::new(SpotifySkill::new(
                 ctx_for_spotify.state.spotify_client.clone(),
-                ctx_for_spotify.state.current_provider.clone(),
+                ctx_for_spotify.state.playback.clone(),
             )),
         ),
         ("stop_everything", Box::new(StopEverythingSkill::new())),
@@ -369,28 +369,28 @@ async fn claim_cost_bounded() {
 #[tokio::test]
 async fn current_provider_initial_value_is_bbc() {
     let ctx = test_ctx();
-    let current = *ctx.state.current_provider.read().await;
+    let current = ctx.state.playback.current_provider().await;
     assert_eq!(current, crate::spotify::Provider::Bbc);
 }
 
 #[tokio::test]
 async fn current_provider_can_flip_to_spotify_and_back() {
     let ctx = test_ctx();
-    {
-        let mut w = ctx.state.current_provider.write().await;
-        *w = crate::spotify::Provider::Spotify;
-    }
+    ctx.state
+        .playback
+        .switch_provider(crate::spotify::Provider::Spotify)
+        .await;
     assert_eq!(
-        *ctx.state.current_provider.read().await,
+        ctx.state.playback.current_provider().await,
         crate::spotify::Provider::Spotify
     );
 
-    {
-        let mut w = ctx.state.current_provider.write().await;
-        *w = crate::spotify::Provider::Bbc;
-    }
+    ctx.state
+        .playback
+        .switch_provider(crate::spotify::Provider::Bbc)
+        .await;
     assert_eq!(
-        *ctx.state.current_provider.read().await,
+        ctx.state.playback.current_provider().await,
         crate::spotify::Provider::Bbc
     );
 }
@@ -412,10 +412,7 @@ async fn play_it_again_claims_playback_control_not_bbc_or_spotify() {
     let ctx = test_ctx();
     let playback = PlaybackControlSkill::new();
     let bbc = BbcSkill::new();
-    let spotify = SpotifySkill::new(
-        ctx.state.spotify_client.clone(),
-        ctx.state.current_provider.clone(),
-    );
+    let spotify = SpotifySkill::new(ctx.state.spotify_client.clone(), ctx.state.playback.clone());
     let utt = Utterance::text("play it again");
     assert!(
         playback.claim(&ctx, &utt).await.is_some(),
@@ -441,10 +438,7 @@ async fn back_to_live_claims_playback_control_not_bbc_or_spotify() {
     let ctx = test_ctx();
     let playback = PlaybackControlSkill::new();
     let bbc = BbcSkill::new();
-    let spotify = SpotifySkill::new(
-        ctx.state.spotify_client.clone(),
-        ctx.state.current_provider.clone(),
-    );
+    let spotify = SpotifySkill::new(ctx.state.spotify_client.clone(), ctx.state.playback.clone());
     for utterance in &[
         "back to live",
         "go live",
@@ -481,10 +475,7 @@ async fn bbc_keyword_beats_spotify_keyword() {
     use radiobox_voice::skill::Skill;
     let ctx = test_ctx();
     let bbc = BbcSkill::new();
-    let spotify = SpotifySkill::new(
-        ctx.state.spotify_client.clone(),
-        ctx.state.current_provider.clone(),
-    );
+    let spotify = SpotifySkill::new(ctx.state.spotify_client.clone(), ctx.state.playback.clone());
     let utt = Utterance::text("play that BBC track about climate".to_string());
     assert!(
         bbc.claim(&ctx, &utt).await.is_some(),
@@ -507,10 +498,7 @@ async fn spotify_keyword_alone_routes_to_spotify() {
     use radiobox_voice::skill::Skill;
     let ctx = test_ctx();
     let bbc = BbcSkill::new();
-    let spotify = SpotifySkill::new(
-        ctx.state.spotify_client.clone(),
-        ctx.state.current_provider.clone(),
-    );
+    let spotify = SpotifySkill::new(ctx.state.spotify_client.clone(), ctx.state.playback.clone());
     let utt = Utterance::text("play me a Charli XCX track".to_string());
     assert!(
         bbc.claim(&ctx, &utt).await.is_none(),
@@ -541,7 +529,7 @@ async fn playback_control_routes_before_spotify_in_production_order() {
         Box::new(BbcSkill::new()),
         Box::new(SpotifySkill::new(
             ctx.state.spotify_client.clone(),
-            ctx.state.current_provider.clone(),
+            ctx.state.playback.clone(),
         )),
         Box::new(StopEverythingSkill::new()),
         Box::new(TimerSkill::new()),
@@ -583,7 +571,7 @@ async fn provider_named_resume_routes_to_playback_control_not_spotify() {
         Box::new(BbcSkill::new()),
         Box::new(SpotifySkill::new(
             ctx.state.spotify_client.clone(),
-            ctx.state.current_provider.clone(),
+            ctx.state.playback.clone(),
         )),
         Box::new(StopEverythingSkill::new()),
         Box::new(TimerSkill::new()),
@@ -666,7 +654,7 @@ async fn lights_utterance_routes_to_control_lights_not_spotify() {
         Box::new(BbcSkill::new()),
         Box::new(SpotifySkill::new(
             ctx.state.spotify_client.clone(),
-            ctx.state.current_provider.clone(),
+            ctx.state.playback.clone(),
         )),
     ];
     let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
@@ -700,7 +688,7 @@ async fn lights_utterance_falls_through_when_skill_unregistered() {
         Box::new(BbcSkill::new()),
         Box::new(SpotifySkill::new(
             ctx.state.spotify_client.clone(),
-            ctx.state.current_provider.clone(),
+            ctx.state.playback.clone(),
         )),
     ];
     let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");

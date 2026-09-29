@@ -111,7 +111,7 @@ async fn bare_play_ctx(
     let base = ServerState::new(test_config(dir)).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = spotify_client;
-    inner.last_spotify = tokio::sync::RwLock::new(last_spotify);
+    inner.playback.seed_last_spotify_for_test(last_spotify);
     OrchestratorContext::new(Arc::new(inner))
 }
 
@@ -194,7 +194,7 @@ async fn bare_play_with_live_session_warm_resumes_and_confirms() {
         confirmation.text
     );
     assert_eq!(
-        *ctx.state.current_provider.read().await,
+        ctx.state.playback.current_provider().await,
         crate::spotify::Provider::Spotify
     );
 }
@@ -253,7 +253,7 @@ async fn bare_play_with_no_live_session_but_local_memory_cold_replays_on_kitchen
     assert_eq!(outcome.result["action"], "resume_session");
     assert!(outcome.confirmation.is_some());
     assert_eq!(
-        *ctx.state.current_provider.read().await,
+        ctx.state.playback.current_provider().await,
         crate::spotify::Provider::Spotify
     );
 }

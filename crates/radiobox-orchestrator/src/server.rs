@@ -11,6 +11,7 @@ use crate::activations::{ActivationConfig, ActivationWriter};
 use crate::chime::ChimeCoordinator;
 use crate::config::Config;
 use crate::conversation::Conversation;
+use crate::playback_memory::PlaybackMemory;
 use crate::preferences::Preferences;
 use crate::satellite_client::SatelliteClient;
 use crate::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
@@ -19,7 +20,7 @@ use crate::skills::{
     PlaybackControlSkill, ReclaimSpeakerSkill, ShoppingListSkill, SkillRegistry, SkillRouter,
     SpotifySkill, StopEverythingSkill, TimerSkill, WasteCollectionSkill, WeatherSkill,
 };
-use crate::spotify::{Provider, SpotifyClient};
+use crate::spotify::SpotifyClient;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
 use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry};
@@ -35,7 +36,6 @@ pub struct ServerState {
     pub started_at: String,
     pub version: &'static str,
     pub health_cache: RwLock<HealthCache>,
-    pub last_playback: RwLock<NowPlayingState>,
     pub tts_client: Option<Arc<TtsClient>>,
     pub whatsapp_client: Arc<BridgeClient>,
     /// HTTP client for the satellite container (chime + canned WAV
@@ -84,20 +84,10 @@ pub struct ServerState {
     /// `config.forcestop_enabled` as a kill-switch. See [`crate::forcestop`]
     /// and `stop-speaker-when-spotify-degraded`.
     pub forcestop: Arc<crate::forcestop::ForceStopClient>,
-    /// Which content provider most recently took ownership of
-    /// playback (`Bbc` or `Spotify`). Read by `playback_control` and
-    /// `now_playing` to route to the right backend. Written only by
-    /// successful content-provider dispatches — never by pause/stop.
-    /// See `openspec/changes/add-spotify-playback/design.md` D1.
-    pub current_provider: Arc<RwLock<Provider>>,
-    /// Per-provider memory of the last successful BBC play (`None` at boot,
-    /// never persisted). Read by provider-named resume ("resume the BBC")
-    /// to decide warm-unpause vs cold-replay vs "nothing playing". See
-    /// `provider-named-resume` design D1.
-    pub last_bbc: RwLock<Option<LastBbc>>,
-    /// Per-provider memory of the last successful Spotify play (`None` at
-    /// boot, never persisted). Read by "resume Spotify". See design D1.
-    pub last_spotify: RwLock<Option<LastSpotify>>,
+    /// Provider routing + per-provider playback memory (`current_provider`,
+    /// `last_bbc`, `last_spotify`, last resolver envelope). In-memory, never
+    /// persisted; shared with `SpotifySkill`. See [`PlaybackMemory`].
+    pub playback: Arc<PlaybackMemory>,
     /// Single owner of the conversation in progress: the wake → listen →
     /// resolve → resume state machine (token mint, intent transitions
     /// Idle/Playing/UserStopped/ListenDucked, chime duck flag, watchdog)
@@ -576,7 +566,7 @@ impl ServerState {
                 cooldown: Duration::from_millis(config.forcestop_cooldown_ms),
             },
         ));
-        let current_provider = Arc::new(RwLock::new(Provider::Bbc));
+        let playback = Arc::new(PlaybackMemory::new());
 
         // Single skill registration site. Each skill's `manifest()`
         // declares its claim-precedence (`before`), picker membership,
@@ -644,7 +634,7 @@ impl ServerState {
             .skill(Box::new(BbcSkill::new()))
             .skill(Box::new(SpotifySkill::new(
                 spotify_client.clone(),
-                current_provider.clone(),
+                playback.clone(),
             )))
             .skill(Box::new(ReclaimSpeakerSkill::new()))
             .skill(Box::new(StopEverythingSkill::new()))
@@ -719,10 +709,6 @@ impl ServerState {
             started_at: now_rfc3339(),
             version: env!("CARGO_PKG_VERSION"),
             health_cache: RwLock::new(HealthCache::default()),
-            last_playback: RwLock::new(NowPlayingState {
-                state: "idle".to_string(),
-                ..NowPlayingState::default()
-            }),
             tts_client,
             whatsapp_client,
             satellite_client,
@@ -740,9 +726,7 @@ impl ServerState {
             spotify_client,
             reclaim,
             forcestop,
-            current_provider,
-            last_bbc: RwLock::new(None),
-            last_spotify: RwLock::new(None),
+            playback,
             conversation,
             schedule_cache: Arc::new(RwLock::new(crate::schedule_cache::ScheduleCache::new())),
             whatsapp_inbound_lru: Mutex::new(DedupLru::new(whatsapp_inbound_lru_size)),

@@ -107,7 +107,7 @@ pub(crate) async fn dispatch_now_playing(
     // The BBC path keeps today's resolver-`/state` mapping; the Spotify
     // path queries the Web API. The branch is read-only — no provider
     // switch happens here.
-    let provider = *ctx.state.current_provider.read().await;
+    let provider = ctx.state.playback.current_provider().await;
     if provider == Provider::Spotify {
         return dispatch_spotify_now_playing(ctx, resolved, via).await;
     }
@@ -116,7 +116,7 @@ pub(crate) async fn dispatch_now_playing(
         .await
         .map_err(|err| map_resolver_error_for_skill("now_playing", err.to_string()))?;
 
-    let mut current = ctx.state.last_playback.read().await.clone();
+    let mut current = ctx.state.playback.now_playing().await;
     if let Some(s) = envelope.get("state").and_then(Value::as_str) {
         current.state = s.to_string();
     }

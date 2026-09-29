@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tempfile::TempDir;
-use tokio::sync::RwLock;
 use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -120,7 +119,7 @@ pub(super) async fn spotify_ctx(
     let mut inner =
         Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references at this point"));
     inner.spotify_client = spotify_client;
-    inner.current_provider = Arc::new(RwLock::new(Provider::Spotify));
+    inner.playback.seed_provider_for_test(Provider::Spotify);
     OrchestratorContext::new(Arc::new(inner))
 }
 

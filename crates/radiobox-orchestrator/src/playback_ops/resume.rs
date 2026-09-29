@@ -46,8 +46,8 @@ pub async fn resume_provider(
     // provider records its per-provider memory on every successful play, so
     // `None` ⇒ it never played this session ⇒ nothing to resume — and we must
     // NOT pause the *other* (currently-playing) provider in that case.
-    let last_bbc = state.last_bbc.read().await.clone();
-    let last_spotify = state.last_spotify.read().await.clone();
+    let last_bbc = state.playback.last_bbc().await;
+    let last_spotify = state.playback.last_spotify().await;
     let resumable = match target {
         ResumeTarget::Bbc => last_bbc.is_some(),
         ResumeTarget::Spotify => last_spotify.is_some(),
@@ -74,7 +74,7 @@ pub async fn resume_provider(
         ResumeTarget::Bbc => Provider::Bbc,
         ResumeTarget::Spotify => Provider::Spotify,
     };
-    *state.current_provider.write().await = provider;
+    state.playback.switch_provider(provider).await;
     state.conversation.note_provider_playing(provider).await;
 
     Ok(outcome)

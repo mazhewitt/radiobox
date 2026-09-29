@@ -130,7 +130,7 @@ async fn guard(
     state: &Arc<ServerState>,
     signal_at: Instant,
 ) -> Result<PlaybackIntent, &'static str> {
-    if *state.current_provider.read().await != Provider::Spotify {
+    if state.playback.current_provider().await != Provider::Spotify {
         return Err("provider_not_spotify");
     }
     let intent = state.conversation.intent().await;
