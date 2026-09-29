@@ -1,6 +1,14 @@
 ---
 # Verification role: run post-deploy health checks including deploy/satellite/verify.sh
 # Fails on required verification errors.
+#
+# Split by kind (.scratch/architecture-debt-survey/11-deploy-duplication.md,
+# 11-C): this role owns the STATE checks — unit active, endpoint status and
+# shape, rendered files/env/Quadlets, container config, netns topology, XVF
+# install. verify.sh (called below, from the control machine) owns the
+# BEHAVIOUR probes and the checks that need the control machine's vantage point.
+# Ports and the XVF USB id come from the same group_vars the verify manifest
+# (verify-manifest.env) is rendered from; no literals here.
 
 # Units carrying the restart-storm guard depend on the host's flags; the list
 # is `radiobox_guarded_units` in group_vars/all.yml (also rendered into
@@ -171,11 +179,34 @@
   until: spotify_mock_probe.status == 200
   when: spotify_mock_enabled | default(false) | bool
 
-- name: Check wakeword service is active
+# ⚑7: the wakeword is required to run only where the rendered env enables it
+# (the same RADIOBOX_WAKE_ENABLED the service reads), on every surface.
+- name: Read RADIOBOX_WAKE_ENABLED from the rendered wakeword env
+  ansible.builtin.command:
+    cmd: "grep -qx 'RADIOBOX_WAKE_ENABLED=true' {{ radiobox_env_dir }}/wakeword.env"
+  register: wakeword_enabled_env
+  changed_when: false
+  failed_when: false
+
+- name: Check wakeword service is active (when RADIOBOX_WAKE_ENABLED=true)
   ansible.builtin.systemd_service:
     name: radiobox-wakeword
   register: wakeword_status
   failed_when: wakeword_status.status.ActiveState != 'active'
+  when: wakeword_enabled_env.rc == 0
+
+# 503 = the audio capture loop stalled (the container watchdog restarts it);
+# 200 = the loop is ticking.
+- name: Check wakeword /health endpoint (when RADIOBOX_WAKE_ENABLED=true)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ wakeword_health_port }}/health"
+    method: GET
+    status_code: 200
+  register: wakeword_health
+  retries: 3
+  delay: 5
+  until: wakeword_health.status == 200
+  when: wakeword_enabled_env.rc == 0
 
 - name: Check WhatsApp bridge service is active
   ansible.builtin.systemd_service:
@@ -230,15 +261,44 @@
   register: orchestrator_status
   failed_when: orchestrator_status.status.ActiveState != 'active'
 
+# Retried over Gluetun's ~60 s warm-up: a deploy has just (re)started it.
 - name: Check Gluetun health endpoint
   ansible.builtin.shell:
     cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:{{ gluetun_health_port }}/ >/dev/null"
+    executable: /bin/bash
+  register: gluetun_health
+  retries: 12
+  delay: 5
+  until: gluetun_health.rc == 0
+  changed_when: false
+
+# ⚑4: the kill-switch is on only when BOTH keys are on. No fallback to the
+# bbc egress country: a state check must not lean on an external round trip.
+- name: Check Gluetun env keeps the kill-switch enabled (GLUETUN_FIREWALL=on and FIREWALL=on)
+  ansible.builtin.shell:
+    cmd: "grep -q '^GLUETUN_FIREWALL=on$' {{ radiobox_env_dir }}/gluetun.env && grep -q '^FIREWALL=on$' {{ radiobox_env_dir }}/gluetun.env"
     executable: /bin/bash
   changed_when: false
 
 - name: Check resolver /health endpoint
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ resolver_port }}/health"
+    method: GET
+    status_code: 200
+    return_content: true
+  register: resolver_health
+
+- name: Assert resolver /health shape
+  ansible.builtin.assert:
+    that:
+      - resolver_health.json.resolver.running is boolean
+      - resolver_health.json.vpn.connected is boolean
+      - resolver_health.json.browser.running is boolean
+    fail_msg: "resolver /health lacks resolver.running / vpn.connected / browser.running: {{ resolver_health.content | default('') }}"
+
+- name: Check resolver GET /state is reachable
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ resolver_port }}/state"
     method: GET
     status_code: 200
 
@@ -249,6 +309,18 @@
     status_code: 200
     return_content: true
   register: orchestrator_health
+
+- name: Assert orchestrator /health shape
+  ansible.builtin.assert:
+    that:
+      - orchestrator_health.json.orchestrator.running is boolean
+      - orchestrator_health.json.ollama.reachable is boolean
+      - orchestrator_health.json.resolver.reachable is boolean
+      - orchestrator_health.json.tts.reachable is boolean
+      - orchestrator_health.json.tts.base_url is string
+      - orchestrator_health.json.tts.last_check is string
+      - orchestrator_health.json.tts.enabled is boolean
+    fail_msg: "orchestrator /health lacks its resolver/TTS dependency objects: {{ orchestrator_health.content | default('') }}"
 
 # Prod only (the dev VM runs against the Spotify Web API mock). /health keeps
 # HTTP 200 when Spotify is degraded — a revoked token must not restart-storm
@@ -272,18 +344,332 @@
     url: "http://{{ piper_listen_addr }}/health"
     method: GET
     status_code: 200
+    return_content: true
+  register: piper_health
 
-# WhatsApp bridge: 200 once whatsmeow is authenticated, 503 otherwise. Either
-# proves the HTTP listener is up. Pre-pair the listener is dormant, so this
-# probe is best-effort — the systemd ActiveState check above is the gating
-# assertion. Once the operator scans the first QR this becomes a real check.
-- name: Check WhatsApp bridge /api/health endpoint (best-effort — dormant pre-pair)
+- name: Assert Piper /health shape
+  ansible.builtin.assert:
+    that:
+      - piper_health.json.ready is sameas true
+      - piper_health.json.audio_out is string
+      - piper_health.json.model_path is string
+      - piper_health.json.voice is string
+    fail_msg: "Piper /health is not ready or lacks audio_out/model_path/voice: {{ piper_health.content | default('') }}"
+
+# ---------------------------------------------------------------------------
+# State checks moved in from verify.sh (11-C). They run BEFORE the verify.sh
+# bridge so a broken state fails the play before the behaviour probes run
+# against it.
+# ---------------------------------------------------------------------------
+
+# Probe M: the locally built images are the canonical localhost/<unit> refs.
+- name: Check Quadlet Image= refs are the canonical localhost/<unit> images
+  ansible.builtin.command:
+    cmd: "grep -q '^Image=localhost/{{ item }}:' /etc/containers/systemd/{{ item }}.container"
+  changed_when: false
+  loop:
+    - radiobox-gluetun
+    - radiobox-bbc-chromium
+    - radiobox-resolver
+    - radiobox-orchestrator
+    - radiobox-piper
+    - radiobox-wakeword
+
+# Probe N: every manifest unit is Quadlet generator output, not a handwritten unit.
+- name: Check every guarded unit resolve to Quadlet generator output
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && systemctl cat '{{ item }}.service' | grep -q '/run/systemd/generator/{{ item }}.service'"
+    executable: /bin/bash
+  changed_when: false
+  loop: "{{ radiobox_guarded_units }}"
+
+# Probes D + the former bind-only task: lo plus the tunnel interface, and the
+# bind inode is the LIVE gluetun netns.
+- name: Verify bbc netns exposes lo + tun0/wg0 and is bound to the live Gluetun container
+  ansible.builtin.shell: |
+    set -e
+    ifaces="$(ip netns exec bbc ip -o link show | awk -F': ' '{print $2}' | sed 's/@.*//' | sort)"
+    printf '%s\n' "$ifaces" | grep -qx 'lo' || { echo "bbc netns lacks lo: ${ifaces}" >&2; exit 1; }
+    printf '%s\n' "$ifaces" | grep -Eqx 'tun0|wg0' || { echo "bbc netns lacks tun0/wg0: ${ifaces}" >&2; exit 1; }
+    GLUETUN_PID=$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' radiobox-gluetun)
+    BIND_INODE=$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || echo '')
+    TARGET_INODE=$(stat -Lc '%i' "/proc/${GLUETUN_PID}/ns/net" 2>/dev/null || echo '')
+    [ -n "$BIND_INODE" ] && [ "$BIND_INODE" = "$TARGET_INODE" ]
+  args:
+    executable: /bin/bash
+  register: netns_bind
+  changed_when: false
+  failed_when: netns_bind.rc != 0
+
+# Probes F + Q: Chromium and the resolver join Gluetun's network namespace.
+- name: Check Chromium and the resolver join Gluetun's network namespace
+  ansible.builtin.shell: |
+    set -e
+    gluetun_id="$(podman inspect radiobox-gluetun --format '{% raw %}{{.Id}}{% endraw %}')"
+    mode="$(podman inspect {{ item }} --format '{% raw %}{{.HostConfig.NetworkMode}}{% endraw %}')"
+    echo "NetworkMode=${mode}"
+    [ "$mode" = "container:radiobox-gluetun" ] || [ "$mode" = "container:${gluetun_id}" ]
+  args:
+    executable: /bin/bash
+  changed_when: false
+  loop:
+    - radiobox-bbc-chromium
+    - radiobox-resolver
+
+# Probe G: Chromium really shares the gluetun netns inode.
+- name: Check Chromium shares the Gluetun network namespace inode
+  ansible.builtin.shell: |
+    set -e
+    g="$(stat -Lc '%i' "/proc/$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' radiobox-gluetun)/ns/net")"
+    c="$(stat -Lc '%i' "/proc/$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' radiobox-bbc-chromium)/ns/net")"
+    echo "chromium=${c} gluetun=${g}"
+    [ -n "$g" ] && [ "$c" = "$g" ]
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+# Probe U
+- name: Check the orchestrator runs with host networking
+  ansible.builtin.command:
+    cmd: "podman inspect radiobox-orchestrator --format '{% raw %}{{.HostConfig.NetworkMode}}{% endraw %}'"
+  register: orchestrator_network_mode
+  changed_when: false
+  failed_when: orchestrator_network_mode.stdout | trim != 'host'
+
+# Probe H (supersedes the old ss grep for the CDP relay): the relay answers
+# with a real DevTools version document.
+- name: Check CDP /json/version on the root-netns relay
   ansible.builtin.uri:
-    url: "http://127.0.0.1:{{ whatsapp_bridge_port }}/api/health"
+    url: "http://127.0.0.1:{{ bbc_cdp_port }}/json/version"
     method: GET
-    status_code: [200, 503]
+    status_code: 200
+    return_content: true
+  register: cdp_version
+  failed_when: >-
+    cdp_version.status != 200
+    or 'Browser' not in cdp_version.content
+    or 'webSocketDebuggerUrl' not in cdp_version.content
+
+# Probe S7
+- name: Check mpv is present in the resolver container
+  ansible.builtin.command:
+    cmd: "podman exec radiobox-resolver sh -lc 'command -v mpv'"
+  changed_when: false
+
+# Probes W + Y: the Quadlet's Piper image ref exists locally.
+- name: Check the Piper Quadlet image ref is present on the host
+  ansible.builtin.shell: |
+    set -e
+    ref="$(awk -F= '/^Image=/{print $2; exit}' /etc/containers/systemd/radiobox-piper.container)"
+    echo "Image=${ref}"
+    [ -n "$ref" ] && podman image exists "$ref"
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+# ⚑11: S8/Z1/Z5/Z6 keep verify.sh's RUNTIME detection of the audio backend
+# (the live PipeWire engine, else /dev/snd, else null) instead of deriving it
+# from vars — probing the host is what makes these checks independent of the
+# env_rendering logic under test.
+- name: Detect the host audio backend (/dev/snd/controlC0)
+  ansible.builtin.stat:
+    path: /dev/snd/controlC0
+  register: verify_host_snd
+
+- name: Detect whether the PipeWire engine is running (radiobox-pipewire.service)
+  ansible.builtin.command:
+    cmd: "systemctl is-active --quiet radiobox-pipewire.service"
+  register: verify_pipewire_engine
+  changed_when: false
+  failed_when: false
+
+- name: Record the detected audio backend
+  ansible.builtin.set_fact:
+    verify_host_has_snd: "{{ verify_host_snd.stat.exists and (verify_host_snd.stat.ischr | default(false)) }}"
+    verify_audio_backend: >-
+      {{ 'pipewire' if verify_pipewire_engine.rc == 0
+         else ('alsa' if (verify_host_snd.stat.exists and (verify_host_snd.stat.ischr | default(false))) else 'null') }}
+
+# Probe S8: the resolver carries /dev/snd iff the host has it.
+- name: Resolver Quadlet passes /dev/snd iff the host has it
+  ansible.builtin.command:
+    cmd: "grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-resolver.container"
+  register: resolver_quadlet_snd
+  changed_when: false
+  failed_when: >-
+    resolver_quadlet_snd.rc > 1
+    or ((resolver_quadlet_snd.rc == 0) != (verify_host_has_snd | bool))
+
+# Probe Z1: Piper carries /dev/snd only on a legacy ALSA host; under PipeWire
+# the engine owns the card and Piper plays over the socket.
+- name: Piper Quadlet passes /dev/snd only for the alsa backend
+  ansible.builtin.command:
+    cmd: "grep -q 'AddDevice=/dev/snd' /etc/containers/systemd/radiobox-piper.container"
+  register: piper_quadlet_snd
+  changed_when: false
+  failed_when: >-
+    piper_quadlet_snd.rc > 1
+    or ((piper_quadlet_snd.rc == 0) != ((verify_audio_backend | trim) == 'alsa'))
+
+# Probe Z4
+- name: Check Piper env binds the service to piper_listen_addr (loopback)
+  ansible.builtin.command:
+    cmd: "grep -qx 'RADIOBOX_TTS_LISTEN={{ piper_listen_addr }}' {{ radiobox_env_dir }}/piper.env"
+  changed_when: false
+
+# Probe Z5
+- name: Piper env audio-out matches the detected backend
+  ansible.builtin.command:
+    cmd: "grep -qx 'RADIOBOX_TTS_AUDIO_OUT={{ verify_audio_backend | trim }}' {{ radiobox_env_dir }}/piper.env"
+  changed_when: false
+
+# Probe Z6: the running container really has its audio transport.
+- name: Check the running Piper container has /dev/snd (alsa backend)
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .HostConfig.Devices}}{{.PathOnHost}}:{{.PathInContainer}} {{end}}{% endraw %}' | grep -q '/dev/snd'"
+    executable: /bin/bash
+  changed_when: false
+  when: (verify_audio_backend | trim) == 'alsa'
+
+- name: Check the running Piper container mounts the PipeWire socket (pipewire backend)
+  ansible.builtin.shell:
+    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .Mounts}}{{.Name}} {{end}}{% endraw %}' | grep -q 'radiobox-pipewire-socket'"
+    executable: /bin/bash
+  changed_when: false
+  when: (verify_audio_backend | trim) == 'pipewire'
+
+# Probe ZW3 (all hosts; replaces the Pi-only `arecord -l` task): the wakeword
+# container sees its configured capture device. Null-audio hosts validate via
+# fixture mode instead.
+- name: Check the wakeword container sees its configured capture device
+  ansible.builtin.shell: |
+    dev="$(awk -F= '$1 == "RADIOBOX_WAKE_CAPTURE_DEVICE" { sub(/^[^=]*=/, ""); print; exit }' {{ radiobox_env_dir }}/wakeword.env)"
+    dev="${dev:-default}"
+    echo "capture device: ${dev}"
+    if [ "$dev" = "default" ]; then
+      podman exec radiobox-wakeword sh -lc 'arecord -l >/dev/null 2>&1 || [ -e /dev/snd/controlC0 ]'
+    else
+      podman exec radiobox-wakeword sh -lc "arecord -L 2>/dev/null | grep -Fxq '${dev}' || [ -e /dev/snd/controlC0 ]"
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: verify_host_has_snd | bool
+
+# Probe ZW5: an output-capable device for the boop.
+- name: Check the wakeword container sees an output-capable audio device
+  ansible.builtin.shell: |
+    podman exec radiobox-wakeword python -c 'import sounddevice as sd; raise SystemExit(0 if any(d["max_output_channels"] > 0 for d in sd.query_devices()) else 1)'
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: verify_host_has_snd | bool
+
+# ⚑6: A13/A14/B11/B12 — the PipeWire engine and the AirPlay sidecar.
+- name: Check PipeWire engine service is active (when pipewire_enabled)
+  ansible.builtin.systemd_service:
+    name: radiobox-pipewire
+  register: pipewire_status
+  failed_when: pipewire_status.status.ActiveState != 'active'
+  when: pipewire_enabled | default(false) | bool
+
+# No HTTP endpoint: reuse the Quadlet's baked HealthCmd (pw-cli info 0).
+- name: Check PipeWire graph answers (podman healthcheck, when pipewire_enabled)
+  ansible.builtin.command:
+    cmd: "podman healthcheck run radiobox-pipewire"
+  register: pipewire_graph
+  retries: 3
+  delay: 5
+  until: pipewire_graph.rc == 0
+  changed_when: false
+  when: pipewire_enabled | default(false) | bool
+
+- name: Check AirPlay sidecar service is active (when pipewire_enabled)
+  ansible.builtin.systemd_service:
+    name: radiobox-airplay
+  register: airplay_status
+  failed_when: airplay_status.status.ActiveState != 'active'
+  when: pipewire_enabled | default(false) | bool
+
+# Valid JSON = healthy; `reachable` (the Onkyo) is informational only.
+- name: Check AirPlay sidecar /status answers with JSON (when pipewire_enabled)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ airplay_sidecar_port }}/status"
+    method: GET
+    status_code: 200
+    return_content: true
+  register: airplay_sidecar_status
+  failed_when: >-
+    airplay_sidecar_status.status != 200
+    or not ((airplay_sidecar_status.content | default('') | from_json) is mapping)
+  when: pipewire_enabled | default(false) | bool
+
+# XVF presence, one method everywhere (⚑10): lsusb of the shared USB id.
+# Hosts without lsusb or the chip skip every XVF check below.
+- name: Detect XVF3800 presence (lsusb of the shared USB id)
+  ansible.builtin.shell:
+    cmd: "lsusb -d {{ xvf3800_init_usb_vid_pid }} >/dev/null 2>&1"
+    executable: /bin/bash
+  register: xvf_lsusb
   failed_when: false
   changed_when: false
+
+# Probe XVF1: the live capture stream runs at the committed ua-io48 firmware
+# rate. Read from /proc (populated by the RUNNING wakeword capture) — never
+# `arecord --dump-hw-params`, which EBUSYs against the exclusive-open capture.
+- name: Check XVF live capture rate is 48000 (when present)
+  ansible.builtin.shell:
+    cmd: "awk -F': ' '/^rate:/{print $2; exit}' /proc/asound/Array/pcm0c/sub0/hw_params 2>/dev/null | grep -oE '[0-9]+' | head -1"
+    executable: /bin/bash
+  register: xvf_rate
+  changed_when: false
+  failed_when: (xvf_rate.stdout | trim | length > 0) and (xvf_rate.stdout | trim != '48000')
+  when: xvf_lsusb.rc == 0
+
+# Probe XVF2 (install half; the synthetic-replug trigger is verify.sh's
+# invasive-only XVF2).
+- name: Check XVF replug recovery is installed (udev rule → radiobox-pipewire-replug.service, when present)
+  ansible.builtin.shell: |
+    set -e
+    grep -q 'radiobox-pipewire-replug.service' /etc/udev/rules.d/86-radiobox-xvf3800-replug.rules
+    systemctl cat radiobox-pipewire-replug.service >/dev/null
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: xvf_lsusb.rc == 0
+
+# Probe XVF3 (config half; the decoy-and-restore trigger is verify.sh's
+# invasive-only XVF3). numid 6 is the DAC/line-out gain, not a volume knob:
+# below 60 it attenuates the whole audible chain (2026-07-12). The pipewire
+# entrypoint's PCM percent must equal the restore baseline or every engine
+# restart clobbers it.
+- name: Check XVF PCM-baseline restore is configured (when present)
+  ansible.builtin.shell: |
+    unit=radiobox-xvf3800-pcm-restore.service
+    baseline="$(systemctl cat "$unit" 2>/dev/null | grep -oE 'numid=5 [0-9]+' | head -1 | grep -oE '[0-9]+$')"
+    out_gain="$(systemctl cat "$unit" 2>/dev/null | grep -oE 'numid=6 [0-9]+' | head -1 | grep -oE '[0-9]+$')"
+    if [ -z "$baseline" ] || [ -z "$out_gain" ]; then
+      echo "$unit is not installed or lacks its numid=5/numid=6 applies" >&2; exit 1
+    fi
+    if [ "$out_gain" != 60 ]; then
+      echo "$unit restores numid 6 to ${out_gain}, not 60" >&2; exit 1
+    fi
+    if ! grep -q "$unit" /etc/udev/rules.d/86-radiobox-xvf3800-replug.rules; then
+      echo "udev replug rule does not fire $unit" >&2; exit 1
+    fi
+    pct="$(grep -oE 'RADIOBOX_XVF_PCM_LEVEL=[0-9]+' /etc/containers/systemd/radiobox-pipewire.container 2>/dev/null | grep -oE '[0-9]+' | head -1)"
+    if [ -n "$pct" ]; then
+      steps=$(( (pct * 60 + 50) / 100 ))
+      if [ "$steps" != "$baseline" ]; then
+        echo "pipewire entrypoint PCM level ${pct}% = ${steps} steps disagrees with the ${baseline}-step restore baseline; derive pipewire_xvf_pcm_level from xvf3800_init_pcm_baseline in host_vars" >&2
+        exit 1
+      fi
+    fi
+    echo "baseline=${baseline} out_gain=${out_gain} entrypoint_pct=${pct:-unset}"
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: xvf_lsusb.rc == 0
 
 - name: Run deploy/satellite/verify.sh from control machine against target
   ansible.builtin.command:
@@ -295,9 +681,12 @@
     VM_HOST: "{{ ansible_host }}"
     VM_PORT: "{{ ansible_port | default('22') }}"
     VM_USER: "{{ ansible_user }}"
-    # Probes J/K/L (forced Gluetun restart) and ZW6 (fixture-mode wakeword
-    # restart) only run when asked for: `make verify-pi-full` / `verify-vm-full`
-    # and the post-deploy verify run pass `-e verify_invasive=true`.
+    # Every probe with a side effect — J/K/L (forced Gluetun restart), ZW6
+    # (fixture-mode wakeword restart), S9/S11 (play, pause/stop), ZW4
+    # (listening pause/duck), Z7 (Piper speaks aloud), XVF2/XVF3 (synthetic replug,
+    # decoy mixer write) — only runs when asked for: `make verify-pi-full` /
+    # `verify-vm-full`, the post-deploy verify run and the test-all VM gate
+    # pass `-e verify_invasive=true`.
     RADIOBOX_VERIFY_INVASIVE: "{{ '1' if (verify_invasive | default(false) | bool) else '0' }}"
   register: verify_result
   failed_when: verify_result.rc != 0
@@ -307,26 +696,9 @@
   ansible.builtin.debug:
     var: verify_result.stdout_lines
 
-- name: Verify bbc netns is bound to live Gluetun container
-  ansible.builtin.shell: |
-    set -e
-    GLUETUN_PID=$(podman inspect -f '{% raw %}{{.State.Pid}}{% endraw %}' radiobox-gluetun)
-    BIND_INODE=$(stat -Lc '%i' /var/run/netns/bbc 2>/dev/null || echo '')
-    TARGET_INODE=$(stat -Lc '%i' "/proc/${GLUETUN_PID}/ns/net" 2>/dev/null || echo '')
-    [ -n "$BIND_INODE" ] && [ "$BIND_INODE" = "$TARGET_INODE" ]
-  register: netns_bind
-  changed_when: false
-  failed_when: netns_bind.rc != 0
-
 - name: Verify SOCKS relay is listening in root netns
   ansible.builtin.shell:
     cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_socks_port }} )' | grep -q 127.0.0.1:{{ bbc_socks_port }}"
-    executable: /bin/bash
-  changed_when: false
-
-- name: Verify CDP relay is listening in root netns
-  ansible.builtin.shell:
-    cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_cdp_port }} )' | grep -q 127.0.0.1:{{ bbc_cdp_port }}"
     executable: /bin/bash
   changed_when: false
 
@@ -461,15 +833,6 @@
 # groups['pi']` so UTM verify is unaffected.
 # ---------------------------------------------------------------------------
 
-- name: "Pi: arecord -l inside wakeword container lists the USB capture device"
-  ansible.builtin.shell:
-    cmd: "podman exec radiobox-wakeword arecord -l"
-    executable: /bin/bash
-  register: pi_wake_arecord
-  changed_when: false
-  failed_when: pi_wake_arecord.rc != 0 or 'card' not in pi_wake_arecord.stdout
-  when: inventory_hostname in groups['pi'] | default([])
-
 - name: "Pi: wakeword container has the audio GID in supplementary groups"
   ansible.builtin.shell:
     cmd: "podman inspect radiobox-wakeword --format '{% raw %}{{ range .HostConfig.GroupAdd }}{{ . }} {{ end }}{{ .Config.User }}{% endraw %}'"
@@ -477,17 +840,6 @@
   register: pi_wake_inspect
   changed_when: false
   failed_when: pi_wake_inspect.rc != 0 or 'audio' not in pi_wake_inspect.stdout
-  when: inventory_hostname in groups['pi'] | default([])
-
-- name: "Pi: piper /speak returns 2xx for a probe request"
-  ansible.builtin.uri:
-    url: "http://{{ piper_listen_addr }}/speak"
-    method: POST
-    body_format: json
-    body:
-      text: "verify"
-    status_code: 200
-  register: pi_piper_speak
   when: inventory_hostname in groups['pi'] | default([])
 
 - name: "Pi: piper journal has no pcm_dmix slave errors since last service start"
@@ -510,7 +862,7 @@
 
 - name: "Pi: audio loop verification summary"
   ansible.builtin.debug:
-    msg: "Pi audio loop checks passed: arecord/audio-GID/piper-2xx/no-dmix/span-pipeline-active"
+    msg: "Pi audio loop checks passed: audio-GID/no-dmix/span-pipeline-active"
   when: inventory_hostname in groups['pi'] | default([])
 
 # ---------------------------------------------------------------------------
@@ -525,20 +877,14 @@
 # turning a silent kitchen-audio regression into a red verify. Gated on XVF
 # presence so a Pi without the chip (legacy C50) is unaffected.
 # ---------------------------------------------------------------------------
-- name: "Pi: detect XVF3800 presence for single-owner checks"
-  ansible.builtin.command: "lsusb -d {{ xvf3800_init_usb_vid_pid }}"
-  register: pi_xvf_lsusb
-  failed_when: false
-  changed_when: false
-  when: inventory_hostname in groups['pi'] | default([])
-
+# XVF presence: `xvf_lsusb`, detected on every host above.
 - name: "Pi: resolve service-user UID for systemctl --user mask checks"
   ansible.builtin.command: "id -u {{ xvf3800_init_service_user | default(ansible_user) }}"
   register: pi_svc_uid
   changed_when: false
   when:
     - inventory_hostname in groups['pi'] | default([])
-    - pi_xvf_lsusb.rc | default(1) == 0
+    - xvf_lsusb.rc | default(1) == 0
 
 # is-enabled returns non-zero for the masked state, so we assert on stdout
 # (== 'masked'), not rc. Run as the service user against its own --user manager.
@@ -556,7 +902,7 @@
   loop: "{{ xvf3800_init_masked_pipewire_units }}"
   when:
     - inventory_hostname in groups['pi'] | default([])
-    - pi_xvf_lsusb.rc | default(1) == 0
+    - xvf_lsusb.rc | default(1) == 0
 
 # Only the container's PipeWire/WirePlumber (rootful → runs as UID 0) may hold the
 # XVF audio devices — never the service user (the host-session PipeWire, UID 1000).
@@ -605,14 +951,14 @@
   failed_when: pi_controlc_owner.rc != 0
   when:
     - inventory_hostname in groups['pi'] | default([])
-    - pi_xvf_lsusb.rc | default(1) == 0
+    - xvf_lsusb.rc | default(1) == 0
 
 - name: "Pi: XVF single-owner verification summary"
   ansible.builtin.debug:
     msg: "XVF single-owner checks passed: host-session PipeWire masked + only the container holds the XVF control device"
   when:
     - inventory_hostname in groups['pi'] | default([])
-    - pi_xvf_lsusb.rc | default(1) == 0
+    - xvf_lsusb.rc | default(1) == 0
 
 # ---------------------------------------------------------------------------
 # On-demand ranker liveness (inference-liveness-probes/02).

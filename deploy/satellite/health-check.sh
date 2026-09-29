@@ -146,7 +146,8 @@ check_gluetun() {
         return
     fi
 
-    killswitch_on="$(run_remote_root "grep -qE '^(GLUETUN_FIREWALL|FIREWALL)=on$' /etc/radiobox/gluetun.env 2>/dev/null && echo true || echo false" 2>/dev/null || echo "false")"
+    # Same definition as the verification role (⚑4): on only when BOTH keys are on.
+    killswitch_on="$(run_remote_root "grep -q '^GLUETUN_FIREWALL=on$' /etc/radiobox/gluetun.env 2>/dev/null && grep -q '^FIREWALL=on$' /etc/radiobox/gluetun.env 2>/dev/null && echo true || echo false" 2>/dev/null || echo "false")"
 
     GLUETUN_STATUS="healthy"
     GLUETUN_MESSAGE="gluetun is running and VPN tunnel is established"
@@ -394,8 +395,10 @@ check_wakeword() {
     local detail="{\"enabled\":$([[ "$enabled" == "True" ]] && echo true || echo false),\"input_mode\":\"$input_mode\",\"capture_device_visible\":$([[ "$capture_device_visible" == "True" ]] && echo true || echo false),\"playback_device_visible\":$([[ "$playback_device_visible" == "True" ]] && echo true || echo false),\"orchestrator_reachable\":$([[ "$orchestrator_reachable" == "True" ]] && echo true || echo false)}"
 
     if [[ "$enabled" != "True" ]]; then
-        WAKEWORD_STATUS="degraded"
-        WAKEWORD_MESSAGE="wakeword service is running but disabled"
+        # ⚑7: disabled by config (RADIOBOX_WAKE_ENABLED) is a deliberate state,
+        # not a fault — informational, like the verification role.
+        WAKEWORD_STATUS="healthy"
+        WAKEWORD_MESSAGE="wakeword service is running but disabled (informational)"
         WAKEWORD_DETAIL="$detail"
         return
     fi

@@ -248,7 +248,10 @@ class VerifyShTests(unittest.TestCase):
 
     def test_xvf_presence_uses_lsusb_manifest_id(self):
         self.assertNotIn("arecord -l 2>/dev/null | grep -qi 'Array'", self.text)
-        self.assertGreaterEqual(self.text.count('lsusb -d ${XVF_USB_ID}'), 3)
+        # 11-C: one presence helper, used by both invasive XVF probes.
+        self.assertEqual(self.text.count('lsusb -d ${XVF_USB_ID}'), 1)
+        self.assertIn('lsusb -d ${XVF_USB_ID}', extract_function(self.text, "xvf_present"))
+        self.assertGreaterEqual(self.text.count("if ! xvf_present; then"), 2)
 
     def test_cdp_and_gluetun_probes_use_manifest_values(self):
         funcs = extract_function(self.text, "fetch_cdp_version_json") + \
@@ -268,44 +271,21 @@ gluetun_ready
         self.assertIn("http://127.0.0.1:19222/json/version", calls)
         self.assertIn("http://127.0.0.1:19999/", calls)
 
-    def test_probe_n_checks_exactly_the_manifest_units(self):
-        funcs = extract_function(self.text, "quadlet_generator_visible") + \
-            extract_function(self.text, "manifest_units_generator_visible")
-        proc = run(f"""
-set -uo pipefail
-source {str(REMOTE_SH)!r}
-{remote_stub(SENTINEL_MANIFEST, self.log)}
-{funcs}
-load_verify_manifest || exit 9
-manifest_units_generator_visible
-""")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        probed = re.findall(r"systemctl cat '([^']+)'", self.log.read_text())
-        self.assertEqual(
-            probed,
-            ["radiobox-gluetun.service", "radiobox-resolver.service", "radiobox-sentinel.service"],
-        )
-
-    def test_probe_n_fails_when_any_manifest_unit_is_not_generated(self):
-        funcs = extract_function(self.text, "quadlet_generator_visible") + \
-            extract_function(self.text, "manifest_units_generator_visible")
-        proc = run(f"""
-set -uo pipefail
-source {str(REMOTE_SH)!r}
-{remote_stub(SENTINEL_MANIFEST, self.log)}
-{funcs}
-load_verify_manifest || exit 9
-quadlet_generator_visible() {{ [[ "$1" != radiobox-sentinel.service ]]; }}
-manifest_units_generator_visible && echo VISIBLE || echo NOT_VISIBLE
-""")
-        self.assertIn("NOT_VISIBLE", proc.stdout, proc.stderr)
-
-    def test_probe_n_has_no_hard_coded_unit_list(self):
-        self.assertIn("if manifest_units_generator_visible; then", self.text)
-        self.assertNotIn("quadlet_generator_visible radiobox-", self.text)
+    def test_probe_n_moved_to_the_role_and_loops_the_shared_list(self):
+        # 11-C: Probe N (Quadlet generator output) is a state check, so the
+        # verification role owns it and loops the same group_vars list the
+        # manifest's VERIFY_UNITS is rendered from.
+        self.assertNotIn("Probe N:", self.text)
+        self.assertNotIn("quadlet_generator_visible", self.text)
+        role = VERIFICATION_ROLE.read_text()
+        block = role[role.index("resolve to Quadlet generator output"):]
+        block = block[:block.index("\n- name:")]
+        self.assertIn("/run/systemd/generator/{{ item }}.service", block)
+        self.assertIn('loop: "{{ radiobox_guarded_units }}"', block)
 
     def test_resolver_health_probes_use_manifest_url(self):
-        for name in ("resolver_health_reachable", "resolver_vpn_ready"):
+        # resolver_health_reachable (Probe P) moved to the role in 11-C.
+        for name in ("resolver_vpn_ready",):
             with self.subTest(name=name):
                 self.assertIn("${RESOLVER_HEALTH_URL}", extract_function(self.text, name))
 
@@ -402,7 +382,8 @@ class GroupVarsUnitListTests(unittest.TestCase):
     def test_verification_role_uses_the_shared_list(self):
         text = VERIFICATION_ROLE.read_text()
         self.assertNotIn("guarded_units:", text)
-        self.assertEqual(text.count('loop: "{{ radiobox_guarded_units }}"'), 2)
+        # the two storm-guard loops + Probe N (moved in by 11-C)
+        self.assertEqual(text.count('loop: "{{ radiobox_guarded_units }}"'), 3)
 
 
 class TemplateTests(unittest.TestCase):

@@ -283,11 +283,13 @@ class TestAllPreflightTests(unittest.TestCase):
             "running probes that interpret unreachability themselves",
         )
         preflight = text.index("require_guest_answers")
-        first_probe = text.index("deploy/satellite/verify.sh")
+        # 11-C: the gate's first probe is the verify playbook (which calls
+        # verify.sh after the role's state checks).
+        first_probe = text.index("ansible-playbook verify.yml")
         self.assertLess(
             preflight,
             first_probe,
-            "the preflight must run BEFORE verify.sh",
+            "the preflight must run BEFORE the verify playbook",
         )
 
 

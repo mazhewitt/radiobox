@@ -115,22 +115,10 @@ class GluetunRestartGateTests(unittest.TestCase):
         self.assertIn("Probe L: forced restart left exactly one", out, out)
         self.assertNotIn(SKIP_MESSAGE, out, out)
 
-    def test_lima_fixture_skip_branch_is_preserved(self):
-        stubs = Stubs()
-        # defined in the script body, after the preamble, so it wins over the
-        # harness stub
-        script = (
-            "VM_PROVIDER=lima; " + gluetun_harness(stubs)
-            + "\nrun_remote_root() { return 1; }\nVM_PROVIDER=lima\n"
-            + "run_gluetun_restart_probes\n"
-        )
-        result = run_bash(
-            script,
-            stubs=stubs,
-            env={"RADIOBOX_VERIFY_INVASIVE": "1"},
-        )
-        out = result.stdout + result.stderr
-        self.assertIn("Lima vz fixture target", out, out)
+    def test_lima_skip_branch_is_gone(self):
+        # ⚑9 (11-C): Lima is dead — no provider-specific skip in the gate.
+        body = extract_function(VERIFY_SH.read_text(), "run_gluetun_restart_probes")
+        self.assertNotIn("lima", body.lower(), body)
 
 
 class WakewordFixtureGateTests(unittest.TestCase):
@@ -169,8 +157,17 @@ class WakewordFixtureGateTests(unittest.TestCase):
         text = VERIFY_SH.read_text()
         self.assertIn("\nrun_gluetun_restart_probes\n", text)
         self.assertIn("\nrun_wakeword_fixture_probe\n", text)
-        # the resolver VPN settle stays after the (possibly no-op) restart
-        self.assertIn("wait_for_resolver_vpn_ready || true", text)
+        # the resolver VPN settle stays after the (possibly no-op) restart;
+        # ⚑5: on timeout it WARNs (naming what it waited for), never fails.
+        self.assertNotIn("wait_for_resolver_vpn_ready || true", text)
+        m = re.search(
+            r"\nif ! wait_for_resolver_vpn_ready; then\n(.*?)\nfi\n", text, re.S
+        )
+        self.assertIsNotNone(m, "the post-restart VPN settle must be an if/WARN")
+        self.assertIn("WARN", m.group(1))
+        self.assertIn("vpn.connected", m.group(1))
+        self.assertIn("detected_country", m.group(1))
+        self.assertNotIn("probe_fail", m.group(1))
 
 
 class WiringTests(unittest.TestCase):
@@ -223,16 +220,129 @@ class WiringTests(unittest.TestCase):
             self.assertIn(call, text, call)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+class SideEffectProbeGateTests(unittest.TestCase):
+    """⚑1b (11-C): every probe that plays, speaks, pauses, restarts a unit or
+    writes mixer state runs only under RADIOBOX_VERIFY_INVASIVE=1.
+
+    Every remote-exec path (run_remote_root, run_remote, ssh, curl, and the
+    side-effect binaries themselves) is a catch-all stub that appends to a
+    calls log, so a bare run is proven to touch NOTHING on the target — not
+    merely to skip the one call a narrower stub happened to watch.
+    """
+
+    # wrapper, probe id, remote-call marker proving the side effect ran
+    PROBES = (
+        ("run_play_smoke_probe", "S9", "/play"),
+        ("run_pause_stop_probe", "S11", "/pause"),
+        ("run_listening_start_probe", "ZW4", "/listening/start"),
+        ("run_piper_speak_probe", "Z7", "/speak"),
+        ("run_xvf_replug_probe", "XVF2", "udevadm trigger --action=add"),
+        ("run_xvf_pcm_restore_probe", "XVF3", "amixer -c Array cset numid=5"),
+    )
+
+    def run_wrapper(self, wrapper: str, invasive: bool) -> tuple[str, str]:
+        import tempfile
+        calls = Path(tempfile.mkdtemp()) / "calls.log"
+        calls.write_text("")
+        text = VERIFY_SH.read_text()
+        stubs = Stubs()
+        stubs.add("probe_pass", 'echo "PASS: $1"')
+        stubs.add("probe_fail", 'echo "FAIL: $1"; failures=$((failures+1))')
+        # Each endpoint answers with the body a healthy target returns, so
+        # the invasive run must reach PASS — a probe whose own parsing is
+        # broken goes red here instead of hiding behind the marker check.
+        reply = (
+            'case "$*" in '
+            '*/play*) echo \'{"state":"playing"}\' ;; '
+            '*/state*) echo \'{"state":"idle"}\' ;; '
+            '*/listening/start*) echo \'{"paused":true,"state":"paused"}\' ;; '
+            '*/speak*) printf \'%s\\n%s\\n\' \'{"success":true,"duration_ms":120}\' 0.4 ;; '
+            '*) echo \'{}\' ;; esac'
+        )
+        for name in ("run_remote_root", "run_remote", "ssh", "curl",
+                     "udevadm", "amixer", "systemctl"):
+            stubs.add(name, f'echo "{name}: $*" >> "$CALLS"; {reply}')
+        stubs.add("sleep", ":")
+        # read helpers the XVF probes need to reach their trigger
+        stubs.add("xvf_present", 'echo "xvf_present" >> "$CALLS"; return 0')
+        stubs.add("pipewire_active_enter_monotonic", "echo $RANDOM$RANDOM")
+        stubs.add("xvf_pcm_restore_target", "echo 42")
+        stubs.add("xvf_pcm_value", "echo 42")
+        helpers = ""
+        for helper in ("piper_speak_smoke", "orchestrator_listening_start_ready"):
+            if f"{helper}() {{" in text:
+                helpers += extract_function(text, helper)
+        script = (
+            "failures=0; XVF_USB_ID=2886:001a; PIPER_PORT=8091; "
+            "XVF_PCM_RESTORE_UNIT=radiobox-xvf3800-pcm-restore.service; "
+            "XVF_REPLUG_UNIT=radiobox-pipewire-replug.service; "
+            + helpers + extract_function(text, wrapper) + f"\n{wrapper}\n"
+        )
+        env = {"CALLS": str(calls)}
+        if invasive:
+            env["RADIOBOX_VERIFY_INVASIVE"] = "1"
+        result = run_bash(script, stubs=stubs, env=env)
+        return result.stdout + result.stderr, calls.read_text()
+
+    def test_flag_unset_skips_and_touches_nothing_on_the_target(self):
+        for wrapper, probe, marker in self.PROBES:
+            with self.subTest(probe=probe):
+                out, calls = self.run_wrapper(wrapper, invasive=False)
+                self.assertIn(f"PASS: Probe {probe}: skipped — {SKIP_MESSAGE}", out, out)
+                self.assertEqual(calls, "", f"bare run touched the target: {calls}")
+                self.assertNotIn("FAIL:", out, out)
+
+    def test_flag_set_fires_the_side_effect(self):
+        for wrapper, probe, marker in self.PROBES:
+            with self.subTest(probe=probe):
+                out, calls = self.run_wrapper(wrapper, invasive=True)
+                self.assertIn(marker, calls, out + calls)
+                self.assertNotIn(SKIP_MESSAGE, out, out)
+                self.assertIn(f"PASS: Probe {probe}:", out, out)
+                self.assertNotIn("FAIL:", out, out)
+
+    def test_verify_sh_calls_every_gated_wrapper_and_no_raw_block(self):
+        text = VERIFY_SH.read_text()
+        for wrapper, probe, marker in self.PROBES:
+            with self.subTest(probe=probe):
+                self.assertIn(f"\n{wrapper}\n", text)
+        # the side-effect calls live only inside their gated wrappers (and the
+        # helpers only those wrappers call)
+        body = text
+        for fn in [w for w, _, _ in self.PROBES] + [
+            "piper_speak_smoke", "orchestrator_listening_start_ready",
+        ]:
+            body = body.replace(extract_function(text, fn), "")
+        body = "\n".join(
+            l for l in body.splitlines() if not l.lstrip().startswith("#")
+        )
+        for raw in ("/play ", "/pause", "/listening/start", "/speak",
+                    "udevadm trigger", "cset numid="):
+            self.assertNotIn(raw, body, raw)
+
+    def test_role_no_longer_speaks(self):
+        # R:493 was the role's own Pi /speak; Z7 (gated) is the kept copy.
+        self.assertNotIn("/speak", VERIFICATION_ROLE.read_text())
 
 
 class TestAllGateTests(unittest.TestCase):
-    def test_vm_gate_runs_verify_sh_invasively(self):
+    def test_vm_gate_runs_verify_playbook_invasively(self):
         # `make test-vm` / `test-all` is the only automated proof of recovery
-        # (Probe J/K/L, ZW6); it must not silently lose that coverage.
+        # (Probe J/K/L, ZW6). 11-C: the state checks live in the verification
+        # role now, so the gate runs the playbook (= make verify-vm-full), not
+        # verify.sh directly — which would silently drop every state check.
         text = (REPO_ROOT / "deploy/test-all.sh").read_text()
+        self.assertNotIn('bash "$REPO_ROOT/deploy/satellite/verify.sh"', text)
         line = next(
-            l for l in text.splitlines() if 'bash "$REPO_ROOT/deploy/satellite/verify.sh"' in l
+            l for l in text.splitlines()
+            if "ansible-playbook verify.yml" in l and not l.lstrip().startswith("#")
         )
-        self.assertIn("RADIOBOX_VERIFY_INVASIVE=1", line)
+        self.assertIn("-e target=laptop_vms", line)
+        self.assertIn("-e verify_invasive=true", line)
+        self.assertIn("--limit radiobox-vm", line)
+        self.assertIn("deploy/ansible", line)
+
+
+if __name__ == "__main__":
+    unittest.main()

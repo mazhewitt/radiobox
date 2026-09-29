@@ -218,12 +218,15 @@ run_vm() {
   ok "VM preflight: ${vm_host} resolves and answers on :${VM_ORCHESTRATOR_PORT}"
 
   # The VM gate keeps the invasive probes (J/K/L gluetun restart, ZW6 fixture
-  # wake round-trip): restarts are free on the dev VM and this is the only
-  # automated place that proves recovery. A bare `make verify-vm`/`verify-pi`
-  # stays read-only (.scratch/archive/verify-pi-invasive-probes/01). This is the direct
-  # shell path; the Ansible path derives the same env var from `verify_invasive`
-  # in roles/verification/tasks/main.yml.
-  RADIOBOX_VERIFY_INVASIVE=1 VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/verify.sh"
+  # wake round-trip, S9/S11/ZW4/Z7 playback and speech, XVF2/XVF3 triggers):
+  # restarts are free on the dev VM and this is the only automated place that
+  # proves recovery. A bare `make verify-vm`/`verify-pi` stays read-only
+  # (.scratch/archive/verify-pi-invasive-probes/01). It runs the verify playbook
+  # (= make verify-vm-full), not verify.sh directly: the state checks live in
+  # roles/verification/tasks/main.yml, which then calls verify.sh with
+  # RADIOBOX_VERIFY_INVASIVE derived from `verify_invasive`
+  # (.scratch/architecture-debt-survey/11-deploy-duplication.md, 11-C).
+  (cd "$REPO_ROOT/deploy/ansible" && ansible-playbook verify.yml -e target=laptop_vms -e verify_invasive=true --limit radiobox-vm)
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"
