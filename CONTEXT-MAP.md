@@ -12,7 +12,7 @@ Radiobox is a polyglot system with three sub-systems and an existing OpenSpec sp
 | Capability-specific terminology and behaviour | `openspec/specs/<capability>/spec.md` |
 | Cross-cutting vocabulary (terms that don't belong to one capability) | `CONTEXT.md` *(lazy — created on first use)* |
 | In-flight or recently archived changes | `openspec/changes/`, `openspec/changes/archive/` |
-| Architectural decisions | `docs/adr/` *(lazy — currently empty; decisions live in commit messages and change directories)* |
+| Architectural decisions | `docs/adr/` *(from ADR 0001, 2026-09; earlier decisions live in commit messages and change directories)* |
 
 ## Sub-systems
 

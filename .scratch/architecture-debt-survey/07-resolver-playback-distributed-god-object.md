@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -113,3 +113,193 @@ Deliverables, one commit (docs only):
 
 **Human gate:** Maz reviews and accepts the ADR before unit 1 is dispatched.
 Programme cadence is unchanged: a week of Pi soak between units 1–4.
+
+## 2026-09-29 — unit 0.5 placements scout
+
+Read against the working copy at 4d9f7442 (docs only; nothing run beyond reading). Line numbers are `resolver/src/`.
+
+### (a) The null-audio flag: neither a routing peer nor Episode state. It is the Spawn *kind*
+
+- **Writers:** `startPlaybackBody` only. It sets the flag when the effective audio-out is `null` (`spawnPlayback.ts:195-209`), clears it on every real spawn (`spawnPlayback.ts:211`), and `stopPlaybackBody` clears it (`playback.ts:234-238`).
+- **Readers:** `pausePlaybackBody` / `unpausePlaybackBody` (`pauseResume.ts:23,52`) and `stopPlaybackBody` (`playback.ts:234`). Nothing else reads it. `zone.ts` and `volume.ts` never read it, so it is **not routing state**.
+- **Input:** the effective audio-out is `audioOut || getAudioOut()` (`spawnPlayback.ts:190`). Every production caller passes nothing or `getAudioOut()` (`playRoute.ts:129,144,167`, `watchdogRespawn.ts:103`, `liveShimReopen.ts:88,130,189`, `spawnPlayback.ts:125`). So in production the flag means "the process config is `RADIOBOX_AUDIO_OUT=null` and something is playing".
+- **What it really is:** a stand-in for "the current Spawn has no process". The null branch fakes a Spawn inline: it jumps straight to `playing` with no mpv (`spawnPlayback.ts:198-207`). The readers are exactly the operations that would otherwise talk to mpv.
+- **Placement:** the config value (`validatedAudioOut`, `playback.ts:115,129-138`) is Player config, which the table already lists. The flag itself goes away once a Spawn has a null implementation (a `NullSpawn`). That makes the null path the production sibling of the test fake mpv.
+- **Contradiction with the table:** the table puts "the null-audio flag" outside the knot as a routing peer of Player. The code says it belongs inside, as a Spawn variant. Unit 1 below takes it.
+
+### (b) Live-shim reopen attempts: Episode, as the table says, but there is no "attempts" state. There is an in-flight guard, and it is one of three that cannot see each other
+
+- **The only state:** `liveShimReopenInFlight: boolean` (`liveShimReopen.ts:34`). There is no attempt counter.
+- **How "retry once" works today:** the proactive `auto_swap` gives up quietly when the HEAD probe fails, and the shim keeps playing (`liveShimReopen.ts:175-179`). The stream then reaches EOF, `handleEofReached` fires `watchdog_eof_retry` (`mpvEvents.ts:170-181`), and that commit is unconditional. Its failure surfaces as `error` (`liveShimReopen.ts:192-198`). The "attempt" is carried by which path you are on, not by stored state.
+- **Why it is not Spawn state:** the guard is set before the old mpv is killed and cleared after the new one is spawned (`liveShimReopen.ts:161,182-190,200`; the same shape at `:77-99` and `:117-153`). It has to outlive the Spawn it replaces, so it is **Episode-scoped**.
+- **Design input for unit 2:** the Episode today has three separate "a Spawn replacement is in progress" markers:
+  - `watchdogRespawnInFlight` (`watchdogRespawn.ts:34`)
+  - `pendingBackoffRespawn` (`watchdogRespawn.ts:36`)
+  - `liveShimReopenInFlight` (`liveShimReopen.ts:34`)
+
+  The zone reroute has none at all. None of them checks the others: `handleTerminalDuringEpisode` checks only `watchdogRespawnInFlight` (`watchdogRespawn.ts:158`), and `maybeTriggerLiveShimReopen` checks only its own flag (`liveShimReopen.ts:37`). The Episode should own **one** replacement slot (in flight or booked), not three flags.
+- **Second finding, which does touch the table:** Episode identity is not ContentRef identity. The shim↔master swaps replace the content ref partway through a listen: `startPlaybackBody(masterRef|shimRef)` leads to `setCurrentContentRefInternal` (`spawnPlayback.ts:193`). The stall ledger is keyed on `url`, so a swap silently ends a stall episode today (`watchdog.ts:133,237`; `watchdogRespawn.ts:93`). The table's Episode lifetime ("`/play` → `/stop` or content change") needs a sharper definition: **an Episode starts with a `/play` and ends with a `/stop` or the next `/play`**. The content ref, and its current URL, is a mutable field of the Episode. Swaps and zone reroutes are Spawn replacements inside one Episode.
+
+### (c) Does pause intent survive a watchdog respawn today? No. It is Spawn state. And there is a pause bug the stall-recovery spec forbids
+
+- **Pause intent is not stored anywhere.** A pause is IPC to the running mpv: `pause=true` plus `ao=null` (`pauseResume.ts:32-45`, `mpvArgs.ts:10-18`). `/state`'s `paused` is mpv's `pause` property mirrored back through `handlePauseChange` (`mpvEvents.ts:112-118`).
+- **Every Spawn replacement drops it.** Every replacement goes through `startPlaybackBody`, which unconditionally writes `state: 'loading'` (`spawnPlayback.ts:230-238`) and builds args with no `--pause` (`mpvArgs.ts:98-150`). The new mpv's `idle-active=false` then moves the state to `playing` (`mpvEvents.ts:136-141`).
+- **So:** playing/paused is **Spawn state today**. The table's Episode row lists "playing/paused intent" under "State it owns *today*", which is wrong. It is state the Episode has to *gain*. That is a behaviour change, so it belongs in unit 4 (the OpenSpec change), not in the refactor units. In units 1–3 it keeps its current form: an Episode-held `currentState` mirroring the Spawn's events.
+
+Paths that replace the Spawn, and what each does to a paused stream:
+
+| Path | Runs while paused? | Result |
+|---|---|---|
+| Watchdog stall tick | **No.** `transitionTo('paused')` stops the timer (`playback.ts:172-176`), and `evaluateWatchdogTick` returns `paused` (`watchdog.ts:130`). | safe |
+| Booked backoff respawn (`watchdogRespawn.ts:180-183`) | Fires whatever the state. The `requireOpenEpisode` check looks only at the episode and ref (`:91-94`). A `/pause` during its `loading` is a no-op (`pauseResume.ts:32`). | **plays**: known bug, `bbc-live-stall-recovery/04` |
+| **Terminal event while paused inside an open stall episode:** mpv exit (`spawnPlayback.ts:157-159`, where `paused` passes the not-stopped/idle check), `idle-active=true` (`mpvEvents.ts:131-133`), or `eof-reached` (`mpvEvents.ts:164,184`) → `handleTerminalDuringEpisode` books a respawn and sets `loading` (`watchdogRespawn.ts:171-183`) | **Yes.** A pause deliberately leaves the stall episode open (`watchdog.ts:275-280`). | **plays**: NEW finding, below |
+| Zone reroute: `setZone` (`zone.ts:295`) or `fallbackToKitchen` from the 5 s reachability poll (`zone.ts:315-320,479-483`) → `reroutePlaybackBody` (`spawnPlayback.ts:121-126`), which only checks that mpv is alive | **Yes.** `hasActiveContent` counts `paused` (`index.ts:163-166`). | **plays**: NEW finding, below |
+| Live-shim `auto_swap` | **No.** Gated on `playing` (`liveShimReopen.ts:39`). | safe |
+| Live-shim EOF retry (`mpvEvents.ts:164,177-178` accepts `paused`) | In theory yes, but a paused playhead does not reach EOF. | practically safe |
+| User seek that swaps: `live_edge` (`liveShimReopen.ts:50-63`), or rewind on master (`seek.ts:144,161-162` → `liveShimReopen.ts:102-153`) | Yes. Gated only on not idle/stopped. | plays. Arguably intended ("rewind" means listen), but undecided |
+
+**Finding c1: a pause inside an open stall episode does not stop retrying.** This is new and not reproduced; it comes from reading the code.
+
+- **Spec:** `openspec/specs/live-radio/spec.md:195-200` ("A pause suspends retrying without resetting the episode… the watchdog does not evaluate **or respawn** while paused").
+- **The path that breaks it:** the tick path honours that, but the terminal-event path does not. Scenario during an outage:
+  1. The stream stalls. The watchdog respawns and the stall episode opens. It stays open until playback advances ≥ 0.5 s over two ticks (`watchdog.ts:155-160`).
+  2. The user wakes the box, and the orchestrator `/pause`s it (`crates/radiobox-orchestrator/src/http/listening.rs:129`).
+  3. The still-stalled mpv exits or goes idle during the listen window.
+  4. `handleMpvExit` / `handleIdleChange` → `handleTerminalDuringEpisode` books a respawn.
+  5. It fires up to 30 s later. `startPlaybackBody` starts the stream unpaused under the voice turn, and it stays playing after the turn.
+- **Relation to 04:** same family, different entry (from `paused`, not from `loading`).
+- **Red test:** in `tests/unit/watchdog.test.ts`, with an open `stallEpisode`, `__setPlaybackStateForTests('paused')`, `handleMpvExit(1)`. Then assert `__hasPendingBackoffRespawnForTests()` is false. Today it is true.
+- **Proposed handling:** a table row in unit 4 ("terminal event while paused inside an episode"), alongside 04, not patched on the current shape. It only happens during an outage plus a wake.
+
+**Finding c2: a zone reroute un-pauses.** This is new and not reproduced.
+
+- **What happens:** a user-paused stream on the living room resumes, **playing, on the kitchen speaker**, when the 5 s poll finds the living room unreachable (`zone.ts:479-483` → `fallbackToKitchen` → `reroutePlaybackBody` → a fresh unpaused spawn). An explicit "switch to the kitchen/living room" while paused does the same. The speaker-zones spec says nothing about pause (`grep -i pause openspec/specs/speaker-zones/spec.md` finds nothing).
+- **Constraint on any fix:** for a *voice* zone switch the orchestrator's wake pause is already in place, and coming back playing is what makes "play it in the living room" work today. A fix must tell the orchestrator's listen-window pause apart from a user pause. That is the same distinction the Spotify path already draws (`listening.rs`, the driftwatch auto-resume guard).
+- **Placement:** unit 4 (the zone-change row), not a patch now.
+
+**Side finding (minor, the same pattern for volume):**
+
+- The duck bookkeeping `currentVolumePercent` / `preDuckVolumePercent` is process-scoped (`volume.ts:17-18`). mpv's actual volume resets to its default on every spawn, because `buildMpvArgs` passes no `--volume`.
+- A watchdog respawn during a duck (a timer chime) therefore brings the stream back at full volume under the chime. The later restore is harmless.
+- The table's "volume routing peer" holds for the duck *bookkeeping*. Re-applying it to a new Spawn is the Episode's job, just as pause should be. This belongs in unit 4 too.
+
+**Spawn-exit note that constrains unit 1:**
+
+- The `exit` listener is attached per child and never removed (`spawnPlayback.ts:253`). `killMpvInternal` adds a second listener rather than replacing it (`mpvProcess.ts:57`).
+- So an *intentional* kill still reaches `handleMpvExit`. Inside an open stall episode it books a respawn, unless the watchdog's own guard is up. That is the zone-switch residual recorded in 04.
+- A Spawn that knows its exit was requested is the natural fix. But using that knowledge changes behaviour, so **unit 1 must preserve the current behaviour and pin it with a characterisation test**. The fix is a unit 4 row.
+
+### Naming clash (flag for the ADR)
+
+"Episode" is already taken twice:
+
+1. **BBC on-demand episode.** `CONTEXT.md:78-81` ("Episode selector"), the `episode-navigation` spec, `ContentRef.episodePid`, `EpisodeMemory` / `episodeMemoryHooks`. The last of these is the very heard-state peer the table names.
+2. **Stall episode.** `live-radio/spec.md:168-197`, `latency-observability/spec.md:226-268`, `watchdog.ts:46` `StallEpisode` / `tracker.stallEpisode`.
+
+The scope object would literally hold an `episodePid` and a `stallEpisode`. The name should change before the ADR is accepted.
+
+- **Candidates:** **Playout** (a broadcast term, unused in the repo), *Tune-in*, *Listen*. *Listen* clashes with the orchestrator's listen window. *Session* clashes with the AirPlay / living-room session in `zone.ts`. *Programme* clashes with the BBC programme.
+- **The other two names:** "Player" collides only loosely (the BBC web player, the Spotify/librespot player in `zone.ts:426`). "Spawn" is clean and matches the existing "respawn" vocabulary.
+- **In ADR 0001:** it keeps "Episode" for continuity with this file and records the rename as its one open question.
+
+### Net effect on the scope table
+
+- **Null-audio flag:** moves from "peer" into Spawn, as a `NullSpawn`.
+- **Live-shim reopen:** stays in Episode, but as part of a single replacement slot rather than an "attempts" counter.
+- **Playing/paused intent:** does not exist today. It is Spawn state, mirrored into `currentState`. It becomes Episode state only in unit 4.
+- **Episode lifetime:** redefined as `/play` → `/stop` or the next `/play`, with the content ref mutable inside it.
+- **Everything else:** the scope design itself holds. Nothing in the code argues against Player ⊃ Episode ⊃ Spawn. Findings c1 and c2 are the kind of cross-Spawn state the Episode exists to own.
+
+### Unit 1 — Spawn (draft, blocked on ADR acceptance)
+
+**Prerequisite:** `docs/adr/0001-resolver-playback-lifecycle-scopes.md` is Accepted, including the rename question. If the Episode scope is renamed, only prose in this spec changes; unit 1 creates no Episode type.
+
+**Goal:** one object per mpv process. It owns everything that must die with that process. The unit is behaviour-preserving: every existing test stays green unchanged, except tests that used a seam this unit deletes, which are rewritten onto the fake mpv.
+
+**Moves into `Spawn`**, a new module, suggested `resolver/src/mpvSpawn.ts`. It is constructed with `{ args, logTier, ipcSocketPath, observer }` and takes no `ContentRef`, so it never imports `playback.js`.
+
+- **The child handle and kill logic:** `mpvProcess`, `killMpvInternal` / `killMpv`, `KILL_GRACE_MS`, `attachMpvOutputCapture` (`mpvProcess.ts`).
+- **The IPC connection, per instance:** `connectIpc`, the socket, `ipcConnected`, the request-id counter and the pending-command ledger, `sendIpcCommand` / `getMpvProperty`, `subscribeToProperties` and its observe-id counter, `cleanupIpc` including the socket-file unlink (`mpvIpc.ts`). With the ledger per Spawn, a new process never inherits the old one's pending entries.
+- **Message framing:** the partial-line buffer, `parseMpvMessages`, and the response routing (`settlePendingIpcResponse`) from `mpvEvents.ts`. The Spawn delivers typed events to its `observer`: `pause`, `idle-active`, `playback-time`, `duration`, `eof-reached`, `media-title`, `exit(code)`, `error(err)`, `start-timeout`.
+- **The spawn options** (`lastSpawnOpts`, `lastSpawnStartSeconds`) and the **spawn-to-playing timer**. The timer is armed at construction and cleared when the Spawn dies. That makes `clearSpawnTimeout()` at the top of `startPlaybackBody` (`spawnPlayback.ts:179`) redundant by construction; it was the bbc-live-stall-recovery/03 fix. The dead `spawnStartTime` (`spawnPlayback.ts:54`, only ever assigned `null`) goes.
+- **`NullSpawn`**, for `RADIOBOX_AUDIO_OUT=null`. It replaces `nullAudioPlaybackActive` and `setNullAudioPlaybackActive` (`playback.ts:97,109`). It must preserve what the null path does today:
+  - pause, unpause and stop short-circuit as now (`pauseResume.ts:23,52`, `playback.ts:234-238`);
+  - it looks "not running" everywhere the absent `mpvProcess` is checked today: volume `mpv_not_running`, reroute no-op, and seek IPC resolving as disconnected (`sendIpcCommand` returns, `getMpvProperty` gives `null`);
+  - the state goes straight to `playing`.
+
+**Stays outside the Spawn, deliberately:**
+
+- **The reactions** (`handlePauseChange`, `handleIdleChange`, `handlePlaybackTimeChange`, `handleDurationChange`, `handleEofReached`, `handleMediaTitleChange`, `handleMpvExit`, and the spawn-timeout teardown through `playbackSerial`). They become the `observer` that `startPlaybackBody` passes in. They are Episode behaviour and stay in `mpvEvents.ts` / `spawnPlayback.ts`, importing `playback.js`, until unit 2.
+- **The queue.** The Spawn never calls `playbackSerial` (ADR rule 3).
+- **The current Spawn slot.** One module-level variable holds the current Spawn, written only by `startPlaybackBody` in `spawnPlayback.ts` and read through a `currentSpawn()` accessor. This replaces the four globals: `mpvProcess`, `ipcSocket` / `ipcConnected`, the message buffer, `lastSpawnOpts`. The free functions `sendIpcCommand`, `getMpvProperty`, `killMpvInternal` and `killMpv`, and the `ipcConnected` read in `watchdog.ts:322`, stay as thin delegates to `currentSpawn()`, with today's no-spawn semantics, so `seek`, `liveShimReopen`, `volume`, `pauseResume`, `watchdog*` and `playback` need no edits beyond imports. Delegates and slot both go in unit 2.
+- **The signal handlers** (`mpvProcess.ts:153-171`) move unchanged next to the slot and read `currentSpawn()`. They stay import-time until unit 3.
+
+**Must preserve, and pin with a characterisation test before moving anything:**
+
+- **An intentional kill still delivers `exit`** to the observer, so `handleMpvExit` runs for it (`spawnPlayback.ts:253` today; this is the source of 04's zone-switch residual). Fixing that is a unit 4 table row, not a unit 1 side effect.
+- **`startPlaybackBody` order is unchanged:** `onPlayStart`, kill the old Spawn, settle, set the content ref, the null branch, `loading`, construct the Spawn, connect and subscribe, swallow IPC connect failures.
+- **Connect-retry timing is unchanged:** 10 × 200 ms.
+
+**Socket path becomes Player config.** `IPC_SOCKET_PATH` (`mpvIpc.ts:10`) stays the default. A `initMpvIpcSocketPath(path)` initialiser (like `initAudioOut`) feeds both `buildMpvArgs` (`--input-ipc-server=`) and the Spawn. It lets the fake mpv run on a per-test temp path, since vitest runs files in parallel. It is config, not a `__*ForTests` export, and it folds into `Player.start()` in unit 3.
+
+**Test surface: a fake mpv**, `resolver/tests/support/fakeMpv.ts`.
+
+- It uses `vi.mock('node:child_process')` (the precedent is `tests/unit/spawnTimeoutAcrossPlays.test.ts:12-27`) to return a fake child that:
+  - reads `--input-ipc-server=<path>` from its args and serves mpv's newline-JSON IPC on a real `net.Server` at that path;
+  - records every command and answers `get_property` from a table the test sets;
+  - lets the test emit `property-change` events;
+  - exits on SIGTERM, or on demand with a code.
+- This drives the **real** transport (`connectIpc`, framing, the ledger, timeouts), which has no direct test today.
+- Required new tests:
+  - framing across split chunks;
+  - a response routed to its request id;
+  - a command timing out and being dropped from the ledger;
+  - a kill → `exit` delivered → socket file unlinked;
+  - a replaced Spawn's timer and pending commands not touching its successor;
+  - the intentional-kill-still-delivers-`exit` characterisation;
+  - `NullSpawn`'s not-running semantics.
+- Existing tests that used a deleted seam move onto the fake mpv and keep their assertions: `watchdog.test.ts`, `spawnTimeoutAcrossPlays.test.ts`, `seekPlaybackBody.test.ts`, `seekLiveEdge.test.ts`, `liveShimReopen.test.ts`, `duckZone.test.ts`.
+
+**Seams that die (9), and the new pins:**
+
+- `mpvProcess.ts`: `__setKillMpvForTests`, `__setMpvProcessForTests`
+- `mpvIpc.ts`: `__setSendIpcCommandForTests`, `__setGetMpvPropertyForTests`
+- `spawnPlayback.ts`: `__runSpawnTimeoutTeardownForTests` (the fake mpv never reports `idle-active=false`, and the test advances fake timers 15 s), `__lastSpawnOptsForTests` (assert on the fake child's recorded args)
+- `mpvEvents.ts`: `__triggerHandlePlaybackTimeChangeForTests`, `__triggerHandleDurationChangeForTests`, `__triggerHandleEofReachedForTests` (the fake mpv emits the property change)
+
+After the unit:
+
+- **`PINNED_TEST_SEAMS` 24 → 15.** Zero new seams. If a test genuinely cannot be moved, the ceiling is 16 with the reason in the commit message and the critic's sign-off.
+- **`PINNED_PLAYBACK_IMPORTERS` 16 → 15.** `mpvProcess.ts`'s type-only `ContentRef` import goes because the Spawn takes args plus a log label. The new Spawn module adds no importer. `spawnPlayback.ts` and `mpvEvents.ts` still import it until unit 2.
+- **Setters that die:** `setMpvProcessInternal`, `killMpvInternal` as a separately-exported no-queue variant (the delegate stays), and `setNullAudioPlaybackActive`. The setters `setCurrentStateInternal` and `setCurrentContentRefInternal` remain until unit 2.
+
+**Commits, one module each:**
+
+1. The fake mpv, plus the characterisation tests against today's code (green before any move).
+2. `mpvProcess.ts` → Spawn.
+3. The `mpvIpc.ts` transport → Spawn.
+4. `mpvEvents.ts` framing → Spawn, with the reactions left as the observer.
+5. `spawnPlayback.ts` builds the Spawn: timer and options on it, dead `spawnStartTime` dropped.
+6. `NullSpawn`.
+
+Each commit lowers the ratchet pins it earns.
+
+**Out of scope:**
+
+- the Episode object and any movement of `currentState` or `currentContentRef`;
+- the watchdog, live-shim and zone modules beyond import lines;
+- findings c1 and c2, 04, and duck re-apply (all unit 4);
+- `zone.ts`;
+- moving boot side effects;
+- any change to `/state` or HTTP shapes;
+- moving `ContentRef` out of `playback.ts`.
+
+**Gate:**
+
+1. opus-implementer.
+2. adversarial-critic, lens: regression-robustness plus test-validity. In particular: is the fake mpv capable of seeing a defect, and is every deleted-seam test's assertion preserved?
+3. If the critic rejects, abandon and retry once.
+4. `make test-local`.
+5. `make deploy-vm`, then an in-container version check, then `make test-all`. test-all drives already-deployed images.
+6. A Pi deploy from a clean jj workspace off main, handed to Maz, who runs it.
+7. About a week of real listening before unit 2 starts. Watch Loki for `resolver.mpv.respawn`, `playback_exited` and `playback_failed_to_start` rates against the week before.
