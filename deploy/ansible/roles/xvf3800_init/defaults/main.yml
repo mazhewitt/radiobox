@@ -22,9 +22,9 @@
 # detected (useful while iterating outside Ansible).
 xvf3800_init_enabled: true
 
-# USB enumeration target. Set on the manufacturer's USB descriptor; do not
-# change unless Seeed reflashes a new VID/PID.
-xvf3800_init_usb_vid_pid: "2886:001a"
+# USB enumeration target (xvf3800_init_usb_vid_pid, "2886:001a") lives in
+# group_vars/all.yml so verify-manifest.env and every presence check share it.
+# Do not change unless Seeed reflashes a new VID/PID.
 
 # Host-installed xvf_host binary. Sourced from
 # https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/tree/master/host_control

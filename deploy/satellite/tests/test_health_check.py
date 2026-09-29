@@ -117,7 +117,10 @@ class TestHealthCheckDegradationRules:
         content = script_path.read_text()
 
         assert "GLUETUN_HEALTH_URL" in content, "Should define Gluetun health URL"
-        assert "http://127.0.0.1:9999" in content, "Should probe Gluetun health server"
+        # The URL itself comes from the target's verify-manifest.env (11-B).
+        remote_sh = Path(__file__).parents[2] / "lib" / "remote.sh"
+        assert "GLUETUN_HEALTH_URL" in remote_sh.read_text(), "Manifest loader should provide it"
+        assert "load_verify_manifest" in content, "Should load the verify manifest"
         assert "[ip getter] Public IP address is" not in content, "Should not scrape Gluetun logs"
 
     def test_wakeword_degradation_detection(self):
@@ -246,20 +249,20 @@ class TestHealthCheckSystemctl:
 
 class TestCheckConditionalAudioServices:
     """Functionally exercise check_pipewire()/check_airplay() — the conditional
-    pipewire-airplay-zones units. Verifies skipped-when-not-installed and the
+    pipewire-airplay-zones units. Verifies skipped-when-not-in-manifest and the
     deployed-but-down/healthy paths by sourcing the script and stubbing the
-    unit-presence + remote probes."""
+    verify-manifest unit list + remote probes."""
 
     @staticmethod
     def _run(func: str, *, installed: bool, active: bool = True, probe: str = "") -> dict:
         script = Path(__file__).parent.parent / "health-check.sh"
-        installed_sh = "yes" if installed else "no"
+        units_sh = "radiobox-pipewire radiobox-airplay" if installed else "radiobox-gluetun"
         active_sh = "active" if active else "inactive"
         var = func.split("_", 1)[1].upper()  # check_pipewire -> PIPEWIRE
         harness = f'''
             set +e
             source "{script}"
-            unit_is_installed() {{ echo "{installed_sh}"; }}
+            VERIFY_UNITS="{units_sh}"
             systemctl_is_active() {{ echo "{active_sh}"; }}
             run_remote_root() {{ printf '%s' "$PROBE"; }}
             {func}

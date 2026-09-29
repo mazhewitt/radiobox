@@ -10,6 +10,16 @@
     group: root
     mode: "0755"
 
+# Verify manifest (11-B): the host's guarded unit list, health URLs, ports and
+# XVF USB id, read by verify.sh / health-check.sh (no hard-coded fallback).
+- name: Render verify manifest
+  ansible.builtin.template:
+    src: verify-manifest.env.j2
+    dest: "{{ radiobox_env_dir }}/verify-manifest.env"
+    owner: root
+    group: root
+    mode: "0644"
+
 # ── Grafana Alloy log shipping (ship-pi-logs-to-nas-loki) ────────────────────
 # Gated on log_shipping_enabled (Pi only; all.yml keeps it off for dev/CI VMs).
 # Renders the per-host env + the host-agnostic Alloy River config that reads it

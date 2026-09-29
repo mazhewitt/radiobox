@@ -114,6 +114,27 @@ resolver_port: "3000"
 orchestrator_port: "8080"
 piper_listen_addr: "127.0.0.1:8091"
 whatsapp_bridge_port: "8092"
+wakeword_health_port: "8081"
+gluetun_health_port: "9999"
+# XVF3800 USB VID:PID — presence test everywhere is `lsusb -d` on this id
+# (xvf3800_init, the verification role, verify.sh via verify-manifest.env).
+xvf3800_init_usb_vid_pid: "2886:001a"
+
+# Units this host deploys, conditional on its flags: the restart-storm-guarded
+# set asserted by the verification role and rendered into verify-manifest.env
+# for verify.sh / health-check.sh. bbc-netns and driftwatch stay out (no storm
+# guard). Named for reuse by a future quadlet `radiobox_units` loop.
+radiobox_guarded_units: >-
+  {{
+    ['radiobox-gluetun', 'radiobox-resolver', 'radiobox-orchestrator',
+     'radiobox-piper', 'radiobox-wakeword', 'radiobox-bbc-chromium',
+     'radiobox-whatsapp']
+    + (['radiobox-librespot'] if (librespot_enabled | default(true) | bool) else [])
+    + (['radiobox-spotify-mock'] if (spotify_mock_enabled | default(false) | bool) else [])
+    + (['radiobox-alloy'] if (log_shipping_enabled | default(false) | bool) else [])
+    + (['radiobox-pipewire'] if (pipewire_enabled | default(false) | bool) else [])
+    + (['radiobox-airplay'] if (pipewire_enabled | default(false) | bool) else [])
+  }}
 
 # Wakeword defaults
 wake_model: "hey_jarvis"

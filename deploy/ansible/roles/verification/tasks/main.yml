@@ -2,21 +2,10 @@
 # Verification role: run post-deploy health checks including deploy/satellite/verify.sh
 # Fails on required verification errors.
 
-# Units carrying the restart-storm guard depend on the host: librespot only when
-# enabled (the Pi), the Spotify Web API mock only when enabled (the dev VM). See
-# spotify-dev-web-api-mock. Built here so the storm-guard loops below assert
-# against exactly the units this host actually deploys.
-- name: Build the restart-storm guarded-unit list for this host
-  ansible.builtin.set_fact:
-    guarded_units: >-
-      {{
-        ['radiobox-gluetun', 'radiobox-resolver', 'radiobox-orchestrator',
-         'radiobox-piper', 'radiobox-wakeword', 'radiobox-bbc-chromium',
-         'radiobox-whatsapp']
-        + (['radiobox-librespot'] if (librespot_enabled | default(true) | bool) else [])
-        + (['radiobox-spotify-mock'] if (spotify_mock_enabled | default(false) | bool) else [])
-        + (['radiobox-alloy'] if (log_shipping_enabled | default(false) | bool) else [])
-      }}
+# Units carrying the restart-storm guard depend on the host's flags; the list
+# is `radiobox_guarded_units` in group_vars/all.yml (also rendered into
+# verify-manifest.env), so the storm-guard loops below assert against exactly
+# the units this host actually deploys.
 
 - name: Check Gluetun service is active
   ansible.builtin.systemd_service:
@@ -243,7 +232,7 @@
 
 - name: Check Gluetun health endpoint
   ansible.builtin.shell:
-    cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:9999/ >/dev/null"
+    cmd: "podman exec radiobox-gluetun wget -qO- --timeout=5 http://127.0.0.1:{{ gluetun_health_port }}/ >/dev/null"
     executable: /bin/bash
   changed_when: false
 
@@ -366,7 +355,7 @@
   register: startlimit_check
   changed_when: false
   failed_when: startlimit_check.stdout | trim not in ['300000000', '5min']
-  loop: "{{ guarded_units }}"
+  loop: "{{ radiobox_guarded_units }}"
 
 # StartLimitBurst still takes effect from [Service] (legacy compat), so a
 # regression that moved it back wouldn't be caught by the interval check alone —
@@ -377,7 +366,7 @@
   register: startlimitburst_check
   changed_when: false
   failed_when: startlimitburst_check.stdout | trim != '10'
-  loop: "{{ guarded_units }}"
+  loop: "{{ radiobox_guarded_units }}"
 
 # ---------------------------------------------------------------------------
 # Off-box log shipping verification (ship-pi-logs-to-nas-loki).
@@ -537,7 +526,7 @@
 # presence so a Pi without the chip (legacy C50) is unaffected.
 # ---------------------------------------------------------------------------
 - name: "Pi: detect XVF3800 presence for single-owner checks"
-  ansible.builtin.command: "lsusb -d 2886:001a"
+  ansible.builtin.command: "lsusb -d {{ xvf3800_init_usb_vid_pid }}"
   register: pi_xvf_lsusb
   failed_when: false
   changed_when: false

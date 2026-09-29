@@ -248,3 +248,57 @@ asr_reachable() {
 remote_asr_url() {
   run_remote_root "awk -F= -v key='RADIOBOX_ASR_URL' '\$1 == key { sub(/^[^=]*=/, \"\", \$0); print \$0; exit }' /etc/radiobox/orchestrator.env" 2>/dev/null | tr -d '\r\n'
 }
+
+# ── Verify manifest (11-B) ──────────────────────────────────────────────────
+# The host's unit list, health URLs, ports and XVF USB id are rendered from
+# group_vars by env_rendering (verify-manifest.env.j2). verify.sh and
+# health-check.sh read them from the target; there is deliberately NO fallback
+# list here — an absent manifest means the target was not deployed by the
+# current playbook, so fail loudly instead of checking a guessed set.
+VERIFY_MANIFEST_PATH="/etc/radiobox/verify-manifest.env"
+VERIFY_MANIFEST_KEYS=(
+  VERIFY_UNITS RESOLVER_PORT BBC_CDP_PORT WAKEWORD_HEALTH_PORT
+  GLUETUN_HEALTH_PORT XVF_USB_ID GLUETUN_HEALTH_URL ORCHESTRATOR_HEALTH_URL
+  RESOLVER_HEALTH_URL PIPER_HEALTH_URL WAKEWORD_HEALTH_URL AIRPLAY_STATUS_URL
+)
+
+load_verify_manifest() {
+  local body line key value known missing=()
+
+  for known in "${VERIFY_MANIFEST_KEYS[@]}"; do
+    printf -v "$known" '%s' ""
+  done
+
+  body="$(run_remote_root "cat '${VERIFY_MANIFEST_PATH}'" 2>/dev/null)" || body=""
+  if [[ -z "${body//[[:space:]]/}" ]]; then
+    echo "Error: verify manifest ${VERIFY_MANIFEST_PATH} is missing or empty on the target — redeploy (env_rendering renders it); refusing to guess a unit/port list" >&2
+    return 1
+  fi
+
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    for known in "${VERIFY_MANIFEST_KEYS[@]}"; do
+      if [[ "$key" == "$known" ]]; then
+        printf -v "$key" '%s' "$value"
+        break
+      fi
+    done
+  done <<< "$body"
+
+  for known in "${VERIFY_MANIFEST_KEYS[@]}"; do
+    [[ -n "${!known:-}" ]] || missing+=("$known")
+  done
+  if (( ${#missing[@]} > 0 )); then
+    echo "Error: verify manifest ${VERIFY_MANIFEST_PATH} lacks ${missing[*]} — redeploy so env_rendering re-renders it" >&2
+    return 1
+  fi
+}
+
+# Is `unit` (without .service) in this host's manifest unit list?
+verify_manifest_has_unit() {
+  local unit="${1%.service}"
+  [[ " ${VERIFY_UNITS:-} " == *" ${unit} "* ]]
+}

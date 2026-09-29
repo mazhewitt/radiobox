@@ -134,7 +134,7 @@ class AnsibleSopsSetupTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:9999", service_tasks)
         self.assertNotIn("ifconfig.co/country-iso", service_tasks)
         self.assertIn("podman exec radiobox-gluetun", verification_tasks)
-        self.assertIn("http://127.0.0.1:9999", verification_tasks)
+        self.assertIn("http://127.0.0.1:{{ gluetun_health_port }}/", verification_tasks)
         self.assertNotIn("[ip getter] Public IP address is", verification_tasks)
 
     def test_laptop_vm_base_packages_include_systemd_resolved_for_fresh_guests(self):

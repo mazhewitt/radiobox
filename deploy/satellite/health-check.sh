@@ -45,15 +45,18 @@ GLUETUN_CONTAINER_NAME="radiobox-gluetun"
 # PipeWire container name for the baked-HealthCmd probe (pw-cli info 0).
 PIPEWIRE_CONTAINER_NAME="radiobox-pipewire"
 
-# Health endpoint URLs
-GLUETUN_HEALTH_URL="http://127.0.0.1:9999/"
-ORCHESTRATOR_HEALTH_URL="http://127.0.0.1:8080/health"
-RESOLVER_HEALTH_URL="http://127.0.0.1:3000/health"
-PIPER_HEALTH_URL="http://127.0.0.1:8091/health"
-WAKEWORD_HEALTH_URL="http://127.0.0.1:8081/health"
-# The airplay sidecar binds 0.0.0.0:8730 (airplay_sidecar_port); /status returns
-# JSON with a `reachable` flag (Onkyo reachability — informational, not health).
-AIRPLAY_STATUS_URL="http://127.0.0.1:8730/status"
+# Health endpoint URLs and the host's unit list come from the target's
+# verify-manifest.env (rendered from group_vars by env_rendering) via
+# load_verify_manifest in main — no hard-coded fallback. Declared empty here so
+# the script stays sourceable under `set -u`.
+GLUETUN_HEALTH_URL=""
+ORCHESTRATOR_HEALTH_URL=""
+RESOLVER_HEALTH_URL=""
+PIPER_HEALTH_URL=""
+WAKEWORD_HEALTH_URL=""
+# The airplay sidecar's /status returns JSON with a `reachable` flag (Onkyo
+# reachability — informational, not health).
+AIRPLAY_STATUS_URL=""
 
 # Output mode (human or json)
 OUTPUT_MODE="human"
@@ -116,15 +119,6 @@ load_vm_target() {
 systemctl_is_active() {
     local unit="$1"
     run_remote_root "systemctl is-active --quiet '$unit' 2>/dev/null && echo active || echo inactive" 2>/dev/null || echo "unknown"
-}
-
-# unit_is_installed returns "yes" if the (Quadlet-generated) unit exists on the
-# target, "no" otherwise. Used to distinguish "conditional service not deployed
-# on this host" (→ skipped) from "deployed but down" (→ failed). `systemctl cat`
-# exits non-zero when the unit is unknown to systemd.
-unit_is_installed() {
-    local unit="$1"
-    run_remote_root "systemctl cat '$unit' >/dev/null 2>&1 && echo yes || echo no" 2>/dev/null || echo "no"
 }
 
 # ---------------------------------------------------------------------------
@@ -430,7 +424,7 @@ check_wakeword() {
 # ---------------------------------------------------------------------------
 
 check_pipewire() {
-    if [[ "$(unit_is_installed "$PIPEWIRE_UNIT")" != "yes" ]]; then
+    if ! verify_manifest_has_unit "$PIPEWIRE_UNIT"; then
         PIPEWIRE_STATUS="skipped"
         PIPEWIRE_MESSAGE="pipewire not deployed on this host (pipewire_enabled=false)"
         return
@@ -466,7 +460,7 @@ check_pipewire() {
 # ---------------------------------------------------------------------------
 
 check_airplay() {
-    if [[ "$(unit_is_installed "$AIRPLAY_UNIT")" != "yes" ]]; then
+    if ! verify_manifest_has_unit "$AIRPLAY_UNIT"; then
         AIRPLAY_STATUS="skipped"
         AIRPLAY_MESSAGE="airplay sidecar not deployed on this host (pipewire_enabled=false)"
         return
@@ -711,6 +705,11 @@ print(json.dumps({
 
 main() {
     load_vm_target
+
+    if ! load_verify_manifest; then
+        echo "Overall Status: FAILED (verify manifest unavailable)"
+        exit 2
+    fi
 
     log "Starting health check for ${VM_HOST:-$VM_INSTANCE_NAME}"
 

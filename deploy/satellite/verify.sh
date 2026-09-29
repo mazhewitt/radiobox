@@ -11,7 +11,6 @@ failures=0
 PRIMARY_COUNTRY_ENDPOINT="https://ifconfig.co/country-iso"
 FALLBACK_COUNTRY_ENDPOINT="https://ipinfo.io/country"
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
-GLUETUN_HEALTH_URL="http://127.0.0.1:9999/"
 CHROMIUM_CONTAINER_NAME="radiobox-bbc-chromium"
 RESOLVER_CONTAINER_NAME="radiobox-resolver"
 ORCHESTRATOR_CONTAINER_NAME="radiobox-orchestrator"
@@ -102,7 +101,7 @@ fetch_bbc_uk_eligibility() {
 }
 
 fetch_cdp_version_json() {
-  run_remote_root "curl -fsSL --max-time 5 http://127.0.0.1:9222/json/version" 2>/dev/null
+  run_remote_root "curl -fsSL --max-time 5 http://127.0.0.1:${BBC_CDP_PORT}/json/version" 2>/dev/null
 }
 
 gluetun_ready() {
@@ -253,6 +252,15 @@ quadlet_generator_visible() {
   run_remote_root "systemctl cat '${unit_name}' | grep -q '/run/systemd/generator/${unit_name}'" 2>/dev/null
 }
 
+# Every unit in the manifest's VERIFY_UNITS (group_vars radiobox_guarded_units)
+# must resolve to Quadlet generator output — no hard-coded unit list here.
+manifest_units_generator_visible() {
+  local unit
+  for unit in ${VERIFY_UNITS}; do
+    quadlet_generator_visible "${unit}.service" || return 1
+  done
+}
+
 legacy_units_absent() {
   run_remote_root "[[ ! -e /etc/systemd/system/radiobox-gluetun.service && ! -e /etc/systemd/system/radiobox-bbc-chromium.service && ! -e /etc/systemd/system/resolver.service ]]" 2>/dev/null
 }
@@ -266,11 +274,11 @@ legacy_radiobox_resolver_absent() {
 }
 
 resolver_health_reachable() {
-  run_remote_root "curl -fsSL --max-time 10 http://127.0.0.1:3000/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('resolver',{}).get('running'),bool) and isinstance(d.get('vpn',{}).get('connected'),bool) and isinstance(d.get('browser',{}).get('running'),bool)"
+  run_remote_root "curl -fsSL --max-time 10 ${RESOLVER_HEALTH_URL}" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); assert isinstance(d.get('resolver',{}).get('running'),bool) and isinstance(d.get('vpn',{}).get('connected'),bool) and isinstance(d.get('browser',{}).get('running'),bool)"
 }
 
 resolver_vpn_ready() {
-  run_remote_root "curl -fsSL --max-time 10 http://127.0.0.1:3000/health" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); vpn=d.get('vpn') or {}; assert vpn.get('connected') is True and vpn.get('detected_country') == 'GB'" 2>/dev/null
+  run_remote_root "curl -fsSL --max-time 10 ${RESOLVER_HEALTH_URL}" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); vpn=d.get('vpn') or {}; assert vpn.get('connected') is True and vpn.get('detected_country') == 'GB'" 2>/dev/null
 }
 
 wait_for_resolver_vpn_ready() {
@@ -336,16 +344,22 @@ fi
 
 load_vm_target
 
+# Unit list, health URLs, ports and XVF USB id rendered from group_vars
+# (env_rendering → verify-manifest.env). No fallback: absent = not deployed.
+if ! load_verify_manifest; then
+  exit 1
+fi
+
 if quadlet_sources_are_canonical; then
   probe_pass "Probe M: Quadlet sources are present with expected Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword image refs"
 else
   probe_fail "Probe M: expected canonical Quadlet sources with substituted image refs under /etc/containers/systemd"
 fi
 
-if quadlet_generator_visible radiobox-gluetun.service && quadlet_generator_visible radiobox-bbc-chromium.service && quadlet_generator_visible radiobox-resolver.service && quadlet_generator_visible radiobox-orchestrator.service && quadlet_generator_visible radiobox-piper.service && quadlet_generator_visible radiobox-wakeword.service; then
-  probe_pass "Probe N: Gluetun, Chromium, resolver, orchestrator, Piper, and wakeword units resolve to Quadlet generator output"
+if manifest_units_generator_visible; then
+  probe_pass "Probe N: manifest units (${VERIFY_UNITS}) resolve to Quadlet generator output"
 else
-  probe_fail "Probe N: expected systemctl cat for all six units to reference /run/systemd/generator"
+  probe_fail "Probe N: expected systemctl cat for every manifest unit (${VERIFY_UNITS}) to reference /run/systemd/generator"
 fi
 
 if legacy_units_absent; then
@@ -453,12 +467,12 @@ fi
 
 if cdp_json="$(fetch_cdp_version_json)"; then
   if printf '%s' "$cdp_json" | grep -q 'Browser' && printf '%s' "$cdp_json" | grep -q 'webSocketDebuggerUrl'; then
-    probe_pass "Probe H: CDP is reachable from root on 127.0.0.1:9222"
+    probe_pass "Probe H: CDP is reachable from root on 127.0.0.1:${BBC_CDP_PORT}"
   else
     probe_fail "Probe H: CDP JSON is missing Browser/webSocketDebuggerUrl fields"
   fi
 else
-  probe_fail "Probe H: could not reach CDP on 127.0.0.1:9222 from root"
+  probe_fail "Probe H: could not reach CDP on 127.0.0.1:${BBC_CDP_PORT} from root"
 fi
 
 if [[ -z "${VM_HOST:-}" ]]; then
@@ -469,8 +483,8 @@ elif ! guest_answers "$VM_HOST" "$ORCHESTRATOR_PORT"; then
   # Positive control: a stale VM_HOST makes every "port is NOT exposed"
   # assertion true for free. Untestable, so it must not read green.
   probe_fail "Probe I: skipped — no positive control: ${VM_HOST} does not answer on :${ORCHESTRATOR_PORT}"
-elif curl -fsSL --max-time 5 "http://${VM_HOST}:9222/json/version" >/dev/null 2>&1; then
-  probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:9222/json/version"
+elif curl -fsSL --max-time 5 "http://${VM_HOST}:${BBC_CDP_PORT}/json/version" >/dev/null 2>&1; then
+  probe_fail "Probe I: CDP was reachable from the LAN at http://${VM_HOST}:${BBC_CDP_PORT}/json/version"
 else
   probe_pass "Probe I: CDP is not exposed on the guest LAN address"
 fi
@@ -497,7 +511,7 @@ fi
 if resolver_health_reachable; then
   probe_pass "Probe P: resolver /health is reachable on guest root loopback with expected shape"
 else
-  probe_fail "Probe P: resolver /health was not reachable at http://127.0.0.1:3000 on the guest"
+  probe_fail "Probe P: resolver /health was not reachable at ${RESOLVER_HEALTH_URL} on the guest"
 fi
 
 if run_remote_root "systemctl is-active --quiet radiobox-resolver.service"; then
@@ -667,7 +681,7 @@ run_gluetun_restart_probes() {
     if cdp_json_after_restart="$(wait_for_cdp_recovery)"; then
       probe_pass "Probe K: CDP became reachable again within 30 seconds after a Gluetun restart"
     else
-      probe_fail "Probe K: CDP did not recover on 127.0.0.1:9222 within 30 seconds after a Gluetun restart"
+      probe_fail "Probe K: CDP did not recover on 127.0.0.1:${BBC_CDP_PORT} within 30 seconds after a Gluetun restart"
     fi
 
     if ! wait_for_gluetun_ready; then
@@ -1104,7 +1118,7 @@ xvf_live_capture_rate() {
   run_remote_root "awk -F': ' '/^rate:/{print \$2; exit}' /proc/asound/Array/pcm0c/sub0/hw_params 2>/dev/null | grep -oE '[0-9]+' | head -1" 2>/dev/null | tr -d '\r\n'
 }
 
-if run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
+if run_remote_root "lsusb -d ${XVF_USB_ID} >/dev/null 2>&1" 2>/dev/null; then
   xvf_rate="$(xvf_live_capture_rate || true)"
   if [[ -z "$xvf_rate" ]]; then
     probe_pass "Probe XVF1: skipped — XVF capture stream not currently open (no rate in /proc/asound/Array/pcm0c/sub0/hw_params); rate check needs the wakeword capture active"
@@ -1114,7 +1128,7 @@ if run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
     probe_fail "Probe XVF1: firmware rate MISMATCH — device reports ${xvf_rate} Hz but the committed topology expects 48000 Hz (ua-io48). Flash the matching firmware (deploy/scripts/xvf_flash.sh)."
   fi
 else
-  probe_pass "Probe XVF1: skipped — no hw:CARD=Array enumerated on this host"
+  probe_pass "Probe XVF1: skipped — no XVF3800 (USB ${XVF_USB_ID}) on this host"
 fi
 
 # ── XVF3800 replug-recovery probe ────────────────────────────────────────────
@@ -1135,8 +1149,8 @@ pipewire_active_enter_monotonic() {
   run_remote_root "systemctl show radiobox-pipewire.service -p ActiveEnterTimestampMonotonic --value" 2>/dev/null | tr -d '\r\n'
 }
 
-if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
-  probe_pass "Probe XVF2: skipped — no hw:CARD=Array enumerated on this host; replug recovery is an XVF-host concern"
+if ! run_remote_root "lsusb -d ${XVF_USB_ID} >/dev/null 2>&1" 2>/dev/null; then
+  probe_pass "Probe XVF2: skipped — no XVF3800 (USB ${XVF_USB_ID}) on this host; replug recovery is an XVF-host concern"
 elif ! run_remote_root "systemctl is-active --quiet radiobox-pipewire.service" 2>/dev/null; then
   probe_fail "Probe XVF2: radiobox-pipewire.service is not active; replug-recovery probe needs the engine running"
 else
@@ -1199,8 +1213,8 @@ xvf_pcm_value() { # $1 = numid
     | grep -oE ': values=[0-9]+' | grep -oE '[0-9]+' | head -1
 }
 
-if ! run_remote_root "arecord -l 2>/dev/null | grep -qi 'Array'" 2>/dev/null; then
-  probe_pass "Probe XVF3: skipped — no hw:CARD=Array enumerated on this host; PCM-baseline restore is an XVF-host concern"
+if ! run_remote_root "lsusb -d ${XVF_USB_ID} >/dev/null 2>&1" 2>/dev/null; then
+  probe_pass "Probe XVF3: skipped — no XVF3800 (USB ${XVF_USB_ID}) on this host; PCM-baseline restore is an XVF-host concern"
 else
   # The targets are whatever Ansible templated into the installed oneshot —
   # parse them from the unit so the probe never drifts from deployed values.
