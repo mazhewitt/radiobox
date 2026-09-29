@@ -32,16 +32,27 @@ structure; ``_open_pcm_stream`` carries the header detail that gate 1.6 pins.
 from __future__ import annotations
 
 import asyncio
-import io
 import ipaddress
 import logging
 import os
-import select
 import signal
-import struct
 import time
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Optional
+
+# eISCP control and the live FIFO reader live in their own modules (10-A);
+# re-exported here so AirplaySession looks eiscp_send/eiscp_query up in THIS
+# namespace (tests patch them on this module) and existing callers keep working.
+from eiscp import (  # noqa: F401 — re-exports
+    _eiscp_packet,
+    _parse_eiscp_payload,
+    eiscp_power_on,
+    eiscp_query,
+    eiscp_reachable,
+    eiscp_send,
+    power_on_and_select_airplay,
+)
+from fifo_reader import _FifoWavReader, _wav_header  # noqa: F401 — re-exports
 
 # pyatv and aiohttp are imported lazily (inside the methods/builders that use
 # them) so the pure session/state logic is importable — and unit-testable —
@@ -128,238 +139,6 @@ class Config:
             # input on the TX-NR6100; eISCP SLI code for NET is "2B".
             airplay_input=os.environ.get("RADIOBOX_ONKYO_AIRPLAY_INPUT", "2B"),
         )
-
-
-# ── eISCP wake ─────────────────────────────────────────────────────────────────
-
-def _eiscp_packet(command: str) -> bytes:
-    """Build an Integra Serial Control over Ethernet packet (TCP :60128).
-
-    Validated in the feasibility gate: ``PWR01`` wakes the receiver from standby.
-    """
-    payload = f"!1{command}\r".encode("ascii")
-    header = b"ISCP" + struct.pack(">II", 16, len(payload)) + bytes([0x01, 0x00, 0x00, 0x00])
-    return header + payload
-
-
-def _parse_eiscp_payload(data: bytes) -> Optional[str]:
-    """Extract the command body from an ISCP response frame.
-
-    Frame: b"ISCP" + >II(header_size, data_size) + version/reserved + payload.
-    Payload is b"!1<CMD>\\x1a\\r\\n" — strip the "!1" unit prefix and the EOF/CR/LF
-    trailer, returning e.g. "SLI12" or "PWR01".
-    """
-    if len(data) < 16 or data[:4] != b"ISCP":
-        return None
-    _hs, data_size = struct.unpack(">II", data[4:12])
-    payload = data[16:16 + data_size]
-    text = payload.split(b"\x1a", 1)[0].rstrip(b"\r\n").decode("ascii", "ignore")
-    return text[2:] if text.startswith("!1") else text
-
-
-async def eiscp_send(cfg: Config, command: str) -> None:
-    """Fire-and-forget an eISCP command (e.g. PWR01/PWR00/SLI2B). Best-effort."""
-    try:
-        _reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=3
-        )
-        writer.write(_eiscp_packet(command))
-        await writer.drain()
-        writer.close()
-        await writer.wait_closed()
-        log.info("eISCP %s sent to %s:%d", command, cfg.onkyo_host, cfg.eiscp_port)
-    except Exception as exc:  # noqa: BLE001 — control is best-effort
-        log.warning("eISCP %s failed: %s", command, exc)
-
-
-async def eiscp_query(cfg: Config, command: str, expect_prefix: str, timeout: float = 3.0) -> Optional[str]:
-    """Send a query (e.g. SLIQSTN) and return the payload of the first response
-    whose body starts with ``expect_prefix`` (e.g. "SLI" → "SLI12"). None on
-    timeout/error. The Onkyo emits unsolicited frames, so we read until ours.
-    """
-    writer = None
-    try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=3
-        )
-        writer.write(_eiscp_packet(command))
-        await writer.drain()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
-        while loop.time() < deadline:
-            header = await asyncio.wait_for(reader.readexactly(16), timeout=max(0.1, deadline - loop.time()))
-            if header[:4] != b"ISCP":
-                continue
-            _hs, data_size = struct.unpack(">II", header[4:12])
-            body = await asyncio.wait_for(reader.readexactly(data_size), timeout=max(0.1, deadline - loop.time()))
-            text = _parse_eiscp_payload(header + body)
-            if text and text.startswith(expect_prefix):
-                return text
-        return None
-    except Exception as exc:  # noqa: BLE001 — query is best-effort
-        log.warning("eISCP query %s failed: %s", command, exc)
-        return None
-    finally:
-        if writer is not None:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:  # noqa: BLE001
-                pass
-
-
-async def eiscp_reachable(cfg: Config, timeout: float = 2.0) -> bool:
-    """Passive reachability: can we open the eISCP port? Works in network standby
-    and does NOT change power/input (no command is sent), so the resolver can
-    probe living-room reachability without waking the receiver."""
-    writer = None
-    try:
-        _reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(cfg.onkyo_host, cfg.eiscp_port), timeout=timeout
-        )
-        return True
-    except Exception:  # noqa: BLE001
-        return False
-    finally:
-        if writer is not None:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:  # noqa: BLE001
-                pass
-
-
-async def eiscp_power_on(cfg: Config) -> None:
-    """Compat wrapper — wake via PWR01."""
-    await eiscp_send(cfg, "PWR01")
-
-
-# ── PCM → WAV streaming wrapper ────────────────────────────────────────────────
-
-def _wav_header(sample_rate: int, channels: int, bits: int = 16) -> bytes:
-    """A streaming WAV header for an effectively-infinite FIFO source.
-
-    The pipe-sink emits raw PCM with no header; pyatv (miniaudio) sniffs format
-    from a header. We prepend one with a large data-chunk size so the decoder
-    keeps reading the live FIFO. A bare ``0xFFFFFFFF`` made stream_file return
-    instantly (gate finding); ``0x7FFFFFFF`` is the validated large-but-valid
-    size — confirmed alongside gate 1.6.
-    """
-    byte_rate = sample_rate * channels * bits // 8
-    block_align = channels * bits // 8
-    data_size = 0x7FFFFFFF
-    return (
-        b"RIFF" + struct.pack("<I", data_size + 36) + b"WAVE"
-        + b"fmt " + struct.pack("<IHHIIHH", 16, 1, channels, sample_rate, byte_rate, block_align, bits)
-        + b"data" + struct.pack("<I", data_size)
-    )
-
-
-class _FifoWavReader(io.BufferedIOBase):
-    """A NON-blocking, NON-seekable BufferedIOBase: [WAV header || live FIFO].
-
-    Two load-bearing properties (both found the hard way on UTM 2026-06-08, this
-    combined path was never exercised by the separate feasibility gates):
-
-    1. MUST be an ``io.BufferedIOBase``. pyatv's ``open_source`` routes a buffer
-       by ``isinstance(source, io.BufferedIOBase)``: a real BufferedIOBase is read
-       synchronously in miniaudio's decode thread; anything else lands in the
-       StreamReader path that ``await``s ``read()`` — fatal for a sync read
-       ("A coroutine object is required" → "failed to init decoder").
-
-    2. ``read`` MUST NEVER block — it fills idle gaps with SILENCE. The pipe-sink
-       only writes to the FIFO while content actually plays; between/at the start
-       of a session the FIFO is empty. A blocking read stalls the decode thread,
-       the AirPlay receiver's real-time clock underruns, and it desyncs (symptom:
-       a short tone played "very short", a longer one "nothing"). Returning
-       paced silence keeps the receiver fed, exactly like streaming a continuous
-       file. pyatv's own bounded buffer (~0.5 s) throttles our read rate to
-       real-time, so we don't pace ourselves beyond a short poll to avoid a spin.
-    """
-
-    CHUNK = 65536  # bound an unbounded read(-1)
-    POLL_SECONDS = 0.05  # max wait for FIFO data before emitting a silence tick
-    SILENCE_TICK = 8192  # bytes of silence per underrun tick (~46 ms @44.1k/2ch)
-
-    def __init__(
-        self,
-        cfg: Config,
-        on_audio: Optional[Callable[[], None]] = None,
-        on_idle: Optional[Callable[[], None]] = None,
-        idle_secs: float = _SESSION_STALE_SECS,
-    ) -> None:
-        super().__init__()
-        self._cfg = cfg
-        # Pinged on every chunk of REAL audio (never on a silence tick) so the
-        # session can tell a live, content-carrying stream from a stale idle one.
-        self._on_audio = on_audio
-        # Pinged once the FIFO has been SILENT (no writer / no content) for longer
-        # than ``idle_secs`` — the session may have rotted (the Onkyo drops an idle
-        # RAOP stream and pyatv's stream_file never errors). Latched here, during
-        # the idle, so it's race-free against the next play's first audio chunk.
-        self._on_idle = on_idle
-        self._idle_secs = idle_secs
-        self._last_real_monotonic = time.monotonic()
-        self._header = _wav_header(cfg.sample_rate, cfg.channels)
-        self._header_off = 0
-        # Post-header read() calls — the session's establishment signal (the RTP
-        # pump pulls these continuously once the receiver grants the stream; a
-        # hung handshake never does). Counts silence ticks as well as real audio.
-        self._pump_reads = 0
-        # O_NONBLOCK: opening succeeds even before the pipe-sink attaches a writer
-        # (we emit silence until it does), and reads never block.
-        self._fd = os.open(cfg.fifo_path, os.O_RDONLY | os.O_NONBLOCK)
-
-    def readable(self) -> bool:
-        return True
-
-    def seekable(self) -> bool:
-        return False
-
-    @property
-    def pump_reads(self) -> int:
-        return self._pump_reads
-
-    def read(self, size: int = -1) -> bytes:
-        n = self.CHUNK if size is None or size < 0 else size
-        if self._header_off < len(self._header):
-            chunk = self._header[self._header_off : self._header_off + n]
-            self._header_off += len(chunk)
-            return chunk
-        self._pump_reads += 1
-        # Wait briefly for live data; return whatever real audio is present AS-IS
-        # (short reads are fine — pyatv will call again). NEVER pad real data with
-        # silence: a partial FIFO chunk padded to `n` dilutes the content ~16:1
-        # and drifts it away (UTM 2026-06-08, "no tone"). Only a genuine underrun
-        # (no data at all) emits a bounded silence tick to keep AirPlay fed.
-        ready, _, _ = select.select([self._fd], [], [], self.POLL_SECONDS)
-        if ready:
-            try:
-                data = os.read(self._fd, n)  # b"" = no writer yet → fall through to silence
-            except BlockingIOError:
-                data = b""
-            if data:
-                self._last_real_monotonic = time.monotonic()
-                if self._on_audio is not None:
-                    self._on_audio()  # live content → refresh the session clock
-                return data
-        # Underrun (no real data): emit a bounded silence tick, and if the FIFO
-        # has been silent past the window, latch the session stale so the next
-        # start re-attaches a fresh stream rather than no-op'ing onto a dead one.
-        if self._on_idle is not None and (time.monotonic() - self._last_real_monotonic) > self._idle_secs:
-            self._on_idle()
-        return b"\x00" * min(n, self.SILENCE_TICK)
-
-    # Some miniaudio paths call read1(); alias it to read.
-    read1 = read
-
-    def close(self) -> None:
-        try:
-            os.close(self._fd)
-        except Exception:  # noqa: BLE001
-            pass
-        finally:
-            super().close()
 
 
 # ── Session manager ────────────────────────────────────────────────────────────
@@ -494,7 +273,9 @@ class AirplaySession:
         1) power ON (PWR01); 2) read & remember the current input (SLIQSTN); 3)
         switch to the AirPlay/NET input (SLI<airplay_input>). Step 2 must precede
         any AirPlay activity so we save the *user's* input, not NET."""
-        await eiscp_send(self._cfg, "PWR01")
+        await power_on_and_select_airplay(self._cfg, send=eiscp_send, remember=self._remember_input)
+
+    async def _remember_input(self) -> None:
         saved = await eiscp_query(self._cfg, "SLIQSTN", "SLI")
         # saved is e.g. "SLI12"; keep just the 2-char code ("12") to restore later.
         if saved and len(saved) >= 5:
@@ -502,7 +283,6 @@ class AirplaySession:
             log.info("remembered Onkyo input %s; switching to AirPlay (%s)", self._saved_input, self._cfg.airplay_input)
         else:
             log.warning("could not read current Onkyo input; will not restore one on stop")
-        await eiscp_send(self._cfg, f"SLI{self._cfg.airplay_input}")
 
     async def _end_onkyo(self) -> None:
         """End-of-stream restore: put the receiver back on the remembered input,
@@ -642,15 +422,17 @@ class AirplaySession:
                         failures + 1, delay,
                     )
                     await asyncio.sleep(delay)
-                    await eiscp_send(self._cfg, "PWR01")
-                    await eiscp_send(self._cfg, f"SLI{self._cfg.airplay_input}")
+                    await power_on_and_select_airplay(self._cfg, send=eiscp_send)
                 if not await self.ensure_connected():
                     failures += 1
                     continue
                 reader = await asyncio.get_running_loop().run_in_executor(
                     None,
                     lambda: _FifoWavReader(
-                        self._cfg, on_audio=self._note_audio, on_idle=self._mark_stale
+                        self._cfg,
+                        on_audio=self._note_audio,
+                        on_idle=self._mark_stale,
+                        idle_secs=_SESSION_STALE_SECS,
                     ),
                 )
                 log.info("streaming FIFO %s → Onkyo", self._cfg.fifo_path)
