@@ -21,7 +21,7 @@ When the resolver replaces mpv to swap a live-radio stream (a rewind from the ma
 
 ### Requirement: A voice seek ends with playback playing
 
-A successful BBC seek through `playback_control` SHALL end with the content playing, whether or not it was paused before, and whether or not the seek swapped streams. The seeks covered are `seek_relative`, `back_to_live` and `restart`. After the resolver reports the seek succeeded, the orchestrator SHALL record that BBC is playing and SHALL send the resolver's existing `/unpause`. A seek that is refused or fails (nothing playing, out of the rewind buffer, already at the live edge, a resolver error) SHALL NOT send `/unpause` and SHALL NOT change the playback intent. The resolver's HTTP contract is unchanged.
+A successful seek through the voice skills (`playback_control`: `seek_relative`, `back_to_live`, `restart`) SHALL end with the content playing on the current provider, BBC or Spotify, whether or not it was paused before and whether or not the seek swapped streams. After the seek succeeds, the orchestrator SHALL record that the current provider is playing and SHALL resume it through the same provider-aware path the end of a listen window uses: the Spotify Web API resume for Spotify, the resolver's existing `/unpause` otherwise. A seek that is refused or fails (nothing playing, out of the rewind buffer, already at the live edge, a resolver or Spotify error) SHALL NOT resume and SHALL NOT change the playback intent. Seeks through the MCP playback tools SHALL NOT resume: they move the position and leave pause and a user stop as they were. The resolver's HTTP contract is unchanged.
 
 #### Scenario: Rewinding a paused episode by voice resumes it
 
@@ -44,9 +44,23 @@ A successful BBC seek through `playback_control` SHALL end with the content play
 - **THEN** the resolver swaps to BBC's master live URL and the replacement stays paused
 - **AND** the orchestrator then sends `/unpause`, so live audio plays
 
+#### Scenario: A voice seek on Spotify during the listen window ends playing
+
+- **WHEN** Spotify is playing, and the wake has paused it for the listen window
+- **AND** the user says "go back 30 seconds"
+- **THEN** the orchestrator seeks Spotify and then resumes it through the Spotify Web API
+- **AND** Spotify is playing when the turn ends, and the resolver receives no `/unpause`
+
 #### Scenario: A refused seek does not resume
 
 - **WHEN** a BBC episode has been paused by the user
 - **AND** the user asks for a seek the resolver refuses (for example a rewind past the start of the rewind buffer on live radio)
 - **THEN** the orchestrator does NOT send `/unpause`
 - **AND** the content stays paused
+
+#### Scenario: An MCP seek leaves pause alone
+
+- **WHEN** a BBC episode has been paused by the user
+- **AND** an MCP client seeks it through the playback tools
+- **THEN** the resolver seeks the episode and it stays paused
+- **AND** the orchestrator sends no `/unpause` and the user stop is kept
