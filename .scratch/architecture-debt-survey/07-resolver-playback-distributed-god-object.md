@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -308,15 +308,17 @@ Each commit lowers the ratchet pins it earns.
 
 ## 2026-09-29 — programme reordered (Maz review)
 
+> ADR 0001 accepted 2026-09-29 (Maz). The middle scope is now **Playout** (was "Episode"); this section uses the new name, the dated sections above keep the old one.
+
 Maz reviewed ADR 0001. His principle: **make the testing surface clean before refactoring.** Fix the open behavioural bugs and record the desired behaviours as tests at the public surface, *then* refactor. The first ADR draft did the opposite: it deferred every behaviour change to unit 4, so units 1–3 would have preserved behaviour already known to be wrong.
 
 The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still **Proposed**). The revision:
 
 - rewrites Order and Progress measure;
 - adds a Consequences section and two rejected options;
-- makes rule 3 a queue shared with the peers, with Episode timers going through an injected event sink;
-- defines the Episode lifetime;
-- says where `ContentRef` goes, and that the Episode *reads* the duck level;
+- makes rule 3 a queue shared with the peers, with Playout timers going through an injected event sink;
+- defines the Playout lifetime;
+- says where `ContentRef` goes, and that the Playout *reads* the duck level;
 - uses the ratchet's 16 in the Context;
 - says what the ratchet enforces;
 - recommends **Playout**.
@@ -333,9 +335,9 @@ The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still
    - Each row is red first at the public surface, and dropped if it won't go red. Pi deploy, then about a week of soak.
 3. **Refactor units, behaviour-preserving.** The pass criterion is that the step-1/2 behaviour tests pass unchanged. Proposed soaks:
    - **A. Spawn**: 4 days. Draft below.
-   - **B. Episode**: 4 days. It carries the Playout rename if accepted, and its first commit moves `ContentRef` to a leaf `contentRef.ts`.
+   - **B. Playout**: 4 days. It carries the Playout rename into code (names, comments, tests), and its first commit moves `ContentRef` to a leaf `contentRef.ts`.
    - **C. Player**: 2 days. Boot goes behind `start()`.
-   - **D. `episodeStep(state, event) -> actions`**: 3 days. Pure refactor, **no longer an OpenSpec change**.
+   - **D. `playoutStep(state, event) -> actions`**: 3 days. Pure refactor, **no longer an OpenSpec change**.
 
 **What this supersedes:**
 
@@ -349,7 +351,7 @@ The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still
   - `handleTerminalDuringEpisode` checks both watchdog markers (`watchdogRespawn.ts:158` in-flight, `:161` booked). The scout said it checks only the in-flight one, which is wrong.
   - What holds: neither watchdog marker sees `liveShimReopenInFlight`, the live-shim paths see neither, and the zone reroute has no marker. Row E is worded that way.
 - **The stall ledger is not reset "only" in `startPlayback` / `stopPlayback`** (`playback.ts:195,224`). Those are the explicit resets. It also clears itself on advance (`watchdog.ts:159`) and on a URL change (`watchdog.ts:133,237`). After a give-up (`playback_stalled_repeatedly`) it lingers until the next `/play` or `/stop`.
-- **A seek is still accepted from `error`** (`seek.ts:55,87,144` gate only on idle/stopped) and respawns the content. So the ADR keeps the Episode open on `error` through the refactor. Whether it should is open question 3 in the change.
+- **A seek is still accepted from `error`** (`seek.ts:55,87,144` gate only on idle/stopped) and respawns the content. So the ADR keeps the Playout open on `error` through the refactor. Whether it should is open question 3 in the change.
 - **Row D may be wider than a stall episode.** Reading suggests that outside a stall episode an intentional kill briefly writes `error / playback_exited` into `/state`, because the per-child `exit` fires while the state is still `playing`, before `loading`. Task 4.2 characterises this.
 - **The ratchet cannot enforce "no seams in the new tests".** It counts `__*ForTests` *exports* in `src/`, not test imports. The gate has to grep the suite instead.
 - **Test location:** `npm test` (= `test:offline`) runs only `tests/*.test.ts`, `tests/unit`, `tests/tiers` and contract. A new top-level test dir would silently not run in `make test-local`, so the suite goes under `tests/unit/`.
@@ -380,7 +382,7 @@ ADR 0001 now holds only what stays true while the decision does; the delivery pl
   - a zone reroute resuming on-demand content at its position;
   - duck/restore percent math, and the `living_room` no-op;
   - the null-audio path (pause/unpause/stop short-circuit, volume `mpv_not_running`, reroute no-op, seek as disconnected);
-  - a seek from `error`, and the ledger after a give-up (ADR, Episode lifetime).
+  - a seek from `error`, and the ledger after a give-up (ADR, Playout lifetime).
 - **What it must not pin:** behaviour that step 2 changes (rows A–D, F). Those are step 2's red tests. In particular, the superseded draft's "intentional kill still delivers `exit`" characterisation is dropped here; it is row D.
 - **Replacing the seam-based tests:** the suite covers the assertions of the tests that unit A's deleted seams would break (`watchdog.test.ts`, `spawnTimeoutAcrossPlays.test.ts`, `seekPlaybackBody.test.ts`, `seekLiveEdge.test.ts`, `liveShimReopen.test.ts`, `duckZone.test.ts`). Unit A can then delete those tests instead of rewriting them.
 - **Commits:**

@@ -81,6 +81,14 @@ Two surfaces over the same data:
 - **Topic phrase** — any selector token that is none of the positional/date classes ("about card shuffles", "with the seagulls"). Scored by `skills::episode_topic` over the whole feed in the cursor's edition with asymmetric query coverage (title 1.0 / subtitle 0.8 / description 0.5); `CONFIDENT` 0.6 and `MARGIN` 0.15 decide play / ask (≤3) / miss. The programme's own name and the word "episode" are never a topic.
 - **Cursor** — the programme entry with the greatest `last_played_at` in the resolver's listing; relative stepping and the topic/list searches stay in its **edition** (same pid prefix, similar duration).
 
+## Resolver — playback lifecycle scopes
+
+Decided in `docs/adr/0001-resolver-playback-lifecycle-scopes.md`. Playback state belongs to the scope whose ending resets it.
+
+- **Player** — the resolver process's playback owner: the serial queue, playback config, boot. Holds at most one Playout.
+- **Playout** — one listen, from a `/play` until the `/stop`, the next `/play` or a natural end; owns the content ref, pause intent, stall ledger and replacement slot, and survives mpv being replaced underneath it. _Avoid_: episode (means a BBC on-demand episode or a watchdog stall episode), session.
+- **Spawn** — one mpv child process and its IPC connection; a respawn, reroute or live-shim swap ends one Spawn and starts the next inside the same Playout. `NullSpawn` is the stand-in when audio out is `null`. _Avoid_: mpv (for the scope), process.
+
 ## Testing — resolver contract fixtures
 
 - **Contract fixture** — `contracts/resolver/<route>/<case>.json`: the body the resolver's real Fastify handler emitted for a fixed input, written by `resolver/tests/contract/` (`vitest -u` is the only way it changes) and loaded by orchestrator tests through `resolve::contracts::contract("<route>/<case>")`. Never hand-typed, never hand-edited (a hook refuses). `with_field` overrides an existing key only; `adding_field` adds a deliberate one. Operating manual: `.scratch/archive/resolver-contract-fixtures/02-workflow-and-hooks.md`.

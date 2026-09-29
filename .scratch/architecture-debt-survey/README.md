@@ -26,9 +26,10 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 
 11-B/11-C were escalated 2026-09-28 for want of the ⚑ decisions; all recorded 2026-09-29 (Maz), so they are loop-able again.
 
+13. 07 step 1 — `07-resolver-playback-distributed-god-object.md` — test harness: `resolver/tests/support/fakeMpv.ts` + public-surface characterisation tests under `resolver/tests/unit/playback-behaviour/`, `initMpvIpcSocketPath`; no `__*ForTests` in the new tests, ratchet pins not raised (ADR 0001 accepted 2026-09-29)
+
 ## Not for the loop
 
-- 07 unit 0.5 (placements scout + ADR draft) — writes `docs/adr/`, outside
-  `.scratch`, and ends at a human gate; run by hand after the queue, not by the
-  Workflow (kind is neither "code" nor "measure").
-- 07 units 1–4 — blocked on ADR acceptance.
+- ~~07 unit 0.5 (placements scout + ADR draft)~~ — done 2026-09-29; ADR 0001 accepted.
+- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`; waits for step 1 and for Maz on its open questions.
+- 07 refactor units A–D (Spawn → Playout → Player → `playoutStep`) — wait for step 2's Pi soak.

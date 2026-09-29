@@ -1,4 +1,4 @@
-> **DRAFT: awaiting acceptance of ADR 0001** (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`). This is step 2 of the `architecture-debt-survey/07` programme. Do not apply it until the ADR is accepted and step 1 (the fake-mpv test harness plus public-surface characterisation tests) has landed.
+> **DRAFT: ADR 0001 accepted 2026-09-29** (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`). This is step 2 of the `architecture-debt-survey/07` programme. Do not apply it until step 1 (the fake-mpv test harness plus public-surface characterisation tests) has landed, and until Maz has answered the open questions below.
 
 ## Why
 
