@@ -53,6 +53,13 @@ fn atomic_write_token(path: &Path, tok: &PersistedToken) -> std::io::Result<()> 
     Ok(())
 }
 
+/// Token-endpoint attempts per refresh when Spotify answers 5xx. A 5xx
+/// never consumed the refresh_token, so resending it is safe; the budget
+/// rides out an intermittently-failing accounts endpoint (2026-09-29: ~50%
+/// of requests 503'd) without making a voice turn wait long.
+pub(super) const REFRESH_5XX_ATTEMPTS: usize = 3;
+const REFRESH_5XX_BACKOFF: Duration = Duration::from_millis(300);
+
 /// How many times to retry persisting a rotated refresh_token before degrading.
 /// The first attempt usually succeeds; retries cover transient I/O blips
 /// (EINTR / brief ENOSPC). Once Spotify has rotated the family server-side we
@@ -189,17 +196,42 @@ impl SpotifyClient {
         ];
 
         let url = format!("{}/api/token", self.accounts_base);
-        let resp = self
-            .http
-            .post(&url)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .form(&form)
-            .send()
-            .await
-            .map_err(|e| SpotifyError::Unreachable(format!("POST {}: {}", url, e)))?;
+        let mut attempt = 1;
+        let (status, body) = loop {
+            let resp = self
+                .http
+                .post(&url)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .form(&form)
+                .send()
+                .await
+                .map_err(|e| SpotifyError::Unreachable(format!("POST {}: {}", url, e)))?;
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            if !status.is_server_error() || attempt >= REFRESH_5XX_ATTEMPTS {
+                break (status, body);
+            }
+            warn!(target: "spotify", "refresh HTTP {} (attempt {}); retrying", status, attempt);
+            attempt += 1;
+            tokio::time::sleep(REFRESH_5XX_BACKOFF).await;
+        };
 
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
+        if status.is_server_error() {
+            // 5xx (e.g. `503 temporarily_unavailable`) is Spotify's outage, not
+            // a verdict on the token family — audit it, but leave degraded
+            // state alone so the next turn simply retries the refresh.
+            let reason = format!("refresh HTTP {}: {}", status, body);
+            warn!(target: "spotify", "{}", reason);
+            append_token_event(
+                &self.token_path,
+                serde_json::json!({
+                    "event": "refresh_unavailable",
+                    "status": status.as_u16(),
+                    "detail": body.chars().take(200).collect::<String>(),
+                }),
+            );
+            return Err(SpotifyError::Unreachable(reason));
+        }
 
         if !status.is_success() {
             // 4xx — refresh_token revoked / rotated-and-not-persisted /
@@ -374,6 +406,105 @@ mod tests {
         let err = client.refresh().await.expect_err("should fail");
         assert!(matches!(err, SpotifyError::Degraded { .. }));
         assert!(client.is_degraded().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn refresh_5xx_is_transient_not_degraded() {
+        // 2026-09-29 prod: one `503 temporarily_unavailable` from the accounts
+        // endpoint was logged as "revoked" and flipped the client to
+        // spotify_unauthorised. A 5xx says nothing about the token family —
+        // it must surface as Unreachable, leave degraded state alone, and the
+        // next refresh must go through.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "LIVE_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(503).set_body_string(
+                r#"{"error":"temporarily_unavailable","error_description":""}"#,
+            ))
+            .up_to_n_times(super::REFRESH_5XX_ATTEMPTS as u64)
+            .mount(&accounts)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT1",
+                "refresh_token": "ROTATED_RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        let err = client.refresh().await.expect_err("503 should fail");
+        assert!(
+            matches!(err, SpotifyError::Unreachable(_)),
+            "5xx must be Unreachable, got {:?}",
+            err
+        );
+        assert!(
+            client.is_degraded().await.is_none(),
+            "5xx must not flip the client to degraded"
+        );
+
+        let events = fs::read_to_string(dir.path().join("token-events.jsonl"))
+            .expect("a transient failure should still be audited");
+        assert!(
+            !events.contains("\"event\":\"revoked\""),
+            "5xx must not be recorded as a revocation: {}",
+            events
+        );
+        assert!(
+            events.contains("\"event\":\"refresh_unavailable\"") && events.contains("503"),
+            "expected a refresh_unavailable event with the status: {}",
+            events
+        );
+
+        client.refresh().await.expect("next refresh succeeds");
+        let persisted: PersistedToken =
+            serde_json::from_str(&fs::read_to_string(&token_path).unwrap()).unwrap();
+        assert_eq!(persisted.refresh_token, "ROTATED_RT");
+    }
+
+    #[tokio::test]
+    async fn refresh_retries_intermittent_5xx_within_one_call() {
+        // 2026-09-29 outage: accounts.spotify.com 503'd ~half of all requests.
+        // A flaky-but-up endpoint must not cost the user their turn — retry
+        // the 5xx inside the same refresh and succeed.
+        let dir = TempDir::new().unwrap();
+        let token_path = write_token(&dir, "LIVE_RT");
+
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(503).set_body_string(
+                r#"{"error":"temporarily_unavailable","error_description":""}"#,
+            ))
+            .up_to_n_times(super::REFRESH_5XX_ATTEMPTS as u64 - 1)
+            .mount(&accounts)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "AT1",
+                "refresh_token": "ROTATED_RT",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            })))
+            .mount(&accounts)
+            .await;
+
+        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
+        client.refresh().await.expect("retried refresh succeeds");
+        assert!(client.is_degraded().await.is_none());
+        let persisted: PersistedToken =
+            serde_json::from_str(&fs::read_to_string(&token_path).unwrap()).unwrap();
+        assert_eq!(persisted.refresh_token, "ROTATED_RT");
     }
 
     #[tokio::test]
