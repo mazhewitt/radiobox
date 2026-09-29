@@ -354,6 +354,12 @@ The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still
 - **The ratchet cannot enforce "no seams in the new tests".** It counts `__*ForTests` *exports* in `src/`, not test imports. The gate has to grep the suite instead.
 - **Test location:** `npm test` (= `test:offline`) runs only `tests/*.test.ts`, `tests/unit`, `tests/tiers` and contract. A new top-level test dir would silently not run in `make test-local`, so the suite goes under `tests/unit/`.
 
+### Calendar and progress measure (moved from ADR 0001, 2026-09-29)
+
+ADR 0001 now holds only what stays true while the decision does; the delivery plan lives here.
+- **Calendar:** about three to four weeks end to end, most of it soak: step 2's week, then about 13 days across units A–D (4 + 4 + 2 + 3). Step 1 has no soak of its own; it ships with step 2.
+- **Progress measure:** the ratchet fails if the seam or importer count goes up, and demands the pin be lowered when either goes down. Steps 1–2 must not raise it. Each refactor unit states its expected pins, re-derived after step 2. The step 1–2 behaviour suite stays byte-for-byte unchanged through units A–D.
+
 ### Step 1 — test harness (draft)
 
 **Prerequisite:** ADR 0001 accepted, including the rename.

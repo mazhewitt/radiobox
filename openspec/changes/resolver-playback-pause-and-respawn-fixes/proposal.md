@@ -13,7 +13,7 @@ Sources:
 
 ## What Changes
 
-**Every row starts as a red test at the public surface:** HTTP routes or the Player's public functions, driven against the step-1 fake mpv, with no `__*ForTests` seam. Only then does it get a minimal fix. **If a row will not go red, its finding was wrong:** record that under the row in this file, and drop the row and any delta scenario that belongs to it.
+**Every row starts as a red test at the public surface:** HTTP routes or the Player's public functions, driven against the step-1 fake mpv, with no `__*ForTests` seam. Only then does it get a minimal fix. **If a row will not go red, its finding was wrong:** record that under the row in this file, and drop the row and any delta scenario that belongs to it. **If a row's minimal fix would be a tangle on the current code** (it needs new state threaded through several knot modules, a new `__*ForTests` seam, or a `playback.js` importer the ratchet would reject), it moves out of this change to the refactor unit that gives its state a home (ADR 0001, "Why this path" → Order); record the move under the row and take its delta scenarios with it. Rows E and F are the likeliest.
 
 - **A. A `/pause` during a booked backoff respawn is honoured** (`bbc-live-stall-recovery/04`). Today:
   - `pausePlaybackBody` acts only from `playing` (`resolver/src/pauseResume.ts:32`). While a respawn is booked, the state is `loading`, and if the old mpv has already exited the pause returns `idle` (`:28-30`).

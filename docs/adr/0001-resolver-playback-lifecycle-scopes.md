@@ -6,7 +6,7 @@ revised: 2026-09-29 (Maz review — programme reordered: test harness → behavi
 
 # Resolver playback state is owned by three nested lifecycle scopes: Player ⊃ Episode ⊃ Spawn
 
-The resolver's mpv playback is a mutual-import knot around `resolver/src/playback.ts`: the ratchet (`resolver/tests/unit/playbackSeamRatchet.test.ts`) pins 16 modules importing `playback.js` and 24 `__*ForTests` back doors, and its bugs are lifecycle bugs (bookings that outlive what they were for, stale handles, hand-written reset trios; evidence in `.scratch/architecture-debt-survey/07-resolver-playback-distributed-god-object.md`). We decided two things: **group playback state into three nested lifecycle scopes, Player ⊃ Episode ⊃ Spawn**, and **fix the known behaviour bugs against a public-surface test harness before refactoring into those scopes**.
+The resolver's mpv playback is a mutual-import knot around `resolver/src/playback.ts`: at 2026-09-29 the ratchet (`resolver/tests/unit/playbackSeamRatchet.test.ts`) pinned 16 modules importing `playback.js` and 24 `__*ForTests` back doors, and its bugs are lifecycle bugs (bookings that outlive what they were for, stale handles, hand-written reset trios; evidence in `.scratch/architecture-debt-survey/07-resolver-playback-distributed-god-object.md`). We decided two things: **group playback state into three nested lifecycle scopes, Player ⊃ Episode ⊃ Spawn**, and **fix the known behaviour bugs against a public-surface test harness before refactoring into those scopes**.
 
 ## Trade-offs
 
@@ -40,13 +40,20 @@ The resolver's mpv playback is a mutual-import knot around `resolver/src/playbac
 
 The bugs are lifecycle bugs. State outlives the mpv process or the listen it belonged to, and each fix so far has added another hand-written reset. Grouping by who creates and destroys the state removes that class of bug structurally; the spread of stall recovery across two scopes is the price, and the Episode/Spawn boundary is exactly where those bugs live, so it is the right place for the seam.
 
-**Would flip if** mpv stopped being the unit that dies. With one long-lived mpv per resolver (`loadfile` per play, respawn rare), Spawn and Player coincide, the lifecycle split degenerates to one object, and domain grouping becomes the better cut.
+**Would flip if** playback stopped being a child process that can die or hang on its own. An in-process player would have no Spawn, the split would collapse to two scopes, and domain grouping would compete again.
+
+One long-lived mpv per resolver, with `loadfile` per play, does **not** flip it, because it still needs a new process when the old one dies or wedges, so a Spawn scope stays:
+- mpv exits on its own mid-listen (`playback_exited`, `spawnPlayback.ts:160`);
+- an mpv that never reaches playing is killed by the spawn-to-playing timeout (`spawnPlayback.ts:83-95`);
+- a kill that SIGTERM does not finish is escalated to SIGKILL after `KILL_GRACE_MS` (`mpvProcess.ts:48-54`), so a wedged process is expected, not hypothetical.
+
+It would make replacements rarer, not remove them. (Zone reroute is *not* evidence either way: it kill+respawns today because a PipeWire metadata retarget was verified not to move a running mpv, `zone.ts:508-515`, but mpv already changes its own output at runtime for pause, `mpvArgs.ts:10-28`, and a runtime `audio-device` switch is untested.)
 
 ### Order
 
-Make the testing surface clean first, then fix the behaviour, then change the shape. The fixes are small and user-visible, so they are worth shipping before a month of refactor soak, and pinning the intended behaviour first is what lets each refactor unit be judged by "tests unchanged". The temporary knot state is bounded: the ratchet stops the fixes adding a seam or an importer, and units A–B have a named home for each piece.
+Make the testing surface clean first, then fix the behaviour, then change the shape. The fixes are small and user-visible, so they are worth shipping before the refactor's weeks of soak, and pinning the intended behaviour first is what lets each refactor unit be judged by "tests unchanged". The temporary knot state is bounded: the ratchet stops the fixes adding a seam or an importer, and the Spawn and Episode units have a named home for each piece.
 
-**Would flip, per fix:** a fix that would be a tangle on the current code moves after the refactor. If a step-2 row cannot be fixed minimally without threading new state through several knot modules (new setters, a new seam, or an importer the ratchet would reject), that row moves to the refactor unit that gives its state a home. Row E (one replacement slot) and row F (the stall ledger across a stream swap) are the likeliest candidates. The order as a whole would flip only if most rows did.
+**Would flip, per fix:** a fix that would be a tangle on the current code moves after the refactor. If a row of the fix change cannot be fixed minimally without threading new state through several knot modules (new setters, a new seam, or an importer the ratchet would reject), that row moves to the refactor unit that gives its state a home. Row E (one replacement slot) and row F (the stall ledger across a stream swap) are the likeliest candidates. The order as a whole would flip only if most rows did.
 
 ## Decision in detail
 
@@ -62,14 +69,14 @@ Peers of the Player, outside the knot: zone routing (`zone.ts`), the duck bookke
 
 **Episode lifetime.** An Episode starts at a `/play`. It ends at `/stop`, at the next `/play`, or at a natural end (`stopped`, `mpvEvents.ts:134,186`); ending it drops its Spawn, stall ledger and replacement slot.
 
-- An `error` does **not** end it in the refactor units: `playback_exited` (`spawnPlayback.ts:160`), `playback_failed_to_start` including a failed first start (`spawnPlayback.ts:94,257,268`), `playback_respawn_failed` (`watchdogRespawn.ts:112`), `playback_stalled_repeatedly`. The Spawn is gone, but the content ref and ledger stay, because a seek is still accepted from `error` today (`seek.ts:55,87,144` gate only on idle/stopped) and respawns that content. Whether `error` should end the Episode is a behaviour question, recorded as open in the step-2 change.
+- An `error` does **not** end it in the refactor units: `playback_exited` (`spawnPlayback.ts:160`), `playback_failed_to_start` including a failed first start (`spawnPlayback.ts:94,257,268`), `playback_respawn_failed` (`watchdogRespawn.ts:112`), `playback_stalled_repeatedly`. The Spawn is gone, but the content ref and ledger stay, because a seek is still accepted from `error` today (`seek.ts:55,87,144` gate only on idle/stopped) and respawns that content. Whether `error` should end the Episode is a behaviour question, recorded as open in the fix change.
 - Inside an open stall episode, exit / end / failed start / failed respawn are not terminal: they book a replacement (live-radio spec), and the Episode continues.
-- The stall ledger's explicit reset stays at the Episode's start and `/stop` (`playback.ts:195,224`). It also clears itself on advance (`watchdog.ts:159`) and when the URL changes (`watchdog.ts:133,237`); step 2 decides whether the URL rule survives.
+- The stall ledger's explicit reset stays at the Episode's start and `/stop` (`playback.ts:195,224`). It also clears itself on advance (`watchdog.ts:159`) and when the URL changes (`watchdog.ts:133,237`); the fix change decides whether the URL rule survives.
 
 **Rules**
 
 1. **State lives in the scope that resets it.** If ending a Spawn must clear it, it is Spawn state. If it must survive a respawn, it is Episode state. The duck level is neither: the chime ending resets it, so it stays with the volume peer, and the Episode only reads it.
-2. **Sibling modules never import `playback.js`.** They take the scope object they act on as a parameter. The route and boot modules keep importing the Player's public API, so the importer count will not reach zero, but no knot module will be in it. `ContentRef` moves in the Episode unit (its first commit) to a leaf `resolver/src/contentRef.ts` that imports nothing. `playback.ts` re-exports it for the routes. That removes the type-only importers (`liveShim.ts`, `mpvArgs.ts`; `mpvProcess.ts` goes in the Spawn unit).
+2. **Sibling modules never import `playback.js`.** They take the scope object they act on as a parameter. The route and boot modules keep importing the Player's public API, so the importer count will not reach zero, but no knot module will be in it. `ContentRef` moves in the Episode unit to a leaf `resolver/src/contentRef.ts` that imports nothing. `playback.ts` re-exports it for the routes. That removes the type-only importers (`liveShim.ts`, `mpvArgs.ts`; `mpvProcess.ts` goes in the Spawn unit).
 3. **One serial queue, owned by the Player and shared with its peers.** `serial.ts` stays a leaf module: that is what lets `zone.ts` enqueue (`zone.ts:264,316,379,443,450`) without an import cycle. The Player's reroute body reaches zone by injection (`index.ts:157-159`, `zone.ts:117-120`), and stays that way.
    - Anything arriving from outside enters the queue exactly once: HTTP routes, peer operations (zone switch, reachability fallback), mpv events, timers.
    - Scope methods (Episode, Spawn) never enter it. A body that needs another operation calls that operation's body.
@@ -81,30 +88,23 @@ Peers of the Player, outside the knot: zone routing (`zone.ts`), the duck bookke
 
 - **The null-audio flag is a Spawn kind**, not routing state: only the pause, unpause and stop paths read it.
 - **Live-shim reopen state is Episode state**: an in-flight guard that spans the kill of the Spawn it replaces.
-- **Playing/paused is Spawn state today**: it exists only as mpv's `pause` property, so every respawn, reroute or shim swap comes back playing. Keeping it across a respawn is a behaviour change, so step 2 adds it on the current shape, and the Episode unit moves it in.
+- **Playing/paused is Spawn state today**: it exists only as mpv's `pause` property, so every respawn, reroute or shim swap comes back playing. Keeping it across a respawn is a behaviour change, so the fix change adds it on the current shape, and the Episode unit moves it in.
 
-**Order: fix the testing surface first, then the behaviour, then the shape.**
+**Order.** Test harness, then the behaviour fixes (one OpenSpec change, `openspec/changes/resolver-playback-pause-and-respawn-fixes/`), then the refactor, inner-out: Spawn → Episode → Player → `episodeStep(state, event) -> actions`.
+- Spawn first, because it yields a real object with a real constructor straight away; a Player-first unit would only wrap the existing globals in a facade and remove nothing.
+- New behaviour tests reach playback only through the Player's public API and HTTP routes, never a `__*ForTests` seam, because the refactor deletes the seams.
+- Every refactor unit preserves behaviour. Its pass criterion is that the harness and fix tests pass unchanged. `episodeStep` is extracted as a pure refactor, not a behaviour change.
+- A fix that would be a tangle on the current code moves after the refactor unit that gives its state a home.
+- Progress is measured by the ratchet's counts, which only go down, plus the behaviour suite staying unchanged.
 
-0. **Ratchet.** Done, 22dbab42.
-1. **Test harness.** A fake mpv (`resolver/tests/support/fakeMpv.ts`) and characterisation tests that drive the Player's public API and HTTP routes against it. The new tests use no `__*ForTests` seam: the refactor deletes those, and tests built on them would be rewritten along with it. An `initMpvIpcSocketPath` config initialiser gives each test its own socket. Pins are not raised. No soak of its own; it ships with step 2.
-2. **Behaviour fixes: one OpenSpec change on the current shape** (`openspec/changes/resolver-playback-pause-and-respawn-fixes/`). Each row starts as a red test at the public surface, then gets a minimal fix. A row that will not go red was a wrong finding and is dropped. Pi deploy, then about a week of soak.
-3. **Refactor units, all behaviour-preserving.** Inner-out: Spawn first, because it yields a real object with a real constructor straight away; a Player-first unit would only wrap the existing globals in a facade and remove nothing. The pass criterion is that the step-1 and step-2 behaviour tests pass *unchanged*. One module per commit. Each unit gets `make test-all`, a Pi deploy, and a soak shorter than a week, because the tests carry more of the weight:
-   - **A. Spawn**: 4 days (it replaces the live IPC transport).
-   - **B. Episode**: 4 days (every resilience path moves).
-   - **C. Player**: 2 days. Boot side effects go behind `start()`, and a boot fault shows at first start.
-   - **D. `episodeStep(state, event) -> actions`**: 3 days. It is pulled out as a pure refactor, not an OpenSpec change, and every decision is rerouted through the table.
-
-**Progress measure.**
-
-- **The ratchet.** It fails if the seam or importer count goes up, and demands the pin be lowered when either goes down. Steps 1–2 must not raise it. Each refactor unit states its expected pins, re-derived after step 2.
-- **The behaviour suite from steps 1–2**, which the refactor units leave byte-for-byte unchanged.
+The delivery plan (unit drafts, gates, soak per unit, expected pins, harness mechanics, calendar) lives in `.scratch/architecture-debt-survey/07-resolver-playback-distributed-god-object.md`, "2026-09-29 — programme reordered (Maz review)".
 
 ## Consequences
 
-- **Calendar.** About three to four weeks end to end, most of it soak: step 2's week, then about 13 days across units A–D. The user-visible fixes reach the Pi in week one rather than last.
-- **Knot state added temporarily.** The step-2 fixes add module-level state on the current shape: pause intent, a requested-kill marker, a duck re-apply, and possibly the single replacement slot. The fixes must live in modules that already import `playback.js` and add no seam, or the ratchet fails. Units A–B then move that state into its scope.
-- **Transitional shape during unit A.** A single global current-Spawn slot, plus thin delegates (`sendIpcCommand`, `getMpvProperty`, `killMpv`, the `ipcConnected` read), stand in for four globals until unit B.
-- **Stall risk.** If the programme stops mid-way, the result is better than today but not coherent. The ratchet guarantees the counts only went down, and the behaviour suite exists. But after unit A alone there are three styles side by side: the knot, the Spawn object, and its global slot and delegates.
+- **Calendar.** A staged programme with a Pi soak after the fixes and after each refactor unit takes weeks, most of it soak. The user-visible fixes reach the Pi first rather than last. The estimate is in the issue.
+- **Knot state added temporarily.** The fixes add module-level state on the current shape: pause intent, a requested-kill marker, a duck re-apply, and possibly the single replacement slot. The fixes must live in modules that already import `playback.js` and add no seam, or the ratchet fails. The Spawn and Episode units then move that state into its scope.
+- **Transitional shape during the Spawn unit.** A single global current-Spawn slot, plus thin delegates (`sendIpcCommand`, `getMpvProperty`, `killMpv`, the `ipcConnected` read), stand in for four globals until the Episode unit.
+- **Stall risk.** If the programme stops mid-way, the result is better than today but not coherent. The ratchet guarantees the counts only went down, and the behaviour suite exists. But after the Spawn unit alone there are three styles side by side: the knot, the Spawn object, and its global slot and delegates.
 
 ## Open questions (decide at acceptance)
 
@@ -113,4 +113,4 @@ Peers of the Player, outside the knot: zone routing (`zone.ts`), the duck bookke
 - the BBC on-demand *episode* (`CONTEXT.md` "Episode selector", `episode-navigation`, `episodePid`, `EpisodeMemory`);
 - the watchdog's *stall episode* (`live-radio`, `latency-observability`, `watchdog.ts` `StallEpisode`).
 
-The scope would contain both. **Recommendation: Playout**, a broadcast term unused in the repo. Rename at acceptance, before any unit prose uses the name, and add a `CONTEXT.md` entry. The step-2 change deliberately names no scope.
+The scope would contain both. **Recommendation: Playout**, a broadcast term unused in the repo. Rename at acceptance, before any unit prose uses the name, and add a `CONTEXT.md` entry. The fix change deliberately names no scope.
