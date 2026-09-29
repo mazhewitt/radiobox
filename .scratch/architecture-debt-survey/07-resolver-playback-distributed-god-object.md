@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-agent for step 1 ONLY (2026-09-29 — Maz decided step 2's four open questions: rows F–I in `resolver-playback-pause-and-respawn-fixes`, with tasks and spec deltas; step 2 now waits only for step 1; refactor units wait for step 2's soak) — was: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -330,8 +330,8 @@ The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still
 0. **Ratchet.** Done (22dbab42).
 1. **Step 1 — test harness.** Draft below.
 2. **Step 2 — behaviour fixes, one OpenSpec change on the current shape:** `openspec/changes/resolver-playback-pause-and-respawn-fixes/` (DRAFT; `openspec validate --strict` passes).
-   - Rows: A `bbc-live-stall-recovery/04`; B c1; C duck lost on respawn; D intentional kill delivers `exit`; E one replacement slot (only if the collisions are real); F the stall ledger across a shim ↔ master swap (decide, then test).
-   - Open questions, with no delta: c2 (a zone reroute un-pauses), a seek that swaps while paused, and whether `error` ends the session.
+   - Rows: A `bbc-live-stall-recovery/04`; B c1; C duck lost on respawn; D intentional kill delivers `exit`; E one replacement slot (only if the collisions are real); F the stall ledger across a stream swap; G a zone reroute keeps pause (c2); H a seek while paused; I a seek out of `error`.
+   - The open questions were decided by Maz on 2026-09-29; see rows F–I in the change's `proposal.md`.
    - Each row is red first at the public surface, and dropped if it won't go red. Pi deploy, then about a week of soak.
 3. **Refactor units, behaviour-preserving.** The pass criterion is that the step-1/2 behaviour tests pass unchanged. Proposed soaks:
    - **A. Spawn**: 4 days. Draft below.
@@ -351,7 +351,7 @@ The ADR is revised (`docs/adr/0001-resolver-playback-lifecycle-scopes.md`, still
   - `handleTerminalDuringEpisode` checks both watchdog markers (`watchdogRespawn.ts:158` in-flight, `:161` booked). The scout said it checks only the in-flight one, which is wrong.
   - What holds: neither watchdog marker sees `liveShimReopenInFlight`, the live-shim paths see neither, and the zone reroute has no marker. Row E is worded that way.
 - **The stall ledger is not reset "only" in `startPlayback` / `stopPlayback`** (`playback.ts:195,224`). Those are the explicit resets. It also clears itself on advance (`watchdog.ts:159`) and on a URL change (`watchdog.ts:133,237`). After a give-up (`playback_stalled_repeatedly`) it lingers until the next `/play` or `/stop`.
-- **A seek is still accepted from `error`** (`seek.ts:55,87,144` gate only on idle/stopped) and respawns the content. So the ADR keeps the Playout open on `error` through the refactor. Whether it should is open question 3 in the change.
+- **A seek is still accepted from `error`** (`seek.ts:55,87,144` gate only on idle/stopped) and respawns the content. So the ADR keeps the Playout open on `error` through the refactor. Whether it should is open question 3 in the change. (Decided 2026-09-29: it stays open, and a seek out of `error` starts a fresh stall ledger; row I.)
 - **Row D may be wider than a stall episode.** Reading suggests that outside a stall episode an intentional kill briefly writes `error / playback_exited` into `/state`, because the per-child `exit` fires while the state is still `playing`, before `loading`. Task 4.2 characterises this.
 - **The ratchet cannot enforce "no seams in the new tests".** It counts `__*ForTests` *exports* in `src/`, not test imports. The gate has to grep the suite instead.
 - **Test location:** `npm test` (= `test:offline`) runs only `tests/*.test.ts`, `tests/unit`, `tests/tiers` and contract. A new top-level test dir would silently not run in `make test-local`, so the suite goes under `tests/unit/`.
@@ -383,7 +383,7 @@ ADR 0001 now holds only what stays true while the decision does; the delivery pl
   - duck/restore percent math, and the `living_room` no-op;
   - the null-audio path (pause/unpause/stop short-circuit, volume `mpv_not_running`, reroute no-op, seek as disconnected);
   - a seek from `error`, and the ledger after a give-up (ADR, Playout lifetime).
-- **What it must not pin:** behaviour that step 2 changes (rows A–D, F). Those are step 2's red tests. In particular, the superseded draft's "intentional kill still delivers `exit`" characterisation is dropped here; it is row D.
+- **What it must not pin:** behaviour that step 2 changes (rows A–D, F–H: in particular a paused stream coming back playing after a zone reroute or a swap seek, and the ledger ending on a resolver-initiated swap). Those are step 2's red tests. Row I and row F's user-seek half are step 2 guards of today's behaviour, so pinning them here is fine. The superseded draft's "intentional kill still delivers `exit`" characterisation is dropped here; it is row D.
 - **Replacing the seam-based tests:** the suite covers the assertions of the tests that unit A's deleted seams would break (`watchdog.test.ts`, `spawnTimeoutAcrossPlays.test.ts`, `seekPlaybackBody.test.ts`, `seekLiveEdge.test.ts`, `liveShimReopen.test.ts`, `duckZone.test.ts`). Unit A can then delete those tests instead of rewriting them.
 - **Commits:**
   1. The fake mpv, `initMpvIpcSocketPath`, and the transport tests.
@@ -397,15 +397,17 @@ ADR 0001 now holds only what stays true while the decision does; the delivery pl
 
 ### Step 2 — behaviour fixes (OpenSpec draft)
 
-`openspec/changes/resolver-playback-pause-and-respawn-fixes/` holds `proposal.md` (rows A–F, open questions, impact, rollout) and `tasks.md` (one group per row, each red-first).
+`openspec/changes/resolver-playback-pause-and-respawn-fixes/` holds `proposal.md` (rows A–I, impact, rollout) and `tasks.md` (one group per row, each red-first).
 
-Spec deltas exist only for the decided rows:
+Spec deltas, 2026-09-29, all rows decided:
 
-- `live-radio` ADDED "A paused live-radio session stays silent through stall recovery" (rows A, B);
-- `live-radio` ADDED "A resolver-initiated mpv replacement is not a failed recovery attempt" (row D);
-- `audio-duck-on-wake` ADDED "A duck survives the resolver replacing mpv" (row C).
+- `live-radio` ADDED "A paused live-radio session stays silent through stall recovery" (rows A, B), "A resolver-initiated mpv replacement is not a failed recovery attempt" (row D), "A stall episode survives the resolver's own stream swaps and ends at a user seek" (row F) and "A seek out of `error` starts a fresh stall episode" (row I); MODIFIED "Live-radio playback recovers from mid-stream stalls without user intervention" (row F, one clause);
+- `latency-observability` MODIFIED "Resolver stages" (row F, one clause);
+- `audio-duck-on-wake` ADDED "A duck survives the resolver replacing mpv" (row C);
+- `speaker-zones` ADDED "A zone reroute keeps a paused stream paused" (row G);
+- `playback` ADDED "A stream swap keeps a paused session paused" and "A voice seek ends with playback playing" (row H).
 
-Rows E and F gain deltas only when red or decided. All three are ADDED requirements, not MODIFIED, so an archive cannot overwrite the big stall-recovery requirement (memory: `openspec-archive-cli-regresses-prose`).
+Row E gains a delta only when red. New behaviour is in ADDED requirements. The two MODIFIED ones copy the full current requirement and change one clause, so the archive must be diffed against `openspec/specs/` afterwards (memory: `openspec-archive-cli-regresses-prose`).
 
 ### Refactor unit A — Spawn (draft)
 
@@ -426,5 +428,5 @@ Rows E and F gain deltas only when red or decided. All three are ADDED requireme
   - As drafted: the 9 seams listed above, so `PINNED_TEST_SEAMS` 24 → 15, with a ceiling of 16 given a reason and the critic's sign-off.
   - `PINNED_PLAYBACK_IMPORTERS` 16 → 15: `mpvProcess.ts`'s type-only `ContentRef` import. The `liveShim.ts` / `mpvArgs.ts` type-only imports go in unit B with the `ContentRef` move.
 - **Commits:** old commits 2–6 (`mpvProcess` → Spawn; the `mpvIpc` transport; the `mpvEvents` framing; `spawnPlayback` builds the Spawn; `NullSpawn`). Old commit 1 is now step 1.
-- **Out of scope:** as drafted, except that "c1, c2, 04, duck re-apply (unit 4)" now reads "the step-2 rows and open questions". Moving `ContentRef` is unit B.
+- **Out of scope:** as drafted, except that "c1, c2, 04, duck re-apply (unit 4)" now reads "the step-2 rows". Moving `ContentRef` is unit B.
 - **Gate:** items 1–6 as drafted. Item 7 becomes **about 4 days** of real listening before unit B, not a week.

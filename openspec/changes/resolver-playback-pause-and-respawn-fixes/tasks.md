@@ -1,7 +1,7 @@
 ## 0. Prerequisites
 
 - [ ] 0.1 ADR 0001 accepted (including the Playout rename), and this draft marker removed from `proposal.md`
-- [ ] 0.2 Step 1 has landed: `resolver/tests/support/fakeMpv.ts`, `initMpvIpcSocketPath`, and the public-surface characterisation suite, with ratchet pins unchanged. Every red test below uses that harness: HTTP routes via `register*Route` + Fastify `inject`, or the Player's exported functions. They use fake timers and **no `__*ForTests` seam**. A row whose test will not go red is recorded under the row in `proposal.md` and dropped, together with its delta scenario
+- [ ] 0.2 Step 1 has landed: `resolver/tests/support/fakeMpv.ts`, `initMpvIpcSocketPath`, and the public-surface characterisation suite, with ratchet pins unchanged. Every red test below uses that harness: HTTP routes via `register*Route` + Fastify `inject`, or the Player's exported functions. They use fake timers and **no `__*ForTests` seam**. A row whose test will not go red is recorded under the row in `proposal.md` and dropped, together with its delta scenario. Guards (6.2, 9.1) are the exception: they are expected green and must stay green (`proposal.md`, What Changes). The orchestrator tasks (7.4, 8.4) use a wiremock resolver
 
 ## 1. Row A — `/pause` during a booked backoff respawn (bbc-live-stall-recovery/04) [vm, Pi]
 
@@ -36,20 +36,39 @@
 - [ ] 5.1 Red tests for the candidate collisions: a live-shim swap or EOF retry while a backoff respawn is booked; a zone reroute while a watchdog respawn is in flight or booked. Assert at most one replacement, and no replacement killing a fresher one
 - [ ] 5.2 If none goes red, record that and drop the row. If any does, add a live-radio scenario for the observed symptom, then replace the markers that collide with one slot (booked or in flight)
 
-## 6. Row F — stall ledger across a live-shim ↔ master swap [vm, Pi]
+## 6. Row F — stall ledger across a stream swap (decided 2026-09-29: resolver swaps keep it, user seeks reset it) [vm, Pi]
 
-- [ ] 6.1 Maz decides whether the stall episode survives a same-station swap (recommended: yes). Record the decision in `proposal.md` and add the live-radio delta: MODIFIED "Retrying stops when…" wording, or an ADDED requirement
-- [ ] 6.2 Red test for the decided behaviour (swap during an open episode, then a stall: `consecutive` continues or restarts as decided), then the minimal fix (ledger keyed on the session, not on `url`, if so decided)
+- [ ] 6.1 Red test, resolver swap keeps the ledger. Steps: `/play` live radio, `/seek` `relative_back_from_live` so mpv is on the shim, and open a stall episode there (at least two respawns). Drive the automatic shim → live swap (`(duration - time-pos)` under the threshold, master probe reachable), then stall the master stream. Assert: the next respawn's `consecutive` continues from the episode and waits the next backoff step, and the give-up still fires 10 minutes after the episode's *first* stall. Repeat with the EOF retry (`eof-reached` on the shim near its edge) in place of the automatic swap
+- [ ] 6.2 Guard test, user seek resets the ledger (expected green today via the URL rule; must stay green through 6.3). Steps: open a stall episode, then `/seek` `live_edge` from the shim, and separately `relative_back_from_live` from master. Stall again. Assert `consecutive` 1 (an immediate respawn) and a fresh 10-minute ceiling. Add one in-stream user seek case (`relative_back_from_live` on the shim, no swap) and record what it shows; if a reset there looks wrong, raise it with Maz rather than narrowing the rule
+- [ ] 6.3 Minimal fix: drop the URL-keyed episode end (`watchdog.ts:133`, `:237`) and the `episode.url` comparison in the booked respawn (`watchdogRespawn.ts:93`, keeping `currentContentRef !== ref`); reset the ledger in the `/seek` body on an accepted seek (`seekPlaybackBody`, `seek.ts:42`), never in `performLiveShimReopen`. Update the stale comment at `watchdog.ts:27-31` ("a content change ends the stall episode"). If this needs new state threaded through several knot modules, move the row to refactor unit B per the proposal and record it
 
-## 7. Open questions (not tasks until Maz decides)
+## 7. Row G — a zone reroute keeps a paused stream paused (c2, decided 2026-09-29) [vm, Pi]
 
-- [ ] 7.1 c2: a zone reroute un-pauses (needs the listen-window pause told apart from a user pause, which is cross-service)
-- [ ] 7.2 A seek that swaps streams while paused: resume or stay paused?
-- [ ] 7.3 Does `error` end the listening session (and refuse the seek from `error`)?
+- [ ] 7.1 Red test, explicit switch. Steps: `/play` on-demand content on the kitchen zone (PipeWire path), let it reach `playing` at a known position, `/pause`, then `/zone` to `living_room` (fake sidecar reachable). Assert: the replacement fake child never runs unpaused, and `/state` reports `paused`. Then `/unpause`, and assert it plays on the living-room sink near the paused position without a new `/play`. Repeat for live radio
+- [ ] 7.2 Red test, reachability fallback. Steps: play on `living_room`, `/pause`, then the sidecar reports the session dropped (`fallbackToKitchen`). Assert as in 7.1, on the kitchen sink
+- [ ] 7.3 Minimal fix in `reroutePlaybackBody` (`spawnPlayback.ts:121-126`), sharing row A's pause-intent state
+- [ ] 7.4 Orchestrator guard test (required; without it the resolver fix silently breaks voice zone switches). Steps: open a listen window while the intent is `Playing` (`start` gives `ListenDucked`), dispatch the zone skill against a wiremock resolver (`POST /output/zone` succeeds), then end the listen window. Assert: the intent is still `ListenDucked` after the dispatch, and the end of the listen window POSTs `/unpause` to the resolver. Citations checked 2026-09-29: `conversation.rs:425-430` (`Playing → ListenDucked`), `end_listen_inner` `conversation.rs:824` (resume check and unpause `:853-866`), `http/listening.rs:229`
 
-## 8. Verification
+## 8. Row H — a seek while paused (decided 2026-09-29: swaps keep pause; a voice seek resumes, in the orchestrator) [vm, Pi]
 
-- [ ] 8.1 `cd resolver && npm run build && npm test`; `playbackSeamRatchet.test.ts` green, with pins not raised and no new `__*ForTests` export
-- [ ] 8.2 `make test-local`, then `make deploy-vm` + an in-container version check + `make test-all`
-- [ ] 8.3 `openspec validate resolver-playback-pause-and-respawn-fixes --strict`
-- [ ] 8.4 Pi deploy from a clean jj workspace off main (handed to Maz), then about a week of soak. Compare `resolver.mpv.respawn`, `playback_exited` and `playback_failed_to_start` rates in Loki against the week before, and listen for a wake during an outage
+- [ ] 8.1 Resolver red test, swap seeks keep pause. Steps: live radio on master, `/pause`, `/seek` `relative_back_from_live`. Assert: the seek answers `ok` with `swapped: true` once the shim child has loaded paused, no child runs unpaused, and `/state` is `paused`. Then `/unpause` sent straight after the seek response, and assert the shim plays at the seek target. Repeat for `live_edge` from the shim, and for forward past the edge (`relative_within_buffer`)
+- [ ] 8.2 Resolver red test, EOF retry while paused. Steps: on the shim near its edge, `/pause`, fire `eof-reached`. Assert: the swap to master keeps the session paused, and `/unpause` resumes it
+- [ ] 8.3 Minimal resolver fix: the swap bodies in `liveShimReopen.ts` spawn the replacement with the session's pause intent (row A's state). A `/unpause` during the replacement's `loading` resumes it
+- [ ] 8.4 Orchestrator red tests, against a wiremock resolver. For each BBC seek path, a successful seek is followed by a POST `/unpause`, and the intent is `Playing`. The paths are `seek_relative` on-demand (`Seeked`, `ClampedBegin`, `ClampedEnd`), live rewind, live forward (`Seeked`, `SwappedToLive`), `back_to_live_seek` (`swapped` true and false), and `restart` (on-demand and live). A refused or failed seek (`NothingPlaying`, `RewindOutOfBuffer`, `AtLiveEdge`, a resolver error) sends no `/unpause` and leaves the intent unchanged. Include one listen-window case: an in-stream voice seek during a listen window ends playing. Reading suggests it ends paused today; record the actual result in `proposal.md`, row H
+- [ ] 8.5 Minimal orchestrator fix in `playback_ops/seek_relative.rs`, `playback_ops/back_to_live.rs` and `playback_ops/restart.rs`: after a successful BBC seek, `note_provider_playing(Provider::Bbc)` and then `resolve::unpause`. A failed unpause is logged, not a failed turn. Then remove or keep the adapters' own `note_provider_playing` calls (`skills/playback_control/seek.rs:304-309`, `back_to_live.rs:108-111`, `restart.rs`), whichever keeps the Spotify branch unchanged. The Spotify branch and the MCP consequence (MCP seeks now resume and clear `UserStopped`) are flagged in `proposal.md`, row H; change neither without Maz
+- [ ] 8.6 `cargo test -p radiobox-orchestrator` green, and the `contracts/resolver/` fixtures unchanged (`make test-contracts`)
+
+## 9. Row I — a seek out of `error` starts a fresh stall ledger (decided 2026-09-29) [vm, Pi]
+
+- [ ] 9.1 Guard test (expected green today via the URL rule; lands with row F and must stay green through 6.3). Steps: live radio on master, stall until the 10-minute give-up (`error` / `playback_stalled_repeatedly`), then `/seek` `relative_back_from_live`. Assert: the seek is accepted and respawns the content. Stall again, and assert `consecutive` 1, the full backoff and a fresh 10-minute ceiling (no immediate give-up). Repeat from the shim with `live_edge`
+- [ ] 9.2 No separate fix: row F's `/seek` reset covers it. If 9.1 goes red after 6.3, the reset is in the wrong place
+- [ ] 9.3 Record, without changing behaviour: an in-stream seek from `error` does not leave `error` (see `proposal.md`, row I). Characterise it in the step-1 suite's "seek from `error`" test if that test does not already pin it
+
+## 10. Verification
+
+- [ ] 10.1 `cd resolver && npm run build && npm test`; `playbackSeamRatchet.test.ts` green, with pins not raised and no new `__*ForTests` export
+- [ ] 10.2 `cargo test -p radiobox-orchestrator` (rows G, H)
+- [ ] 10.3 `make test-local`, then `make deploy-vm` + an in-container version check + `make test-all`
+- [ ] 10.4 `openspec validate resolver-playback-pause-and-respawn-fixes --strict`
+- [ ] 10.5 After `openspec archive`: diff `openspec/specs/live-radio/spec.md` and `openspec/specs/latency-observability/spec.md` against their pre-archive state and restore any newer prose the two MODIFIED requirements dropped
+- [ ] 10.6 Pi deploy from a clean jj workspace off main, carrying both resolver and orchestrator (handed to Maz), then about a week of soak. Compare `resolver.mpv.respawn`, `playback_exited` and `playback_failed_to_start` rates in Loki against the week before. Listen for a wake during an outage, and try a voice rewind and a voice zone switch during playback: both end playing
