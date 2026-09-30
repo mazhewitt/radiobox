@@ -43,6 +43,9 @@ let pendingBackoffBooking: BookedRespawn | null = null
 // respawn-fixes, bbc-live-stall-recovery/04): nothing spawns until /unpause
 // re-books it. A /stop or a fresh /play drops it (cancelPendingBackoffRespawn).
 let heldBackoffRespawn: BookedRespawn | null = null
+// A booked respawn whose timer fired, until the playback queue admits it
+// (a user /seek ahead of it in the queue still finds it booked, rows F, I).
+let queuedBackoffBooking: BookedRespawn | null = null
 
 /** Read the in-flight guard (owned by this module, observed by the tick). */
 export function isWatchdogRespawnInFlight(): boolean {
@@ -97,11 +100,12 @@ export async function performWatchdogRespawn(
   // can be mid-sendIpcCommand when we kill mpvProcess.
   try {
     await playbackSerial(async () => {
+      queuedBackoffBooking = null
       // A booked backoff respawn is void once the user stopped, played
       // something (or the same thing) afresh, or the content changed.
       if (opts.requireOpenEpisode) {
         const episode = getWatchdogTracker().stallEpisode
-        if (!episode || currentContentRef !== ref || episode.url !== ref.url) return
+        if (!episode || currentContentRef !== ref) return
       }
       // Row E: another replacement (a zone reroute, a seek swap) ran while
       // this one waited for the queue; it must not replace the fresher mpv
@@ -115,6 +119,8 @@ export async function performWatchdogRespawn(
           return
         }
       }
+      // A user /seek may have restarted the ledger while this waited (rows F, I).
+      attrs.consecutive = decision.consecutive
       await emitRespawnSpan(attrs, async () => {
         stopWatchdogTimer()
         // Use killMpvInternal (no-queue) because we're already inside the queue.
@@ -176,20 +182,19 @@ export const __performWatchdogRespawnForTests = (
  * paused by request, even past the ceiling, row B) or, at the ceiling, the
  * episode ended in
  * `error / playback_stalled_repeatedly` — so the caller must NOT apply its
- * own terminal transition. Returns false with no open episode for the
- * current content, or while a watchdog respawn is itself killing mpv.
+ * own terminal transition. Returns false with no content or no open
+ * episode, or while a watchdog respawn is itself killing mpv.
  */
 export function handleTerminalDuringEpisode(reason: string): boolean {
   if (watchdogRespawnInFlight) return false
   // Already booked: a duplicate signal (exit after idle, exit after the
   // spawn-timeout kill) for the same failed attempt.
   if (pendingBackoffRespawn || heldBackoffRespawn) return true
-  const ref = currentContentRef
-  if (!ref) return false
+  if (!currentContentRef) return false
   // Paused by request AND paused now: a stale intent (a replacement that
   // started the session playing) must not hold recovery.
   const paused = isPauseIntended() && currentState.state === 'paused'
-  const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), ref.url, Date.now(), { holdPastCeiling: paused })
+  const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), Date.now(), { holdPastCeiling: paused })
   if (d.kind === 'none') return false
   if (d.kind === 'error') {
     emitRespawnErrorSpan(d)
@@ -223,7 +228,11 @@ function bookBackoffRespawn(booking: BookedRespawn): void {
   pendingBackoffRespawn = setTimeout(() => {
     pendingBackoffRespawn = null
     pendingBackoffBooking = null
-    void performWatchdogRespawn(booking.decision, { requireOpenEpisode: true })
+    queuedBackoffBooking = booking
+    void performWatchdogRespawn(booking.decision, { requireOpenEpisode: true }).finally(() => {
+      // Returned without entering the queue (no content, a respawn in flight).
+      if (queuedBackoffBooking === booking) queuedBackoffBooking = null
+    })
   }, Math.max(0, booking.dueMs - Date.now()))
   if (typeof (pendingBackoffRespawn as any).unref === 'function') (pendingBackoffRespawn as any).unref()
 }
@@ -293,6 +302,32 @@ export function supersedePendingBackoffRespawn(): void {
 }
 
 /**
+ * An accepted user /seek resets the stall ledger (rows F, I). While a backoff
+ * respawn is booked, held by a /pause, or fired and still waiting for the
+ * queue, the seek reached no playing stream (the failed attempt's mpv is gone
+ * or at its end), and that respawn is the recovery: it stays, as the first
+ * attempt of a fresh episode (`consecutive` 1, a fresh 10-minute ceiling),
+ * due at once like a fresh episode's first respawn. False when none is booked.
+ */
+export function restartEpisodeAtBookedRespawn(nowMs: number): boolean {
+  const booking = pendingBackoffBooking ?? heldBackoffRespawn ?? queuedBackoffBooking
+  if (!booking) return false
+  getWatchdogTracker().stallEpisode = {
+    firstStallMs: nowMs,
+    lastRespawnMs: nowMs,
+    attempts: 1,
+    lastPlaybackTime: booking.decision.lastPlaybackTime,
+  }
+  booking.decision.consecutive = 1
+  booking.dueMs = nowMs
+  if (pendingBackoffRespawn && booking === pendingBackoffBooking) {
+    clearTimeout(pendingBackoffRespawn)
+    bookBackoffRespawn(booking)
+  }
+  return true
+}
+
+/**
  * Cancel a booked (or paused-held) backoff respawn: a user stop / fresh play
  * (the ledger ends too), a test reset, or a spawn that supersedes it
  * (supersedePendingBackoffRespawn).
@@ -304,6 +339,7 @@ export function cancelPendingBackoffRespawn(): void {
   }
   pendingBackoffBooking = null
   heldBackoffRespawn = null
+  queuedBackoffBooking = null
 }
 
 /** Test seam: is a backoff respawn booked? */

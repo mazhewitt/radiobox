@@ -90,7 +90,7 @@ The resolver SHALL replace mpv at most once for each cause. When another replace
 
 ### Requirement: A stall episode survives the resolver's own stream swaps and ends at a user seek
 
-A stream swap that the resolver makes on its own SHALL keep the open stall episode: its backoff step, its `consecutive` count and its 10-minute ceiling, measured from the episode's first stall. These swaps are the automatic shim → live swap near the snapshot edge and its end-of-stream retry. A flapping outage that crosses the shim ↔ master boundary SHALL therefore still back off and give up. A seek the user asks for through `/seek` ("back to live", a rewind, "restart the programme") SHALL end the open stall episode, as a fresh `/play` does, so the next stall starts a fresh backoff with `consecutive` back at 1 and a fresh 10-minute ceiling. A zone reroute is not a seek and SHALL keep the episode.
+A stream swap that the resolver makes on its own SHALL keep the open stall episode: its backoff step, its `consecutive` count and its 10-minute ceiling, measured from the episode's first stall. These swaps are the automatic shim → live swap near the snapshot edge and its end-of-stream retry. A flapping outage that crosses the shim ↔ master boundary SHALL therefore still back off and give up. A seek the user asks for through `/seek` ("back to live", a rewind, "restart the programme") SHALL end the open stall episode, as a fresh `/play` does, so the next stall starts a fresh backoff with `consecutive` back at 1 and a fresh 10-minute ceiling. A zone reroute is not a seek and SHALL keep the episode. A seek that swaps streams starts the fresh episode when it replaces mpv, whether or not it then answers `ok`. A `/seek` accepted while a backoff respawn is booked (or held by a pause) that does not swap streams reaches no playing stream, because the failed attempt's mpv is gone or at its end: it SHALL still start a fresh episode, and SHALL keep that respawn as the fresh episode's first attempt, run at once (at `/unpause` when held), so playback still recovers.
 
 #### Scenario: The automatic swap back to live keeps the stall episode
 
@@ -108,6 +108,13 @@ A stream swap that the resolver makes on its own SHALL keep the open stall episo
 - **THEN** the watchdog respawns at once with `consecutive` 1
 - **AND** the 10-minute ceiling is measured from this new stall
 
+#### Scenario: A seek that reaches no stream leaves the booked respawn to recover
+
+- **WHEN** a stall episode is in progress and a backoff respawn is booked because the respawned mpv exited or reached its end (`/state` reports `loading`, or `paused` when a `/pause` holds the respawn)
+- **AND** the user seeks within the stream, and the resolver accepts the `/seek`
+- **THEN** the booked respawn still runs, at once (at `/unpause` when held), and playback resumes
+- **AND** its `resolver.mpv.respawn` span has `attrs.consecutive` 1, and the 10-minute ceiling is measured from the seek
+
 ### Requirement: A seek out of `error` starts a fresh stall episode
 
 An `error` state SHALL NOT end the listening session: `/seek` SHALL still be accepted from `error`, and a seek that swaps streams SHALL respawn the same content. When a seek takes the session out of `error`, including after the 10-minute give-up (`playback_stalled_repeatedly`), the stall-episode ledger SHALL start fresh. A later stall SHALL then get the full backoff schedule and a fresh 10-minute ceiling, not an immediate give-up.
@@ -120,6 +127,13 @@ An `error` state SHALL NOT end the listening session: `/seek` SHALL still be acc
 - **THEN** the watchdog respawns with `consecutive` 1 rather than giving up at once
 - **AND** later respawns follow the 5 s / 10 s / 20 s / 30 s backoff
 - **AND** the next give-up comes only 10 minutes after this new first stall
+
+#### Scenario: A rewind after a give-up starts fresh even when it fails
+
+- **WHEN** `/state` reports `error` with `playback_stalled_repeatedly`
+- **AND** the user asks for a rewind, and the resolver replaces the master stream with the shim, but the `/seek` then answers `ok: false` (the shim reports no duration) or the shim fails to spawn
+- **THEN** a stall on the shim that did start gets `consecutive` 1 and the full backoff, not an immediate give-up
+- **AND** a shim that fails to spawn leaves `/state` in `error` as a failed replacement, with no second `playback_stalled_repeatedly` give-up
 
 ## MODIFIED Requirements
 
@@ -163,7 +177,7 @@ A live-radio session that has reached `state: "playing"` SHALL recover from a mi
 - **WHEN** a stall episode is in progress
 - **AND** playback advances again, or the user stops, or the user seeks (`/seek`), or a fresh `/play` replaces the content
 - **THEN** the watchdog ends the episode: the next stall starts a fresh backoff with `consecutive` back at 1 and a fresh 10-minute ceiling
-- **AND** a pending backoff respawn is cancelled and does not restart playback
+- **AND** a pending backoff respawn is cancelled and does not restart playback, except after a seek that reaches no stream, where it stays as the fresh episode's first attempt
 
 #### Scenario: A pause suspends retrying without resetting the episode
 

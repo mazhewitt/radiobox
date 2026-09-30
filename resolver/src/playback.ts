@@ -1,6 +1,6 @@
 import { playbackSerial } from './serial.js'
 import { endLivingRoomSessionForStop } from './zone.js'
-import { startWatchdogTimer, stopWatchdogTimer, resetWatchdogLedger } from './watchdog.js'
+import { startWatchdogTimer, stopWatchdogTimer, resetWatchdogLedger, endStallEpisodeForUserSeek } from './watchdog.js'
 import { sendIpcCommand } from './mpvIpc.js'
 import { pausePlaybackBody, unpausePlaybackBody, clearPauseIntent } from './pauseResume.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
@@ -290,5 +290,11 @@ export async function seekPlayback(
   mode: SeekMode,
   deltaS?: number,
 ): Promise<SeekResult> {
-  return playbackSerial(() => seekPlaybackBody(positionS, mode, deltaS))
+  return playbackSerial(async () => {
+    const result = await seekPlaybackBody(positionS, mode, deltaS)
+    // An accepted user seek is a fresh attempt: it ends any stall episode
+    // (rows F, I). The resolver's own swaps do not come through here.
+    if (result.ok) endStallEpisodeForUserSeek()
+    return result
+  })
 }

@@ -7,7 +7,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
-import { stopWatchdogTimer } from './watchdog.js'
+import { stopWatchdogTimer, resetWatchdogLedger } from './watchdog.js'
 import { WATCHDOG_RESPAWN_SETTLE_MS } from './watchdogRespawn.js'
 import {
   REOPEN_THRESHOLD_S,
@@ -124,6 +124,10 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
   try {
     let rewoundS = positionS
     await withSpan('resolver.mpv.master_to_shim_seek', attrs, async () => {
+      // A user /seek's swap is a fresh attempt from here (rows F, I), even if
+      // the shim then fails or reports no duration and the seek answers
+      // ok:false; it supersedes any booked respawn.
+      resetWatchdogLedger()
       stopWatchdogTimer()
       await killMpvInternal('SIGTERM')
       await delay(WATCHDOG_RESPAWN_SETTLE_MS)

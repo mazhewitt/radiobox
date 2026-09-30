@@ -37,7 +37,6 @@ function makeTracker() {
     lastAdvanceWallMs: null as number | null,
     playingSinceMs: null as number | null,
     stallEpisode: null as null | {
-      url: string
       firstStallMs: number
       lastRespawnMs: number
       attempts: number
@@ -52,7 +51,6 @@ function obs(now: number, pt: number | null, overrides: Partial<WatchdogObservat
     playbackTime: pt,
     state: 'playing',
     ipcConnected: true,
-    contentRefUrl: URL,
     stallThresholdMs: STALL_MS,
     ...overrides,
   }
@@ -93,7 +91,7 @@ describe('evaluateWatchdogTick — state machine', () => {
       expect(r.consecutive).toBe(1)
     }
     // Recorded in the stall-episode ledger.
-    expect(tracker.stallEpisode).toMatchObject({ url: URL, firstStallMs: STALL_MS, lastRespawnMs: STALL_MS, attempts: 1 })
+    expect(tracker.stallEpisode).toMatchObject({ firstStallMs: STALL_MS, lastRespawnMs: STALL_MS, attempts: 1 })
     // Anchors reset so the next tick starts a fresh stall window.
     expect(tracker.lastAdvancingPlaybackTime).toBeNull()
     expect(tracker.lastAdvanceWallMs).toBeNull()
@@ -507,16 +505,6 @@ describe('evaluateWatchdogTick — backoff retry (bbc-live-stall-recovery/01)', 
     if (r.kind === 'respawn') expect(r.consecutive).toBe(1)
   })
 
-  it('a content change ends the episode (different URL starts a fresh count)', () => {
-    evaluateWatchdogTick(obs(0, 100.0), tracker)
-    evaluateWatchdogTick(obs(STALL_MS, 100.0), tracker) // respawn 1 on URL
-    const other = { contentRefUrl: 'https://example.bbc.co.uk/live/radio6.m3u8' }
-    evaluateWatchdogTick(obs(STALL_MS + 500, 5.0, other), tracker) // anchor
-    const r = evaluateWatchdogTick(obs(STALL_MS + 500 + STALL_MS, 5.0, other), tracker)
-    expect(r.kind).toBe('respawn')
-    if (r.kind === 'respawn') expect(r.consecutive).toBe(1)
-  })
-
   it('gives up with playback_stalled_repeatedly 10 min after the first stall, carrying the attempt count', () => {
     const decisions = tickFrozen(tracker, 0, STALL_MS + WATCHDOG_RETRY_CEILING_MS + 60_000, 100.0)
     const firstError = decisions.findIndex((x) => x.d.kind === 'error')
@@ -541,7 +529,7 @@ describe('respawn ledger is reset by user intent (fresh /play, pause, stop)', ()
 
   function seedEpisode(): void {
     const t = __getWatchdogTrackerForTests()
-    t.stallEpisode = { url: URL, firstStallMs: 1, lastRespawnMs: 1, attempts: 3, lastPlaybackTime: 100 }
+    t.stallEpisode = { firstStallMs: 1, lastRespawnMs: 1, attempts: 3, lastPlaybackTime: 100 }
   }
 
   beforeEach(() => {
@@ -605,27 +593,22 @@ describe('evaluateTerminalDuringEpisode (pure)', () => {
   beforeEach(() => { tracker = makeTracker() })
 
   it('is none without an open episode', () => {
-    expect(evaluateTerminalDuringEpisode(tracker, URL, 1_000).kind).toBe('none')
-  })
-
-  it('is none when the episode belongs to other content', () => {
-    tracker.stallEpisode = { url: 'other', firstStallMs: 0, lastRespawnMs: 0, attempts: 1, lastPlaybackTime: 5 }
-    expect(evaluateTerminalDuringEpisode(tracker, URL, 1_000).kind).toBe('none')
+    expect(evaluateTerminalDuringEpisode(tracker, 1_000).kind).toBe('none')
   })
 
   it('schedules the next respawn at the next backoff step after the previous respawn', () => {
-    tracker.stallEpisode = { url: URL, firstStallMs: 0, lastRespawnMs: 1_000, attempts: 1, lastPlaybackTime: 5 }
-    const d = evaluateTerminalDuringEpisode(tracker, URL, 3_000)
+    tracker.stallEpisode = { firstStallMs: 0, lastRespawnMs: 1_000, attempts: 1, lastPlaybackTime: 5 }
+    const d = evaluateTerminalDuringEpisode(tracker, 3_000)
     expect(d).toMatchObject({ kind: 'respawn-after', delayMs: 3_000, consecutive: 2, lastPlaybackTime: 5 })
     expect(tracker.stallEpisode).toMatchObject({ attempts: 2, lastRespawnMs: 6_000 })
     // Next step is 10 s after that respawn.
-    const d2 = evaluateTerminalDuringEpisode(tracker, URL, 7_000)
+    const d2 = evaluateTerminalDuringEpisode(tracker, 7_000)
     expect(d2).toMatchObject({ kind: 'respawn-after', delayMs: 9_000, consecutive: 3 })
   })
 
   it('gives up at the ceiling with the attempt count', () => {
-    tracker.stallEpisode = { url: URL, firstStallMs: 0, lastRespawnMs: 590_000, attempts: 7, lastPlaybackTime: 5 }
-    const d = evaluateTerminalDuringEpisode(tracker, URL, WATCHDOG_RETRY_CEILING_MS)
+    tracker.stallEpisode = { firstStallMs: 0, lastRespawnMs: 590_000, attempts: 7, lastPlaybackTime: 5 }
+    const d = evaluateTerminalDuringEpisode(tracker, WATCHDOG_RETRY_CEILING_MS)
     expect(d).toMatchObject({ kind: 'error', reason: 'playback_stalled_repeatedly', attempts: 7, consecutive: 8 })
   })
 })
@@ -635,7 +618,7 @@ describe('no-playback-time stall resumes on-demand content at the spawn start po
     const tracker = makeTracker()
     let last: WatchdogDecision = { kind: 'ok' }
     for (let t = 0; t <= 10_000; t += 500) {
-      last = evaluateWatchdogTick(obs(t, null, { contentRefUrl: ON_DEMAND_REF.url, spawnStartSeconds: 424 }), tracker)
+      last = evaluateWatchdogTick(obs(t, null, { spawnStartSeconds: 424 }), tracker)
     }
     expect(last.kind).toBe('respawn')
     if (last.kind === 'respawn') {
@@ -651,7 +634,7 @@ describe('terminal exits during an open stall episode feed the backoff', () => {
   function seedOpenEpisode(overrides: Record<string, number> = {}): void {
     const now = Date.now()
     __getWatchdogTrackerForTests().stallEpisode = {
-      url: URL, firstStallMs: now, lastRespawnMs: now, attempts: 1, lastPlaybackTime: 100, ...overrides,
+      firstStallMs: now, lastRespawnMs: now, attempts: 1, lastPlaybackTime: 100, ...overrides,
     }
   }
 

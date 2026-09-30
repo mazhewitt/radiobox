@@ -6,7 +6,6 @@
 
 import {
   currentState,
-  currentContentRef,
   transitionTo,
   type PlaybackStateValue,
 } from './playback.js'
@@ -17,6 +16,7 @@ import {
   isWatchdogRespawnInFlight,
   resetWatchdogRespawnInFlight,
   cancelPendingBackoffRespawn,
+  restartEpisodeAtBookedRespawn,
 } from './watchdogRespawn.js'
 import { lastSpawnStartSeconds } from './spawnPlayback.js'
 
@@ -27,8 +27,9 @@ const WATCHDOG_TICK_MS = 500
 // Retry schedule (bbc-live-stall-recovery/01, decided 2026-09-23): the first
 // respawn fires on stall detection; each later respawn waits at least the
 // next step after the previous respawn (the last step repeats) while the
-// stall persists. Playback advancing, a user pause/stop, a fresh /play or a
-// content change ends the stall episode.
+// stall persists. Playback advancing, a /stop, a fresh /play or an accepted
+// user /seek ends the stall episode; a stream swap the resolver makes itself
+// (the live-shim auto-swap and its EOF retry) and a zone reroute keep it.
 export const WATCHDOG_BACKOFF_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000]
 // Give up (`error` / playback_stalled_repeatedly) this long after the first
 // stall of an episode.
@@ -44,8 +45,6 @@ export const WATCHDOG_MIN_DELTA_S = 0.5
 // ── Watchdog state ───────────────────────────────────────────────────────────
 
 interface StallEpisode {
-  // ContentRef.url the episode belongs to; a different url ends it.
-  url: string
   firstStallMs: number
   lastRespawnMs: number
   // Respawns made so far in this episode.
@@ -98,8 +97,6 @@ export interface WatchdogObservation {
   // Resolver-level state at the tick. The watchdog only fires while playing.
   state: PlaybackStateValue
   ipcConnected: boolean
-  // ContentRef url keys the stall episode.
-  contentRefUrl: string | null
   // RADIOBOX_PLAYBACK_STALL_MS; 0 disables the watchdog.
   stallThresholdMs: number
   // The --start position the current mpv was spawned with, if any: the resume
@@ -129,8 +126,6 @@ export function evaluateWatchdogTick(
   if (!obs.ipcConnected) return { kind: 'ipc-disconnected' }
   if (obs.state !== 'playing') return { kind: 'paused' }
 
-  const url = obs.contentRefUrl ?? ''
-  if (tracker.stallEpisode && tracker.stallEpisode.url !== url) tracker.stallEpisode = null
   if (tracker.playingSinceMs === null) tracker.playingSinceMs = obs.nowMs
 
   if (obs.playbackTime === null) {
@@ -138,7 +133,7 @@ export function evaluateWatchdogTick(
     if (sincePlaying < WATCHDOG_NO_PLAYBACK_TIME_MS) return { kind: 'no-advance-yet' }
     const lastPt =
       tracker.stallEpisode?.lastPlaybackTime ?? tracker.lastAdvancingPlaybackTime ?? obs.spawnStartSeconds ?? 0
-    return onStall(obs, tracker, url, sincePlaying, lastPt)
+    return onStall(obs, tracker, sincePlaying, lastPt)
   }
 
   const pt = obs.playbackTime
@@ -163,14 +158,13 @@ export function evaluateWatchdogTick(
   const stallMs = obs.nowMs - lastAdvWall
   if (stallMs < obs.stallThresholdMs) return { kind: 'no-advance-yet' }
 
-  return onStall(obs, tracker, url, stallMs, lastPt)
+  return onStall(obs, tracker, stallMs, lastPt)
 }
 
 /** A confirmed stall: respawn now, wait out the backoff, or give up at the ceiling. */
 function onStall(
   obs: WatchdogObservation,
   tracker: WatchdogTracker,
-  url: string,
   stallMs: number,
   lastPt: number,
 ): WatchdogDecision {
@@ -193,7 +187,6 @@ function onStall(
     episode.lastRespawnMs = obs.nowMs
   } else {
     tracker.stallEpisode = {
-      url,
       firstStallMs: obs.nowMs,
       lastRespawnMs: obs.nowMs,
       attempts: 1,
@@ -221,8 +214,8 @@ export type TerminalDuringEpisodeDecision =
 
 /**
  * A terminal playback outcome (mpv exited, stream ended, spawn timed out,
- * respawn threw) arrived. Pure. With no open stall episode for `url` the
- * caller keeps its usual terminal behaviour ('none'). Inside an open episode
+ * respawn threw) arrived. Pure. With no open stall episode the caller
+ * keeps its usual terminal behaviour ('none'). Inside an open episode
  * and under the ceiling, the outcome is one more failed attempt: the next
  * respawn is booked at the next backoff step after the previous respawn
  * (recorded on the episode now) and 'respawn-after' says how long to wait.
@@ -233,12 +226,11 @@ export type TerminalDuringEpisodeDecision =
  */
 export function evaluateTerminalDuringEpisode(
   tracker: WatchdogTracker,
-  url: string,
   nowMs: number,
   opts: { holdPastCeiling?: boolean } = {},
 ): TerminalDuringEpisodeDecision {
   const episode = tracker.stallEpisode
-  if (!episode || episode.url !== url) return { kind: 'none' }
+  if (!episode) return { kind: 'none' }
   const stallMs = nowMs - episode.firstStallMs
   if (stallMs >= WATCHDOG_RETRY_CEILING_MS && !opts.holdPastCeiling) {
     return {
@@ -277,7 +269,8 @@ function resetWatchdogAnchors(): void {
 
 /**
  * End the current stall episode (the respawn ledger) and cancel any booked
- * backoff respawn. Called on user intent — a fresh /play or a stop — never by
+ * backoff respawn. Called on user intent — a fresh /play, a stop, or a user
+ * /seek's rewind swap from the master (liveShimReopen.ts) — never by
  * the watchdog's own respawn, which re-enters startPlaybackBody directly and
  * must keep the episode. A pause does not end it: the orchestrator pauses on
  * every wake, and the tick does not evaluate while paused anyway.
@@ -285,6 +278,18 @@ function resetWatchdogAnchors(): void {
 export function resetWatchdogLedger(): void {
   watchdogTracker.stallEpisode = null
   cancelPendingBackoffRespawn()
+}
+
+/**
+ * An accepted user /seek is a fresh attempt: it ends the stall episode, as a
+ * fresh /play does (rows F and I of resolver-playback-pause-and-respawn-fixes).
+ * The resolver's own swaps never call this, so they keep the episode. A
+ * backoff respawn still booked means the seek reached no playing stream: that
+ * respawn stays and opens the fresh episode (restartEpisodeAtBookedRespawn).
+ */
+export function endStallEpisodeForUserSeek(): void {
+  if (restartEpisodeAtBookedRespawn(Date.now())) return
+  watchdogTracker.stallEpisode = null
 }
 
 /** The module's live tracker (for the terminal-outcome path in ./watchdogRespawn.ts). */
@@ -324,7 +329,6 @@ function watchdogTick(): void {
     nowMs: Date.now(),
     state: currentState.state,
     ipcConnected,
-    contentRefUrl: currentContentRef?.url ?? null,
     stallThresholdMs: watchdogStallMs,
     spawnStartSeconds: lastSpawnStartSeconds(),
   }
