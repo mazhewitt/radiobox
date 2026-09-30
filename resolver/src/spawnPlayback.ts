@@ -12,6 +12,7 @@ import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
 import { duckedVolumePercent } from './volume.js'
+import { isPauseIntended } from './pauseResume.js'
 import {
   connectIpc,
   subscribeToProperties,
@@ -119,12 +120,37 @@ export const __runSpawnTimeoutTeardownForTests = (): Promise<void> => runSpawnTi
  * not relocate a running mpv on this WirePlumber stack (verified 2026-06-09).
  * On-demand content resumes near its position via `--start`; live HLS rejoins
  * the live edge.
+ *
+ * A paused session stays paused (row G of
+ * resolver-playback-pause-and-respawn-fixes): the content is respawned paused
+ * on the new sink, and the next /unpause resumes that mpv in place. Paused
+ * means row A's pause intent and a paused `/state` (row B's rule, so a stale
+ * intent does not hold a playing stream), or a paused respawn still `loading`
+ * (a switch straight back), whose position is the one it was spawned at.
  */
 export async function reroutePlaybackBody(): Promise<void> {
   if (getAudioOut() !== 'pipewire') return
   if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
   const ref = currentContentRef
+  const paused = isPauseIntended() && currentState.state === 'paused'
+  if (paused || (currentState.state === 'loading' && spawnedPausedHeld())) {
+    const positionS = currentState.mediaTime ?? lastSpawnStartSeconds()
+    await startPlaybackBody(ref, getAudioOut(), { ...resumeStartOpts(ref, positionS), paused: true })
+    return
+  }
   await startPlaybackBody(ref, getAudioOut(), resumeStartOpts(ref, currentState.mediaTime))
+}
+
+// The current mpv was spawned paused by a zone reroute (row G).
+let spawnedPaused = false
+
+/**
+ * The current mpv was spawned paused (row G) and the pause intent still holds:
+ * once it loads, `/state` is `paused`, not `playing` (mpvEvents), and a zone
+ * switch while it is still `loading` respawns it paused again.
+ */
+export function spawnedPausedHeld(): boolean {
+  return spawnedPaused && isPauseIntended()
 }
 
 /**
@@ -146,7 +172,7 @@ export function resumeStartOpts(
 }
 
 /** Test seam: the `opts` the most recent `startPlaybackBody` call was given. */
-let lastSpawnOpts: { startAtPercent?: number; startAtSeconds?: number } | undefined
+let lastSpawnOpts: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean } | undefined
 export const __lastSpawnOptsForTests = () => lastSpawnOpts
 /** The `--start` seconds the current mpv was spawned with, if any. */
 export const lastSpawnStartSeconds = (): number | null => lastSpawnOpts?.startAtSeconds ?? null
@@ -189,7 +215,7 @@ export function settleFailedReplacement(err: unknown): void {
 export async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number; startAtSeconds?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean },
 ): Promise<PlaybackState> {
   // This call kills a running mpv itself (a /play over playing content, a zone
   // reroute): if it then fails before spawning, it settles /state (row D).
@@ -205,9 +231,10 @@ export async function startPlaybackBody(
 async function spawnContent(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number; startAtSeconds?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean },
 ): Promise<PlaybackState> {
   lastSpawnOpts = opts
+  spawnedPaused = opts?.paused === true
   // Disarm the replaced spawn's spawn-to-playing timer. Otherwise a spawn that
   // was still `loading` (e.g. a failed UK attempt before /play's WW fallback)
   // fires its teardown against THIS spawn (bbc-live-stall-recovery/03).

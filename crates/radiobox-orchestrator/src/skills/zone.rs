@@ -221,6 +221,98 @@ mod tests {
         assert!(!outcome_text(&SetZoneOutcome::Unavailable).is_empty());
     }
 
+    /// Row G guard (openspec/changes/resolver-playback-pause-and-respawn-fixes,
+    /// task 7.4): the resolver keeps a paused stream paused across a zone
+    /// reroute, so a voice zone switch resumes only because the listen window
+    /// still owes its resume. The zone skill must leave the intent
+    /// `ListenDucked` (it never calls `note_provider_playing`), and the end of
+    /// the listen window must POST `/unpause`. Otherwise every voice zone switch
+    /// would end paused.
+    #[tokio::test]
+    async fn voice_zone_switch_during_a_listen_window_leaves_the_resume_owed() {
+        use crate::conversation::PlaybackIntent;
+        use crate::spotify::Provider;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        // No resolver contract exists for these two routes; neither assertion
+        // reads a response body (an empty 200 is a successful switch).
+        Mock::given(method("POST"))
+            .and(path("/output/zone"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/unpause"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let cfg = crate::config::Config {
+            resolver_url: resolver.uri(),
+            dry_run: false,
+            listen_watchdog_ms: 60_000,
+            timer_state_path: dir.path().join("timers.json"),
+            activations_dir: dir.path().join("activations"),
+            preferences_path: dir.path().join("prefs.json"),
+            skill_picker_weights_path: dir.path().join("picker-weights.json"),
+            spotify_token_path: dir.path().join("spotify-token-unused.json"),
+            lights_config_path: dir.path().join("lights.yaml"),
+            hue_app_key_path: dir.path().join("hue-app-key.json"),
+            hue_groups_cache_path: dir.path().join("hue-groups.json"),
+            reclaim_sentinel_path: dir.path().join("reclaim.request"),
+            forcestop_sentinel_path: dir.path().join("forcestop.request"),
+            ..crate::config::Config::test_default()
+        };
+        let state = crate::server::ServerState::new(cfg).expect("state");
+        let ctx = OrchestratorContext::new(state.clone());
+
+        // BBC is playing; the wake opens a listen window (`Playing → ListenDucked`).
+        state.conversation.note_provider_playing(Provider::Bbc).await;
+        let token = state.conversation.start(&state).await;
+        assert!(matches!(
+            state.conversation.intent().await,
+            PlaybackIntent::ListenDucked { .. }
+        ));
+
+        let outcome = ZoneSwitchSkill::new()
+            .try_dispatch(&ctx, &Utterance::text("set the speaker to the living room"))
+            .await
+            .expect("the zone skill claims the utterance")
+            .expect("the switch succeeds");
+        assert_eq!(outcome.result["ok"], json!(true));
+        assert_eq!(outcome.result["zone"], json!("living_room"));
+        assert!(
+            matches!(state.conversation.intent().await, PlaybackIntent::ListenDucked { .. }),
+            "the zone skill must leave the listen window's resume owed"
+        );
+        assert!(
+            resolver
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .iter()
+                .all(|r| r.url.path() != "/unpause"),
+            "no /unpause before the listen window ends"
+        );
+
+        state.conversation.complete(&state, Some(token)).await;
+
+        let paths: Vec<String> = resolver
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(|r| r.url.path().to_string())
+            .collect();
+        assert_eq!(paths, vec!["/output/zone".to_string(), "/unpause".to_string()]);
+        assert!(matches!(state.conversation.intent().await, PlaybackIntent::Playing));
+    }
+
     #[test]
     fn does_not_steal_real_play_commands() {
         for t in [

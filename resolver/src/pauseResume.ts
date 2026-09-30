@@ -22,6 +22,7 @@ import {
   holdPendingBackoffRespawn,
   releaseHeldBackoffRespawn,
 } from './watchdogRespawn.js'
+import { spawnedPausedHeld } from './spawnPlayback.js'
 
 // ── Pause intent ─────────────────────────────────────────────────────────────
 // openspec/changes/resolver-playback-pause-and-respawn-fixes: introduced by
@@ -88,6 +89,9 @@ export async function pausePlaybackBody(): Promise<PlaybackState> {
 }
 
 export async function unpausePlaybackBody(): Promise<PlaybackState> {
+  // Row G: a zone reroute's paused respawn still loading is unpaused now, so
+  // it plays once it loads. Read before the intent clears.
+  const pausedSpawnLoading = currentState.state === 'loading' && spawnedPausedHeld()
   pauseIntent = false
   if (nullAudioPlaybackActive) {
     transitionTo('playing')
@@ -105,7 +109,7 @@ export async function unpausePlaybackBody(): Promise<PlaybackState> {
     return { state: 'idle' }
   }
 
-  if (currentState.state === 'paused') {
+  if (currentState.state === 'paused' || pausedSpawnLoading) {
     const audioOut = getAudioOut()
     const [restoreCommand, unpauseCommand] = buildUnpauseIpcCommands(audioOut)
     if (restoreCommand) {

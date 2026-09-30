@@ -94,7 +94,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
-  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string; volumePercent?: number },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string; volumePercent?: number; paused?: boolean },
 ): string[] {
   const args = [
     '--no-video',
@@ -107,7 +107,10 @@ export function buildMpvArgs(
     // watchdog respawns observed on the 2026-05-09 Pi soak.
     '--no-terminal',
     `--input-ipc-server=${getMpvIpcSocketPath()}`,
-    `--ao=${audioOut}`,
+    // A paused respawn (a zone reroute of a paused session) starts the way
+    // /pause leaves mpv: output released (`ao=null`, see buildPauseIpcCommands),
+    // and paused (below). /unpause restores `audioOut` before unpausing.
+    `--ao=${opts?.paused ? 'null' : audioOut}`,
   ]
 
   if (audioOut === 'alsa' && audioDevice && audioDevice.length > 0) {
@@ -147,6 +150,10 @@ export function buildMpvArgs(
   // on-demand content so it resumes near where it was, not from the top.
   if (opts?.startAtSeconds !== undefined) {
     args.push(`--start=${opts.startAtSeconds}`)
+  }
+
+  if (opts?.paused) {
+    args.push('--pause')
   }
 
   args.push(contentRef.url)

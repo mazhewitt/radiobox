@@ -9,7 +9,7 @@ import {
   currentContentRef,
   transitionTo,
 } from './playback.js'
-import { clearSpawnTimeout } from './spawnPlayback.js'
+import { clearSpawnTimeout, spawnedPausedHeld } from './spawnPlayback.js'
 import { handleTerminalDuringEpisode } from './watchdogRespawn.js'
 import { onPlaybackTime, onEof, onPause } from './episodeMemoryHooks.js'
 import { REOPEN_THRESHOLD_S, isLiveShimUrl } from './liveShim.js'
@@ -134,10 +134,11 @@ function handleIdleChange(value: boolean): void {
       transitionTo('stopped')
     }
   } else if (value === false) {
-    // mpv is no longer idle — it's playing content
+    // mpv is no longer idle — it's playing content, or holding it paused when
+    // a zone reroute respawned a paused session paused (row G).
     if (currentState.state === 'loading') {
       clearSpawnTimeout()
-      transitionTo('playing')
+      transitionTo(spawnedPausedHeld() ? 'paused' : 'playing')
     }
   }
 }
