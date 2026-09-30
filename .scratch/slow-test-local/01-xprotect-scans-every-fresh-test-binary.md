@@ -1,6 +1,6 @@
 # `make test-local` takes ~1 h after any Rust change — XProtect scans every freshly linked test binary
 
-Status: needs-triage
+Status: done (2026-09-29/30) — two causes, both fixed: XProtect first-exec scan (Developer Tools exemption for VS Code + Terminal; fresh exec now ~3 ms) and, the larger half, 2.3M orphaned debuginfo `.o` files in target/debug/deps (`[profile.dev] debug = false`, 4d9f7442) — was: needs-triage
 Reported: 2026-09-29
 Reporter: Claude (observed during the architecture-debt-survey scratch-loop workflow, wf_ce367fe9-ad8)
 
@@ -80,3 +80,6 @@ which should drop from 20–75 s to under 0.1 s.
   restarted (after the architecture-debt workflow wf_ce367fe9-ad8 finishes;
   restarting would kill it). Close as done if the stub exec is under 0.1 s and
   the relinked orchestrator run is about 1 min; otherwise take option 2 to Maz.
+
+- 2026-09-30 (Claude): **closed.** Option 1 (Developer Tools exemption) took effect after the VS Code restart: a fresh executable's first exec dropped from ~48 s to ~3 ms. That was only half the ~1 h, though. The rest was compile time: `target/debug/deps` held 2.3M orphaned `.o` files (169 GB) from macOS `split-debuginfo=unpacked`, and every rustc/link invocation paid for the directory size. Fixed by `[profile.dev] debug = false` plus `cargo clean --profile dev`, and by dropping the duplicate `cargo test -p radiobox-orchestrator --lib contracts` leg from `deploy/test-all.sh` (4d9f7442). Measured `make test-local`: 168 s cold, 137 s after an orchestrator edit; `target/debug/deps` steady at ~1.5k files. Effect on the scratch-loop workflow: 11-B took 32 min end to end including a retry round, vs ~1.6 h per unit before. Option 2 (fold the orchestrator integration tests into one binary) is not needed. If the gate creeps back up, check `ls target/debug/deps | wc -l` first (healthy ≈ 1–2k).
+
