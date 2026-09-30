@@ -111,7 +111,7 @@
 
 - [ ] 10.1 `cd resolver && npm run build && npm test`; `playbackSeamRatchet.test.ts` green, with pins not raised and no new `__*ForTests` export
 - [ ] 10.2 `cargo test -p radiobox-orchestrator` (rows G, H)
-- [ ] 10.3 `make test-local`, then `make deploy-vm` + an in-container version check + `make test-all`
-- [ ] 10.4 `openspec validate resolver-playback-pause-and-respawn-fixes --strict`
+- [ ] 10.3 `make test-local`, then `make deploy-vm` + an in-container version check + `make test-all` (2026-09-30: deploy-vm EXIT=0, all 7 healthy, in-container check OK for row H resolver + orchestrator; `make test-all` EXIT=2, classed RED environment — rerun owed)
+- [x] 10.4 `openspec validate resolver-playback-pause-and-respawn-fixes --strict`
 - [ ] 10.5 After `openspec archive`: diff `openspec/specs/live-radio/spec.md` and `openspec/specs/latency-observability/spec.md` against their pre-archive state and restore any newer prose the two MODIFIED requirements dropped
 - [ ] 10.6 Pi deploy from a clean jj workspace off main, carrying both resolver and orchestrator (handed to Maz), then about a week of soak. Compare `resolver.mpv.respawn`, `playback_exited` and `playback_failed_to_start` rates in Loki against the week before. Listen for a wake during an outage, and try a voice rewind and a voice zone switch during playback: both end playing

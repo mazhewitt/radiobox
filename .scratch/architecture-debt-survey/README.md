@@ -31,5 +31,5 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 ## Not for the loop
 
 - ~~07 unit 0.5 (placements scout + ADR draft)~~ — done 2026-09-29; ADR 0001 accepted.
-- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`; waits for step 1 and for Maz on its open questions.
+- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`: code LANDED 2026-09-30 (rows A–I, c12e9094..0cb6a827; final test-all RED environment, rerun owed); Pi deploy + ~1 week soak outstanding (Maz), then archive.
 - 07 refactor units A–D (Spawn → Playout → Player → `playoutStep`) — wait for step 2's Pi soak.
