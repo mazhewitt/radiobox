@@ -78,3 +78,6 @@ pipewire_enabled: true
 # Resolver debug-only routes ON: level0/integration tests drive /snapshot and
 # /evaluate on the VM (see all.yml).
 resolver_debug_routes: "1"
+
+# Unpaired WhatsApp bridge is a WARN, not a failure, on dev VMs (see all.yml).
+whatsapp_pairing_required: false

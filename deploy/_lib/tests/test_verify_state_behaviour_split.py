@@ -229,3 +229,56 @@ class HealthCheckViewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+INVENTORY = REPO_ROOT / "deploy/ansible/inventory"
+
+
+def _scalar(path: Path, key: str):
+    if not path.exists():
+        return None
+    m = re.search(rf"(?m)^{key}:\s*(.+?)\s*(?:#.*)?$", path.read_text())
+    return m.group(1).strip().strip('"').strip("'") if m else None
+
+
+def _resolve(key: str, layers: list[Path]):
+    value = None
+    for layer in layers:
+        v = _scalar(layer, key)
+        if v is not None:
+            value = v
+    return value
+
+
+class WhatsAppPairingGateTests(unittest.TestCase):
+    """An unpaired bridge (ExecCondition refused: Result=exec-condition) is a
+    deliberate skip — WARN on dev VMs, FAIL on the Pi; any other non-active
+    state fails everywhere."""
+
+    def test_active_check_distinguishes_exec_condition_and_reads_the_flag(self):
+        body = task("Check WhatsApp bridge service is active")
+        failed = re.search(r"(?m)^  failed_when: >-\n((?:    .*\n)+)", body)
+        self.assertIsNotNone(failed, body)
+        cond = failed.group(1)
+        self.assertIn("ActiveState != 'active'", cond)
+        self.assertIn("Result != 'exec-condition'", cond)
+        self.assertIn("whatsapp_pairing_required | default(true) | bool", cond)
+        # the unpaired path must not burn the retry window
+        self.assertIn("Result == 'exec-condition'", body.split("failed_when")[0])
+
+    def test_unpaired_warn_task_names_pairing_and_is_gated_on_the_flag(self):
+        body = task("WARN: WhatsApp bridge unpaired")
+        self.assertIn("ansible.builtin.debug", body)
+        self.assertIn("deploy/whatsapp/README.md", body)
+        self.assertIn("Result == 'exec-condition'", body)
+        self.assertIn("not (whatsapp_pairing_required | default(true) | bool)", body)
+
+    def test_pi_requires_pairing_and_dev_vms_do_not(self):
+        all_yml = INVENTORY / "group_vars/all.yml"
+        pi = [all_yml, INVENTORY / "group_vars/pi.yml", INVENTORY / "host_vars/radiobox-pi.yml"]
+        vm = [all_yml, INVENTORY / "group_vars/laptop_vms.yml", INVENTORY / "host_vars/radiobox-vm.yml"]
+        ci = [all_yml, INVENTORY / "group_vars/ci_vms.yml"]
+        self.assertEqual(_resolve("whatsapp_pairing_required", [all_yml]), "true")
+        self.assertEqual(_resolve("whatsapp_pairing_required", pi), "true")
+        self.assertEqual(_resolve("whatsapp_pairing_required", vm), "false")
+        self.assertEqual(_resolve("whatsapp_pairing_required", ci), "false")

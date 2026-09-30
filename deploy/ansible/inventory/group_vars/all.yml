@@ -425,3 +425,8 @@ radiobox_lights_zones:
 # so OFF by default (Pi); the dev/CI VMs flip it on for the level0/integration
 # tests. Rendered into resolver.env as RADIOBOX_RESOLVER_DEBUG_ROUTES.
 resolver_debug_routes: "0"
+
+# Verification gate: an unpaired WhatsApp bridge (ExecCondition skip,
+# Result=exec-condition) FAILS verification when true, WARNs when false.
+# Strict by default so a new prod host is gated; dev/CI VMs set false.
+whatsapp_pairing_required: true

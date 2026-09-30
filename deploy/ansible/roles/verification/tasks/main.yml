@@ -216,8 +216,30 @@
   # right after deploy; a single-shot read could catch that window.
   retries: 6
   delay: 5
-  until: whatsapp_status.status.ActiveState == 'active'
-  failed_when: whatsapp_status.status.ActiveState != 'active'
+  # Result=exec-condition = ExecCondition (radiobox-whatsapp-paired-check.sh)
+  # refused the start because the store is unpaired: a deliberate skip, not a
+  # crash, so stop retrying at once. It fails only where pairing is required
+  # (whatsapp_pairing_required: Pi true, dev/CI VMs false); every other
+  # non-active state fails on every host.
+  until: >-
+    whatsapp_status.status.ActiveState == 'active'
+    or whatsapp_status.status.Result == 'exec-condition'
+  failed_when: >-
+    whatsapp_status.status.ActiveState != 'active'
+    and (whatsapp_status.status.Result != 'exec-condition'
+         or (whatsapp_pairing_required | default(true) | bool))
+
+- name: "WARN: WhatsApp bridge unpaired (ExecCondition skipped start; not required on this host)"
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: radiobox-whatsapp is inactive because its ExecCondition
+      (radiobox-whatsapp-paired-check.sh) found the bridge store unpaired, so
+      the active check was skipped on this host (whatsapp_pairing_required=false).
+      To pair, see deploy/whatsapp/README.md.
+  when:
+    - whatsapp_status.status.ActiveState != 'active'
+    - whatsapp_status.status.Result == 'exec-condition'
+    - not (whatsapp_pairing_required | default(true) | bool)
 
 # The whatsmeow bridge exits cleanly (rc 0) on a dropped/logged-out session, so
 # on-failure would leave it dead forever. Assert the self-healing policy renders

@@ -156,3 +156,6 @@ radiobox_control_group_jid: "120363408943651428@g.us"
 radiobox_skill_picker: "1"
 radiobox_skill_picker_kind: "hybrid"
 radiobox_skill_picker_confidence_threshold: "0.6"
+
+# Prod: an unpaired WhatsApp bridge fails verification (see all.yml).
+whatsapp_pairing_required: true
