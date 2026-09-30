@@ -50,6 +50,44 @@ When the resolver itself kills mpv in order to replace it (a zone switch, a live
 - **AND** inside a stall episode the failure counts as one more failed attempt, and the episode's next backoff respawn is booked
 - **AND** outside a stall episode `/state` reports `error`
 
+### Requirement: A newer mpv replacement supersedes an older one
+
+The resolver SHALL replace mpv at most once for each cause. When another replacement (a `/seek` stream swap, or a zone switch) replaces mpv while a backoff respawn is booked, or after the watchdog has decided a stall respawn that has not run yet, the older respawn SHALL NOT replace the newer mpv. A booked respawn SHALL NOT absorb the newer mpv's exit as a duplicate of its own failed attempt: `/state` SHALL NOT keep reporting `playing` once the newer mpv has exited. A zone switch while the booked respawn's mpv has already exited SHALL leave that booked respawn as the one replacement, on the new zone. When the newer mpv has already exited by the time the older respawn runs, the older respawn SHALL still replace it, so playback recovers, unless the session was stopped meanwhile. A respawn that a newer replacement supersedes is not an attempt of the stall episode: it SHALL emit no `resolver.mpv.respawn` span, and the next respawn's `attrs.consecutive` SHALL be one higher than the last span emitted (1 when none was).
+
+#### Scenario: A seek while a backoff respawn is booked supersedes the booking
+
+- **WHEN** a stall episode is in progress and a backoff respawn is booked (`/state` reports `loading`)
+- **AND** the user rewinds from live or asks for "back to live", and the resolver swaps streams for the `/seek`
+- **THEN** the booked respawn does not replace the stream the seek started
+- **AND** if that stream's mpv then exits, `/state` does not keep reporting `playing`
+
+#### Scenario: A stall confirmed during a zone switch does not replace the rerouted stream
+
+- **WHEN** the user switches the content zone while live-radio playback is frozen
+- **AND** the watchdog confirms the stall while the switch is still in progress (for example while the living-room AirPlay session starts)
+- **THEN** exactly one replacement mpv runs, on the new zone
+- **AND** the watchdog's respawn does not kill it afterwards
+
+#### Scenario: A zone switch while a backoff respawn is booked replaces mpv once
+
+- **WHEN** a stall episode is in progress and a backoff respawn is booked
+- **AND** the user switches the content zone
+- **THEN** exactly one replacement mpv runs on the new zone: the zone switch's, or, when the old mpv has already exited, the booked respawn's
+- **AND** no replacement kills a fresher one
+
+#### Scenario: A rerouted stream that dies during the zone switch is still recovered
+
+- **WHEN** the watchdog confirms a stall while a zone switch is still in progress
+- **AND** the rerouted mpv exits before the switch finishes (for example it loses the audio-init race while the switch moves the Spotify streams)
+- **THEN** the watchdog's respawn replaces the dead mpv, on the new zone
+- **AND** `/state` ends `playing`, not `error`
+
+#### Scenario: A superseded respawn is not counted
+
+- **WHEN** a zone switch supersedes a stall respawn the watchdog has decided, or a backoff respawn that is booked
+- **AND** the stream the zone switch started then stalls
+- **THEN** the next `resolver.mpv.respawn` span's `attrs.consecutive` is one higher than the last span emitted, or 1 when none was
+
 ### Requirement: A stall episode survives the resolver's own stream swaps and ends at a user seek
 
 A stream swap that the resolver makes on its own SHALL keep the open stall episode: its backoff step, its `consecutive` count and its 10-minute ceiling, measured from the episode's first stall. These swaps are the automatic shim → live swap near the snapshot edge and its end-of-stream retry. A flapping outage that crosses the shim ↔ master boundary SHALL therefore still back off and give up. A seek the user asks for through `/seek` ("back to live", a rewind, "restart the programme") SHALL end the open stall episode, as a fresh `/play` does, so the next stall starts a fresh backoff with `consecutive` back at 1 and a fresh 10-minute ceiling. A zone reroute is not a seek and SHALL keep the episode.

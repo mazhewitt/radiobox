@@ -12,7 +12,7 @@ import {
   transitionTo,
   getAudioOut,
 } from './playback.js'
-import { killMpvInternal } from './mpvProcess.js'
+import { killMpvInternal, mpvProcess } from './mpvProcess.js'
 import { startPlaybackBody, resumeStartOpts, clearSpawnTimeout } from './spawnPlayback.js'
 import { isLiveRadioHls } from './mpvArgs.js'
 import {
@@ -80,6 +80,8 @@ export async function performWatchdogRespawn(
   // a second watchdog tick observes it true even before the queue admits the body.
   watchdogRespawnInFlight = true
   const ref = currentContentRef
+  // The mpv this respawn was decided for (for a booked one, the failed mpv or none).
+  const replacing = mpvProcess
   const attrs: Record<string, unknown> = {
     reason: decision.reason ?? 'stall',
     stall_ms: decision.stallMs,
@@ -100,6 +102,18 @@ export async function performWatchdogRespawn(
       if (opts.requireOpenEpisode) {
         const episode = getWatchdogTracker().stallEpisode
         if (!episode || currentContentRef !== ref || episode.url !== ref.url) return
+      }
+      // Row E: another replacement (a zone reroute, a seek swap) ran while
+      // this one waited for the queue; it must not replace the fresher mpv
+      // while that mpv lives. A dead one it still replaces (recovery), unless
+      // the session was stopped meanwhile.
+      if (mpvProcess !== replacing) {
+        const fresherAlive = mpvProcess !== null && mpvProcess.exitCode === null
+        const stopped = currentState.state === 'idle' || currentState.state === 'stopped'
+        if (fresherAlive || stopped) {
+          uncountSupersededRespawn(decision.consecutive, Date.now())
+          return
+        }
       }
       await emitRespawnSpan(attrs, async () => {
         stopWatchdogTimer()
@@ -248,16 +262,41 @@ export function releaseHeldBackoffRespawn(): boolean {
 }
 
 /**
- * A new mpv is being spawned for something other than the held booking (a
- * seek swap, the live-shim EOF retry, a zone reroute): the held respawn would
- * replace it, and its guard in handleTerminalDuringEpisode would swallow the
- * new mpv's exit. Drop it (row A).
+ * A respawn another replacement superseded never ran and emits no span, so
+ * it is not an attempt of the stall episode (row E): take it off the ledger,
+ * so the next respawn's `consecutive` follows the last span emitted. An
+ * episode that only this respawn opened ends. The next backoff step counts
+ * from the replacement that did run (no later than `nowMs`).
  */
-export function dropHeldBackoffRespawn(): void {
-  heldBackoffRespawn = null
+function uncountSupersededRespawn(consecutive: number, nowMs: number): void {
+  const tracker = getWatchdogTracker()
+  const episode = tracker.stallEpisode
+  if (!episode || episode.attempts !== consecutive) return
+  if (episode.attempts <= 1) {
+    tracker.stallEpisode = null
+    return
+  }
+  episode.attempts -= 1
+  episode.lastRespawnMs = Math.min(episode.lastRespawnMs, nowMs)
 }
 
-/** Cancel a booked (or paused-held) backoff respawn (user stop / fresh play; test reset). */
+/**
+ * A new mpv is being spawned (startPlaybackBody: a seek swap, a zone reroute,
+ * the live-shim swaps): it supersedes a booked or /pause-held backoff respawn
+ * (rows A, E). Left in place, the booking would replace it, or swallow its
+ * exit as a duplicate of the booked attempt. The booking is not counted.
+ */
+export function supersedePendingBackoffRespawn(): void {
+  const booking = pendingBackoffBooking ?? heldBackoffRespawn
+  if (booking) uncountSupersededRespawn(booking.decision.consecutive, Date.now())
+  cancelPendingBackoffRespawn()
+}
+
+/**
+ * Cancel a booked (or paused-held) backoff respawn: a user stop / fresh play
+ * (the ledger ends too), a test reset, or a spawn that supersedes it
+ * (supersedePendingBackoffRespawn).
+ */
 export function cancelPendingBackoffRespawn(): void {
   if (pendingBackoffRespawn) {
     clearTimeout(pendingBackoffRespawn)
