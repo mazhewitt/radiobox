@@ -226,17 +226,21 @@ export type TerminalDuringEpisodeDecision =
  * and under the ceiling, the outcome is one more failed attempt: the next
  * respawn is booked at the next backoff step after the previous respawn
  * (recorded on the episode now) and 'respawn-after' says how long to wait.
- * At the ceiling the result is the same 'error' the tick would give.
+ * At the ceiling the result is the same 'error' the tick would give —
+ * unless `holdPastCeiling` (a paused session, whose respawn is held until
+ * /unpause): then it is one more attempt, and the ceiling applies to the next
+ * failure after the pause, as for a paused playing stream.
  */
 export function evaluateTerminalDuringEpisode(
   tracker: WatchdogTracker,
   url: string,
   nowMs: number,
+  opts: { holdPastCeiling?: boolean } = {},
 ): TerminalDuringEpisodeDecision {
   const episode = tracker.stallEpisode
   if (!episode || episode.url !== url) return { kind: 'none' }
   const stallMs = nowMs - episode.firstStallMs
-  if (stallMs >= WATCHDOG_RETRY_CEILING_MS) {
+  if (stallMs >= WATCHDOG_RETRY_CEILING_MS && !opts.holdPastCeiling) {
     return {
       kind: 'error',
       reason: 'playback_stalled_repeatedly',

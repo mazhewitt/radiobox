@@ -8,6 +8,7 @@ import { withSpan } from './span.js'
 import { playbackSerial } from './serial.js'
 import {
   currentContentRef,
+  currentState,
   transitionTo,
   getAudioOut,
 } from './playback.js'
@@ -22,6 +23,7 @@ import {
   type WatchdogDecision,
 } from './watchdog.js'
 import { errorMessage } from './fetchUtil.js'
+import { isPauseIntended } from './pauseResume.js'
 
 // Watchdog respawns on the Pi's C50 ALSA path needed a longer settle than the
 // 300 ms used for orchestrator-driven `/play` transitions: the kill races
@@ -156,7 +158,9 @@ export const __performWatchdogRespawnForTests = (
  * A terminal playback outcome arrived (`reason` is the span reason:
  * "exited", "ended", "failed_to_start", "respawn_failed"). Returns true when
  * it was absorbed into an open stall episode — a backoff respawn is booked
- * (state `loading` meanwhile) or, at the ceiling, the episode ended in
+ * (state `loading` meanwhile; held with state `paused` while the session is
+ * paused by request, even past the ceiling, row B) or, at the ceiling, the
+ * episode ended in
  * `error / playback_stalled_repeatedly` — so the caller must NOT apply its
  * own terminal transition. Returns false with no open episode for the
  * current content, or while a watchdog respawn is itself killing mpv.
@@ -168,7 +172,10 @@ export function handleTerminalDuringEpisode(reason: string): boolean {
   if (pendingBackoffRespawn || heldBackoffRespawn) return true
   const ref = currentContentRef
   if (!ref) return false
-  const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), ref.url, Date.now())
+  // Paused by request AND paused now: a stale intent (a replacement that
+  // started the session playing) must not hold recovery.
+  const paused = isPauseIntended() && currentState.state === 'paused'
+  const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), ref.url, Date.now(), { holdPastCeiling: paused })
   if (d.kind === 'none') return false
   if (d.kind === 'error') {
     emitRespawnErrorSpan(d)
@@ -176,7 +183,6 @@ export function handleTerminalDuringEpisode(reason: string): boolean {
     return true
   }
   clearSpawnTimeout()
-  transitionTo('loading')
   const decision: Extract<WatchdogDecision, { kind: 'respawn' }> = {
     kind: 'respawn',
     stallMs: d.stallMs,
@@ -184,7 +190,17 @@ export function handleTerminalDuringEpisode(reason: string): boolean {
     consecutive: d.consecutive,
     reason,
   }
-  bookBackoffRespawn({ decision, dueMs: Date.now() + d.delayMs })
+  const booking: BookedRespawn = { decision, dueMs: Date.now() + d.delayMs }
+  // Row B (finding c1): paused, so the attempt is recorded but its respawn is
+  // held, as a /pause holds a booked one; /unpause re-books it (past the
+  // ceiling too: the give-up comes at the next failure after the pause).
+  if (paused) {
+    heldBackoffRespawn = booking
+    transitionTo('paused')
+    return true
+  }
+  transitionTo('loading')
+  bookBackoffRespawn(booking)
   return true
 }
 
