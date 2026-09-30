@@ -4,7 +4,7 @@
 // (decompose-oversized-source-files).
 
 import { isBbcRelatedUrl } from './cookieJar.js'
-import { IPC_SOCKET_PATH } from './mpvIpc.js'
+import { getMpvIpcSocketPath } from './mpvIpc.js'
 import type { ContentRef } from './playback.js'
 
 export function buildPauseIpcCommands(audioOut: string): Array<Array<string | boolean>> {
@@ -106,7 +106,7 @@ export function buildMpvArgs(
     // network stall, and the actual root cause of the every-2-to-4-min
     // watchdog respawns observed on the 2026-05-09 Pi soak.
     '--no-terminal',
-    `--input-ipc-server=${IPC_SOCKET_PATH}`,
+    `--input-ipc-server=${getMpvIpcSocketPath()}`,
     `--ao=${audioOut}`,
   ]
 

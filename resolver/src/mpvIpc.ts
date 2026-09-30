@@ -10,6 +10,19 @@ import { parseMpvMessages, resetMpvMessageBuffer } from './mpvEvents.js'
 export const IPC_SOCKET_PATH = '/tmp/mpv-ipc.sock'
 export const IPC_COMMAND_TIMEOUT_MS = 1_000
 
+// Player config (like initAudioOut): the mpv IPC socket path. Defaults to
+// IPC_SOCKET_PATH; feeds `--input-ipc-server=` (buildMpvArgs) and the IPC
+// connect/unlink here. Tests point it at a per-file temp path.
+let ipcSocketPath = IPC_SOCKET_PATH
+
+export function initMpvIpcSocketPath(path: string): void {
+  ipcSocketPath = path
+}
+
+export function getMpvIpcSocketPath(): string {
+  return ipcSocketPath
+}
+
 let ipcSocket: Socket | null = null
 export let ipcConnected = false
 let nextIpcRequestId = 0
@@ -54,8 +67,8 @@ export function cleanupIpc(): void {
 
   // Remove the stale socket file synchronously; otherwise the next mpv spawn
   // can race against a still-bound socket and exit at init.
-  if (existsSync(IPC_SOCKET_PATH)) {
-    try { unlinkSync(IPC_SOCKET_PATH) } catch { /* ignore */ }
+  if (existsSync(ipcSocketPath)) {
+    try { unlinkSync(ipcSocketPath) } catch { /* ignore */ }
   }
 }
 
@@ -73,12 +86,12 @@ export async function connectIpc(maxRetries = IPC_CONNECT_MAX_RETRIES, retryDela
       }
       attempts++
 
-      if (!existsSync(IPC_SOCKET_PATH)) {
+      if (!existsSync(ipcSocketPath)) {
         setTimeout(tryConnect, retryDelayMs)
         return
       }
 
-      const socket = connect(IPC_SOCKET_PATH)
+      const socket = connect(ipcSocketPath)
       socket.on('connect', () => {
         ipcSocket = socket
         ipcConnected = true

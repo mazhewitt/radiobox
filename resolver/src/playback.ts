@@ -130,6 +130,9 @@ export function initAudioOut(audioOut: string): void {
   validatedAudioOut = validateAudioOut(audioOut)
 }
 
+/** Player config: the mpv IPC socket path (default `/tmp/mpv-ipc.sock`). */
+export { initMpvIpcSocketPath } from './mpvIpc.js'
+
 export function getAudioOut(): string {
   if (!validatedAudioOut) {
     throw new Error('Audio output not initialized. Call initAudioOut() first.')
