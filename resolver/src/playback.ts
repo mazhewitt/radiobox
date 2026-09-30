@@ -10,6 +10,7 @@ import { onStop } from './episodeMemoryHooks.js'
 import {
   duckPlaybackBody,
   restorePlaybackBody,
+  endDuck,
   type DuckResult,
   type RestoreResult,
 } from './volume.js'
@@ -197,6 +198,7 @@ export async function startPlayback(
     // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
     resetWatchdogLedger()
     clearPauseIntent()
+    endDuck()
     return startPlaybackBody(contentRef, audioOut)
   })
 }
@@ -227,6 +229,7 @@ export async function stopPlayback(): Promise<PlaybackState> {
     // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
     resetWatchdogLedger()
     clearPauseIntent()
+    endDuck()
     return stopPlaybackBody()
   })
 }

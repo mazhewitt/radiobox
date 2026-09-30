@@ -11,6 +11,7 @@ import { handleTerminalDuringEpisode, dropHeldBackoffRespawn } from './watchdogR
 import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
+import { duckedVolumePercent } from './volume.js'
 import {
   connectIpc,
   subscribeToProperties,
@@ -224,9 +225,12 @@ export async function startPlaybackBody(
   // (every spawn — initial play, watchdog respawn, seek reopen, zone switch).
   // Null on the alsa/null paths, where buildMpvArgs ignores targetSink.
   const targetSink = effectiveAudioOut === 'pipewire' ? activePlaybackSink() : null
+  // A duck in effect carries over to the new mpv (row C).
+  const volumePercent = duckedVolumePercent()
   const args = buildMpvArgs(contentRef, effectiveAudioOut, cookieHeader, getPlaybackDevice(), {
     ...opts,
     ...(targetSink ? { targetSink } : {}),
+    ...(volumePercent !== null ? { volumePercent } : {}),
   })
 
   // Transition to loading

@@ -18,6 +18,29 @@ let currentVolumePercent = 100
 let preDuckVolumePercent: number | null = null
 
 /**
+ * The attenuated level while a duck is in effect, else null. Every mpv spawn
+ * starts at it (a fresh `/play` ends the duck first, see `endDuck`), so a replacement during a chime (watchdog/backoff respawn,
+ * live-shim or seek swap) does not come back at full volume under the chime
+ * (resolver-playback-pause-and-respawn-fixes row C); `restorePlaybackBody`
+ * still ends the duck on whichever mpv is running then.
+ */
+export function duckedVolumePercent(): number | null {
+  return preDuckVolumePercent === null ? null : currentVolumePercent
+}
+
+/**
+ * A fresh `/play` or a `/stop` ends any duck in effect (row C): the new mpv
+ * starts at its default level, so a chime whose `/volume/restore` was lost
+ * cannot leave every later stream ducked, and a paired restore that still
+ * arrives is a no-op. Resolver-initiated replacements never call this.
+ */
+export function endDuck(): void {
+  if (preDuckVolumePercent === null) return
+  currentVolumePercent = preDuckVolumePercent
+  preDuckVolumePercent = null
+}
+
+/**
  * voice-timers §4.4 — attenuate playback volume by `deltaDb` decibels.
  *
  * Per voice-timers Decision 3 this MUST NOT pause mpv: live HLS segments

@@ -94,7 +94,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
-  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string; volumePercent?: number },
 ): string[] {
   const args = [
     '--no-video',
@@ -129,6 +129,12 @@ export function buildMpvArgs(
 
   if (isLiveRadioHls(contentRef)) {
     args.push(...LIVE_RADIO_RECONNECT_FLAGS)
+  }
+
+  // Start at the ducked level while a duck is in effect (see volume.ts
+  // duckedVolumePercent); otherwise mpv's own default (100).
+  if (opts?.volumePercent !== undefined) {
+    args.push(`--volume=${opts.volumePercent}`)
   }
 
   // --start=N% positions mpv at N% of the content duration at open time.
