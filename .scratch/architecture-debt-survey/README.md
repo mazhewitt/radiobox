@@ -26,7 +26,7 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 
 11-B/11-C were escalated 2026-09-28 for want of the ⚑ decisions; all recorded 2026-09-29 (Maz), so they are loop-able again.
 
-13. 07 step 1 — `07-resolver-playback-distributed-god-object.md` — test harness: `resolver/tests/support/fakeMpv.ts` + public-surface characterisation tests under `resolver/tests/unit/playback-behaviour/`, `initMpvIpcSocketPath`; no `__*ForTests` in the new tests, ratchet pins not raised (ADR 0001 accepted 2026-09-29)
+13. ~~07 step 1~~ LANDED 2026-09-30 (b924b118, dec6d2e6, 3bdb3426, 551f347a; zone area escalated, not landed) — `07-resolver-playback-distributed-god-object.md` — test harness: `resolver/tests/support/fakeMpv.ts` + public-surface characterisation tests under `resolver/tests/unit/playback-behaviour/`, `initMpvIpcSocketPath`; no `__*ForTests` in the new tests, ratchet pins not raised (ADR 0001 accepted 2026-09-29)
 
 ## Not for the loop
 

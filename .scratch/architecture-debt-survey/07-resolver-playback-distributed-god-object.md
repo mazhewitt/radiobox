@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: ready-for-agent for step 1 ONLY (2026-09-29 — Maz decided step 2's four open questions: rows F–I in `resolver-playback-pause-and-respawn-fixes`, with tasks and spec deltas; step 2 now waits only for step 1; refactor units wait for step 2's soak) — was: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: step 1 (test harness) LANDED 2026-09-30 (harness b924b118fae48c164f8f501fc36dcfe65e86247f, liveshim dec6d2e608029aa760a8e7485514b000bc99c268, core 3bdb34266175a93ed134f799a2bcedab26afab8f, stall 551f347a4377b32c2400bd306e6431ef7e20e7b3; make test-all EXIT=0); step 2 = openspec/changes/resolver-playback-pause-and-respawn-fixes now ready-for-agent — was: ready-for-agent for step 1 ONLY (2026-09-29 — Maz decided step 2's four open questions: rows F–I in `resolver-playback-pause-and-respawn-fixes`, with tasks and spec deltas; step 2 now waits only for step 1; refactor units wait for step 2's soak) — was: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -430,3 +430,52 @@ Row E gains a delta only when red. New behaviour is in ADDED requirements. The t
 - **Commits:** old commits 2–6 (`mpvProcess` → Spawn; the `mpvIpc` transport; the `mpvEvents` framing; `spawnPlayback` builds the Spawn; `NullSpawn`). Old commit 1 is now step 1.
 - **Out of scope:** as drafted, except that "c1, c2, 04, duck re-apply (unit 4)" now reads "the step-2 rows". Moving `ContentRef` is unit B.
 - **Gate:** items 1–6 as drafted. Item 7 becomes **about 4 days** of real listening before unit B, not a week.
+
+## 2026-09-30 — step 1 landed
+
+**Files** (all under `resolver/`):
+- `tests/support/fakeMpv.ts`, `initMpvIpcSocketPath`, `tests/unit/playback-behaviour/transport.test.ts` — harness (b924b118)
+- `tests/unit/playback-behaviour/liveShim.test.ts` — liveshim (dec6d2e6)
+- `tests/unit/playback-behaviour/core.test.ts` — core (3bdb3426)
+- `tests/unit/playback-behaviour/stall.test.ts` — stall (551f347a)
+
+**What each area pins:**
+- **harness:** a fake mpv child plus IPC socket, driven through the public surface; transport framing tests. No `__*ForTests` seams, ratchet pins not raised.
+- **liveshim:** shim → master swaps (live_edge, forward past the edge, auto swap after a HEAD probe, EOF retry), rewind swaps, the in-flight guard via EOF during a probe, and the final /state after each swap.
+- **core:** start/stop/pause/resume/seek/duck through the HTTP routes and the Player's exports, with end states in /state.
+- **stall:** the watchdog tick, stall respawn, the respawn ledger, and stop/duck queued behind a respawn (final states only).
+
+**Deliberately NOT pinned (step 2 changes these, or they are unreachable through the public surface):**
+
+*liveshim:*
+- **Any swap started while paused** (rewind, live_edge, auto swap or EOF retry from `paused`): this is row H; step 2 keeps paused sessions paused.
+- **The stall ledger across a resolver swap** (auto swap, EOF retry, live_edge or rewind swap): row F. No assertion touches the watchdog ledger or respawn state after a swap.
+- **Transient /state during a swap:** the intentional SIGTERM delivers `exit` while the state is `playing`, which briefly writes error/playback_exited (spawnPlayback.ts:253). This is row D, so only the final state after the new child plays is asserted.
+- **Collisions with a booked watchdog respawn** (row E) and stall-respawn interplay generally: every test stays under the 6 s stall threshold after `playing`.
+- **The error from a failed auto-swap or EOF-retry commit** (liveShimReopen.ts:192-198, `playback_stalled_repeatedly`).
+- **Repeated probing on each playback-time tick after a failed probe:** one tick, one probe asserted.
+- **Cookie-header attach on BBC master URLs:** refs use cookieRequired:false, so Playwright is never reached.
+- **The `internal: shim swap already in flight` answers** from shimToMasterInlineBody and swapMasterToShimAndSeekBody (racy to stage); the guard itself is pinned via the EOF-during-probe test.
+- **Retiring-test assertions dropped as seam artefacts:** liveShimReopen.test.ts "flag resets after reopen" is covered behaviourally by later swaps working; the seekLiveEdge SIGTERM check is kept as child.signals == ['SIGTERM'].
+
+*core:*
+- Null-audio zone reroute being a no-op (reroutePlaybackBody is not on the step-1 surface).
+- Transient /state while an intentional kill's exit is delivered (row D): stop pins only the end state.
+- Pause from `loading` (row A).
+- Duck across an mpv replacement or respawn (row C).
+- A paused stream resuming as playing after a zone reroute, stall respawn or swap seek (rows A, B), a booked respawn playing after /pause, and the stall ledger ending on a resolver-initiated swap (rows F, G).
+
+*stall:*
+- Row A (/pause while a respawn is booked), row B (terminal events while paused), row C (duck surviving a respawn), row D (/state between the resolver's own kill and the next spawn), row E (booked respawn colliding with a tick respawn), row F (ledger across a resolver-initiated swap; seeks never used as queue holders in ledger-sensitive tests).
+- The reason code a teardown passes to `transitionTo` (/state carries only code and message).
+- performWatchdogRespawn's own in-flight guard (watchdogRespawn.ts:69) — unreachable without row E.
+- The tick evaluator's `paused` branch (watchdog.ts:130) — timer stopped on every transition out of `playing`.
+- The kill→exit-books-respawn residual.
+
+**Escalated — did NOT land:**
+- **zone** (`tests/unit/playback-behaviour/zone.test.ts`): critic finding (major) — it wires the reroute by importing `reroutePlaybackBody` from `src/spawnPlayback.js`, a knot module outside the declared step-1 surface (HTTP routes + Player exports + `init*`) that the refactor units rewrite (unit A commit 5). Needs a surface decision before it can land.
+
+**Minor critic notes:**
+- The in-flight flag reset (old liveShimReopen Test 7) is only caught when a later test trips over the leaked module-level flag: dropping `liveShimReopenInFlight = false` in performLiveShimReopen's finally (liveShimReopen.ts:200) turns 9 later, unrelated tests red while the swapping test stays green; the same in shimToMasterInlineBody (liveShimReopen.ts:98) reds 14. Worth a direct "second swap after a swap" test.
+
+**Gate:** `make test-all` EXIT=0 (green).
