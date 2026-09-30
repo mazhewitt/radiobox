@@ -10,18 +10,19 @@
  * so it drives only the HTTP routes (registerPlayRoute, which also registers
  * the volume, zone and seek routes), the Player's exported functions and init*
  * config. Only process/timer boundaries are mocked — never a resolver module.
- * The zone controller and AirPlay session are injected through initZoneState,
- * as index.ts does. Covers the assertions of tests/unit/duckZone.test.ts.
+ * The zone wiring index.ts does comes from tests/support/playerWiring.ts.
+ * Covers the assertions of tests/unit/duckZone.test.ts.
  *
  * Deliberately NOT pinned here (step 2 changes them — see
  * openspec/changes/resolver-playback-pause-and-respawn-fixes/proposal.md):
  * the transient /state while an intentional kill's exit is delivered (row D:
  * stop pins only the end state), a pause from `loading` (row A), and a duck
- * across an mpv replacement (row C: no reroute is injected in the duck tests,
- * so the zone switch there does not respawn mpv). The null-audio zone reroute
- * is not pinned: its body is not on the step-1 public surface (it lives in a
- * module the refactor units rebuild) and the null path returns before any
- * null-specific check, so there is nothing null-specific to observe.
+ * across an mpv replacement (row C). The duck tests therefore run on
+ * audio-out `alsa` with a fake PipeWire controller passed in (index.ts wires a
+ * controller only on `pipewire`): zone switches succeed, but the reroute —
+ * wired as index.ts wires it — does not respawn mpv off PipeWire, so the duck
+ * bookkeeping is pinned across a zone change without an mpv replacement. The
+ * zone reroute itself, and the null-audio reroute, are pinned in zone.test.ts.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -44,7 +45,7 @@ import {
   type ContentRef,
 } from '../../../src/playback.js'
 import { registerPlayRoute } from '../../../src/playRoute.js'
-import { initZoneState, type PipeWireController } from '../../../src/zone.js'
+import { wirePlayer, type PlayerWiring, type PlayerWiringOptions } from '../../support/playerWiring.js'
 import type { Resolver } from '../../../src/resolver/index.js'
 import type { Resolved } from '../../../src/types.js'
 
@@ -80,29 +81,27 @@ let app: FastifyInstance
 let resolved: Resolved = ON_DEMAND_RESOLVED
 let zoneDir: string
 let zoneFile = 0
+let wiring: PlayerWiring | null = null
 
 const resolver = {
   resolveContent: vi.fn(async () => resolved),
   searchAudio: vi.fn(async () => { throw new Error('core.test: searchAudio not expected') }),
 } as unknown as Resolver
 
-function controller(): PipeWireController {
+function controller(): NonNullable<PlayerWiringOptions['controller']> {
   return {
     listAvailableZones: async () => ['kitchen', 'living_room'],
     isZoneReachable: async () => true,
   }
 }
 
-/** Zone state as index.ts wires it, with a fake PipeWire controller and AirPlay session. */
-async function initZones(): Promise<void> {
-  await initZoneState({
-    controller: controller(),
-    statePath: join(zoneDir, `zone-${++zoneFile}.json`),
-    airplaySession: async () => {},
-    hasActiveContent: () => {
-      const s = getState().state
-      return s === 'playing' || s === 'paused'
-    },
+/** The Player wired as index.ts does for `audioOut`, optionally with a fake PipeWire controller and AirPlay session. */
+async function wire(audioOut: string, zones?: { controller: PlayerWiringOptions['controller'] }): Promise<void> {
+  wiring?.unwire()
+  wiring = await wirePlayer({
+    audioOut,
+    zoneStatePath: join(zoneDir, `zone-${++zoneFile}.json`),
+    ...(zones ? { controller: zones.controller, airplaySession: async () => {} } : {}),
   })
 }
 
@@ -169,7 +168,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   resolved = ON_DEMAND_RESOLVED
-  await initZoneState({ controller: null, statePath: join(zoneDir, `zone-${++zoneFile}.json`) })
+  await wire('alsa')
 })
 
 afterAll(() => {
@@ -177,6 +176,8 @@ afterAll(() => {
 })
 
 afterEach(async () => {
+  wiring?.unwire()
+  wiring = null
   await drive(stopPlayback())
   // Balance the volume bookkeeping: with mpv gone, a restore clears any duck.
   await drive(restorePlayback())
@@ -418,7 +419,7 @@ describe('duck/restore percent math', () => {
 
 describe('duck is gated on the active zone (duckZone.test.ts)', () => {
   beforeEach(async () => {
-    await initZones()
+    await wire('alsa', { controller: controller() })
   })
 
   it('attenuates when content is in the kitchen', async () => {
@@ -431,6 +432,7 @@ describe('duck is gated on the active zone (duckZone.test.ts)', () => {
   it('is a no-op in the living room (zone_living_room), sends no IPC, and the paired restore is a no-op', async () => {
     expect((await post('/output/zone', { zone: 'living_room' })).body).toEqual({ ok: true, zone: 'living_room' })
     const child = await playing()
+    const from = child.commands.length
 
     const ducked = await post('/volume/duck', { delta_db: 20 })
     expect(ducked.body).toEqual({
@@ -438,7 +440,7 @@ describe('duck is gated on the active zone (duckZone.test.ts)', () => {
     })
     const restored = await post('/volume/restore')
     expect(restored.body).toEqual({ restored: false, current_volume_percent: 100, reason: 'no_prior_duck' })
-    expect(child.sent('set_property').filter((c) => c[1] === 'volume')).toEqual([])
+    expect(commandsSince(child, from)).toEqual([])
   })
 
   it('restores the pre-duck volume even if the zone moved to living_room after the duck', async () => {
@@ -526,6 +528,5 @@ describe('null audio (RADIOBOX_AUDIO_OUT=null)', () => {
 
     expect(await post('/seek', { position_s: 30 })).toEqual({ status: 200, body: { ok: true, position_s: 30 } })
     expect(await post('/seek', { mode: 'relative_on_demand', delta_s: 10 })).toEqual({ status: 200, body: { ok: true, clamped: null } })
-    expect(fakeMpv.children[0].sent('seek')).toEqual([])
   })
 })

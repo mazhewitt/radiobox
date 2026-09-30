@@ -1,8 +1,8 @@
 ## 0. Prerequisites
 
-- [ ] 0.1 ADR 0001 accepted (including the Playout rename), and this draft marker removed from `proposal.md`
-- [ ] 0.2 Step 1 has landed: `resolver/tests/support/fakeMpv.ts`, `initMpvIpcSocketPath`, and the public-surface characterisation suite, with ratchet pins unchanged. Every red test below uses that harness: HTTP routes via `register*Route` + Fastify `inject`, or the Player's exported functions. They use fake timers and **no `__*ForTests` seam**. A row whose test will not go red is recorded under the row in `proposal.md` and dropped, together with its delta scenario. Guards (6.2, 9.1) are the exception: they are expected green and must stay green (`proposal.md`, What Changes). The orchestrator tasks (7.4, 8.4) use a wiremock resolver
-  - Note (2026-09-30): not ticked — step 1 landed harness, liveshim, core and stall, but the **zone** area was escalated (zone.test.ts imports `reroutePlaybackBody` from `src/spawnPlayback.js`, outside the step-1 surface) and has not landed. See `.scratch/architecture-debt-survey/07-…md`, "2026-09-30 — step 1 landed".
+- [x] 0.1 ADR 0001 accepted (including the Playout rename), and this draft marker removed from `proposal.md`
+- [x] 0.2 Step 1 has landed: `resolver/tests/support/fakeMpv.ts`, `initMpvIpcSocketPath`, and the public-surface characterisation suite, with ratchet pins unchanged. Every red test below uses that harness: HTTP routes via `register*Route` + Fastify `inject`, or the Player's exported functions. They use fake timers and **no `__*ForTests` seam**. A row whose test will not go red is recorded under the row in `proposal.md` and dropped, together with its delta scenario. Guards (6.2, 9.1) are the exception: they are expected green and must stay green (`proposal.md`, What Changes). The orchestrator tasks (7.4, 8.4) use a wiremock resolver
+  - 2026-09-30: step 1 complete. The zone area landed on `resolver/tests/support/playerWiring.ts` (Maz: the index.ts composition-root wiring lives in tests/support; behaviour files stay byte-for-byte). Zone reroutes in rows D, E and G go through that helper.
 
 ## 1. Row A — `/pause` during a booked backoff respawn (bbc-live-stall-recovery/04) [vm, Pi]
 

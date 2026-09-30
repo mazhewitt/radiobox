@@ -307,6 +307,22 @@ describe('back to live (live_edge)', () => {
     expect(fakeMpv.latest().url).toBe(WW_MASTER_URL)
   })
 
+  it('a second swap right after it goes through: a rewind reaches the shim again', async () => {
+    setup()
+    shimDuration(21_600)
+    await onShim(LIVE_UK)
+    expect((await seek({ mode: 'live_edge' })).json()).toEqual({ ok: true, swapped: true, mode: 'live_edge' })
+    await flushIo()
+    expect(getState().state).toBe('playing')
+
+    const res = await seek({ mode: 'relative_back_from_live', position_s: 600 })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ ok: true, rewound_s: 600, swapped: true })
+    expect(fakeMpv.children).toHaveLength(4)
+    expect(fakeMpv.latest().url).toBe(SHIM_URL)
+  })
+
   it('on the master already: a no-op, swapped false', async () => {
     setup()
     const master = await playing(LIVE_UK)
@@ -421,6 +437,23 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
     expect(master.url).toBe(UK_MASTER_URL)
     expect(master.arg('--start')).toBeUndefined()
     expect(getState()).toMatchObject({ state: 'playing', stationId: STATION, title: 'BBC Radio 4' })
+  })
+
+  it('a second swap right after it goes through: a rewind reaches the shim again', async () => {
+    setup()
+    shimDuration(5400)
+    const shim = await onShim(LIVE_UK)
+    shim.emitProperty('playback-time', 5400 - 30)
+    await advance(2000)
+    expect(fakeMpv.latest().url).toBe(UK_MASTER_URL)
+    expect(getState().state).toBe('playing')
+
+    const res = await seek({ mode: 'relative_back_from_live', position_s: 600 })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ ok: true, rewound_s: 600, swapped: true })
+    expect(fakeMpv.children).toHaveLength(4)
+    expect(fakeMpv.latest().url).toBe(SHIM_URL)
   })
 
   it('a WW shim probes and swaps onto the WW master', async () => {
