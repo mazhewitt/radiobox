@@ -1,6 +1,6 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_group_vars_layering
 
-group_vars layering (.scratch/architecture-debt-survey/11-deploy-duplication.md §3):
+group_vars layering (.scratch/archive/architecture-debt-survey/11-deploy-duplication.md §3):
 values shared by the Pi and the laptop VMs live once in all.yml; connection
 variables never do, because group_vars/all also reaches Ansible's implicit
 `localhost`, and a `delegate_to: localhost` + `become: false` task takes its

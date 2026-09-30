@@ -1,6 +1,6 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_verify_manifest
 
-11-B (.scratch/architecture-debt-survey/11-deploy-duplication.md): one
+11-B (.scratch/archive/architecture-debt-survey/11-deploy-duplication.md): one
 conditional unit list + the health URLs + ports + the XVF USB id live in
 group_vars, `env_rendering` renders them to
 `{{ radiobox_env_dir }}/verify-manifest.env`, and verify.sh / health-check.sh

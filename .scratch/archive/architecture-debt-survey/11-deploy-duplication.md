@@ -362,7 +362,7 @@ It keeps R:299, its call into verify.sh.
 - Verified counts: 54 role tasks (44 checks + 10 non-checks), 53 verify.sh probe IDs, 7 health-check.sh functions.
 - Probes that make several assertions (E, T, XVF2, XVF3) are split into state and behaviour rows.
 - Out of scope, noticed in passing: `spotify_mock_port` is defined in both all.yml:83 and laptop_vms.yml:61.
-- Nothing was written into the repo. This report is for pasting under "### 11-A" in .scratch/architecture-debt-survey/11-deploy-duplication.md.
+- Nothing was written into the repo. This report is for pasting under "### 11-A" in .scratch/archive/architecture-debt-survey/11-deploy-duplication.md.
 
 Discrepancies: The two runs agree on the substance. Both read the same three surfaces at 7f6a5102 (role 667 L, verify.sh 1261 L, health-check.sh 736 L). For every check they assign the same kind and the same single home, and their deletion sets for 11-C are the same apart from wording. The only disagreement on counts, plus a few omissions, came from Run A. I re-ran the decisive queries myself.
 

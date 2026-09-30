@@ -225,7 +225,7 @@ run_vm() {
   # (= make verify-vm-full), not verify.sh directly: the state checks live in
   # roles/verification/tasks/main.yml, which then calls verify.sh with
   # RADIOBOX_VERIFY_INVASIVE derived from `verify_invasive`
-  # (.scratch/architecture-debt-survey/11-deploy-duplication.md, 11-C).
+  # (.scratch/archive/architecture-debt-survey/11-deploy-duplication.md, 11-C).
   (cd "$REPO_ROOT/deploy/ansible" && ansible-playbook verify.yml -e target=laptop_vms -e verify_invasive=true --limit radiobox-vm)
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"

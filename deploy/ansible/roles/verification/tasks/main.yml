@@ -2,7 +2,7 @@
 # Verification role: run post-deploy health checks including deploy/satellite/verify.sh
 # Fails on required verification errors.
 #
-# Split by kind (.scratch/architecture-debt-survey/11-deploy-duplication.md,
+# Split by kind (.scratch/archive/architecture-debt-survey/11-deploy-duplication.md,
 # 11-C): this role owns the STATE checks — unit active, endpoint status and
 # shape, rendered files/env/Quadlets, container config, netns topology, XVF
 # install. verify.sh (called below, from the control machine) owns the

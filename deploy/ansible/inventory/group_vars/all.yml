@@ -292,7 +292,7 @@ living_room_volume_cap: "50"
 
 # ---------------------------------------------------------------------------
 # Shared by the Pi and the laptop VMs (moved out of pi.yml / laptop_vms.yml,
-# .scratch/architecture-debt-survey/11-deploy-duplication.md §3). Data-only:
+# .scratch/archive/architecture-debt-survey/11-deploy-duplication.md §3). Data-only:
 # connection variables (ansible_become*) deliberately stay per group, because
 # group_vars/all also reaches the implicit `localhost` and would make every
 # `delegate_to: localhost` + `become: false` task sudo on the control laptop.

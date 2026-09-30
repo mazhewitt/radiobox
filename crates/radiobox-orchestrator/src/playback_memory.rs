@@ -6,7 +6,7 @@
 //! `last_spotify`). Each field keeps its own lock and every method takes one
 //! field lock at a time, exactly as the call sites did before; no method
 //! holds a lock across an `.await`. See
-//! `.scratch/architecture-debt-survey/06-serverstate-god-struct-and-config-scatter.md`
+//! `.scratch/archive/architecture-debt-survey/06-serverstate-god-struct-and-config-scatter.md`
 //! (06-B) and the `playback` / `provider-named-resume` specs.
 //!
 //! Listen-window / playback-intent state is NOT held here — that stays in

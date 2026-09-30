@@ -214,7 +214,7 @@ impl SpotifySkill {
 /// The post-chat POLICY of spotify's scoped dispatch, kept out of the
 /// shared `scoped_extract_tool_call` helper because both halves of it
 /// diverge from every other scoped skill (issue
-/// `.scratch/architecture-debt-survey/03-scoped-skill-call-boilerplate.md`,
+/// `.scratch/archive/architecture-debt-survey/03-scoped-skill-call-boilerplate.md`,
 /// iterations 4–5):
 ///
 /// - a tool name that is NOT `play_spotify` is a SILENT `Internal` (D7 of

@@ -8,7 +8,7 @@ The principle (Maz, 2026-09-29) is to fix open behavioural bugs and record the d
 
 Sources:
 
-- `.scratch/bbc-live-stall-recovery/04-wake-during-booked-respawn.md`
+- `.scratch/archive/bbc-live-stall-recovery/04-wake-during-booked-respawn.md`
 - `.scratch/architecture-debt-survey/07-resolver-playback-distributed-god-object.md`, section "2026-09-29 — unit 0.5 placements scout" (findings c1, c2, the duck side finding, the Spawn-exit note, and the three replacement markers)
 
 ## What Changes

@@ -1,6 +1,6 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_verify_state_behaviour_split
 
-Guard for `.scratch/architecture-debt-survey/11-deploy-duplication.md` unit 11-C:
+Guard for `.scratch/archive/architecture-debt-survey/11-deploy-duplication.md` unit 11-C:
 verification is split by kind. The Ansible verification role owns the STATE
 checks (unit active, endpoint shape, rendered file/env/Quadlet, container
 config, netns); `deploy/satellite/verify.sh` owns the BEHAVIOUR probes (round
