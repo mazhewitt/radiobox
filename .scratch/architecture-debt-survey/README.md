@@ -23,6 +23,7 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 10. 11-B — same file — one unit/URL list → rendered `verify-manifest.env`
 11. 11-C — same file — delete duplicate checks; test-all VM gate → verify-vm-full; gate the six side-effect probes behind RADIOBOX_VERIFY_INVASIVE (⚑1b)
 12. 11-D — same file — remove the Lima provider path (⚑9)
+    - 11-B/C/D: done 2026-09-30 — on the Pi, `make verify-pi` EXIT=0 read-only
 
 11-B/11-C were escalated 2026-09-28 for want of the ⚑ decisions; all recorded 2026-09-29 (Maz), so they are loop-able again.
 
@@ -31,5 +32,5 @@ that file are NOT loop-able this run (skipReason: predecessor escalated).
 ## Not for the loop
 
 - ~~07 unit 0.5 (placements scout + ADR draft)~~ — done 2026-09-29; ADR 0001 accepted.
-- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`: code LANDED 2026-09-30 (rows A–I, c12e9094..0cb6a827; final test-all RED environment, rerun owed); Pi deploy + ~1 week soak outstanding (Maz), then archive.
+- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`: code LANDED 2026-09-30 (rows A–I, c12e9094..0cb6a827; test-all green after the live-leg rerun); ON THE PI 2026-09-30, soak to ~2026-10-07, then archive.
 - 07 refactor units A–D (Spawn → Playout → Player → `playoutStep`) — wait for step 2's Pi soak.
