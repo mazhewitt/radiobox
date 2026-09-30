@@ -18,6 +18,7 @@
  * AirPlay sidecar session (default: the real sidecar HTTP client; fake it at
  * global fetch). Decided 2026-09-30 (Maz), .scratch/architecture-debt-survey/07.
  */
+import { launchBrowser } from '../../src/browser.js'
 import { initAudioOut, getState } from '../../src/playback.js'
 import { reroutePlaybackBody } from '../../src/spawnPlayback.js'
 import {
@@ -46,6 +47,14 @@ export interface PlayerWiringOptions {
    * monitor with its 5 s default whenever a controller is wired; tests shorten it.
    */
   livingRoomMonitorIntervalMs?: number
+  /**
+   * Launch the BBC browser session first, as index.ts's start() does
+   * (`launchBrowser`), so a spawn that attaches the BBC cookie jar can read
+   * it. Off by default: without it every cookie read throws "Browser is not
+   * initialized". Fake Chromium at its CDP boundary by mocking `playwright`
+   * (`chromium.connectOverCDP`).
+   */
+  browser?: boolean
 }
 
 export interface PlayerWiring {
@@ -54,6 +63,7 @@ export interface PlayerWiring {
 }
 
 export async function wirePlayer(opts: PlayerWiringOptions): Promise<PlayerWiring> {
+  if (opts.browser) await launchBrowser()
   initAudioOut(opts.audioOut)
   const controller = opts.controller !== undefined
     ? opts.controller

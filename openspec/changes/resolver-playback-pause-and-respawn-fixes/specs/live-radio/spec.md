@@ -25,7 +25,7 @@ While a session is paused (by the user, or by the orchestrator's pause for the l
 
 ### Requirement: A resolver-initiated mpv replacement is not a failed recovery attempt
 
-When the resolver itself kills mpv in order to replace it (a zone switch, a live-shim swap, a rewind or back-to-live seek, or a watchdog respawn), the killed process's exit SHALL NOT count as a failed stall-recovery attempt. It SHALL NOT book a backoff respawn or advance the stall episode's `consecutive` count.
+When the resolver itself kills mpv in order to replace it (a zone switch, a live-shim swap, a rewind or back-to-live seek, or a watchdog respawn), the killed process's exit SHALL NOT count as a failed stall-recovery attempt. It SHALL NOT book a backoff respawn or advance the stall episode's `consecutive` count. Inside or outside a stall episode, `/state` SHALL NOT report `error` (`playback_exited`) for that exit while the replacement is being spawned. If the replacement fails before a new mpv is spawned, `/state` SHALL NOT keep reporting the killed stream: inside a stall episode the failure SHALL count as one more failed attempt, otherwise `/state` SHALL report `error`.
 
 #### Scenario: A zone switch during a stall episode replaces mpv once
 
@@ -34,6 +34,21 @@ When the resolver itself kills mpv in order to replace it (a zone switch, a live
 - **THEN** exactly one replacement mpv runs on the new zone
 - **AND** no backoff respawn is booked by the killed mpv's exit
 - **AND** the episode's `consecutive` count is not advanced by the switch
+
+#### Scenario: A replacement outside a stall episode never reports an error
+
+- **WHEN** no stall episode is in progress
+- **AND** the resolver kills mpv to replace it (for example the user switches the content zone, or the watchdog respawns a stalled stream)
+- **THEN** `/state` does not report `error` with `playback_exited` at any point between the kill and the new mpv's spawn
+- **AND** `/state` reaches `loading` and then `playing` on the replacement
+
+#### Scenario: A replacement that fails before its new mpv spawns does not keep reporting the killed stream
+
+- **WHEN** the resolver kills mpv to replace it (for example the user switches the content zone, plays something new, or rewinds from live)
+- **AND** the replacement fails before a new mpv is spawned (for example the BBC cookie jar cannot be read while the browser relaunches)
+- **THEN** `/state` does not keep reporting the killed stream as `playing`
+- **AND** inside a stall episode the failure counts as one more failed attempt, and the episode's next backoff respawn is booked
+- **AND** outside a stall episode `/state` reports `error`
 
 ### Requirement: A stall episode survives the resolver's own stream swaps and ends at a user seek
 

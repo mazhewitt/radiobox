@@ -27,6 +27,7 @@ import {
   setMpvProcessInternal,
   killMpv,
   killMpvInternal,
+  isKillRequested,
   attachMpvOutputCapture,
 } from './mpvProcess.js'
 import {
@@ -168,7 +169,40 @@ export function handleMpvExit(code: number | null): void {
   }
 }
 
+/**
+ * A replacement failed after the resolver killed the old mpv and before it
+ * spawned a new one. The killed mpv's exit was ignored as requested (row D),
+ * so settle `/state` here as that exit would have: one more failed attempt
+ * inside a stall episode, otherwise `error`. It must not keep reporting the
+ * killed stream. No-op once a new mpv is running, or after a stop.
+ */
+export function settleFailedReplacement(err: unknown): void {
+  if (mpvProcess !== null && mpvProcess.exitCode === null) return
+  if (currentState.state === 'stopped' || currentState.state === 'idle') return
+  if (handleTerminalDuringEpisode('respawn_failed')) return
+  transitionTo('error', {
+    reason: 'playback_respawn_failed',
+    message: `mpv replacement failed: ${errorMessage(err)}`,
+  })
+}
+
 export async function startPlaybackBody(
+  contentRef: ContentRef,
+  audioOut?: string,
+  opts?: { startAtPercent?: number; startAtSeconds?: number },
+): Promise<PlaybackState> {
+  // This call kills a running mpv itself (a /play over playing content, a zone
+  // reroute): if it then fails before spawning, it settles /state (row D).
+  const replacing = mpvProcess !== null && mpvProcess.exitCode === null
+  try {
+    return await spawnContent(contentRef, audioOut, opts)
+  } catch (err) {
+    if (replacing) settleFailedReplacement(err)
+    throw err
+  }
+}
+
+async function spawnContent(
   contentRef: ContentRef,
   audioOut?: string,
   opts?: { startAtPercent?: number; startAtSeconds?: number },
@@ -256,8 +290,13 @@ export async function startPlaybackBody(
   // gets a `mpv_pid` and `mpv_url_tier` so we can correlate with respawn spans.
   attachMpvOutputCapture(child, contentRef)
 
-  // Handle unexpected mpv exit
-  child.on('exit', (code) => handleMpvExit(code))
+  // Handle unexpected mpv exit. The resolver's own kill (a stop, or a
+  // replacement: zone switch, seek swap, watchdog respawn) is not one; its
+  // caller owns the next state (row D).
+  child.on('exit', (code) => {
+    if (isKillRequested(child)) return
+    handleMpvExit(code)
+  })
 
   child.on('error', (err) => {
     transitionTo('error', {

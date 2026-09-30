@@ -41,9 +41,13 @@
 
 ## 4. Row D — intentional kill still delivers `exit` [vm, Pi]
 
-- [ ] 4.1 Red test, inside an open stall episode: a zone switch (`/zone` to the other zone on the PipeWire path) replaces mpv. Assert: exactly one replacement, no booked backoff respawn afterwards, and `consecutive` unchanged
-- [ ] 4.2 Characterise the same kill outside a stall episode: does `/state` pass through `error / playback_exited`? Record the answer in `proposal.md`. If it does, add a scenario to the row D delta before fixing
-- [ ] 4.3 Minimal fix: the resolver's own kill marks the exit as requested, so `handleMpvExit` ignores it
+- [x] 4.1 Red test, inside an open stall episode: a zone switch (`/zone` to the other zone on the PipeWire path) replaces mpv. Assert: exactly one replacement, no booked backoff respawn afterwards, and `consecutive` unchanged
+  - 2026-09-30: `resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts` (zone switch via `POST /output/zone`, wiring from `tests/support/playerWiring.ts`, PipeWire controller and AirPlay session injected). Red before the fix: the killed mpv's exit booked a backoff respawn (`consecutive` 2, reason `exited`) that killed the fresh living-room mpv 5 s later (`expected [ 'SIGTERM' ] to deeply equal []`). After the fix: one replacement, nothing booked, and the replacement's own stall respawns at `consecutive` 2 with reason `stall`
+- [x] 4.2 Characterise the same kill outside a stall episode: does `/state` pass through `error / playback_exited`? Record the answer in `proposal.md`. If it does, add a scenario to the row D delta before fixing
+  - 2026-09-30: **it does**, for the whole settle window (300 ms on a zone switch, live and on-demand; 1.5 s on every watchdog respawn). Recorded under row D in `proposal.md`; scenario "A replacement outside a stall episode never reports an error" added to the `live-radio` delta before the fix. Pinned in the same file by sampling `/state` every 10 ms (red: `expected [ { state: 'error', …(1) }, …(28) ] to deeply equal []`, and `…(149)` for the watchdog respawn)
+- [x] 4.3 Minimal fix: the resolver's own kill marks the exit as requested, so `handleMpvExit` ignores it
+  - 2026-09-30: `killMpvInternal` (`mpvProcess.ts`) adds the child it kills to a `WeakSet` (`isKillRequested(child)`); the per-spawn `exit` listener in `startPlaybackBody` skips `handleMpvExit` for it. No new seam and no new `playback.js` importer (ratchet unchanged)
+  - Verification retry 2026-09-30: a replacement that throws after the kill and before its new spawn (for example the cookie jar is unreadable while Chromium relaunches) left `/state` `playing` with no mpv. `settleFailedReplacement` (`spawnPlayback.ts`) now settles it as the ignored exit would have: it books the next backoff respawn inside an episode, and otherwise reports `error`. It is called from `startPlaybackBody` when that call did the kill, and from the rewind-from-live swap (`liveShimReopen.ts`). The tests are four red-first cases in the row D file: a zone switch outside and inside an episode, a `/play`, and a rewind. Chromium is faked at the `playwright` boundary, and `playerWiring.ts` gained an opt-in `browser: true` (index.ts's `launchBrowser`). Scenario added to the row D delta
 
 ## 5. Row E — one Spawn-replacement slot (only if real) [vm, Pi]
 

@@ -12,6 +12,16 @@ export const KILL_GRACE_MS = 2_000                  // 2s grace before SIGKILL
 
 export let mpvProcess: ChildProcess | null = null
 
+// Children the resolver itself killed (to stop or replace them): their `exit`
+// is requested, not a playback failure (row D of resolver-playback-pause-and-
+// respawn-fixes), so the spawn's exit handler ignores it.
+const requestedKills = new WeakSet<ChildProcess>()
+
+/** Did the resolver kill `child` itself (killMpv / killMpvInternal)? */
+export function isKillRequested(child: ChildProcess): boolean {
+  return requestedKills.has(child)
+}
+
 /**
  * Module plumbing for the mpv-process extraction: `mpvProcess` is an ESM live
  * binding, so importers can read it but not reassign it. `startPlaybackBody`
@@ -61,6 +71,7 @@ export async function killMpvInternal(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM')
       resolve()
     })
 
+    requestedKills.add(mpvProcess)
     try { mpvProcess.kill(signal) } catch { /* already dead */ }
   })
 }

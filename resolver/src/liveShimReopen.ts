@@ -27,7 +27,7 @@ import { liveFeedOfUrl } from './tiers/tier2MediaSelector.js'
 import { sendIpcCommand } from './mpvIpc.js'
 import { liveShimUrl } from './urls.js'
 import { killMpvInternal } from './mpvProcess.js'
-import { startPlaybackBody } from './spawnPlayback.js'
+import { startPlaybackBody, settleFailedReplacement } from './spawnPlayback.js'
 import type { SeekResult } from './seek.js'
 import { errorMessage, fetchWithTimeout } from './fetchUtil.js'
 
@@ -127,7 +127,12 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
       stopWatchdogTimer()
       await killMpvInternal('SIGTERM')
       await delay(WATCHDOG_RESPAWN_SETTLE_MS)
-      await startPlaybackBody(shimRef, getAudioOut())
+      // The master's exit was a requested kill (row D): a shim that fails to
+      // spawn must settle /state here, as this catch writes none.
+      await startPlaybackBody(shimRef, getAudioOut()).catch((err) => {
+        settleFailedReplacement(err)
+        throw err
+      })
       // Wait briefly for mpv to report duration of the shim manifest (it parses
       // the playlist on open). Then issue an absolute seek to (duration - positionS).
       const waitStart = Date.now()
