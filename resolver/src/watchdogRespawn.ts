@@ -34,6 +34,13 @@ export const WATCHDOG_RESPAWN_SETTLE_MS = 1_500
 let watchdogRespawnInFlight: boolean = false
 // A backoff respawn booked by handleTerminalDuringEpisode, not yet fired.
 let pendingBackoffRespawn: ReturnType<typeof setTimeout> | null = null
+type BookedRespawn = { decision: Extract<WatchdogDecision, { kind: 'respawn' }>; dueMs: number }
+// What the pending timer will run, and when (kept so a /pause can hold it).
+let pendingBackoffBooking: BookedRespawn | null = null
+// A booked respawn held by a /pause (row A of resolver-playback-pause-and-
+// respawn-fixes, bbc-live-stall-recovery/04): nothing spawns until /unpause
+// re-books it. A /stop or a fresh /play drops it (cancelPendingBackoffRespawn).
+let heldBackoffRespawn: BookedRespawn | null = null
 
 /** Read the in-flight guard (owned by this module, observed by the tick). */
 export function isWatchdogRespawnInFlight(): boolean {
@@ -158,7 +165,7 @@ export function handleTerminalDuringEpisode(reason: string): boolean {
   if (watchdogRespawnInFlight) return false
   // Already booked: a duplicate signal (exit after idle, exit after the
   // spawn-timeout kill) for the same failed attempt.
-  if (pendingBackoffRespawn) return true
+  if (pendingBackoffRespawn || heldBackoffRespawn) return true
   const ref = currentContentRef
   if (!ref) return false
   const d = evaluateTerminalDuringEpisode(getWatchdogTracker(), ref.url, Date.now())
@@ -177,20 +184,71 @@ export function handleTerminalDuringEpisode(reason: string): boolean {
     consecutive: d.consecutive,
     reason,
   }
-  pendingBackoffRespawn = setTimeout(() => {
-    pendingBackoffRespawn = null
-    void performWatchdogRespawn(decision, { requireOpenEpisode: true })
-  }, d.delayMs)
-  if (typeof (pendingBackoffRespawn as any).unref === 'function') (pendingBackoffRespawn as any).unref()
+  bookBackoffRespawn({ decision, dueMs: Date.now() + d.delayMs })
   return true
 }
 
-/** Cancel a booked backoff respawn (user stop / fresh play; test reset). */
+function bookBackoffRespawn(booking: BookedRespawn): void {
+  pendingBackoffBooking = booking
+  pendingBackoffRespawn = setTimeout(() => {
+    pendingBackoffRespawn = null
+    pendingBackoffBooking = null
+    void performWatchdogRespawn(booking.decision, { requireOpenEpisode: true })
+  }, Math.max(0, booking.dueMs - Date.now()))
+  if (typeof (pendingBackoffRespawn as any).unref === 'function') (pendingBackoffRespawn as any).unref()
+}
+
+/**
+ * /pause while a backoff respawn is booked: hold it, so no mpv starts while
+ * the session is paused. True when a booking is held (now or already).
+ */
+export function holdPendingBackoffRespawn(): boolean {
+  if (pendingBackoffRespawn && pendingBackoffBooking) {
+    clearTimeout(pendingBackoffRespawn)
+    pendingBackoffRespawn = null
+    heldBackoffRespawn = pendingBackoffBooking
+    pendingBackoffBooking = null
+  }
+  return heldBackoffRespawn !== null
+}
+
+/**
+ * /unpause: re-book a held respawn at its original due time, or at once when
+ * that has passed. The episode recorded the booked attempt's time as its last
+ * respawn; a late fire moves that to now, so the next backoff step counts from
+ * the respawn that actually runs. False when nothing was held.
+ */
+export function releaseHeldBackoffRespawn(): boolean {
+  const booking = heldBackoffRespawn
+  if (!booking) return false
+  heldBackoffRespawn = null
+  const now = Date.now()
+  if (booking.dueMs < now) {
+    const episode = getWatchdogTracker().stallEpisode
+    if (episode) episode.lastRespawnMs = now
+  }
+  bookBackoffRespawn(booking)
+  return true
+}
+
+/**
+ * A new mpv is being spawned for something other than the held booking (a
+ * seek swap, the live-shim EOF retry, a zone reroute): the held respawn would
+ * replace it, and its guard in handleTerminalDuringEpisode would swallow the
+ * new mpv's exit. Drop it (row A).
+ */
+export function dropHeldBackoffRespawn(): void {
+  heldBackoffRespawn = null
+}
+
+/** Cancel a booked (or paused-held) backoff respawn (user stop / fresh play; test reset). */
 export function cancelPendingBackoffRespawn(): void {
   if (pendingBackoffRespawn) {
     clearTimeout(pendingBackoffRespawn)
     pendingBackoffRespawn = null
   }
+  pendingBackoffBooking = null
+  heldBackoffRespawn = null
 }
 
 /** Test seam: is a backoff respawn booked? */

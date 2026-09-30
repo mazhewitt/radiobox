@@ -18,9 +18,47 @@ import {
   buildPauseIpcCommands,
   buildUnpauseIpcCommands,
 } from './mpvArgs.js'
+import {
+  holdPendingBackoffRespawn,
+  releaseHeldBackoffRespawn,
+} from './watchdogRespawn.js'
+
+// ── Pause intent ─────────────────────────────────────────────────────────────
+// openspec/changes/resolver-playback-pause-and-respawn-fixes: introduced by
+// row A, shared by rows B, G and H. True from an accepted /pause until the next
+// /unpause, /play or /stop: the session was asked to be paused, whatever mpv
+// (or the absence of one) reports meanwhile. Resolver-initiated replacements
+// (watchdog/backoff respawns, zone reroutes, live-shim swaps) go through
+// startPlaybackBody and must read it, never clear it.
+// - set: pausePlaybackBody, when it accepts the pause (null audio, a held
+//   backoff booking, or pausing a playing mpv). Not set by a /pause during a
+//   spawn's `loading` with no booking (today that /pause does nothing).
+// - cleared: unpausePlaybackBody (any /unpause); startPlayback and
+//   stopPlayback in playback.ts (the public /play and /stop wrappers only).
+let pauseIntent = false
+
+/** Is the session paused by request (see "Pause intent" above)? */
+export function isPauseIntended(): boolean {
+  return pauseIntent
+}
+
+/** /play and /stop end the pause intent (called from playback.ts). */
+export function clearPauseIntent(): void {
+  pauseIntent = false
+}
 
 export async function pausePlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
+    pauseIntent = true
+    transitionTo('paused')
+    return getState()
+  }
+
+  // Row A (bbc-live-stall-recovery/04): a stall episode's booked backoff
+  // respawn (state `loading`, the old mpv possibly gone) is held rather than
+  // left to start audio under the voice turn. /unpause re-books it.
+  if (holdPendingBackoffRespawn()) {
+    pauseIntent = true
     transitionTo('paused')
     return getState()
   }
@@ -30,6 +68,7 @@ export async function pausePlaybackBody(): Promise<PlaybackState> {
   }
 
   if (currentState.state === 'playing') {
+    pauseIntent = true
     const audioOut = getAudioOut()
     const [pauseCommand, releaseCommand] = buildPauseIpcCommands(audioOut)
     await sendIpcCommand({ command: pauseCommand })
@@ -49,8 +88,16 @@ export async function pausePlaybackBody(): Promise<PlaybackState> {
 }
 
 export async function unpausePlaybackBody(): Promise<PlaybackState> {
+  pauseIntent = false
   if (nullAudioPlaybackActive) {
     transitionTo('playing')
+    return getState()
+  }
+
+  // Row A: a backoff respawn held by /pause is re-booked; `loading` until the
+  // respawned mpv reaches `playing`.
+  if (releaseHeldBackoffRespawn()) {
+    transitionTo('loading')
     return getState()
   }
 

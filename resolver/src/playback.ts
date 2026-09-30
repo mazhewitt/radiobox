@@ -2,7 +2,7 @@ import { playbackSerial } from './serial.js'
 import { endLivingRoomSessionForStop } from './zone.js'
 import { startWatchdogTimer, stopWatchdogTimer, resetWatchdogLedger } from './watchdog.js'
 import { sendIpcCommand } from './mpvIpc.js'
-import { pausePlaybackBody, unpausePlaybackBody } from './pauseResume.js'
+import { pausePlaybackBody, unpausePlaybackBody, clearPauseIntent } from './pauseResume.js'
 import { seekPlaybackBody, type SeekMode, type SeekResult } from './seek.js'
 import { mpvProcess, killMpv } from './mpvProcess.js'
 import { startPlaybackBody } from './spawnPlayback.js'
@@ -196,6 +196,7 @@ export async function startPlayback(
   return playbackSerial(() => {
     // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
     resetWatchdogLedger()
+    clearPauseIntent()
     return startPlaybackBody(contentRef, audioOut)
   })
 }
@@ -225,6 +226,7 @@ export async function stopPlayback(): Promise<PlaybackState> {
   return playbackSerial(() => {
     // User intent ends any watchdog stall episode (bbc-live-stall-recovery/01).
     resetWatchdogLedger()
+    clearPauseIntent()
     return stopPlaybackBody()
   })
 }
@@ -248,6 +250,9 @@ async function stopPlaybackBody(): Promise<PlaybackState> {
   await endLivingRoomSessionForStop().catch(() => {})
 
   if (!mpvProcess || mpvProcess.exitCode !== null) {
+    // mpv already gone (e.g. a stall episode's booked or paused-held respawn):
+    // the session still ends here, so /state must not keep `loading`/`paused`.
+    transitionTo('idle')
     return { state: 'idle' }
   }
 

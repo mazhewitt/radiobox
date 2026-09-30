@@ -7,7 +7,7 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { onPlayStart } from './episodeMemoryHooks.js'
-import { handleTerminalDuringEpisode } from './watchdogRespawn.js'
+import { handleTerminalDuringEpisode, dropHeldBackoffRespawn } from './watchdogRespawn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
@@ -190,6 +190,9 @@ export async function startPlaybackBody(
   const effectiveAudioOut = audioOut || getAudioOut()
   validateAudioOut(effectiveAudioOut)
 
+  // After the kill (whose exit a held booking still absorbs): this spawn
+  // supersedes a /pause-held backoff respawn (row A).
+  dropHeldBackoffRespawn()
   setCurrentContentRefInternal(contentRef)
 
   if (effectiveAudioOut === 'null') {
