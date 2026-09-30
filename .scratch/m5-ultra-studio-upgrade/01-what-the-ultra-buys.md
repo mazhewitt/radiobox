@@ -139,3 +139,5 @@ understanding; lowest priority here.
   Metal + CoreML); the win is GPU isolation from gemma, not speed; the
   Ultra's "32 ANE cores" are two independent 16-core engines, so no
   single-call speed-up. Ordered measurement plan in that file.
+
+- 2026-09-30: `kev-decision-model/01` (Kev pointer-head ranker, spiked on the laptop) is blocked on this machine — its latency is to be measured on the Ultra, not the M1 Max, before the ranker-only integration is decided.
