@@ -113,39 +113,15 @@ This prints a partial-run message. A partial run validates local stages only and
 
 ## From-Scratch Deployment Validation
 
-`make test-from-scratch-deployment` is a **separate, explicit target** that is **not part of `make test-all`**. It validates the full bootstrap path against a disposable, fresh Lima instance:
-
-1. Creates a disposable Lima instance (`radiobox-test-from-scratch-lima`)
-2. Applies `deploy/ansible/bootstrap.yml` to that instance (null audio, no real microphone)
-3. Runs `verify.yml` to assert that Quadlet-managed services are healthy
-4. Tears down the Lima instance on completion (success, failure, or interrupt)
+`make test-from-scratch-deployment` is a **separate, explicit target** that is **not part of `make test-all`**. It is `make deploy-vm` followed by `make test-all` against the existing Fusion dev VM (the deploy re-applies `update.yml`, or `bootstrap.yml` on a fresh guest).
 
 **When to run it:**
 
-Run `make test-from-scratch-deployment` before merging changes that touch any of:
-
-- `deploy/ansible/**` (Ansible roles, playbooks, inventory)
-- `deploy/vm/bootstrap_lima_vm.py`
-- Quadlet unit files (`.container`, `.network`, `.volume` templates)
-
-Fusion VM never re-bootstraps, so provisioning-only bugs must be caught here.
-
-From-scratch prerequisites:
-
-- `limactl`
-- a local SSH public key for guest login setup
-- `ansible-playbook`
-- `deploy/ansible/inventory/host_vars/radiobox-vm.yml` with a real `ollama_base_url`
-- SOPS-encrypted inventory or an extra-vars file supplying BBC/VPN secrets
-- NordVPN/Gluetun credentials
-- BBC session credentials or storage-state settings when the live BBC checks need them
-- a reachable Ollama endpoint; by default the harness passes `http://host.lima.internal:11434`
-- Chromium is installed and managed inside the provisioned service image
+Run it only for structural bootstrap changes to `update.yml`. Skip it for value-only `group_vars`/`host_vars` and existing-unit/`.env.j2` tweaks — `update.yml` re-applies those every deploy.
 
 ## Target Ownership Summary
 
 - Local: no VM or live service ownership.
 - Fusion VM: developer-owned, already running, never lifecycle-managed by the harness.
-- From-scratch (Lima): harness-owned, disposable, torn down by the harness. Only invoked via `make test-from-scratch-deployment`.
 
 See [../TEST_STRATEGY.md](../TEST_STRATEGY.md) for the broader testing model and layer definitions.

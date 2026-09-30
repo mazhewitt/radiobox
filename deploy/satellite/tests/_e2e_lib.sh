@@ -20,7 +20,7 @@ REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
 source "$REPO_ROOT/deploy/lib/remote.sh"
 
 if ! vm_target_is_configured; then
-  echo "skip: no deployment target configured — set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER for SSH" >&2
+  echo "skip: no deployment target configured — set VM_HOST/VM_USER for SSH" >&2
   exit 0
 fi
 

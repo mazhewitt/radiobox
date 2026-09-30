@@ -2,9 +2,7 @@
 
 Everything needed to provision the laptop-hosted Fusion VM that validates the
 slice-9 wake-word architecture end-to-end with **real mic + speaker** before
-Pi hardware lands. The Lima `vz` guest remains the CI driver
-([deploy/vm/VM-REQUIREMENTS.md](../vm/VM-REQUIREMENTS.md)); Fusion is the
-hands-on integration driver.
+Pi hardware lands. Fusion is the hands-on integration driver.
 
 ## Why Fusion for the dev VM
 
@@ -20,8 +18,7 @@ laptop-native path that enables live microphone input (`arecord`) inside the gue
 ## Base system
 
 - **VMware Fusion** ≥ 13.x on macOS (Apple Silicon)
-- **Debian 13 / trixie** (arm64) — same base image family as the Lima qemu
-  guest used in slice 8
+- **Debian 13 / trixie** (arm64)
 - **CPU:** 4 cores
 - **RAM:** 4 GiB
 - **Disk:** 60 GiB (room for six container images plus voice-pipeline
@@ -93,8 +90,7 @@ sudo usermod -aG audio "$USER"
 ```
 
 Without this, non-root `aplay` and `arecord` fail with
-`cannot find card '0'` even though the kernel sees the device — same
-failure mode that bit Lima qemu in slice 8.
+`cannot find card '0'` even though the kernel sees the device.
 
 ## Networking and reach
 
@@ -108,7 +104,7 @@ failure mode that bit Lima qemu in slice 8.
 
 ## Deploy entry point
 
-Slice 9.5 uses the same Ansible control plane as the Lima path. The convenience
+Slice 9.5 uses the shared Ansible control plane. The convenience
 wrapper points the reusable laptop VM inventory entry at the Fusion SSH target:
 
 ```bash
@@ -121,7 +117,7 @@ path. Use `deploy/fusion/deploy.sh verify radiobox-vm` when you want the slower
 deep regression verification.
 
 This installs all six Quadlet units (Gluetun, Chromium, resolver,
-orchestrator, Piper, wakeword) just like the Lima target. The rendered Quadlets
+orchestrator, Piper, wakeword). The rendered Quadlets
 still detect `/dev/snd` and emit `AddDevice=/dev/snd` plus `GroupAdd=audio`
 only on audio-capable hosts.
 
@@ -146,7 +142,7 @@ journalctl -u radiobox-wakeword -f
 
 ## Credentials and secrets
 
-Same as the Lima path — Fusion does not change the secret surface:
+Fusion does not change the secret surface:
 
 - SOPS-encrypted inventory or Ansible extra vars provide `nordvpn_openvpn_user`, `nordvpn_openvpn_password`, `BBC_ID_EMAIL`, and `BBC_ID_PASSWORD`.
 - `bbc-storage-state.json` is written by the resolver after the first BBC ID
@@ -187,11 +183,11 @@ The slice is done when, from the laptop:
   speech while fixture mode works. Check Privacy & Security first.
 - **Sound device is per-VM.** Cloning a Fusion VM does **not** copy the Sound
   device toggle — re-enable it on the clone.
-- **NordVPN server choice still matters** (same as Lima): some UK exits are
+- **NordVPN server choice still matters**: some UK exits are
   partially BBC-blocked. `nordvpn connect uk` to rotate.
 - **Self-wake risk.** With laptop speakers and laptop mic in the same room,
   Piper's spoken confirmation and the BBC stream can re-trigger the wake
   word. This is exactly the reliability data the slice is meant to surface;
   capture it for the AEC mic decision (ReSpeaker XVF3800) rather than
   papering over it with a confidence bump.
-- **Lima vz is still the CI driver.** Fusion is not added to CI in this slice.
+- Fusion is not added to CI in this slice.

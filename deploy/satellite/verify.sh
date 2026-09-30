@@ -151,7 +151,7 @@ assert re.search(r'/hls/uk/.+/aks/bbc_radio_fourfm\\.m3u8$', url), f'stream_url 
 }
 
 if ! vm_target_is_configured; then
-  die "No deployment target configured. Set VM_INSTANCE_NAME for Lima or VM_HOST/VM_USER[/VM_PORT] for SSH."
+  die "No deployment target configured. Set VM_HOST/VM_USER[/VM_PORT] for SSH."
 fi
 
 load_vm_target

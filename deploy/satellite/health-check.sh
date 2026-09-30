@@ -570,7 +570,7 @@ print_human_summary() {
 print_json_output() {
     local target_provider target_host
     target_provider="${VM_PROVIDER:-unknown}"
-    target_host="${VM_HOST:-$VM_INSTANCE_NAME}"
+    target_host="${VM_HOST}"
 
     local healthy_count failed_count degraded_count skipped_count
     healthy_count="$(count_by_status "healthy")"
@@ -714,7 +714,7 @@ main() {
         exit 2
     fi
 
-    log "Starting health check for ${VM_HOST:-$VM_INSTANCE_NAME}"
+    log "Starting health check for ${VM_HOST}"
 
     check_gluetun
     check_orchestrator

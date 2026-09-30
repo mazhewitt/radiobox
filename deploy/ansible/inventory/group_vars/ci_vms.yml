@@ -6,7 +6,7 @@ ansible_user: "{{ lookup('env', 'RADIOBOX_CI_SSH_USER') | default('radiobox', tr
 ansible_become: true
 ansible_become_method: sudo
 
-# Audio: vz Lima and CI fixtures have no /dev/snd
+# Audio: CI fixtures have no /dev/snd
 radiobox_audio_out: "null"
 
 # ASR is mandatory; the orchestrator template renders `RADIOBOX_ASR_URL`

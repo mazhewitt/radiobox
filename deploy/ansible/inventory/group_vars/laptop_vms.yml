@@ -1,5 +1,5 @@
 ---
-# Laptop-managed VM targets (radiobox-vm / radiobox-lima)
+# Laptop-managed VM targets (radiobox-vm)
 # These are non-secret defaults; secrets in laptop_vms.sops.yml
 
 ansible_become: true

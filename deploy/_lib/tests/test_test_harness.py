@@ -18,20 +18,51 @@ class DeployHarnessTests(unittest.TestCase):
         script = (REPO_ROOT / "deploy/test-all.sh").read_text()
         self.assertNotIn("mapfile", script)
 
-    def test_test_all_does_not_invoke_lima(self):
-        script = (REPO_ROOT / "deploy/test-all.sh").read_text()
-        self.assertNotIn("run_lima", script)
-        self.assertNotIn("limactl", script)
-        self.assertNotIn("LIMA_KEEP_INSTANCE", script)
-        self.assertNotIn("LIMA_REBUILD_IMAGES", script)
+    def test_removed_vm_provider_is_gone_everywhere(self):
+        # 11-D (flag 9): the old disposable-VM provider is deleted outright.
+        # The word is assembled so this guard does not trip its own grep.
+        word = "li" + "ma"
+        roots = [REPO_ROOT / "deploy", REPO_ROOT / "docs"]
+        files = [REPO_ROOT / "Makefile", REPO_ROOT / "CLAUDE.md"]
+        for root in roots:
+            files.extend(p for p in root.rglob("*") if p.is_file())
+        offenders = []
+        for path in files:
+            if "__pycache__" in path.parts or "archive" in path.parts:
+                continue
+            try:
+                text = path.read_text()
+            except (UnicodeDecodeError, OSError):
+                continue
+            if word in text.lower():
+                offenders.append(str(path.relative_to(REPO_ROOT)))
+        self.assertEqual([], offenders)
 
-    def test_from_scratch_disables_wakeword_in_temporary_extra_vars(self):
-        script = (REPO_ROOT / "deploy/test-from-scratch.sh").read_text()
-        self.assertIn('append_yaml_var "$file" "wake_enabled" "false"', script)
+    def test_from_scratch_target_is_deploy_vm_then_test_all(self):
+        makefile = (REPO_ROOT / "Makefile").read_text()
+        recipe = makefile.split("\ntest-from-scratch-deployment:", 1)[1].split("\n\n", 1)[0]
+        self.assertNotIn("test-from-scratch.sh", recipe)
+        self.assertIn("deploy-vm", recipe)
+        self.assertIn("test-all", recipe)
+        self.assertFalse((REPO_ROOT / "deploy/test-from-scratch.sh").exists())
 
-    def test_from_scratch_uses_null_audio(self):
-        script = (REPO_ROOT / "deploy/test-from-scratch.sh").read_text()
-        self.assertIn("LIMA_AUDIO_DEVICE=''", script)
+    def test_remote_sh_resolves_ssh_when_provider_unset(self):
+        import subprocess
+
+        out = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "set -euo pipefail; unset VM_PROVIDER; VM_HOST=h VM_USER=u; "
+                "source deploy/lib/remote.sh; load_vm_target_from_env; "
+                'echo "$VM_PROVIDER:$VM_PORT"',
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, out.returncode, out.stderr)
+        self.assertEqual("ssh:22", out.stdout.strip())
 
     def test_vm_deploy_wrapper_targets_vm_inventory(self):
         script_path = REPO_ROOT / "deploy/fusion/deploy.sh"
@@ -39,9 +70,6 @@ class DeployHarnessTests(unittest.TestCase):
 
         self.assertTrue(script_path.exists())
         self.assertIn("VM_HOST", script)
-        self.assertNotIn("RADIOBOX_LIMA_SSH_HOST", script)
-        self.assertNotIn("RADIOBOX_LIMA_SSH_PORT", script)
-        self.assertNotIn("RADIOBOX_LIMA_SSH_USER", script)
         self.assertIn("radiobox-vm", script)
         self.assertIn("VM_OLLAMA_BASE_URL", script)
         self.assertIn("ollama_base_url=$ollama_base_url", script)

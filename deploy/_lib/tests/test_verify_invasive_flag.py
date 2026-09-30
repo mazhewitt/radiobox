@@ -115,11 +115,6 @@ class GluetunRestartGateTests(unittest.TestCase):
         self.assertIn("Probe L: forced restart left exactly one", out, out)
         self.assertNotIn(SKIP_MESSAGE, out, out)
 
-    def test_lima_skip_branch_is_gone(self):
-        # ⚑9 (11-C): Lima is dead — no provider-specific skip in the gate.
-        body = extract_function(VERIFY_SH.read_text(), "run_gluetun_restart_probes")
-        self.assertNotIn("lima", body.lower(), body)
-
 
 class WakewordFixtureGateTests(unittest.TestCase):
     def harness(self, stubs: Stubs) -> str:

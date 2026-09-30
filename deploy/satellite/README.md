@@ -5,8 +5,7 @@
 The canonical operator surface is now under `deploy/ansible/`. From the repo root:
 
 ```bash
-# 1. Create or refresh the Lima VM (stops at SSH reachability)
-PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
+# 1. Provision the Fusion dev VM (see deploy/fusion/VM-REQUIREMENTS.md)
 
 # 2. Bootstrap the full Radiobox stack onto the VM
 ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
@@ -15,7 +14,7 @@ ansible-playbook deploy/ansible/bootstrap.yml --limit laptop_vms
 ansible-playbook deploy/ansible/update.yml --limit laptop_vms
 
 # 4. Fast runtime health check for the normal dev loop
-VM_PROVIDER=lima VM_INSTANCE_NAME=<instance> bash deploy/satellite/health-check.sh
+VM_PROVIDER=ssh VM_HOST=<guest> VM_USER=<user> bash deploy/satellite/health-check.sh
 
 # 5. Deep verification when you need the regression contract
 ansible-playbook deploy/ansible/verify.yml --limit laptop_vms

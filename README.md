@@ -14,7 +14,7 @@ make test-all
 
 The command runs local tests first, then developer-managed Fusion VM full audio, wake-word, and live integration e2e. For prerequisites, skip flags, and target ownership rules, see [deploy/TESTING.md](deploy/TESTING.md).
 
-To validate the full bootstrap path against a fresh Lima instance (run when Ansible roles or Quadlet units change):
+For structural bootstrap changes to `update.yml` (= `make deploy-vm` + `make test-all`):
 
 ```bash
 make test-from-scratch-deployment
@@ -27,7 +27,6 @@ The canonical operator workflow is the Ansible surface under [deploy/ansible](de
 For initial bootstrap of the Fusion dev VM:
 
 ```bash
-PYTHONPATH=. python3 deploy/vm/bootstrap_lima_vm.py
 ansible-playbook deploy/ansible/bootstrap.yml --limit radiobox-vm
 ansible-playbook deploy/ansible/verify.yml --limit radiobox-vm
 ```

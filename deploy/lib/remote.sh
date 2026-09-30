@@ -33,49 +33,39 @@ append_env_if_set() {
 
 load_vm_target_from_env() {
   VM_PROVIDER="${VM_PROVIDER:-}"
-  VM_INSTANCE_NAME="${VM_INSTANCE_NAME:-${RADIOBOX_LIMA_INSTANCE_NAME:-${INSTANCE_NAME:-}}}"
-  VM_HOST="${VM_HOST:-${RADIOBOX_TARGET_HOST:-${RADIOBOX_LIMA_SSH_HOST:-}}}"
-  VM_PORT="${VM_PORT:-${RADIOBOX_TARGET_PORT:-${RADIOBOX_LIMA_SSH_PORT:-}}}"
-  VM_USER="${VM_USER:-${RADIOBOX_TARGET_USER:-${RADIOBOX_LIMA_SSH_USER:-${USER:-}}}}"
+  VM_HOST="${VM_HOST:-${RADIOBOX_TARGET_HOST:-}}"
+  VM_PORT="${VM_PORT:-${RADIOBOX_TARGET_PORT:-}}"
+  VM_USER="${VM_USER:-${RADIOBOX_TARGET_USER:-${USER:-}}}"
   VM_DEPLOY_PATH="${VM_DEPLOY_PATH:-${RADIOBOX_TARGET_DEPLOY_PATH:-}}"
 
   resolve_vm_provider
 }
 
 vm_target_is_configured() {
-  local candidate_instance
   local candidate_host
 
-  candidate_instance="${VM_INSTANCE_NAME:-${RADIOBOX_LIMA_INSTANCE_NAME:-${INSTANCE_NAME:-}}}"
-  candidate_host="${VM_HOST:-${RADIOBOX_TARGET_HOST:-${RADIOBOX_LIMA_SSH_HOST:-}}}"
+  candidate_host="${VM_HOST:-${RADIOBOX_TARGET_HOST:-}}"
 
-  [[ -n "$candidate_instance" || -n "$candidate_host" ]]
+  [[ -n "$candidate_host" ]]
 }
 
 resolve_vm_provider() {
   if [[ -z "${VM_PROVIDER:-}" ]]; then
-    if [[ -n "${VM_INSTANCE_NAME:-}" ]]; then
-      VM_PROVIDER="lima"
-    elif [[ -n "${VM_HOST:-}" ]]; then
+    if [[ -n "${VM_HOST:-}" ]]; then
       VM_PROVIDER="ssh"
     else
-      die "VM_PROVIDER is not set and no VM_INSTANCE_NAME or VM_HOST was provided"
+      die "VM_PROVIDER is not set and no VM_HOST was provided"
     fi
   fi
 
   case "$VM_PROVIDER" in
-    lima)
-      : "${VM_INSTANCE_NAME:?VM_INSTANCE_NAME not set}"
-      : "${VM_USER:=ubuntu}"
-      require_command limactl
-      ;;
     ssh)
       : "${VM_HOST:?VM_HOST not set}"
       : "${VM_USER:?VM_USER not set}"
       : "${VM_PORT:=22}"
       ;;
     *)
-      die "VM_PROVIDER must be one of 'lima' or 'ssh' (got '$VM_PROVIDER')"
+      die "VM_PROVIDER must be 'ssh' (got '$VM_PROVIDER')"
       ;;
   esac
 }
@@ -103,21 +93,13 @@ run_remote() {
   local guest_home
   guest_home="$(guest_home_dir)"
 
-  if [[ "$VM_PROVIDER" == "lima" ]]; then
-    limactl shell "$VM_INSTANCE_NAME" -- sudo -H -u "$VM_USER" env HOME="$guest_home" bash -lc "$script"
-  else
-    run_remote_ssh "$script"
-  fi
+  run_remote_ssh "$script"
 }
 
 run_remote_root() {
   local script="$1"
 
-  if [[ "$VM_PROVIDER" == "lima" ]]; then
-    limactl shell "$VM_INSTANCE_NAME" -- sudo bash -lc "$script"
-  else
-    ssh -p "$VM_PORT" "$(remote_target)" "sudo bash -lc $(printf '%q' "$script")"
-  fi
+  ssh -p "$VM_PORT" "$(remote_target)" "sudo bash -lc $(printf '%q' "$script")"
 }
 
 run_remote_with_guest_env() {
@@ -132,17 +114,10 @@ copy_guest_env_file() {
   local staging_dir
   local transfer_path
 
-  if [[ "$VM_PROVIDER" == "lima" ]]; then
-    staging_dir="/tmp/radiobox-agent"
-    transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
-    run_remote_root "install -d -m 1777 '$staging_dir'"
-    limactl copy "$source_file" "$VM_INSTANCE_NAME:$transfer_path"
-  else
-    staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
-    transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
-    run_remote "install -d -m 700 '$staging_dir'"
-    scp -P "$VM_PORT" "$source_file" "$(remote_target):$transfer_path"
-  fi
+  staging_dir="$(guest_home_dir)/.cache/radiobox-agent"
+  transfer_path="$staging_dir/radiobox-transfer-${RANDOM}-$(basename "$destination_path")"
+  run_remote "install -d -m 700 '$staging_dir'"
+  scp -P "$VM_PORT" "$source_file" "$(remote_target):$transfer_path"
 
   run_remote_root "destination_dir=\$(dirname '$destination_path') && install -d -m 755 -o '$owner' -g '$owner' \"\$destination_dir\" && install -m 600 -o '$owner' -g '$owner' '$transfer_path' '$destination_path' && rm -f '$transfer_path'"
 }

@@ -24,8 +24,9 @@ test-vm: ## Run developer-managed VM full audio/wake-word e2e only. Defaults VM_
 	 VM_USER="$${VM_USER:-mazhewitt}" \
 	 ./deploy/test-all.sh vm
 
-test-from-scratch-deployment: ## Validate bootstrap path: create disposable Lima instance, apply bootstrap.yml, verify Quadlet stack, tear down. Run when deploy/ansible/**, bootstrap_lima_vm.py, or Quadlet units change.
-	@./deploy/test-from-scratch.sh
+test-from-scratch-deployment: ## Structural deploy check (= deploy-vm + test-all against the Fusion dev VM). Run for structural bootstrap changes to update.yml.
+	@$(MAKE) deploy-vm
+	@$(MAKE) test-all
 
 podman-check: ## Fail fast if the local Podman machine isn't reachable (macOS only). Image builds shell out to `podman build`/`save` on localhost, so a stopped machine otherwise fails minutes into a deploy with a cryptic "connection refused" socket error.
 	@if [ "$$(uname)" = "Darwin" ] && ! podman info >/dev/null 2>&1; then \

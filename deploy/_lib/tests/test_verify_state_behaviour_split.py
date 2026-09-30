@@ -48,7 +48,7 @@ def task(fragment: str) -> str:
 
 
 # verify.sh probes that were state checks (moved into the role or deleted as
-# duplicates / dead Lima + legacy-migration guards / ⚑2 probe B).
+# duplicates / dead provider + legacy-migration guards / ⚑2 probe B).
 REMOVED_FROM_VERIFY_SH = (
     "M", "N", "O", "O2", "O3", "B", "D", "E", "F", "G", "H", "P0", "P1", "P",
     "P2", "Q", "R", "S7", "S8", "S10", "S", "U", "V", "W", "X", "Y", "Z1",
@@ -76,12 +76,10 @@ class VerifyShHoldsOnlyBehaviourTests(unittest.TestCase):
             with self.subTest(probe=probe):
                 self.assertRegex(self.text, rf"Probe {probe}:")
 
-    def test_no_lima_branches(self):
-        # ⚑9: every VM_PROVIDER=lima / loopback-forward skip is deleted.
-        self.assertNotIn('"$VM_PROVIDER" == "lima"', self.text)
+    def test_no_loopback_skip_branches(self):
+        # ⚑9: every loopback-forward skip is deleted (the removed provider's
+        # own name is guarded repo-wide in test_test_harness).
         self.assertNotIn("vm_host_is_loopback", self.text)
-        self.assertNotIn("Lima loopback forward", self.text)
-        self.assertNotIn("lima_", self.text)
 
     def test_probe_b_country_endpoints_are_gone(self):
         self.assertNotIn("ifconfig.co", self.text)
