@@ -400,7 +400,7 @@
 # Probe N: every manifest unit is Quadlet generator output, not a handwritten unit.
 - name: Check every guarded unit resolve to Quadlet generator output
   ansible.builtin.shell:
-    cmd: "set -o pipefail && systemctl cat '{{ item }}.service' | grep -q '/run/systemd/generator/{{ item }}.service'"
+    cmd: "set -o pipefail && systemctl cat '{{ item }}.service' | grep '/run/systemd/generator/{{ item }}.service' >/dev/null"
     executable: /bin/bash
   changed_when: false
   loop: "{{ radiobox_guarded_units }}"
@@ -548,14 +548,14 @@
 # Probe Z6: the running container really has its audio transport.
 - name: Check the running Piper container has /dev/snd (alsa backend)
   ansible.builtin.shell:
-    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .HostConfig.Devices}}{{.PathOnHost}}:{{.PathInContainer}} {{end}}{% endraw %}' | grep -q '/dev/snd'"
+    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .HostConfig.Devices}}{{.PathOnHost}}:{{.PathInContainer}} {{end}}{% endraw %}' | grep '/dev/snd' >/dev/null"
     executable: /bin/bash
   changed_when: false
   when: (verify_audio_backend | trim) == 'alsa'
 
 - name: Check the running Piper container mounts the PipeWire socket (pipewire backend)
   ansible.builtin.shell:
-    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .Mounts}}{{.Name}} {{end}}{% endraw %}' | grep -q 'radiobox-pipewire-socket'"
+    cmd: "set -o pipefail && podman inspect radiobox-piper --format '{% raw %}{{range .Mounts}}{{.Name}} {{end}}{% endraw %}' | grep 'radiobox-pipewire-socket' >/dev/null"
     executable: /bin/bash
   changed_when: false
   when: (verify_audio_backend | trim) == 'pipewire'
@@ -720,7 +720,7 @@
 
 - name: Verify SOCKS relay is listening in root netns
   ansible.builtin.shell:
-    cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_socks_port }} )' | grep -q 127.0.0.1:{{ bbc_socks_port }}"
+    cmd: "set -o pipefail && ss -ltn '( sport = :{{ bbc_socks_port }} )' | grep 127.0.0.1:{{ bbc_socks_port }} >/dev/null"
     executable: /bin/bash
   changed_when: false
 

@@ -209,6 +209,21 @@ class RoleOwnsStateTests(unittest.TestCase):
         self.assertIn("ranker probe is ok", names[-1])
 
 
+class PipefailGrepTests(unittest.TestCase):
+    def test_no_pipefail_task_pipes_into_grep_q(self):
+        # `grep -q` exits at the first match while the writer (`systemctl cat`,
+        # `podman inspect`) may still be writing; under `set -o pipefail` the
+        # writer's SIGPIPE (rc 141) then fails the task exactly when the check
+        # PASSED. Seen on the dev VM 2026-09-30 for every guarded unit. Drain
+        # with `grep ... >/dev/null` instead.
+        offenders = [
+            name
+            for name, body in role_tasks().items()
+            if "pipefail" in body and re.search(r"\|\s*grep\s+-\w*q", body)
+        ]
+        self.assertEqual(offenders, [], "pipefail task pipes into grep -q")
+
+
 class HealthCheckViewTests(unittest.TestCase):
     def setUp(self):
         self.text = HEALTH_CHECK_SH.read_text()
