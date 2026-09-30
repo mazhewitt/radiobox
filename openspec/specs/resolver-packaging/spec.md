@@ -182,12 +182,18 @@ The Quadlet-generated `radiobox-resolver.service` SHALL guarantee that a restart
 
 ### Requirement: Verifier covers resolver presence, reachability, and a smoke /resolve
 
-`deploy/satellite/verify.sh` SHALL include probes that assert (a) `/etc/containers/systemd/radiobox-resolver.container` is present and Quadlet-sourced, (b) `radiobox-resolver.service` is active, (c) `/health` on `127.0.0.1:3000` from the guest's root netns returns 200, and (d) `POST /resolve { kind: "live_radio", name: "radio4" }` returns HTTP 200 with `tier: "tier2"` and a non-empty `stream_url`.
+The verify playbook (`make verify-*`) SHALL include probes that assert the following:
+- (a) `/etc/containers/systemd/radiobox-resolver.container` is present and Quadlet-sourced;
+- (b) `radiobox-resolver.service` is active;
+- (c) `/health` on `127.0.0.1:3000` from the guest's root netns returns 200 with the documented shape;
+- (d) `POST /resolve { kind: "live_radio", name: "radio4" }` returns HTTP 200 with `tier: "tier2"` and a non-empty `stream_url`.
+
+(a)–(c) are state checks and run in the verification role. (d) runs in `deploy/satellite/verify.sh`.
 
 #### Scenario: Verifier passes after a successful provision
 
 - **WHEN** the canonical deployment automation completes against the dev VM
-- **AND** the operator runs `bash deploy/satellite/verify.sh`
+- **AND** the operator runs `make verify-vm`
 - **THEN** all four resolver probes report PASS
 
 #### Scenario: Verifier fails loudly when the resolver is missing or unreachable
@@ -261,36 +267,34 @@ The Jinja2 template under `quadlet_install/templates/` is the sole source for th
 - **AND** (for `alsa`) the host has a working ALSA device
 - **THEN** mpv uses the requested output on the next `POST /play`
 
-### Requirement: Guest login user is in the `audio` group on qemu hosts
-
-On qemu Lima guests where ALSA is the playback target, the bootstrap flow (`deploy/vm/bootstrap_lima_vm.py` plus the deployment automation) SHALL ensure the guest login user can access the `audio` group. Without this, `/dev/snd/*`'s default `root:audio crw-rw----` permissions cause `mpv --ao=alsa` to fail with "cannot find card '0'" even though the kernel exposes the device.
-
-#### Scenario: Bootstrap adds the login user to `audio`
-
-- **WHEN** `deploy/vm/bootstrap_lima_vm.py` runs with `VM_TYPE=qemu`
-- **THEN** the guest login user is a member of the `audio` group (`id` reports `audio` among supplementary groups in any new SSH session)
-- **AND** the user can run `aplay -l` and see the host's audio cards without `sudo`
-
 ### Requirement: Verifier covers the playback surface
 
-`deploy/satellite/verify.sh` SHALL include probes that assert (a) mpv is present in the resolver image, (b) `/dev/snd` is mounted into the resolver container, (c) `POST /play { kind: "live_radio", name: "radio4" }` returns HTTP 200 with `state: "playing"` and no `stream_url` field, (d) `GET /state` after `/play` reports `state: "playing"`, (e) `POST /pause` transitions state to `paused`, and (f) `POST /stop` transitions state to `idle`.
+The verify playbook SHALL include probes that assert the following:
+- (a) mpv is present in the resolver image;
+- (b) `/dev/snd` is mounted into the resolver container exactly when the host has it;
+- (c) `POST /play { kind: "live_radio", name: "radio4" }` returns HTTP 200 with `state: "playing"` and no `stream_url` field;
+- (d) `GET /state` is reachable;
+- (e) `POST /pause` transitions state to `paused`;
+- (f) `POST /stop` transitions state to `idle`.
+
+(a), (b) and (d) are state checks and run in the verification role. (c), (e) and (f) change what is playing, so they run in `deploy/satellite/verify.sh` only when `RADIOBOX_VERIFY_INVASIVE=1`.
 
 #### Scenario: Verifier passes after a successful provision
 
 - **WHEN** the canonical deployment automation completes against the dev VM
-- **AND** the operator runs `bash deploy/satellite/verify.sh`
+- **AND** the operator runs `make verify-vm-full`
 - **THEN** all six playback probes report PASS
 
 #### Scenario: Verifier fails when mpv is missing from the image
 
 - **WHEN** the resolver image was built without mpv (regression)
-- **AND** the operator runs `bash deploy/satellite/verify.sh`
-- **THEN** the probe asserting `podman exec radiobox-resolver command -v mpv` fails
-- **AND** the failure message points at `resolver/Containerfile`
+- **AND** the operator runs `make verify-vm`
+- **THEN** the check asserting `podman exec radiobox-resolver command -v mpv` fails
 
 #### Scenario: Verifier fails when /play returns a stream_url
 
 - **WHEN** a regression causes `/play` to expose `stream_url` in its response body
+- **AND** the operator runs `make verify-vm-full`
 - **THEN** the verifier's `/play` probe fails on the no-`stream_url` assertion
 - **AND** the failure message names the regression
 

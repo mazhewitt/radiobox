@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change orchestrator-container-on-vm. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Orchestrator runs in a Podman container built from this repository
 
 The Rust orchestrator binary SHALL run inside a Podman container produced by `crates/radiobox-orchestrator/Containerfile`. The image SHALL be a multi-stage build whose runtime layer contains only the statically-linked `radiobox` binary, `ca-certificates`, and any minimal runtime dependencies required for HTTPS calls. The image SHALL NOT contain Node, Chromium, or any toolchain artefacts. The image SHALL be tagged on the dated scheme `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` to match Chromium and resolver.
@@ -138,13 +140,18 @@ The Quadlet-generated `radiobox-orchestrator.service` SHALL guarantee that a res
 
 ### Requirement: Verifier covers orchestrator presence and reachability
 
-`deploy/satellite/verify.sh` SHALL include probes that assert (a) the Quadlet source is present and Quadlet-generated, (b) the unit is active, and (c) the orchestrator's `/health` endpoint is reachable from the laptop's LAN.
+The verify playbook (`make verify-*`) SHALL include probes that assert the following:
+- (a) the Quadlet source is present and Quadlet-generated;
+- (b) the unit is active and its loopback `/health` carries the documented body shape;
+- (c) the orchestrator's `/health` endpoint is reachable from the laptop's LAN.
+
+(a) and (b) are state checks and run in the verification role. (c) needs the control machine's vantage point and runs in `deploy/satellite/verify.sh`.
 
 #### Scenario: Verifier passes after a successful provision
 
 - **WHEN** the canonical deployment automation completes against the dev VM
-- **AND** the operator runs `bash deploy/satellite/verify.sh`
-- **THEN** the new probes report PASS for orchestrator Quadlet source presence
+- **AND** the operator runs `make verify-vm`
+- **THEN** the probes report PASS for orchestrator Quadlet source presence
 - **AND** PASS for the unit being Quadlet-sourced
 - **AND** PASS for `curl -sf http://<guest-lan-ip>:8080/health` returning HTTP 200 with the documented body shape
 
@@ -153,4 +160,3 @@ The Quadlet-generated `radiobox-orchestrator.service` SHALL guarantee that a res
 - **WHEN** the orchestrator Quadlet source is absent or the unit is inactive
 - **THEN** the verifier reports the failing probe and points at `journalctl -u radiobox-orchestrator.service -n 50`
 - **AND** exits non-zero
-

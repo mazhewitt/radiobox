@@ -86,48 +86,13 @@ The repository SHALL document how to run the single laptop test command, the fro
 
 - **WHEN** a developer opens `deploy/TESTING.md`
 - **THEN** it documents `make test-all` as `local + UTM`
-- **AND** documents `make test-from-scratch-deployment` as the explicit fresh-bootstrap validator
+- **AND** documents `make test-from-scratch-deployment` as `make deploy-vm` followed by `make test-all`
 - **AND** lists local, UTM, VPN/BBC, BBC session, Ollama, Chromium, and audio preconditions
 - **AND** states that UTM must already be running and is never lifecycle-managed by the harness
-- **AND** states that the from-scratch deployment target creates and tears down a disposable Lima instance
-- **AND** identifies which file changes (under `deploy/ansible/**`, `deploy/vm/bootstrap_lima_vm.py`, or Quadlet unit files) should trigger a from-scratch run before merge
+- **AND** states that the from-scratch deployment target is only needed for structural bootstrap changes to `update.yml`
 - **AND** documents the explicit flag for skipping UTM full e2e
 - **AND** describes podcast live integration tests and their network requirements
 - **AND** links back to `TEST_STRATEGY.md`
-
-### Requirement: From-scratch deployment validation target
-
-The repository SHALL provide a separate top-level command that validates the bootstrap and Quadlet-stack provisioning path against a disposable, fresh Lima instance, and SHALL NOT include this command in the default `make test-all` flow.
-
-#### Scenario: From-scratch target provisions and verifies a clean Lima instance
-
-- **WHEN** a developer runs `make test-from-scratch-deployment` on a supported laptop
-- **AND** the documented Lima prerequisites, BBC/VPN credentials, and Ollama endpoint are available
-- **THEN** the harness creates a disposable Lima test instance from a clean Debian image
-- **AND** applies `deploy/ansible/bootstrap.yml` to that instance
-- **AND** runs the existing verification role to assert that Quadlet-managed services are healthy on the freshly bootstrapped instance
-- **AND** tears down the Lima instance after the run completes, fails, or is interrupted
-- **AND** exits non-zero if any verification step fails
-
-#### Scenario: From-scratch target uses null audio only
-
-- **WHEN** `make test-from-scratch-deployment` provisions a Lima instance
-- **THEN** the instance is configured with no host audio passthrough
-- **AND** Radiobox audio outputs are configured for null mode
-- **AND** the run does not attempt real microphone or speaker validation
-
-#### Scenario: From-scratch target is excluded from `make test-all`
-
-- **WHEN** `make test-all` runs
-- **THEN** it does not invoke `make test-from-scratch-deployment` directly or indirectly
-- **AND** it does not create, start, or contact a Lima instance
-
-#### Scenario: From-scratch cleanup runs on failure
-
-- **WHEN** any step inside `make test-from-scratch-deployment` fails
-- **THEN** the command exits non-zero
-- **AND** still attempts to stop and delete the dedicated Lima test instance before exiting
-- **AND** does not delete or stop any Lima instance other than the dedicated test instance
 
 ### Requirement: UTM target has a first-class inventory entry
 
@@ -170,3 +135,19 @@ The UTM e2e stage SHALL execute a podcast-specific fixture script that verifies 
 - **AND** the required podcast WAV fixture files are absent
 - **THEN** the podcast fixture script exits with code 0
 - **AND** the overall UTM stage continues to next fixture
+
+### Requirement: From-scratch target is deploy-vm plus test-all
+
+The repository SHALL provide a separate top-level command, `make test-from-scratch-deployment`, that runs `make deploy-vm` and then `make test-all` against the existing developer-managed dev VM, and SHALL NOT be invoked by `make test-all`.
+
+#### Scenario: From-scratch target deploys then runs the full suite
+
+- **WHEN** a developer runs `make test-from-scratch-deployment`
+- **THEN** it runs `make deploy-vm` against the dev VM
+- **AND** then runs `make test-all`
+- **AND** exits non-zero if either step fails, without running `make test-all` after a failed deploy
+
+#### Scenario: From-scratch target is not invoked by `make test-all`
+
+- **WHEN** `make test-all` runs
+- **THEN** it does not invoke `make test-from-scratch-deployment` directly or indirectly

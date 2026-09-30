@@ -2,7 +2,9 @@
 
 ## Purpose
 Describe the network-isolation capability for provisioning a `bbc` network namespace backed by Gluetun, preserving direct LAN access in the root namespace while routing BBC-sensitive traffic through a UK VPN path.
+
 ## Requirements
+
 ### Requirement: Provisioning yields a `bbc` named netns backed by a Gluetun container
 The canonical deployment automation (`ansible-playbook deploy/ansible/bootstrap.yml` and `update.yml`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
 
@@ -32,23 +34,6 @@ The provisioning script SHALL leave root netns with its existing LAN default rou
 - **THEN** `nordlynxd` is stopped and disabled in root netns
 - **AND** `ip route show default` in root reports the original LAN-facing interface as the default
 - **AND** SSH access to the VM and mDNS continue to work unchanged
-
-### Requirement: Egress inside `bbc` is UK-routed via the Gluetun-terminated tunnel
-The `bbc` namespace SHALL egress through the WireGuard tunnel that Gluetun terminates to NordVPN UK for IP-geolocated requests. The verification probe MAY use `ifconfig.co/country-iso` as its primary endpoint and `ipinfo.io/country` as a documented fallback.
-
-#### Scenario: Geolocated probe from `bbc` returns a UK IP
-- **WHEN** `ip netns exec bbc curl -s --max-time 10 https://ifconfig.co/country-iso` is run
-- **THEN** the response body is `GB`
-
-#### Scenario: Fallback endpoint is used if the primary is unreachable
-- **WHEN** the primary endpoint `ifconfig.co/country-iso` returns a non-2xx status or is unreachable
-- **THEN** the verifier retries against `ipinfo.io/country`
-- **AND** the response body from the fallback is `GB`
-
-#### Scenario: Geolocated probe from root netns returns the home/LAN-exit country
-- **WHEN** `curl -s --max-time 10 https://ifconfig.co/country-iso` is run in the root netns
-- **THEN** the command succeeds and the response body is the operator's LAN-exit country (not necessarily `GB`)
-- **AND** the verifier reports this value informationally without failing on it
 
 ### Requirement: `bbc` namespace has no LAN reachability
 The `bbc` namespace SHALL have no route to the host's LAN; attempts to reach LAN addresses from inside `bbc` SHALL fail.
@@ -120,16 +105,18 @@ The update playbook SHALL be safe to re-run. Re-running on an already-provisione
 - **AND** final state satisfies all other requirements in this capability
 
 ### Requirement: Validation probes are runnable standalone
-The provisioning workflow SHALL expose a validation entry point (`deploy/satellite/verify.sh`) that exercises UK egress, root-netns-egress informational, no-LAN-from-`bbc`, namespace-presence, and Gluetun-kill-switch invariants and exits non-zero on any failure.
+The provisioning workflow SHALL expose a validation entry point, the verify playbook (`make verify-vm` / `make verify-pi`). It SHALL exercise the UK egress, no-LAN-from-`bbc`, namespace-presence and Gluetun-kill-switch invariants, and SHALL exit non-zero on any failure.
+
+The namespace-presence and kill-switch invariants are state checks and run in the verification role. The kill-switch counts as on only when both `GLUETUN_FIREWALL=on` and `FIREWALL=on` are set. The UK egress and no-LAN round trips run in `deploy/satellite/verify.sh`.
 
 #### Scenario: Verify script passes on a correctly provisioned host
-- **WHEN** `deploy/satellite/verify.sh` is run on a host that has been provisioned successfully
-- **THEN** it reports each probe (UK egress from `bbc`, root informational, LAN unreachable from `bbc`, `bbc` namespace present and bound to Gluetun, Gluetun connected with kill-switch on) as passing
+- **WHEN** the verify playbook is run on a host that has been provisioned successfully
+- **THEN** it reports each check (UK egress from `bbc`, LAN unreachable from `bbc`, `bbc` namespace present with its tunnel interface and bound to Gluetun, Gluetun healthy with kill-switch on) as passing
 - **AND** it exits with status 0
 
 #### Scenario: Verify script fails loudly when the `bbc` namespace is missing
-- **WHEN** `deploy/satellite/verify.sh` is run on a host where the `bbc` namespace does not exist or is not bound to a running Gluetun container
-- **THEN** it reports the missing namespace as the first failure
+- **WHEN** the verify playbook is run on a host where the `bbc` namespace does not exist or is not bound to a running Gluetun container
+- **THEN** the namespace check fails before any behaviour probe runs
 - **AND** it exits with a non-zero status
 
 ### Requirement: Gluetun and bbc-chromium services are Quadlet-managed `.container` units
@@ -160,21 +147,20 @@ The container lifecycle for Gluetun, the Chromium container, and the resolver co
 
 ### Requirement: Network isolation verification script validates Quadlet sources and generated services
 
-The deployment verification SHALL include explicit checks that all three Quadlet source files (Gluetun, Chromium, resolver) exist and that their generated services are active, in addition to existing network-isolation assertions. The verifier SHALL assert the legacy `radiobox-vm-service.{container,service}` paths are absent.
+The deployment verification SHALL include explicit checks that all three Quadlet source files (Gluetun, Chromium, resolver) exist with their canonical image refs and that their generated services are active, in addition to existing network-isolation assertions.
 
 #### Scenario: verify script checks source and generated unit presence
 
-- **WHEN** `deploy/satellite/verify.sh` runs
-- **THEN** it asserts that `/etc/containers/systemd/radiobox-gluetun.container`, `/etc/containers/systemd/radiobox-bbc-chromium.container`, and `/etc/containers/systemd/radiobox-resolver.container` all exist
-- **AND** it asserts `systemctl is-enabled` and `systemctl is-active` are healthy for `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service`
-- **AND** it asserts `/etc/containers/systemd/radiobox-vm-service.container` does NOT exist
+- **WHEN** the verify playbook runs
+- **THEN** it asserts that `/etc/containers/systemd/radiobox-gluetun.container`, `/etc/containers/systemd/radiobox-bbc-chromium.container`, and `/etc/containers/systemd/radiobox-resolver.container` exist with canonical `localhost/<unit>` image refs
+- **AND** it asserts `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service` are active and resolve to Quadlet generator output
 - **AND** failures are reported with actionable diagnostics pointing to the missing Quadlet source vs the failed generated service
 
 #### Scenario: verify script still validates isolation guarantees
 
 - **WHEN** verification runs after a successful setup
 - **THEN** all existing isolation checks remain in place (e.g., public egress blocked in root but available in bbc via VPN)
-- **AND** the script exits non-zero if either Quadlet-source checks or isolation checks fail
+- **AND** the playbook exits non-zero if either Quadlet-source checks or isolation checks fail
 
 ### Requirement: Gluetun port-map list includes the canonical 3000 entry
 
@@ -251,3 +237,15 @@ tunnel and only the BBC UK-egress tier is affected, which degrades gracefully.
 - **THEN** the deploy reports the degraded gluetun as a warning, not a failed task
 - **AND** the remaining stack (env, quadlets, audio stack, non-BBC services) is left fully deployed and active
 
+### Requirement: Egress inside `bbc` is judged UK-eligible by BBC
+The `bbc` namespace SHALL egress through the tunnel that Gluetun terminates to NordVPN UK. The verifier SHALL judge UK eligibility the way BBC does, from `https://www.bbc.co.uk/userinfo` fetched inside `bbc`: the `X-Ip_is_uk_combined` field of its JSON body SHALL be `yes`, and the `X-Country` field is reported with the result. The root netns egress country is not probed.
+
+#### Scenario: BBC judges the `bbc` egress UK-eligible
+- **WHEN** `ip netns exec bbc curl -fsSL --max-time 10 https://www.bbc.co.uk/userinfo` is run
+- **THEN** the JSON body carries `"X-Ip_is_uk_combined": "yes"`
+- **AND** the verifier reports the `X-Country` value with the pass
+
+#### Scenario: A VPN exit BBC has flagged fails the probe
+- **WHEN** the `bbc` namespace egresses through an exit whose `X-Ip_is_uk_combined` field is not `yes`, or `bbc.co.uk/userinfo` is unreachable from `bbc`
+- **THEN** the verifier fails the UK-egress probe, naming the field values it saw or the unreachable endpoint
+- **AND** it exits with a non-zero status
