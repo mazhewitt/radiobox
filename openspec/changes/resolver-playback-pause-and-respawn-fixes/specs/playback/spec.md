@@ -2,7 +2,7 @@
 
 ### Requirement: A stream swap keeps a paused session paused
 
-When the resolver replaces mpv to swap a live-radio stream (a rewind from the master live URL onto the shim, a "back to live" or forward seek from the shim onto the master URL, or the end-of-stream retry on the shim), the replacement SHALL keep the session's pause state. A swap seek on a paused session therefore behaves like an in-stream seek: mpv moves to the target and stays paused. For a paused session, `/seek` SHALL respond once the replacement has loaded, paused, at the target, instead of once mpv reaches `playing` as the "Resolver exposes POST /seek for absolute and live-rewind seeking" requirement describes for a playing session. A `/unpause` sent straight after that response SHALL resume the replacement, even if it has not finished loading.
+When the resolver replaces mpv to swap a live-radio stream (a rewind from the master live URL onto the shim, a "back to live" or forward seek from the shim onto the master URL, the end-of-stream retry on the shim, or the automatic swap back to the master URL near the snapshot edge when a `/pause` lands before it), the replacement SHALL keep the session's pause state. A swap seek on a paused session therefore behaves like an in-stream seek: mpv moves to the target and stays paused. For a paused session, `/seek` SHALL respond once the replacement has loaded, paused, at the target, instead of once mpv reaches `playing` as the "Resolver exposes POST /seek for absolute and live-rewind seeking" requirement describes for a playing session; the wait is bounded, and a replacement still loading at the bound is answered anyway. A `/unpause` sent straight after that response SHALL resume the replacement, even if it has not finished loading.
 
 #### Scenario: A paused rewind from live swaps to the shim and stays paused
 
@@ -18,6 +18,13 @@ When the resolver replaces mpv to swap a live-radio stream (a rewind from the ma
 - **AND** a client POSTs `{ "mode": "live_edge" }` to `/seek`
 - **THEN** the resolver restarts mpv on BBC's master live URL, and it stays paused
 - **AND** a later `/unpause` resumes playback at the live edge
+
+#### Scenario: The end-of-stream retry on a paused shim keeps it paused
+
+- **WHEN** live radio is paused on the shim URL near the end of its snapshot
+- **AND** mpv reports the end of the stream
+- **THEN** the resolver restarts mpv on BBC's master live URL, and it stays paused
+- **AND** `/state` reports `paused`, and a later `/unpause` resumes playback at the live edge
 
 ### Requirement: A voice seek ends with playback playing
 

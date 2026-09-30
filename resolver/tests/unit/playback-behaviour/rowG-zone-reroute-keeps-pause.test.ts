@@ -49,12 +49,13 @@ vi.mock('node:child_process', (orig) => import('../../support/fakeMpv.js').then(
 vi.mock('node:timers/promises', (orig) => import('../../support/fakeMpv.js').then((m) => m.mockTimersPromises(orig)))
 
 import Fastify, { type FastifyInstance } from 'fastify'
-import { fakeMpv, flushIo, waitUntil, type FakeMpvChild } from '../../support/fakeMpv.js'
+import { fakeMpv, flushIo, waitUntil, useFakeClock, advance, advanceUntil, drive, type FakeMpvChild } from '../../support/fakeMpv.js'
 import { wirePlayer, type PlayerWiring } from '../../support/playerWiring.js'
 import {
   initMpvIpcSocketPath,
   startPlayback,
   stopPlayback,
+  pausePlayback,
   getState,
   type ContentRef,
 } from '../../../src/playback.js'
@@ -399,7 +400,7 @@ describe('an explicit zone switch while paused', () => {
     expect((await state()).state).toBe('playing')
   })
 
-  it('a stale pause intent does not hold the move: after a swap /seek played the paused session (until row H), a switch moves it playing', async () => {
+  it('after a paused swap /seek (row H keeps the pause) a switch respawns it paused, and /unpause resumes it in place', async () => {
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
     fakeMpv.onSpawn((c) => {
       if (isShim(c)) c.setProperty('duration', 21_600)
@@ -409,22 +410,74 @@ describe('an explicit zone switch while paused', () => {
     expect(getState().state).toBe('playing')
     await pause(fakeMpv.latest())
 
-    // Today a swap seek starts the replacement playing; the pause intent is
-    // still set, but the session is not paused.
+    // Row H: the swap seek keeps the paused session paused.
     const res = await app.inject({ method: 'POST', url: '/seek', payload: { mode: 'relative_back_from_live', position_s: 600 } })
     expect(res.statusCode).toBe(200)
     await flushIo()
     const shim = fakeMpv.latest()
     expect(isShim(shim)).toBe(true)
-    expect(getState().state).toBe('playing')
+    expect(shim.properties.pause).toBe(true)
+    expect(getState().state).toBe('paused')
 
     await post('/output/zone', { zone: 'living_room' })
-    await flushIo()
-    const moved = fakeMpv.latest()
-    expect(device(moved)).toBe('pipewire/living_room')
-    expect(shim.signals).toEqual(['SIGTERM'])
-    expect(moved.properties.pause).not.toBe(true)
-    expect(getState().state).toBe('playing')
+    const moved = respawnedPaused(shim, 'living_room')
+    expect(isShim(moved)).toBe(true)
+    await loadLiveChildren()
+    expect(audible()).toEqual([])
+    expect(getState().state).toBe('paused')
+
+    await unpauseAndPlay(moved)
+  })
+
+  it('a stale pause intent does not hold the move: after a stall respawn queued behind a /pause started the session playing, a switch moves it playing', async () => {
+    useFakeClock()
+    try {
+      fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+      await drive(startPlayback(LIVE))
+      await flushIo()
+      const first = fakeMpv.latest()
+      expect(getState().state).toBe('playing')
+      for (let i = 0; i < 2; i++) {
+        first.tickPlaybackTime(1)
+        await advance(1_000, { stepMs: 100 })
+      }
+      first.tickPlaybackTime(1)
+      const lastAdvanceAt = Date.now()
+      await advance(5_600, { stepMs: 100 })
+      expect(fakeMpv.children).toHaveLength(1)
+
+      // /pause while the watchdog decides the stall respawn (the stall tick
+      // lands between +6.0 s and +6.5 s; the pause's IPC timeout at +6.6 s):
+      // the respawn queues behind the pause and, today, spawns the replacement
+      // playing with the pause intent still set. Not decided behaviour, only
+      // the driver; revisit this if a stall respawn ever reads the intent.
+      const held = first.hold(['set_property', 'pause'])
+      const paused = pausePlayback()
+      await held.received
+      await advance(lastAdvanceAt + 6_550 - Date.now(), { stepMs: 50 })
+      expect(first.signals).toEqual([])
+      held.release()
+      await expect(drive(paused)).resolves.toMatchObject({ state: 'paused' })
+      await advanceUntil(() => fakeMpv.children.length === 2, { stepMs: 100, maxMs: 5_000 })
+      await flushIo()
+      expect(first.signals).toEqual(['SIGTERM'])
+      const second = fakeMpv.latest()
+      expect(second.properties.pause).toBe(false)
+      expect(getState().state).toBe('playing')
+
+      expect((await drive(app.inject({ method: 'POST', url: '/output/zone', payload: { zone: 'living_room' } }))).statusCode).toBe(200)
+      await flushIo()
+      const moved = fakeMpv.latest()
+      expect(moved).not.toBe(second)
+      expect(device(moved)).toBe('pipewire/living_room')
+      expect(second.signals).toEqual(['SIGTERM'])
+      expect(moved.properties.pause).not.toBe(true)
+      expect(moved.arg('--ao')).not.toBe('null')
+      expect(getState().state).toBe('playing')
+      await drive(stopPlayback())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

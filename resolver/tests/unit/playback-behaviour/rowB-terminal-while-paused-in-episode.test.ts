@@ -14,9 +14,10 @@
  *
  * Decided (verification retry): the hold applies past the 10-minute ceiling
  * too, as for a paused playing stream; the give-up comes at the first failure
- * after `/unpause`. And it applies only while the session IS paused: a stale
- * intent (a swap `/seek` that today starts the paused session playing) does
- * not hold recovery.
+ * after `/unpause`. And it applies only while the session IS paused, not on
+ * the intent alone: a stale intent does not hold recovery. A swap `/seek` used
+ * to start the paused session playing with the intent still set (since row H
+ * it keeps the pause); a stall respawn queued behind a `/pause` still does.
  *
  * Public surface only (ADR 0001 step 1): the Player's exported functions
  * against the fake mpv; no test seams, no resolver module mocked.
@@ -132,6 +133,45 @@ async function pausedInsideEpisode(): Promise<{ second: FakeMpvChild; stallAt: n
   return { second, stallAt: startMs(respawns()[0]) }
 }
 
+/**
+ * A stale pause intent: /play live radio, let it stall, and /pause it while
+ * the watchdog decides the stall respawn (the pause's IPC is held, so the
+ * respawn queues behind it). The respawn then runs after the pause and, today,
+ * spawns the replacement playing: the pause intent is still set, but the
+ * session is not paused. Not decided behaviour, only the driver the guards
+ * need; revisit this if a stall respawn ever reads the pause intent.
+ */
+async function staleIntentAfterQueuedStallRespawn(): Promise<FakeMpvChild> {
+  const first = await playPlaying(LIVE)
+  for (let i = 0; i < 2; i++) {
+    first.tickPlaybackTime(1)
+    await advance(1_000, { stepMs: 100 })
+  }
+  first.tickPlaybackTime(1)
+  const lastAdvanceAt = Date.now()
+  await advance(5_600, { stepMs: 100 })
+  expect(respawns()).toHaveLength(0)
+
+  // The stall tick lands between +6.0 s and +6.5 s; the pause's IPC timeout at +6.6 s.
+  const held = first.hold(['set_property', 'pause'])
+  const pause = pausePlayback()
+  await held.received
+  await advance(lastAdvanceAt + 6_550 - Date.now(), { stepMs: 50 })
+  expect(first.signals).toEqual([])
+  held.release()
+  await expect(drive(pause)).resolves.toMatchObject({ state: 'paused' })
+
+  await advanceUntil(() => respawns().length === 1, { stepMs: 100, maxMs: 5_000 })
+  await flushIo()
+  expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1 })
+  expect(first.signals).toEqual(['SIGTERM'])
+  const second = fakeMpv.latest()
+  expect(fakeMpv.children).toHaveLength(2)
+  expect(second.properties.pause).toBe(false)
+  expect(getState().state).toBe('playing')
+  return second
+}
+
 type Terminal = 'exit' | 'idle-active' | 'eof-reached'
 
 function fireTerminal(child: FakeMpvChild, kind: Terminal): void {
@@ -241,7 +281,7 @@ describe('row B: a terminal event while paused inside an open stall episode', ()
     },
   )
 
-  it('a stale pause intent does not hold recovery: after a swap /seek played the paused session, an exit in its stall episode respawns and plays', async () => {
+  it('a swap /seek keeps the paused session paused (row H), and after /unpause an exit in the new stream\'s stall episode respawns and plays', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
     fakeMpv.onSpawn((c) => {
@@ -250,15 +290,17 @@ describe('row B: a terminal event while paused inside an open stall episode', ()
     await playPlaying(LIVE_UK)
     await expect(drive(pausePlayback())).resolves.toMatchObject({ state: 'paused' })
 
-    // Today a swap seek starts the replacement playing (row H will keep the
-    // pause); the pause intent is still set, but the session is not paused.
+    // Row H: a swap seek keeps the pause, so the intent is not stale; the
+    // /unpause that follows clears it.
     const res = await seek({ mode: 'relative_back_from_live', position_s: 600 })
     expect(res.statusCode).toBe(200)
     await flushIo()
     const shim = fakeMpv.latest()
     expect(isShim(shim)).toBe(true)
+    expect(shim.properties.pause).toBe(true)
+    expect(getState().state).toBe('paused')
+    await expect(drive(unpausePlayback())).resolves.toMatchObject({ state: 'playing' })
     expect(shim.properties.pause).toBe(false)
-    expect(getState().state).toBe('playing')
 
     const respawned = await stallUntilRespawn(shim, 1)
     respawned.exit(2)
@@ -267,6 +309,22 @@ describe('row B: a terminal event while paused inside an open stall episode', ()
     await advanceUntil(() => respawns().length === 2, { stepMs: 100, maxMs: 10_000 })
     await flushIo()
     expect(respawns()[1].attrs).toMatchObject({ reason: 'exited', consecutive: 2 })
+    expect(fakeMpv.latest().properties.pause).toBe(false)
+    expect(getState().state).toBe('playing')
+  })
+
+  it('a stale pause intent does not hold recovery: after a stall respawn queued behind a /pause started the session playing, an exit in its stall episode respawns and plays', async () => {
+    useFakeClock()
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    const second = await staleIntentAfterQueuedStallRespawn()
+
+    second.exit(2)
+    await flushIo()
+    expect(getState().state).toBe('loading')
+    await advanceUntil(() => respawns().length === 2, { stepMs: 100, maxMs: 10_000 })
+    await flushIo()
+    expect(respawns()[1].attrs).toMatchObject({ reason: 'exited', consecutive: 2 })
+    expect(fakeMpv.children).toHaveLength(3)
     expect(fakeMpv.latest().properties.pause).toBe(false)
     expect(getState().state).toBe('playing')
   })

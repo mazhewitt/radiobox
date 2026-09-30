@@ -27,7 +27,7 @@ import { liveFeedOfUrl } from './tiers/tier2MediaSelector.js'
 import { sendIpcCommand } from './mpvIpc.js'
 import { liveShimUrl } from './urls.js'
 import { killMpvInternal } from './mpvProcess.js'
-import { startPlaybackBody, settleFailedReplacement } from './spawnPlayback.js'
+import { startPlaybackBody, settleFailedReplacement, isSessionPaused } from './spawnPlayback.js'
 import type { SeekResult } from './seek.js'
 import { errorMessage, fetchWithTimeout } from './fetchUtil.js'
 
@@ -45,6 +45,32 @@ export function maybeTriggerLiveShimReopen(): void {
   // trigger doesn't fire.
   if ((d - t) >= REOPEN_THRESHOLD_S) return
   void performLiveShimReopen('auto_swap')
+}
+
+// ── Row H: a swap keeps a paused session paused ─────────────────────────────
+// openspec/changes/resolver-playback-pause-and-respawn-fixes: every swap here
+// spawns its replacement paused, output released (`--pause --ao=null`, as
+// row G's reroute does), when the session is paused (isSessionPaused, read
+// before the kill). Once it loads, `/state` is `paused` (mpvEvents), and
+// /unpause resumes it in place, even while it is still `loading` (pauseResume).
+
+const PAUSED_LOAD_WAIT_MS = 5000
+
+function pausedSpawnOpts(paused: boolean): { paused: true } | undefined {
+  return paused ? { paused: true } : undefined
+}
+
+/**
+ * A paused swap /seek answers once its replacement has loaded paused. Bounded
+ * (as the rewind's duration wait is), because we hold the playback queue and
+ * the spawn-to-playing teardown needs it: a replacement still `loading` after
+ * this is answered anyway, and a /unpause then still resumes it.
+ */
+async function awaitPausedReplacementLoaded(): Promise<void> {
+  const waitStart = Date.now()
+  while (currentState.state === 'loading' && Date.now() - waitStart < PAUSED_LOAD_WAIT_MS) {
+    await delay(100)
+  }
 }
 
 export async function seekLiveEdgeBody(): Promise<SeekResult> {
@@ -80,12 +106,14 @@ export async function shimToMasterInlineBody(reason: LiveShimReopenReason): Prom
     url_tier: currentContentRef.tier ?? currentContentRef.source,
   }
   if (currentContentRef.stationId) attrs.station_id = currentContentRef.stationId
+  const paused = isSessionPaused()
   try {
     await withSpan('resolver.mpv.shim_to_live_swap', attrs, async () => {
       stopWatchdogTimer()
       await killMpvInternal('SIGTERM')
       await delay(WATCHDOG_RESPAWN_SETTLE_MS)
-      await startPlaybackBody(masterRef, getAudioOut())
+      await startPlaybackBody(masterRef, getAudioOut(), pausedSpawnOpts(paused))
+      if (paused) await awaitPausedReplacementLoaded()
     })
     return { ok: true, swapped: true }
   } catch (err) {
@@ -121,6 +149,7 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
     station_id: masterRef.stationId,
     position_s: positionS,
   }
+  const paused = isSessionPaused()
   try {
     let rewoundS = positionS
     await withSpan('resolver.mpv.master_to_shim_seek', attrs, async () => {
@@ -133,7 +162,7 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
       await delay(WATCHDOG_RESPAWN_SETTLE_MS)
       // The master's exit was a requested kill (row D): a shim that fails to
       // spawn must settle /state here, as this catch writes none.
-      await startPlaybackBody(shimRef, getAudioOut()).catch((err) => {
+      await startPlaybackBody(shimRef, getAudioOut(), pausedSpawnOpts(paused)).catch((err) => {
         settleFailedReplacement(err)
         throw err
       })
@@ -153,6 +182,7 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
       // report the actual rewound distance.
       rewoundS = d - target
       await sendIpcCommand({ command: ['seek', target, 'absolute'] })
+      if (paused) await awaitPausedReplacementLoaded()
     })
     return { ok: true, rewoundS, swapped: true }
   } catch (err) {
@@ -189,13 +219,16 @@ export async function performLiveShimReopen(reason: LiveShimReopenReason): Promi
     }
 
     await playbackSerial(async () => {
+      // Read once the queue admits the swap: a /pause may have landed while
+      // the auto-swap probed, or before an EOF retry (row H).
+      const paused = isSessionPaused()
       await withSpan('resolver.mpv.shim_to_live_swap', attrs, async () => {
         stopWatchdogTimer()
         await killMpvInternal('SIGTERM')
         await delay(WATCHDOG_RESPAWN_SETTLE_MS)
         // Restart on BBC's master live URL — natural HLS sliding-window live,
         // no EOF concerns.
-        await startPlaybackBody(masterRef, getAudioOut())
+        await startPlaybackBody(masterRef, getAudioOut(), pausedSpawnOpts(paused))
       })
     })
   } catch (err) {

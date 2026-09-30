@@ -132,8 +132,7 @@ export async function reroutePlaybackBody(): Promise<void> {
   if (getAudioOut() !== 'pipewire') return
   if (currentContentRef === null || mpvProcess === null || mpvProcess.exitCode !== null) return
   const ref = currentContentRef
-  const paused = isPauseIntended() && currentState.state === 'paused'
-  if (paused || (currentState.state === 'loading' && spawnedPausedHeld())) {
+  if (isSessionPaused()) {
     const positionS = currentState.mediaTime ?? lastSpawnStartSeconds()
     await startPlaybackBody(ref, getAudioOut(), { ...resumeStartOpts(ref, positionS), paused: true })
     return
@@ -141,8 +140,19 @@ export async function reroutePlaybackBody(): Promise<void> {
   await startPlaybackBody(ref, getAudioOut(), resumeStartOpts(ref, currentState.mediaTime))
 }
 
-// The current mpv was spawned paused by a zone reroute (row G).
+// The current mpv was spawned paused by a zone reroute (row G) or a live-shim
+// swap (row H).
 let spawnedPaused = false
+
+/**
+ * A resolver-initiated replacement keeps the session paused (rows G, H): row
+ * A's pause intent and a paused `/state` (row B's rule, so a stale intent does
+ * not hold a playing stream), or a paused respawn still `loading`.
+ */
+export function isSessionPaused(): boolean {
+  if (isPauseIntended() && currentState.state === 'paused') return true
+  return currentState.state === 'loading' && spawnedPausedHeld()
+}
 
 /**
  * The current mpv was spawned paused (row G) and the pause intent still holds:
