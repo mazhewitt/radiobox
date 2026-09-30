@@ -613,6 +613,8 @@ mod restart_mcp_tests;
 #[cfg(test)]
 mod resume_provider_mcp_tests;
 #[cfg(test)]
+mod seek_mcp_no_resume_tests;
+#[cfg(test)]
 mod skip_mcp_tests;
 #[cfg(test)]
 mod tests_common;

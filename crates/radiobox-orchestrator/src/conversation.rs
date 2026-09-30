@@ -770,6 +770,22 @@ impl Conversation {
         s.intent = PlaybackIntent::Playing;
     }
 
+    /// A successful voice seek claims `Playing` for the turn that dispatched
+    /// it, as `note_provider_playing` does, unless a barge-in superseded that
+    /// turn: a newer wake has begun its own turn (and paused playback for its
+    /// capture), so the seek must not resume over it. The newer window owes
+    /// the resume and sends it when it ends. Epoch-gated like
+    /// `open_follow_up`: `turn_epoch == 0` (unstamped) is never gated.
+    /// Returns `true` iff `Playing` was recorded, i.e. the caller may resume.
+    pub async fn note_seek_playing(&self, _provider: Provider, turn_epoch: Epoch) -> bool {
+        let mut s = self.state.lock().await;
+        if turn_epoch != 0 && s.epoch != turn_epoch {
+            return false;
+        }
+        s.intent = PlaybackIntent::Playing;
+        true
+    }
+
     /// A successful stop/pause dispatch transitions intent to
     /// `UserStopped`.
     pub async fn note_user_stopped(&self) {

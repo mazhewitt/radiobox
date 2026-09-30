@@ -76,6 +76,30 @@ const CONTRACTS: &[(&str, &str)] = &[
         include_str!("../../../../contracts/resolver/resolve-chosen/tier1.json"),
     ),
     (
+        "seek/absolute",
+        include_str!("../../../../contracts/resolver/seek/absolute.json"),
+    ),
+    (
+        "seek/live-edge",
+        include_str!("../../../../contracts/resolver/seek/live-edge.json"),
+    ),
+    (
+        "seek/on-demand",
+        include_str!("../../../../contracts/resolver/seek/on-demand.json"),
+    ),
+    (
+        "seek/rewind-from-live",
+        include_str!("../../../../contracts/resolver/seek/rewind-from-live.json"),
+    ),
+    (
+        "seek/rewind-out-of-buffer",
+        include_str!("../../../../contracts/resolver/seek/rewind-out-of-buffer.json"),
+    ),
+    (
+        "seek/within-buffer",
+        include_str!("../../../../contracts/resolver/seek/within-buffer.json"),
+    ),
+    (
         "state/idle",
         include_str!("../../../../contracts/resolver/state/idle.json"),
     ),
@@ -94,6 +118,10 @@ const CONTRACTS: &[(&str, &str)] = &[
     (
         "state/stopped",
         include_str!("../../../../contracts/resolver/state/stopped.json"),
+    ),
+    (
+        "unpause/playing",
+        include_str!("../../../../contracts/resolver/unpause/playing.json"),
     ),
 ];
 
@@ -319,6 +347,32 @@ mod tests {
         episode_pid: Option<String>,
     }
 
+    /// Mirror of the `POST /seek` body. Like `/state` there is no production
+    /// struct: `resolve::seek` and `resolve::seek_relative` read these keys out
+    /// of an untyped `Value` (`ok`, `rewound_s`, `position_s`, `swapped`,
+    /// `clamped`, `status`, `error.kind`, `error.buffered_s`).
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SeekMirror {
+        ok: bool,
+        position_s: Option<f64>,
+        rewound_s: Option<f64>,
+        swapped: Option<bool>,
+        clamped: Option<String>,
+        status: Option<String>,
+        mode: Option<String>,
+        error: Option<SeekErrorMirror>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SeekErrorMirror {
+        kind: String,
+        buffered_s: Option<f64>,
+        message: Option<String>,
+        expected: Option<String>,
+    }
+
     fn split(name: &str) -> (&str, &str) {
         name.split_once('/')
             .unwrap_or_else(|| panic!("contract name {name:?} is not <route>/<case>"))
@@ -341,8 +395,9 @@ mod tests {
         for (name, raw) in CONTRACTS {
             let (route, _) = split(name);
             match route {
-                "play" | "play-chosen" => check::<PlaybackEnvelopeMirror>(name, raw),
+                "play" | "play-chosen" | "unpause" => check::<PlaybackEnvelopeMirror>(name, raw),
                 "programmes-episodes" => check::<EpisodeListingMirror>(name, raw),
+                "seek" => check::<SeekMirror>(name, raw),
                 "resolve-candidates" => check::<CandidatesResponseMirror>(name, raw),
                 "resolve-chosen" => check::<ResolveResponseMirror>(name, raw),
                 "errors" => check::<ResolverErrorBodyMirror>(name, raw),
@@ -381,6 +436,25 @@ mod tests {
                 "resolve-chosen" => serde_json::from_str::<ResolveResponse>(raw)
                     .map(|_| ())
                     .map_err(|e| e.to_string()),
+                // `resolve::unpause` returns the body as an untyped `Value`;
+                // `/pause` and `/stop` share the shape and parse it as a
+                // `PlaybackEnvelope`, so hold `/unpause` to that too.
+                "unpause" => serde_json::from_str::<PlaybackEnvelope>(raw)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string()),
+                // `/seek` is read untyped; both readers (`resolve::seek`,
+                // `resolve::seek_relative`) branch on a boolean `ok`, and a
+                // missing one silently reads as a refusal.
+                "seek" => {
+                    let value: serde_json::Value = serde_json::from_str(raw)
+                        .map_err(|e| e.to_string())
+                        .expect("contract seek fixture must be JSON");
+                    if value.get("ok").and_then(|v| v.as_bool()).is_none() {
+                        Err("no boolean `ok`".to_string())
+                    } else {
+                        Ok(())
+                    }
+                }
                 "errors" => {
                     // The production reader is `map_resolver_error`: a body it
                     // cannot parse falls through to a status-based catch-all,

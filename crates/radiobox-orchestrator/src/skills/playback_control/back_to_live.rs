@@ -21,6 +21,8 @@ use crate::playback_ops::{
 use crate::skills::OrchestratorContext;
 use crate::spotify::Provider;
 
+use super::seek_resume::resume_after_seek;
+
 /// Refusal helper — returns an `ok: true` envelope with a spoken phrase.
 /// Used for the "we heard you but can't do it" outcomes (nothing playing,
 /// on-demand episode, Spotify provider, resolver unreachable).
@@ -105,11 +107,9 @@ pub(super) async fn dispatch_back_to_live(
     match seek_result {
         Ok(BackToLiveSeekOutcome::Ok { swapped }) => {
             // Successful swap or no-op — claim playing on the Bbc provider so a
-            // subsequent pause/resume targets BBC, not Spotify.
-            ctx.state
-                .conversation
-                .note_provider_playing(Provider::Bbc)
-                .await;
+            // subsequent pause/resume targets BBC, not Spotify, and resume: a
+            // swap keeps a paused session paused (row H).
+            resume_after_seek(ctx, Provider::Bbc).await;
 
             let mut result = json!({
                 "heard_text": resolved.heard_text,

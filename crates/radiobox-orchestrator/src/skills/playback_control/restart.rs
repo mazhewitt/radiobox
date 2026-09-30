@@ -7,6 +7,8 @@ use crate::playback_ops::{restart as ops_restart, PlaybackOpsError, RestartOutco
 use crate::skills::OrchestratorContext;
 use crate::spotify::Provider;
 
+use super::seek_resume::resume_after_seek;
+
 /// Provider- and content-kind-aware dispatch for `Restart`.
 ///
 /// Delegates all routing logic to `playback_ops::restart`. Maps
@@ -20,10 +22,7 @@ pub(super) async fn dispatch_restart(
     match ops_restart(&ctx.state).await {
         // ── Success outcomes ──────────────────────────────────────────────────
         Ok(RestartOutcome::SpotifyOk) => {
-            ctx.state
-                .conversation
-                .note_provider_playing(Provider::Spotify)
-                .await;
+            resume_after_seek(ctx, Provider::Spotify).await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -37,10 +36,7 @@ pub(super) async fn dispatch_restart(
         }
 
         Ok(RestartOutcome::BbcOnDemandOk) => {
-            ctx.state
-                .conversation
-                .note_provider_playing(Provider::Bbc)
-                .await;
+            resume_after_seek(ctx, Provider::Bbc).await;
             Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -60,10 +56,7 @@ pub(super) async fn dispatch_restart(
             rewound_s,
             programme_title,
         }) => {
-            ctx.state
-                .conversation
-                .note_provider_playing(Provider::Bbc)
-                .await;
+            resume_after_seek(ctx, Provider::Bbc).await;
             let spoken = format!("going back to the start of {programme_title}");
             Ok(SkillOutcome {
                 via,

@@ -28,7 +28,7 @@ When the resolver replaces mpv to swap a live-radio stream (a rewind from the ma
 
 ### Requirement: A voice seek ends with playback playing
 
-A successful seek through the voice skills (`playback_control`: `seek_relative`, `back_to_live`, `restart`) SHALL end with the content playing on the current provider, BBC or Spotify, whether or not it was paused before and whether or not the seek swapped streams. After the seek succeeds, the orchestrator SHALL record that the current provider is playing and SHALL resume it through the same provider-aware path the end of a listen window uses: the Spotify Web API resume for Spotify, the resolver's existing `/unpause` otherwise. A seek that is refused or fails (nothing playing, out of the rewind buffer, already at the live edge, a resolver or Spotify error) SHALL NOT resume and SHALL NOT change the playback intent. Seeks through the MCP playback tools SHALL NOT resume: they move the position and leave pause and a user stop as they were. The resolver's HTTP contract is unchanged.
+A successful seek through the voice skills (`playback_control`: `seek_relative`, `back_to_live`, `restart`) SHALL end with the content playing on the current provider, BBC or Spotify, whether or not it was paused before and whether or not the seek swapped streams. After the seek succeeds, the orchestrator SHALL record that the current provider is playing and SHALL resume it through the same provider-aware path the end of a listen window uses: the Spotify Web API resume for Spotify, the resolver's existing `/unpause` otherwise. A seek that is refused or fails (nothing playing, out of the rewind buffer, already at the live edge, a resolver or Spotify error) SHALL NOT resume and SHALL NOT change the playback intent. A turn superseded by a newer wake (a barge-in during the seek) SHALL NOT record playing or resume: the newer wake has paused playback for its own capture, and its listen window resumes when it ends. When the seek lands on on-demand content while a stall's recovery respawn is booked or held by the wake's pause (mpv gone), the resolver SHALL start that respawn at the seek target rather than at the stall point. Seeks through the MCP playback tools SHALL NOT resume: they move the position and leave pause and a user stop as they were. The resolver's HTTP contract is unchanged.
 
 #### Scenario: Rewinding a paused episode by voice resumes it
 
@@ -43,6 +43,20 @@ A successful seek through the voice skills (`playback_control`: `seek_relative`,
 - **AND** the user says "go back 30 seconds"
 - **THEN** the resolver seeks within the stream, which keeps mpv paused
 - **AND** the orchestrator sends `/unpause` after the seek, so the episode is playing when the turn ends
+
+#### Scenario: A voice seek that lands after a new wake leaves the new wake's pause
+
+- **WHEN** a BBC episode is playing, the wake has paused it, and the user says "go back 30 seconds"
+- **AND** the user wakes the box again before the seek returns
+- **THEN** the orchestrator does NOT send `/unpause` after the seek, so the episode stays paused while the new command is captured
+- **AND** the new wake's listen window sends `/unpause` when it ends
+
+#### Scenario: A voice rewind while a stall's recovery respawn is held plays from the new position
+
+- **WHEN** a BBC episode stalled, its mpv exited, and the recovery respawn is booked
+- **AND** the wake's `/pause` holds that respawn and the user says "go back 30 seconds"
+- **THEN** the resolver accepts the seek and moves the held respawn's start 30 seconds back
+- **AND** the orchestrator's `/unpause` after the seek runs the respawn, so the episode plays from 30 seconds before the stall point
 
 #### Scenario: Back to live from a paused rewind ends playing
 

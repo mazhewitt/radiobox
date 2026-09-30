@@ -328,6 +328,22 @@ export function restartEpisodeAtBookedRespawn(nowMs: number): boolean {
 }
 
 /**
+ * A user /seek while a backoff respawn is booked, held by a /pause, or fired
+ * and still waiting for the queue: the seek reaches no playing stream, and
+ * that respawn is what plays next (rows F, I keep it as the recovery). So it
+ * starts at the seek's target instead of the stall point (row H with rows A
+ * and F: the voice seek's /unpause then plays from the new position).
+ * `target` maps the booked start position to the new one. Returns the new
+ * position, or null when no respawn is booked.
+ */
+export function seekBookedRespawn(target: (bookedS: number) => number): number | null {
+  const booking = pendingBackoffBooking ?? heldBackoffRespawn ?? queuedBackoffBooking
+  if (!booking) return null
+  booking.decision.lastPlaybackTime = target(booking.decision.lastPlaybackTime)
+  return booking.decision.lastPlaybackTime
+}
+
+/**
  * Cancel a booked (or paused-held) backoff respawn: a user stop / fresh play
  * (the ledger ends too), a test reset, or a spawn that supersedes it
  * (supersedePendingBackoffRespawn).

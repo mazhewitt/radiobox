@@ -22,6 +22,8 @@ use crate::playback_ops::{
 use crate::skills::OrchestratorContext;
 use crate::spotify::Provider;
 
+use super::seek_resume::resume_after_seek;
+
 /// Voice-path dispatch for `PlaybackAction::SeekRelative { delta_s }`.
 ///
 /// Fires the predicted success phrase ("rewound 5 minutes" / "forward 5
@@ -141,19 +143,24 @@ pub(super) async fn dispatch_seek_relative(
             ))
         }
 
-        Ok(SeekRelativeOutcome::SwappedToLive { delta_s }) => Ok(refusal_envelope_with_correction(
-            resolved,
-            via,
-            json!({
-                "action": "seek_relative",
-                "status": "swapped_to_live",
-                "provider": "bbc",
-                "kind": "live",
-                "delta_s": delta_s,
-            }),
-            "back at live",
-            tts,
-        )),
+        Ok(SeekRelativeOutcome::SwappedToLive { delta_s }) => {
+            // A successful seek (the forward delta crossed the edge onto the
+            // master URL); only the spoken phrase is corrected.
+            note_provider(ctx, "bbc").await;
+            Ok(refusal_envelope_with_correction(
+                resolved,
+                via,
+                json!({
+                    "action": "seek_relative",
+                    "status": "swapped_to_live",
+                    "provider": "bbc",
+                    "kind": "live",
+                    "delta_s": delta_s,
+                }),
+                "back at live",
+                tts,
+            ))
+        }
 
         Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s }) => {
             Ok(refusal_envelope_with_correction(
@@ -301,12 +308,14 @@ pub(super) async fn dispatch_seek_relative(
     }
 }
 
+/// A successful seek ends playing (row H): `resume_after_seek` records the
+/// provider as playing and resumes it.
 async fn note_provider(ctx: &OrchestratorContext, provider: &str) {
     let p = match provider {
         "spotify" => Provider::Spotify,
         _ => Provider::Bbc,
     };
-    ctx.state.conversation.note_provider_playing(p).await;
+    resume_after_seek(ctx, p).await;
 }
 
 /// Success envelope where the parallel TTS already spoke the right phrase.

@@ -84,6 +84,7 @@ vi.mock('../../src/zone.js', () => ({
 
 // ── Imports after the mocks ──────────────────────────────────────────────────
 
+import { seekPlayback } from '../../src/playback.js'
 import { registerPlayRoute } from '../../src/playRoute.js'
 import { registerProgrammesRoute } from '../../src/programmesRoute.js'
 import { registerResolveRoute } from '../../src/resolveRoute.js'
@@ -417,6 +418,89 @@ describe('contract: state', () => {
     // After POST /stop or end-of-file: identity gone, only the state remains.
     setState({ state: 'stopped' })
     await snapshot('state/stopped', await stateBody())
+  })
+})
+
+// ── POST /seek ───────────────────────────────────────────────────────────────
+//
+// The route's wire shaping (`seekRoute.ts`: camelCase result → snake_case
+// body, `mode` echoed for live_edge, the error object) is what is pinned here.
+// Each stubbed `SeekResult` is one that `seek.ts` / `liveShimReopen.ts`
+// actually return for that mode (cited per case). Variations that only change
+// a value (`clamped`, `status`, `swapped`) are derived on the consumer side.
+
+describe('contract: seek', () => {
+  async function seekBody(payload: Record<string, unknown>) {
+    const app = await playApp(makeResolver())
+    const res = await app.inject({ method: 'POST', url: '/seek', payload })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    await app.close()
+    return body
+  }
+
+  it('relative_on_demand (in-stream, unclamped)', async () => {
+    // seek.ts relative_on_demand: `{ ok: true, positionS: target, clamped }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, positionS: 812, clamped: null })
+    await snapshot('seek/on-demand', await seekBody({ delta_s: -30, mode: 'relative_on_demand' }))
+  })
+
+  it('relative_within_buffer (live forward, in-stream)', async () => {
+    // seek.ts relative_within_buffer on the shim: `{ ok: true, status: 'seeked' }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, status: 'seeked' })
+    await snapshot('seek/within-buffer', await seekBody({ delta_s: 30, mode: 'relative_within_buffer' }))
+  })
+
+  it('relative_back_from_live (rewind from the master, swapped onto the shim)', async () => {
+    // liveShimReopen.ts swapMasterToShimAndSeekBody: `{ ok: true, rewoundS, swapped: true }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, rewoundS: 300, swapped: true })
+    await snapshot('seek/rewind-from-live', await seekBody({ position_s: 300, mode: 'relative_back_from_live' }))
+  })
+
+  it('relative_back_from_live past the buffer (soft refusal, HTTP 200)', async () => {
+    // seek.ts: `{ ok: false, error: { kind: 'seek_out_of_buffer', bufferedS } }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'seek_out_of_buffer', bufferedS: 1800 },
+    })
+    await snapshot(
+      'seek/rewind-out-of-buffer',
+      await seekBody({ position_s: 7200, mode: 'relative_back_from_live' }),
+    )
+  })
+
+  it('live_edge (shim → master swap)', async () => {
+    // liveShimReopen.ts shimToMasterInlineBody: `{ ok: true, swapped: true }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, swapped: true })
+    await snapshot('seek/live-edge', await seekBody({ mode: 'live_edge' }))
+  })
+
+  it('absolute (restart an on-demand episode)', async () => {
+    // seek.ts absolute: `{ ok: true, positionS }`.
+    vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, positionS: 0 })
+    await snapshot('seek/absolute', await seekBody({ position_s: 0 }))
+  })
+})
+
+// ── POST /unpause ────────────────────────────────────────────────────────────
+
+describe('contract: unpause', () => {
+  it('playing', async () => {
+    setState({
+      state: 'playing',
+      title: 'More or Less',
+      source: 'tier1',
+      startedAt: STARTED_AT,
+      mediaTime: 300,
+      duration: 1680,
+      programmeId: 'b006qshd',
+      episodePid: 'm000zz04',
+    })
+    const app = await playApp(makeResolver())
+    const res = await app.inject({ method: 'POST', url: '/unpause' })
+    expect(res.statusCode).toBe(200)
+    await snapshot('unpause/playing', res.json())
+    await app.close()
   })
 })
 

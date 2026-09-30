@@ -35,6 +35,9 @@ mod pause_resume_stop;
 mod restart;
 mod resume_provider;
 mod seek;
+mod seek_resume;
+#[cfg(test)]
+mod seek_resume_tests;
 mod skip;
 #[cfg(test)]
 mod tests_common;

@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "kind": "seek_out_of_buffer",
+    "buffered_s": 1800
+  }
+}

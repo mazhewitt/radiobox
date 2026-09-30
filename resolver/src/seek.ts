@@ -15,6 +15,7 @@ import {
   swapMasterToShimAndSeekBody,
 } from './liveShimReopen.js'
 import { sendIpcCommand, getMpvProperty } from './mpvIpc.js'
+import { seekBookedRespawn } from './watchdogRespawn.js'
 
 export type SeekMode =
   | 'absolute'
@@ -61,6 +62,13 @@ export async function seekPlaybackBody(
     if (typeof deltaS !== 'number') {
       return { ok: false, error: { kind: 'validation', message: 'delta_s required' } }
     }
+    // A booked stall respawn plays next: move it (no duration to clamp at the end).
+    let bookedClamp: 'begin' | null = null
+    const booked = seekBookedRespawn((s) => {
+      if (s + deltaS < 0) bookedClamp = 'begin'
+      return Math.max(s + deltaS, 0)
+    })
+    if (booked !== null) return { ok: true, positionS: booked, clamped: bookedClamp }
     const timePos = await getMpvProperty<number>('time-pos')
     const duration = await getMpvProperty<number>('duration')
     if (typeof timePos !== 'number' || typeof duration !== 'number') {
@@ -150,6 +158,9 @@ export async function seekPlaybackBody(
   }
 
   if (mode === 'absolute') {
+    // On-demand: a booked stall respawn plays next, so move it (live rejoins the edge).
+    const onDemand = currentContentRef && !currentContentRef.stationId && !isLiveShimUrl(currentContentRef)
+    if (onDemand && seekBookedRespawn(() => positionS) !== null) return { ok: true, positionS }
     await sendIpcCommand({ command: ['seek', positionS, 'absolute'] })
     return { ok: true, positionS }
   }
