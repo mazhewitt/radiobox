@@ -1,10 +1,138 @@
-# 165 audited turns have no orchestrator activity for their turn_id — join gap or dropped turns?
+# The turn audit counts phantom "turns": spans whose turn_id never belonged to a voice turn (on-demand resolver calls and WhatsApp commands drop the turn_id), plus one day the logs never shipped
 
-Status: needs-info — one Loki/DuckDB query decides which it is before anyone sizes a fix (query written below; run it from the NAS or the Pi — the laptop cannot reach Loki :3100 reliably, 2026-09-20).
+Status: ready-for-agent (refined 2026-10-01, Maz + Claude). **No voice turns were dropped.** All 240 rows are explained: 229 are phantoms (turn_id propagation gaps) and 11 are a log-shipping gap. Two units of work, A (orchestrator) and B (turn_audit), are independent and can land in either order; C is optional. Details under "## Refinement 2026-10-01". Original report kept below under "## Original report (2026-09-20)".
 Reported: 2026-09-20
 Reporter: Maz + Claude (hoisted from `.scratch/m5-ultra-studio-upgrade/01`, "Not fixed by hardware")
 
-## Symptom
+## Refinement 2026-10-01
+
+### Population
+
+All 68 NAS reports (`/volume1/docker/radiobox-logs/turn-audit-reports/date=*/turns.ndjson`,
+2026-07-24 → 09-30, 1,564 turn rows) contain **240** rows with reason
+`no orchestrator activity recorded for this turn_id`; the issue's original
+165 was an earlier count. They split cleanly:
+
+| Kind | Rows | Has a wake clip / `wake_confidence`? | What it actually is |
+|---|---|---|---|
+| Phantom: resolver-only turn_id | ~80 % of 229 | no | on-demand `POST /resolve/candidates` (+ `/resolve/chosen`, `/play/chosen`) sent **without `X-Radiobox-Turn`**; the resolver mints its own id (`resolver/src/index.ts:36`), so its `resolver.tier1/2/3` + `resolver.mpv.first_playing` spans form a turn of their own |
+| Phantom: orchestrator-only turn_id | ~20 % of 229 | no | **WhatsApp control-group commands** (`whatsapp_inbound`): no turn scope, so *each span* gets a fresh random id (`orch.tts.confirm` and `orch.resolve` for one "stop" had two different ids) |
+| Real wakes, logs never reached Loki | 11 (all 2026-09-06) | yes | Pi lost its route to 192.168.1.x (Studio ASR/Ollama *and* NAS Loki) ~08:00 → 21:33 CEST reboot. The orchestrator **did** handle the turns (`orch.recv ok=false`, "ASR unavailable", spoken error), as the Pi's own journal shows; Alloy logged `error sending batch, will retry` all day and that window never landed in Loki |
+
+Sampled evidence (Loki via the Pi, every phantom id on the day searched across all `radiobox-*` units):
+- 2026-08-02: 13 phantoms, 11 resolver-only, 2 orchestrator-only
+- 2026-09-13: 37 phantoms, 27 resolver-only, 10 orchestrator-only
+- 2026-09-27: 11 phantoms, 11 resolver-only
+
+Worked example (09-27): voice turn `dafaf74d…` ("play the latest More or
+Less", bucket `success`) → 09:32:03.334 the orchestrator `POST /resolve/candidates` →
+the resolver's spans carry `682b2019…`, which the audit then files as a
+separate `non_command`.
+
+### Why the audit's numbers are wrong, not just noisy
+
+`classify.py:176` fires when `not both_bailed and not has_recv`, and a turn
+record with **no satellite spans at all** satisfies that trivially. The
+original premise ("the satellite emitted `wake.capture` spans that did not
+bail") is false: none of the 229 phantoms has a satellite span.
+`build_turn_records` (`turns.py:52`) creates a record for **every** turn_id it sees in any span.
+So the daily headline counts phantoms as wake events. For example, 09-13's "82 wake events →
+39 non-commands" includes 37 phantoms. Every on-demand play and every WhatsApp
+command adds a fake non-command, which inflates the denominator and the
+non-command rate on exactly the days with the most usage.
+
+Candidates ruled out: the Loki 5000-line cap (no rows are near-cap, and the phantoms
+exist in Loki, they just have no satellite counterpart); ANSI-prefixed span
+lines; orchestrator restarts.
+
+### Unit A: orchestrator, forward the turn_id on every resolver call
+
+Request builders in `crates/radiobox-orchestrator/src/resolve/` that skip
+`with_turn_id_header` (counted 2026-10-01):
+- `candidates.rs`: all 3 (`fetch_candidates`, `resolve_chosen`, `play_chosen`). This is the on-demand path and the source of most phantoms.
+- `state.rs`: 1 (`playback_state`)
+- `schedule.rs`: 1 of 3
+- `search.rs`: being deleted by `.scratch/bbc-search-endpoint-missing/01`; ignore it here, or let whichever lands second drop it.
+
+Fix the structure, not the five call sites one by one: route every resolver
+request through one helper in `resolve/mod.rs` that always applies
+`with_turn_id_header`, so a new module can't forget. Outside a turn
+`current_turn_id()` is `None` and the header is simply omitted, which is the
+existing behaviour.
+
+Tests (red first): extend `tests/span_propagation.rs`, which already
+asserts the header against a stub resolver. Drive a `/listen` (or `/say`)
+turn down the **on-demand** path and assert that `/resolve/candidates` and
+`/play/chosen` (and `/resolve/chosen` if the path reaches it) receive the
+same `X-Radiobox-Turn` as the inbound turn. Load stub bodies with
+`resolve::contracts::contract(...)` per CLAUDE.md. Never hand-type a
+resolver body.
+
+### Unit A2: WhatsApp inbound opens a turn scope
+
+`whatsapp_inbound` dispatches in the background with no turn scope, so its
+spans scatter across random ids. Open one turn_id per inbound message,
+using the same task-local scope `/listen` and `/say` use, around the
+background dispatch. Test: one inbound command's spans (e.g. `orch.resolve` +
+`orch.tts.confirm`) share a single turn_id. This is separate from the audit
+fix. It's worth having because WhatsApp commands are currently impossible
+to trace. If it turns out to be a tangle, split it into its own issue
+instead of blocking A/B.
+
+### Unit B: turn_audit, a turn must start with a wake
+
+- `build_turn_records` / classification: a turn exists only if it has a **wake clip or a satellite
+  span** (`wake.capture*`). turn_ids seen only in resolver or orchestrator
+  spans are not voice turns. Drop them from the records. Optionally count them in
+  metrics as `orphan_span_turn_ids` so a propagation regression stays
+  visible; don't put them in a bucket.
+- A turn with a clip but **zero spans from any component** goes in a new bucket
+  `unobserved` with reason "no logs shipped for this turn (Loki gap)".
+  It's excluded from the success-rate denominator and listed in the report
+  so a day like 09-06 reads as "logs missing" rather than "11 non-commands".
+- Fix the `fetch_day_lines` docstring (`cli.py:118`): Loki `query_range`
+  defaults to `direction=backward`, so on truncation the **start** of the day is
+  lost, not "turns near the end". Either pass `direction=forward` and keep the docstring, or
+  keep backward and correct the docstring.
+
+Tests (`tools/turn_audit/tests/test_turns.py`, `test_classify.py`):
+resolver-only spans for an unrelated turn_id produce no record; an
+orchestrator-only (WhatsApp-shaped) id produces no record; a clip with no
+spans → `unobserved`; a real turn whose resolver spans share its turn_id
+(post-Unit-A shape) classifies exactly as before, since the classifier
+ignores `resolver.*` stages (verify, don't assume).
+
+### Unit C (optional, human/ops): re-run the history
+
+After B is deployed to the Studio's audit LaunchDaemon, run `radiobox-turn-audit
+--backfill 2026-07-24 2026-09-30` so the NAS reports and metrics lose the
+phantoms. Loki still held 08-02 and 09-06 data on 2026-10-01, so retention
+covers it. The 09-06 logs are gone from Loki for good; they survive only in
+the Pi journal (boot -2).
+
+### Acceptance
+
+- Unit A: an on-demand voice play's resolver spans carry the voice turn's id
+  (span_propagation test green); `make test-local` + `make test-all` green.
+- Unit B: re-running the audit for 2026-09-13 locally (`--no-push-nas
+  --no-push-metrics`) reports 0 `no orchestrator activity` rows, and the
+  wake-event count drops by the 37 phantoms; 2026-09-06 shows 11 `unobserved`.
+- No Pi deploy is needed for B (the audit runs on the Studio). A ships with the next routine deploy.
+
+### Side findings (not in scope; file separately if wanted)
+
+- **Satellite `wake.dispatch` spans always carry `turn_id: ""`** (35/35 on
+  the Pi over the last 2 days). The span is emitted outside the turn's id.
+  Small satellite fix; it would let the audit see dispatch failures.
+- **2026-09-06 network outage**: the Pi lost 192.168.1.x for ~13 h, and every voice
+  turn failed with "ASR unavailable" until Maz rebooted it at 21:33. Alloy's WAL did not
+  backfill that window into Loki (mechanism not confirmed; Alloy logged no
+  explicit drop). This is the same class as `.scratch/pi-wifi-dropoff-and-silence-alert/`;
+  add it there as a data point.
+
+## Original report (2026-09-20)
+
+### Symptom
 
 `tools/turn_audit/src/classify.py:176` files a turn as
 `non_command: "no orchestrator activity recorded for this turn_id"` when the
@@ -14,7 +142,7 @@ Either (a) the satellite POSTed `/listen` and the orchestrator never logged a
 turn (dropped request, orchestrator down/restarting, `X-Radiobox-Turn` not
 forwarded), or (b) the orchestrator did log it and the audit's join missed it.
 
-## Candidate causes, cheapest first
+### Candidate causes, cheapest first
 
 1. **Loki `query_range` 5000-entry cap** (`tools/turn_audit/src/loki_client.py:21`,
    surfaced as `loki_truncated` in `metrics.py`). Busy days truncate; orchestrator
@@ -31,7 +159,7 @@ forwarded), or (b) the orchestrator did log it and the audit's join missed it.
    orchestrator opened `orch.recv`. Would show as satellite `listen.post` spans
    with `ok=false` and no orchestrator lines at all.
 
-## The query
+### The query
 
 ```sql
 -- from the NAS: DuckDB over the span archive
