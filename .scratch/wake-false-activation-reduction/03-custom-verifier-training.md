@@ -95,3 +95,94 @@ negatives folded in) stays in 02's candidate ladder — only pursue if the
 verifier + 01 knobs don't hit the target; it's 10× the effort.
 
 ## Comments
+
+### 2026-10-01 — corpus census + two things to act on
+
+**Data on the NAS** (`/volume1/docker/radiobox-logs/wake-clips`, 1,411 clips / 119 MB, 2026-07-11 → 10-01):
+
+| Tranche | Clips | Labelled | Detector-audio usable |
+|---|---|---|---|
+| pre-preroll-fix, 07-11 → 08-09 | 507 | 486 (274 true / 212 false), `labels.csv` | no (600 ms preroll) |
+| post-fix, 08-10 → 08-30 | 342 | 325 (137 true / 188 false), `labels-2026-08-30/` | yes, 100 % replay |
+| post-fix, 08-31 → 10-01 | 562 | 0 | yes, once labelled |
+
+~17.6 clips/day over the 32 unlabelled days. At the second corpus's ratio that is
+~240 true / ~320 false, taking the replay-usable corpus to ~900 (~375 true /
+~510 false) — enough for the frozen-encoder + linear-head verifier with whole
+days held out. Labelling the 562 follows the proven pipeline (`extract` →
+`enrich --describer gemini` → `merge` → short human queue); the extract run and
+its disagreement count are recorded below.
+
+**1. Retention will delete the labelled audio.** `wake-clips/receiver.py`
+prunes `date=` dirs older than `RETENTION_DAYS=90` daily (compose sets 90).
+Oldest day is 2026-07-11 → pruning starts **2026-10-09**, eats the first corpus
+through ~11-07, then the labelled second corpus (08-10 → 08-30) from
+**2026-11-08**. The `labels*.csv` files live outside the dated dirs and survive;
+the audio they point at will not. **DONE 2026-10-01:** copied to `wake-training-set/` (see below); `wake-clips/`
+itself untouched, so the receiver's sweep is now harmless to the training data.
+
+**2. The span archive on the NAS stopped on 2026-09-13.** `spans/date=2026-09-13/spans.ndjson`
+was last written 13:29 local (11:29 UTC) and no later day dir exists, while Loki
+holds spans through today. Diagnosis: the exporter's one network call,
+`curl -sG` against Loki, had **no timeout**; a response that stalled mid-body at
+11:29:04 UTC blocked the `while true` loop for good — container "Up", `.export-state`
+cursor pinned at `1789298944551930000` (= that instant), `docker logs` still
+showing September ticks, `restart: unless-stopped` useless against a hung
+process. Fix landed in the repo (`export-spans.sh`: `--connect-timeout 10
+--max-time 120`, guard test `scripts/tests/test_export_spans_curl_timeout.sh`);
+**DEPLOYED 2026-10-01 14:29 UTC** (Maz: `docker-compose up -d --build loki-span-export`;
+first ticks pruned 06-30 → 07-02, i.e. the loop is alive). Archive backfilled from
+Loki with the exporter's own selector: 09-13 replaced with the full day (168 → 358
+lines), 09-14 → 10-01 added (10-01 merged with the restarted exporter's output).
+Now 90 contiguous day dirs 07-03 → 10-01; the only hole is 08-07, which has no
+spans in Loki either (quiet day, not a loss). Up to 10 min of 10-01 lines may
+appear twice once the exporter's first non-empty tick lands (its cursor was still
+Sept 13 at merge time) — harmless to every consumer, all of which key on `turn_id`.
+
+Considered and not needed for the verifier: Kev (`kev-decision-model/01`, text
+only — no audio path) and Prosodia (`alperiox/audio-jevlike`: paused research
+prototype, no general pretrained model, its own Phase-1 audio arms barely beat a
+constant). The recipe stands: frozen encoder we already run (Whisper encoder /
+oww embeddings) → pooled vector → logistic regression on our labels.
+
+**Extract run, 2026-10-01** (laptop, whisper-large-v3-mlx, 2 min 48 s for 562
+clips; outputs in `~/radiobox-wake-corpus/2026-10-01/labels-2026-10-01/`, NOT yet
+on the NAS): `clips=562 agreed=414 (true=359 false=55) disagreements=148`. The
+148 split 133 span-true + no wake phrase heard (the "false wake that dispatched"
+family — samples read as room/broadcast speech: "Bill said her food was too
+dry", "I'm going to show you some of the key program"), 8 no span at all, 4
+span-false + phrase heard, 3 no-span + phrase heard; 18 have empty transcripts
+(last time Gemini recovered speech from every one of those). Near-miss family is
+present again ("Hi, Jabba, stop.").
+
+Projected tally if the disagreements go the way they did in August: ~365 true /
+~195 false ≈ **35 % false**, down from 57.8 % in the 08-10 → 08-30 corpus — the
+first corpus-level confirmation of the detector-VAD 0.5 change that shipped
+2026-08-30 (`wake-knob-sweep-result`). Treat as provisional until merged.
+
+Next: `enrich --describer gemini` over the 148 (~25 min; sends those WAVs to
+the Gemini API — the 2026-08-30 approval covered the last run, re-confirm for
+this one) → `merge` → human queue → push `labels-2026-10-01/` to the NAS beside
+`labels-2026-08-30/`.
+
+**Training-set folder, 2026-10-01:** `/volume1/docker/radiobox-logs/wake-training-set/`
+(outside the retention sweep; 92 MB). `clips/` = all 907 post-fix wavs, 53 day dirs
+08-10 → 10-01 (copy, source untouched); `labels-2026-08-30/` (final, 325 rows);
+`labels-2026-10-01/` (extract output for the 562, enrich/merge pending);
+`labels-pre-fix-2026-08-09/` (labels only — the truncated audio was deliberately
+left out); `README.md` records provenance, label policy and status. The NAS
+share is only readable from the LAN; training runs pull it with the same
+tar-over-ssh as `nas_transport.pull_dir`.
+
+**Enrich + merge, 2026-10-01 (Gemini, approved by Maz for this run):** 148/148
+described (0 errors). Adjudicated: 23 true (Gemini heard the wake phrase where
+whisper garbled it — "Hi JavaStop", "Hey drivers, play video 4", "Hey Garveystop",
+"High job is fully mocked"), 119 false (verbatim room/TV speech, no phrase), 6
+uncertain → human queue, all called **false** by Maz the same day (#6 "unreliable, Jarvis" was him
+commenting on wake reliability — the name without the phrase stays a negative). `labels.csv` FINAL: **562 rows, 382 true / 180 false =
+32.0 % false** (414 heuristic-agree / 142 agent / 6 human), vs 57.8 % in the 08-10 → 08-30
+corpus. Pushed to `wake-training-set/labels-2026-10-01/`. Queue table + clips: `human-queue/QUEUE-2026-10-01.md`.
+
+Whole replay-usable corpus now: **887 labelled clips, 519 true / 368 false** across
+08-10 → 10-01, no queue open. READY FOR VERIFIER TRAINING. Near-miss negatives for the verifier are plentiful
+("Hey, Dylan", "Hey Jonathan", "Hey, uh, mama said", "Hey, Michelle").
