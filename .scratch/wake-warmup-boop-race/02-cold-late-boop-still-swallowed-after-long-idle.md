@@ -1,6 +1,6 @@
 # Cold late-boop is still swallowed after a long idle — first wake of the day is silently abandoned
 
-Status: needs-info
+Status: needs-info — measurement RUNNING since 2026-10-01 10:05 CEST (transient `a10-gate-probe.timer` on the Pi, see "## Refinement 2026-10-01"); decide the fix from the decision table once ≥3 cold samples are in. Step 3 (pw-play stderr) split out as 03, ready-for-agent.
 Priority: medium
 Reported: 2026-09-27
 Reporter: mazda (prod — "radiobox unresponsive for a short while this morning, maybe the A10 was sleeping")
@@ -81,3 +81,49 @@ the "say the wake word, wait for the cue" pattern dies.
    first), or replay the boop once the gate is confirmed open, or have the
    satellite skip the wait entirely and let the orchestrator reprompt.
 3. Log pw-play stderr from `start_warmup` so a failed poke is visible.
+
+## Refinement 2026-10-01 (Maz + Claude)
+
+### Measurement installed (step 1)
+
+`probe/a10_gate_probe.py` (in this directory) was copied to the Pi as
+`/home/mazhewitt/a10_gate_probe.py` and runs as root every 5 min from a
+**transient** timer:
+
+```
+sudo systemd-run --unit=a10-gate-probe --on-calendar='*:0/5' \
+  --timer-property=AccuracySec=1s /usr/bin/python3 /home/mazhewitt/a10_gate_probe.py
+```
+
+Each tick polls the A10 once. Any `status != stop` stamps `last_active`.
+When the box has been idle for **≥ 3 h** (no A10 activity and no `wake detected`)
+and no probe has run in the last 6 h, it plays **the exact poke a wake plays**
+(`podman exec radiobox-wakeword pw-play --media-role=Notification
+/opt/radiobox/canned/warmup.wav`, −42 dBFS, inaudible). Meanwhile it polls
+`getPlayerStatus` (~100 ms + RTT) for 15 s. Five minutes later it runs a
+**control** probe: the gate has been closed only minutes, which is July's 1.18 s
+condition. Each probe writes one JSON line to `/var/lib/a10-gate-probe/results.ndjson`
+with `idle_s`, `first_play_ms` (null = never opened within 15 s), pw-play rc and
+stderr, and the raw samples.
+
+Read results: `ssh radiobox-pi 'sudo cat /var/lib/a10-gate-probe/results.ndjson' | jq -c '{kind,idle_s,first_play_ms,pwplay_rc}'`.
+Stop it: `sudo systemctl stop a10-gate-probe.timer` (a reboot also removes it).
+Caveats: the idle clock started at install (10:10), so the earliest cold probe is
+~13:10. Idle granularity is 5 min. A probe also pre-warms the gate for any
+real wake within the next ~139 s, which is harmless.
+
+### Decision table (fill in from the results)
+
+| Cold result (≥3 h idle) | Means | Fix |
+|---|---|---|
+| `first_play_ms` ≤ ~2000, same as control | Gate model holds; the late boop is lost somewhere else | Not the gate. Record a sink-monitor + room mic of a real cold turn (July's v8 method, see memory `a10-tts-clipping-investigation`) to see whether the boop is emitted at all |
+| 2000 < `first_play_ms` ≤ 8000 | Deeper standby, gate opens more slowly | **Gate-confirmed boop**: satellite polls `getPlayerStatus` after a cold wake and boops ~0.6 s after `play` (status→room lag measured in July), capped at 8 s, falling back to today's fixed lead-in if the A10 API is unreachable (09-12 off-network mode). Needs the 64-frame (~5 s) capture-queue coupling from issue 01 fixed first |
+| `null` (never opens in 15 s) while control opens | −42 dBFS can't trip the sensor from deep standby | Louder or two-stage poke. Next experiment is the July −36/−30 dBFS candidates on a cold slot; check audibility with Maz before shipping |
+| `pwplay_rc != 0` or stderr non-empty | The poke itself fails after idle | Fix pw-play/PipeWire (that's what 03's logging would show in prod) |
+
+Control probes should land near 1.18 s. If they don't, the probe is wrong;
+fix it before trusting the cold numbers.
+
+### Split out
+
+- `03-log-warmup-pwplay-stderr.md`: step 3, ready-for-agent.
