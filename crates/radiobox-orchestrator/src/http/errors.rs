@@ -83,7 +83,7 @@ impl AppError {
         }
     }
 
-    pub(super) fn kind(&self) -> &'static str {
+    pub(crate) fn kind(&self) -> &'static str {
         match self {
             AppError::Validation { .. } => "validation",
             AppError::UnknownEntity { .. } => "unknown_entity",
