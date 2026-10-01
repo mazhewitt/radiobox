@@ -1,6 +1,6 @@
 # search_bbc_sounds calls `GET /resolve`, which the resolver never registers — the 404 body is returned to the user as search results
 
-Status: ready-for-human (triaged 2026-09-13) — severity downgraded from high to medium on data: Loki shows **zero** `search_bbc_sounds` turns on the Pi in the last 30 days, so the broken path is live but never taken by the model (it IS reachable from voice: `Command::Search` → `BbcSkill` → `execute_search`, `bbc.rs:~975`). Decision needed: repoint `resolve::search` at `/resolve/candidates`, build a real search route, or retire the tool from the schema. Not loop-able until one is picked.
+Status: ready-for-agent (refined 2026-10-01, Maz) — **decision: RETIRE `search_bbc_sounds`**. Implement via OpenSpec promotion (it removes a spec'd MCP endpoint + tool). Scope, test plan and acceptance criteria in "## Refinement 2026-10-01" below. History: triaged 2026-09-13 as ready-for-human pending the repoint / real-route / retire decision; Loki showed zero `search_bbc_sounds` turns on the Pi in 30 days.
 Reported: 2026-08-31
 Reporter: Claude (fell out of the critic review of `.scratch/architecture-debt-survey/02` Unit A; not caused by that change)
 Severity: high — a live user-facing path that fails silently, with a passing contract test hiding it
@@ -85,3 +85,87 @@ from somewhere the greps missed — say so and close it.
   is live and was correctly left alone.
 
 - 2026-09-21 (Maz, via scratch-loop): asked to pick between repoint-at-`/resolve/candidates`, retire, or a real search route; answer was "leave it for now". Stays `ready-for-human`.
+
+## Refinement 2026-10-01 (Maz + Claude)
+
+### Runtime confirmation
+
+Dev VM, 2026-10-01: `curl http://127.0.0.1:3000/resolve?q=test` → **404**,
+body `{"message":"Route GET:/resolve?q=test not found","error":"Not Found","statusCode":404}`.
+The static analysis above holds. `git log -S` finds no `get('/resolve'`
+route in resolver history, so the route seems never to have existed (the
+"still uses /resolve" doc comment probably predates the Fastify resolver).
+
+### Why retire rather than fix
+
+Repairing the endpoint would not make search useful by voice.
+`dispatch_search` (`skills/bbc.rs:885`) speaks "I found BBC Sounds results
+for {query}" and then plays nothing and reads nothing out, so on a
+voice-only device the turn goes nowhere even with real results. Making
+search useful would need a spoken-readout design, and that is the
+ambiguity/confirm dialogue `play_audio` already has (on-demand ranker +
+resolution verdict + `can_ask`). So "find X" / "search for X" goes to
+`play_audio`.
+
+Retiring also removes a misroute target. The corpus fixture
+(`crates/radiobox-voice/tests/fixtures/corpus_replay_nvfp4.json`) shows the
+aggregator under `think:false` choosing `search_bbc_sounds` for real play
+requests ("play from our own correspondent.", "play the news and weather.",
+"jarvis play the weather show."). Those turns would have reached this
+dead end.
+
+### Decision
+
+Retire `search_bbc_sounds` across the stack. No replacement tool.
+"find X" / "search for X" phrasings route to `play_audio`.
+
+### Removal surface (verified 2026-10-01)
+
+Orchestrator / common / voice code:
+- `crates/radiobox-common/src/bbc_tool_schemas.rs` — `search_bbc_sounds_schema()` and its entry in the list (`:15`, `:119`)
+- `crates/radiobox-common/src/tool_schemas.rs:21` — `SearchBbcSoundsArgs`
+- `crates/radiobox-common/src/skill_prompts.rs:76, :106, :110` — the tool bullet in the aggregator prompt and the scoped BBC prompt, plus its name in the scoped "emit exactly one tool call from this set" list. **Replace** the bullet with guidance that "find X" / "search for X" means `play_audio` (follow the verbatim-copy rule; see memory `gemma-nvfp4-think-false-hallucination` and the landmines in `aggregator-think-false-flip`, which says never to put a verbatim utterance example in the prompt)
+- `crates/radiobox-voice/src/types.rs:156` — `ResolvedPlayable::Search`; `tools.rs:76` arm; `lib.rs:65`; `eval.rs:368`; `resolve.rs:258` test
+- `crates/radiobox-orchestrator/src/resolve/search.rs` — delete the module (and its `mod`/re-export)
+- `crates/radiobox-orchestrator/src/skills/bbc.rs` — `dispatch_search` (`:885`), `execute_search` (`:978`), the `ResolvedPlayable::Search` arm at `:445`
+- `crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:252` — Search arm
+- `crates/radiobox-orchestrator/src/http/tools.rs:8, :33, :143` — the `/mcp/tools/search_bbc_sounds` endpoint and its entry in the tool-name list
+- `crates/radiobox-orchestrator/src/main.rs:376, :393, :459` — CLI `search` alias, arg-name mapping, result printer
+- `crates/radiobox-voice/examples/prompt_growth_smoke.rs` — inlined prompt copies and the schema at `:742`
+
+Leave alone (historical labels, not live surface):
+- `examples/eval_picker_on_activations.rs:35`, `examples/train_picker.rs:73`. These map old activation labels to `bbc`, and past activations still carry the name.
+- `corpus_replay.rs` `KNOWN_V1_DIVERGENCES` rows and the `v1_tool` / `thinkF_tool` fixture fields, which record past captures. No `thinkT_tool` (the asserted baseline) is `search_bbc_sounds`, so the replay baseline doesn't change.
+- `skills/weather/mod.rs:255` forbidden-name list. It's harmless as a belt-and-braces check; drop the entry only if it reads oddly.
+
+Tests that must move rather than just be deleted:
+- `tests/mcp_resolver_contract.rs:271-358`: delete the bespoke `GET /resolve?q=` mock route and the search case.
+- `tests/mcp_contract_happy_paths.rs:47-57`: delete the search case.
+- `tests/mcp_contract_say.rs:133` `say_post_action_and_typed_error_paths_speak_when_enabled` uses `search_bbc_sounds` as its vehicle. **Keep the coverage**: switch to another non-playback tool that goes through the same post-action and typed-error TTS path (e.g. `now_playing` or `list_episodes`; check which one actually hits the same branch), and make sure the test still goes red if that path stops speaking.
+- `tests/http_tool_schemas.rs:54`: expected tool-name list.
+- `skills/bbc_tests.rs:730`: update or remove.
+
+Specs (through the OpenSpec change's deltas; never edit `openspec/specs/` directly):
+- `mcp-tool-surface`: endpoint table row (`:17`), scenario "search_bbc_sounds returns a result list without playback" (`:89`), the exact-names list (`:146`)
+- `playback` (`:7`), `browser-control` (`:261`), `voice-timers` (`:250`): drop the tool from the enumerations. Diff `openspec/specs/` after archive (memory `openspec-archive-cli-regresses-prose`).
+- Docs: `design/DESIGN.md:200, :322`, `design/ROADMAP.md:73`.
+
+### New tests (red first)
+
+1. **Schema absence**: the BBC tool schema list and the aggregator tool list do not contain `search_bbc_sounds`. `http_tool_schemas.rs` already pins the exact list, so updating its expected list is that test.
+2. **Prompt absence**: neither the aggregator prompt nor the scoped BBC prompt mentions `search_bbc_sounds`.
+3. **Graceful hallucinated call**: if the model still emits `search_bbc_sounds` (habit or a stale cache), `tool_call_to_command` returns the existing unknown-tool error and the turn takes the normal unknown-tool / clarify path. It must not panic or play anything. Pin this with a unit test in `radiobox-voice/src/tools.rs`.
+4. **Endpoint gone**: `POST /mcp/tools/search_bbc_sounds` returns the same response as any other unknown tool. Assert what the router actually does today; don't invent a status.
+5. **Routing guard**: add a picker corpus row "find in our time" → `bbc` skill / `play_audio`. Memory `voice-help-shipped-state` says aggregator-only tools need picker corpus rows. If the picker corpus format can't express the tool, record that in Comments rather than skipping it.
+
+### Acceptance criteria
+
+- `grep -rn search_bbc_sounds crates/ openspec/specs design/` matches only the "leave alone" list above, plus archived changes.
+- `cargo test --workspace` and `make test-local` are green; `make test-all` is green, which covers the VM contract leg.
+- Optional, not a gate: a corpus replay against the Studio (`RADIOBOX_RUN_CORPUS_REPLAY=1`) stays at the current baseline.
+- A Pi deploy is not part of this issue. It ships with the next routine `make update-pi`.
+
+### Out of scope
+
+- Any new search feature: a real search route, or reading results aloud. If the family ever asks for "what's on BBC Sounds about X", open a fresh issue.
+- `.scratch/architecture-debt-survey/12-content-resolution-spec-contradiction.md` (same area of code, separate problem).
