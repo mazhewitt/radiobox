@@ -249,3 +249,36 @@ def test_courtesy_outcome_on_recv_is_non_command_by_the_pre_claim():
     result = classify_turn(rec)
     assert result.bucket == "non_command"
     assert "pre-claim" in result.reason
+
+
+def test_clip_with_zero_spans_is_unobserved_not_non_command():
+    from pathlib import Path
+    from clips import ClipInfo
+
+    rec = _record(ground_truth="play radio four")
+    rec.clip = ClipInfo(path=Path("20260913T080000Z_t1_c0.9000.wav"), turn_id="t1", ts="20260913T080000Z", confidence=0.9)
+    result = classify_turn(rec)
+    assert result.bucket == "unobserved"
+    assert result.reason == "no logs shipped for this turn (Loki gap)"
+
+
+def test_clip_with_only_wake_capture_span_is_still_non_command():
+    from pathlib import Path
+    from clips import ClipInfo
+
+    rec = _record(ground_truth="and put", spans=[_span("wake.capture", component="satellite")])
+    rec.clip = ClipInfo(path=Path("20260913T080000Z_t1_c0.9000.wav"), turn_id="t1", ts="20260913T080000Z", confidence=0.9)
+    result = classify_turn(rec)
+    assert result.bucket == "non_command"
+    assert result.reason == "no orchestrator activity recorded for this turn_id"
+
+
+def test_real_turn_with_resolver_spans_classifies_as_before():
+    base = [
+        _span("wake.capture", component="satellite"),
+        _span("orch.recv", attrs={"skill": "bbc_play", "route_path": "regex", "outcome": "ok"}),
+    ]
+    with_resolver = base + [_span("resolver.candidates", component="resolver"), _span("resolver.play_chosen", component="resolver", ok=False)]
+    a = classify_turn(_record(ground_truth="play radio four", spans=base))
+    b = classify_turn(_record(ground_truth="play radio four", spans=with_resolver))
+    assert a == b

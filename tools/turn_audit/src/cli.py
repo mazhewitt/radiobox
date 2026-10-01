@@ -117,9 +117,10 @@ def fetch_day_lines(
     `truncated` is True when the query returned exactly `MAX_QUERY_LIMIT`
     lines -- Loki's `limit` param silently truncates rather than erroring
     when there's more data than requested, so hitting it exactly means the
-    day's join is working from incomplete data (turns near the end of the
-    window may be missing spans/log lines) and callers must not silently
-    trust the result.
+    day's join is working from incomplete data and callers must not
+    silently trust the result. The query uses Loki's default
+    `direction=backward` (newest first), so on truncation it is turns near
+    the START of the day that may be missing spans/log lines.
     """
     start_ns, end_ns = _day_window_ns(date)
     # Loki's LogQL parser rejects a backslash-escaped `.` here (400 "invalid
@@ -142,7 +143,7 @@ def fetch_day_lines(
             f"{len(lines)} lines (== the {loki_client.MAX_QUERY_LIMIT}-line "
             "query_range cap) -- results for this date are likely "
             "truncated; the join and classification below may be missing "
-            "turns near the end of the day",
+            "turns near the start of the day (loki returns newest first)",
             file=sys.stderr,
         )
 
@@ -217,6 +218,7 @@ def run_date(
         salvaged_count=salvaged_count,
         fuzzy_strip_count=fuzzy_count,
         loki_truncated=loki_truncated,
+        orphan_span_turn_ids=len(turns.orphan_span_turn_ids(clips=clip_infos, spans=spans)),
     )
 
     ndjson_path, markdown_path = report.write_report(

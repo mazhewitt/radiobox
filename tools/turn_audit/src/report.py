@@ -50,7 +50,8 @@ def write_markdown(*, date: str, records: list[dict], metrics: dict, dest: Path)
     lines = [f"# Voice-turn audit — {date}", ""]
     lines.append(
         f"- {metrics['turns']} wake events -> {metrics['commands']} commands, "
-        f"{metrics['non_commands']} non-commands."
+        f"{metrics['non_commands']} non-commands"
+        + (f", {metrics['unobserved']} unobserved (no logs shipped)." if metrics.get("unobserved") else ".")
     )
     lines.append(
         f"- {metrics['successes']} succeeded, {metrics['failures']} failed "
@@ -83,6 +84,14 @@ def write_markdown(*, date: str, records: list[dict], metrics: dict, dest: Path)
             )
             lines.append(f"- reason: {r['reason']}")
             lines.append("")
+
+    unobserved = [r for r in records if r["bucket"] == "unobserved"]
+    if unobserved:
+        lines.append("## Unobserved")
+        lines.append("")
+        for r in unobserved:
+            lines.append(f"- `{r['turn_id']}` — {r['ground_truth']!r} ({r['reason']})")
+        lines.append("")
 
     lines.append("## Non-commands")
     lines.append("")

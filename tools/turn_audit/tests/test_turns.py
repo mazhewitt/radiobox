@@ -46,7 +46,10 @@ def test_build_turn_records_joins_clip_spans_and_text_lines():
 
 
 def test_text_line_far_outside_window_is_not_attached():
-    spans = [_span("t1", "voice.asr", t_start=1_000_000_000)]
+    spans = [
+        _span("t1", "wake.capture", component="satellite", t_start=1_000_000_000),
+        _span("t1", "voice.asr", t_start=1_000_000_000),
+    ]
     far_ts = 1_000_000_000 + 60_000_000_000  # 60s away, outside the window
     records = build_turn_records(
         clips=[], ground_truth={}, spans=spans,
@@ -57,7 +60,9 @@ def test_text_line_far_outside_window_is_not_attached():
 
 def test_multiple_turns_text_line_attaches_to_nearest():
     spans = [
+        _span("t1", "wake.capture", component="satellite", t_start=1_000_000_000),
         _span("t1", "voice.asr", t_start=1_000_000_000),
+        _span("t2", "wake.capture", component="satellite", t_start=2_000_000_000),
         _span("t2", "voice.asr", t_start=2_000_000_000),
     ]
     post_asr_lines = [(2_000_100_000, {"raw_transcript": "for t2"})]
@@ -67,3 +72,57 @@ def test_multiple_turns_text_line_attaches_to_nearest():
     )
     assert records["t1"].post_asr is None
     assert records["t2"].post_asr["raw_transcript"] == "for t2"
+
+
+def _clip(turn_id):
+    return ClipInfo(path=Path(f"20260913T080000Z_{turn_id}_c0.9000.wav"), turn_id=turn_id, ts="20260913T080000Z", confidence=0.9)
+
+
+def test_span_only_turn_id_without_clip_or_wake_capture_is_dropped():
+    spans = [
+        _span("phantom", "orch.recv", t_start=1_000_000_000),
+        _span("phantom", "voice.asr", t_start=1_000_000_000),
+        _span("phantom", "resolver.candidates", component="resolver", t_start=1_000_000_000),
+    ]
+    records = build_turn_records(
+        clips=[], ground_truth={}, spans=spans, post_asr_lines=[], router_lines=[],
+    )
+    assert "phantom" not in records
+
+
+def test_turn_id_with_wake_capture_span_but_no_clip_is_kept():
+    spans = [_span("t1", "wake.capture_after_boop", component="satellite")]
+    records = build_turn_records(
+        clips=[], ground_truth={}, spans=spans, post_asr_lines=[], router_lines=[],
+    )
+    assert set(records) == {"t1"}
+
+
+def test_phantom_turn_does_not_steal_text_line_by_proximity():
+    # The phantom's voice.asr anchor is nearer the post-ASR line than the
+    # real turn's, so if phantoms survived until the proximity join they
+    # would capture the line.
+    spans = [
+        _span("real", "wake.capture", component="satellite", t_start=1_000_000_000),
+        _span("real", "voice.asr", t_start=1_000_000_000),
+        _span("phantom", "voice.asr", t_start=1_900_000_000),
+    ]
+    records = build_turn_records(
+        clips=[], ground_truth={}, spans=spans,
+        post_asr_lines=[(2_000_000_000, {"raw_transcript": "resume"})], router_lines=[],
+    )
+    assert set(records) == {"real"}
+    assert records["real"].post_asr == {"raw_transcript": "resume"}
+
+
+def test_orphan_span_turn_ids_lists_dropped_phantoms():
+    from turns import orphan_span_turn_ids
+
+    spans = [
+        _span("real", "wake.capture", component="satellite"),
+        _span("phantom", "orch.recv"),
+        _span("phantom", "voice.asr"),
+        _span("clipped", "orch.recv"),
+        _span("", "orch.recv"),
+    ]
+    assert orphan_span_turn_ids(clips=[_clip("clipped")], spans=spans) == {"phantom"}

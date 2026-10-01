@@ -90,3 +90,30 @@ def test_write_report_creates_dated_subdir(tmp_path):
     assert markdown_path == tmp_path / "date=2026-07-24" / "report.md"
     assert ndjson_path.is_file()
     assert markdown_path.is_file()
+
+
+def test_write_markdown_lists_unobserved_turns(tmp_path):
+    records = [
+        {
+            "turn_id": "gap1", "bucket": "unobserved", "reason": "no logs shipped for this turn (Loki gap)",
+            "ground_truth": "play radio four", "prod_raw_transcript": None,
+            "route_path": None, "skill": None, "outcome": None, "ok": None,
+        },
+    ]
+    m = build_metrics(
+        date="2026-09-06",
+        classifications=[Classification("unobserved", "no logs shipped for this turn (Loki gap)")],
+    )
+    dest = tmp_path / "report.md"
+    write_markdown(date="2026-09-06", records=records, metrics=m, dest=dest)
+    text = dest.read_text()
+    assert "## Unobserved" in text
+    assert "- `gap1` — 'play radio four' (no logs shipped for this turn (Loki gap))" in text
+    assert "1 unobserved" in text
+
+
+def test_write_markdown_omits_unobserved_section_when_none(tmp_path):
+    m = build_metrics(date="2026-07-24", classifications=[Classification("success", "r")])
+    dest = tmp_path / "report.md"
+    write_markdown(date="2026-07-24", records=[], metrics=m, dest=dest)
+    assert "nobserved" not in dest.read_text()

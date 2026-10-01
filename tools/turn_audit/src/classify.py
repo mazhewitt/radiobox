@@ -129,7 +129,7 @@ def _token_overlap(a: list[str], b: list[str]) -> float:
 
 @dataclass(frozen=True)
 class Classification:
-    bucket: str  # "non_command" | "success" | "failure:<subtype>"
+    bucket: str  # "unobserved" | "non_command" | "success" | "failure:<subtype>"
     reason: str
 
 
@@ -143,7 +143,15 @@ def _vad_windows(rec: TurnRecord) -> tuple[bool, bool, bool]:
     return w1_bailed, w2_present, w2_bailed
 
 
+UNOBSERVED_REASON = "no logs shipped for this turn (Loki gap)"
+
+
 def classify_turn(rec: TurnRecord) -> Classification:
+    # 0. unobserved: a wake clip exists but no component's spans reached
+    # Loki, so there is nothing to judge the turn by.
+    if rec.clip is not None and not rec.spans:
+        return Classification("unobserved", UNOBSERVED_REASON)
+
     gt = rec.ground_truth or ""
     gt_tokens = normalize_tokens(gt)
 

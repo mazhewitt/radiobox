@@ -19,15 +19,21 @@ def build_metrics(
     salvaged_count: int = 0,
     fuzzy_strip_count: int = 0,
     loki_truncated: bool = False,
+    orphan_span_turn_ids: int = 0,
 ) -> dict:
     """Aggregate per-turn classifications into the daily metrics record.
 
     Shape (one JSON object, pushed as a single Loki log line):
-        {date, turns, non_commands, commands, successes, success_rate,
-         failures, failure_buckets: {vad-bail: n, ...},
-         salvaged_state_changes, fuzzy_wake_strips, loki_truncated}
-    `success_rate` is successes / commands (commands = turns - non_commands),
+        {date, turns, non_commands, unobserved, commands, successes,
+         success_rate, failures, failure_buckets: {vad-bail: n, ...},
+         salvaged_state_changes, fuzzy_wake_strips, loki_truncated,
+         orphan_span_turn_ids}
+    `turns` counts every wake event, including `unobserved` ones (a clip
+    but no spans shipped -- a Loki gap). `success_rate` is
+    successes / commands (commands = turns - non_commands - unobserved),
     0.0 when there are no commands, so a quiet day never divides by zero.
+    `orphan_span_turn_ids` counts turn_ids seen only on non-wake spans
+    (propagation phantoms); they are not turns and not in `turns`.
     `loki_truncated` is True when the day's Loki query hit the
     query_range entry cap (see cli.fetch_day_lines) -- every other field
     in this record may then be an undercount, since the turn join was
@@ -36,7 +42,8 @@ def build_metrics(
     turns = len(classifications)
     non_commands = sum(1 for c in classifications if c.bucket == "non_command")
     successes = sum(1 for c in classifications if c.bucket == "success")
-    commands = turns - non_commands
+    unobserved = sum(1 for c in classifications if c.bucket == "unobserved")
+    commands = turns - non_commands - unobserved
     failures = commands - successes
 
     buckets = {b: 0 for b in FAILURE_BUCKETS}
@@ -51,6 +58,7 @@ def build_metrics(
         "date": date,
         "turns": turns,
         "non_commands": non_commands,
+        "unobserved": unobserved,
         "commands": commands,
         "successes": successes,
         "failures": failures,
@@ -59,4 +67,5 @@ def build_metrics(
         "salvaged_state_changes": salvaged_count,
         "fuzzy_wake_strips": fuzzy_strip_count,
         "loki_truncated": loki_truncated,
+        "orphan_span_turn_ids": orphan_span_turn_ids,
     }

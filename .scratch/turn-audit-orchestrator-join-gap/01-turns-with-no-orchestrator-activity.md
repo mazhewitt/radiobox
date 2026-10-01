@@ -1,6 +1,6 @@
 # The turn audit counts phantom "turns": spans whose turn_id never belonged to a voice turn (on-demand resolver calls and WhatsApp commands drop the turn_id), plus one day the logs never shipped
 
-Status: ready-for-agent (refined 2026-10-01, Maz + Claude). **No voice turns were dropped.** All 240 rows are explained: 229 are phantoms (turn_id propagation gaps) and 11 are a log-shipping gap. Two units of work, A (orchestrator) and B (turn_audit), are independent and can land in either order; C is optional. Details under "## Refinement 2026-10-01". Original report kept below under "## Original report (2026-09-20)".
+Status: code landed 2026-10-01 (Unit B, turn_audit), Unit A (orchestrator) and the Loki acceptance re-run of 2026-09-13 / 09-06 outstanding — was: ready-for-agent (refined 2026-10-01, Maz + Claude). **No voice turns were dropped.** All 240 rows are explained: 229 are phantoms (turn_id propagation gaps) and 11 are a log-shipping gap. Two units of work, A (orchestrator) and B (turn_audit), are independent and can land in either order; C is optional. Details under "## Refinement 2026-10-01". Original report kept below under "## Original report (2026-09-20)".
 Reported: 2026-09-20
 Reporter: Maz + Claude (hoisted from `.scratch/m5-ultra-studio-upgrade/01`, "Not fixed by hardware")
 
@@ -173,3 +173,17 @@ SELECT date_trunc('day', t0) d, count(*) missing FROM sat WHERE turn_id NOT IN (
 NB the archive excludes ANSI-prefixed orchestrator spans by design (`^\{` selector), so if `orc` is empty the archive is the wrong source and the check must run against Loki directly with `{unit="radiobox-orchestrator.service"} |= "<turn_id>"`.
 
 ## Comments
+
+### 2026-10-01 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit B done test-first. `make test-local` EXIT=0; turn_audit suite 116/116.
+
+- Phantom turns dropped: `turns.build_turn_records` keeps only turn_ids with a wake clip or `wake.capture*` span, before `_attach_by_proximity`; new `turns.orphan_span_turn_ids()`; `cli.run_date` passes the count to metrics.
+- New `unobserved` class in `classify.classify_turn` (clip with zero spans, reason "no logs shipped for this turn (Loki gap)"), checked before non_command.
+- Metrics: `unobserved` counted in `turns`, excluded from `commands`/`failures`/`success_rate`; `orphan_span_turn_ids` count (not in `turns`).
+- Report: `## Unobserved` section + summary count, only when > 0.
+- Loki direction: kept backward; corrected `cli.fetch_day_lines` docstring and truncation warning (a truncated day loses its start).
+- Spec delta: `openspec/changes/turn-audit-orphan-and-unobserved-turns/` (validates --strict); `openspec/specs/` untouched.
+- Tests added: test_turns.py::{test_span_only_turn_id_without_clip_or_wake_capture_is_dropped, test_turn_id_with_wake_capture_span_but_no_clip_is_kept, test_phantom_turn_does_not_steal_text_line_by_proximity, test_orphan_span_turn_ids_lists_dropped_phantoms}; test_classify.py::{test_clip_with_zero_spans_is_unobserved_not_non_command, test_clip_with_only_wake_capture_span_is_still_non_command, test_real_turn_with_resolver_spans_classifies_as_before}; test_metrics.py::{test_unobserved_turns_are_counted_but_kept_out_of_success_rate, test_metrics_default_unobserved_and_orphans_zero}; test_report.py::{test_write_markdown_lists_unobserved_turns, test_write_markdown_omits_unobserved_section_when_none}. Two existing proximity fixtures gained a `wake.capture` span.
+- Red first for the right reasons; mutation testing: 11 mutations all red.
+- Deferred: Loki acceptance re-run of 2026-09-13 / 09-06 (change task 1.5, human); no end-to-end test of `cli.run_date` orphan count; Unit A (orchestrator) not started.

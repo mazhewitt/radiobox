@@ -57,7 +57,13 @@ def build_turn_records(
     post_asr_lines: list[tuple[int, dict[str, str]]],
     router_lines: list[tuple[int, dict[str, str]]],
 ) -> dict[str, TurnRecord]:
-    """Build one TurnRecord per turn_id seen across clips + spans.
+    """Build one TurnRecord per turn, joining clips + spans.
+
+    A turn exists only if it has a wake clip or a satellite capture span
+    (`wake.capture*`). turn_ids seen only on orchestrator/resolver spans are
+    turn_id propagation phantoms, not wake events: they are dropped before
+    the proximity join so they can't capture post-ASR/router lines (see
+    `orphan_span_turn_ids`).
 
     `ground_truth` maps clip filename -> transcribed text.
     `post_asr_lines`/`router_lines` are (ts_ns, parsed_fields) pairs, already
@@ -80,12 +86,28 @@ def build_turn_records(
             continue
         get(s.turn_id).spans.append(s)
 
+    for turn_id in [t for t, rec in records.items() if not _is_wake_turn(rec)]:
+        del records[turn_id]
+
     # Attach the two turn_id-less text lines by nearest voice.asr /
     # voice.intent span start time.
     _attach_by_proximity(records, post_asr_lines, anchor_stage="voice.asr", field_name="post_asr")
     _attach_by_proximity(records, router_lines, anchor_stage="voice.intent", field_name="router")
 
     return records
+
+
+def _is_wake_turn(rec: TurnRecord) -> bool:
+    return rec.clip is not None or any(s.stage.startswith("wake.capture") for s in rec.spans)
+
+
+def orphan_span_turn_ids(*, clips: list[ClipInfo], spans: list[Span]) -> set[str]:
+    """turn_ids that `build_turn_records` drops: seen on spans, but with no
+    wake clip and no `wake.capture*` span."""
+    wake_ids = {c.turn_id for c in clips} | {
+        s.turn_id for s in spans if s.turn_id and s.stage.startswith("wake.capture")
+    }
+    return {s.turn_id for s in spans if s.turn_id and s.turn_id not in wake_ids}
 
 
 def _attach_by_proximity(
