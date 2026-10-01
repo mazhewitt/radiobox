@@ -1,6 +1,6 @@
 # Satellite `wake.dispatch` spans carry `turn_id: ""` and report `ok: true` when the POST failed
 
-Status: ready-for-agent
+Status: code landed 2026-10-01, Pi journalctl wake.dispatch turn_id check after next routine deploy outstanding — was: ready-for-agent
 Reported: 2026-10-01
 Reporter: Claude (side finding of `.scratch/turn-audit-orchestrator-join-gap/01` refinement)
 Severity: low. Observability only; no user-facing behaviour changes.
@@ -60,3 +60,27 @@ to its turn, and it hides dispatch failures.
 `tools/turn_audit` does not read `wake.dispatch` today. Once this lands, it
 could put satellite-side dispatch failures in their own bucket (e.g. the
 09-06 "ASR unavailable" turns). That's a follow-up, not in scope here.
+
+## Comments
+
+### 2026-10-01 — scratch-loop (opus-implementer + adversarial-critic)
+
+Done:
+- `_dispatch_and_arm` (satellite/src/dispatch.py) now runs inside `with_turn_id(turn_id)`, so the dispatch thread's `wake.dispatch` span carries the turn id (covers `dispatch_async` and the synchronous fixture path).
+- `span()` (satellite/src/span.py) treats `attrs["ok"]` as a reserved override: popped from attrs and used as the ok flag; an exception still forces ok=False.
+- `dispatch()` sets ok=False on `RequestException` and HTTP >= 400, and records `attrs.status`. Return contract unchanged (None / FollowUpSignal).
+- follow_up.py and follow-up arming emit no spans, so `wake.dispatch` was the only affected span.
+
+Files: satellite/src/dispatch.py, satellite/src/span.py, satellite/tests/test_span_propagation.py.
+
+Tests added (real `requests`, real `dispatch_async` thread, stub server with chosen status, caller thread holds a different turn id, Event-synchronised, no sleeps):
+- TestSpanOkOverride::test_ok_override_marks_span_failed_without_raising
+- TestDispatchAsyncSpan::test_success_carries_turn_id_ok_and_status
+- TestDispatchAsyncSpan::test_http_error_marks_span_not_ok_with_status
+- TestDispatchAsyncSpan::test_request_exception_marks_span_not_ok
+
+All 4 red before the fix. Mutations (4) all red: removing the two `ok=False` lines reds HTTP-500 + RequestException tests; replacing the `with_turn_id` wrap with `if True:` reds all 3 dispatch tests. Neighbouring suites: 36 passed.
+
+Gate: `make test-local` exit 0. Not run: `make test-all` (VM leg).
+
+Deferred: Pi validation (journalctl wake.dispatch turn_ids match wake.capture) after next routine deploy; turn_audit bucketing of satellite dispatch failures (follow-up, see Note).

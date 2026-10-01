@@ -21,9 +21,9 @@ import config
 import follow_up
 
 try:
-    from span import span as trace_span
+    from span import span as trace_span, with_turn_id
 except ImportError:
-    from src.span import span as trace_span
+    from src.span import span as trace_span, with_turn_id
 
 try:
     from turn_policy import WavSource, declines_reprompt
@@ -79,15 +79,18 @@ def dispatch(
     if turn_id:
         headers["X-Radiobox-Turn"] = turn_id
 
-    with trace_span("wake.dispatch", {"endpoint": "/listen"}):
+    with trace_span("wake.dispatch", {"endpoint": "/listen"}) as span_attrs:
         try:
             resp = requests.post(
                 url, files=files, headers=headers, timeout=cfg.request_timeout_s
             )
         except requests.RequestException as err:
             LOG.warning("dispatch to %s failed: %s", url, err)
+            span_attrs["ok"] = False
             return None
+        span_attrs["status"] = resp.status_code
         if resp.status_code >= 400:
+            span_attrs["ok"] = False
             LOG.warning(
                 "dispatch to %s returned HTTP %d: %s",
                 url,
@@ -161,15 +164,18 @@ def _dispatch_and_arm(
     """Daemon-thread target: dispatch, then arm a no-wake window from the
     response. The arm is read back on the loop thread next iteration.
     ``allow_reprompt=False`` is the one-hop guard — see `_declines_reprompt`.
+    The body runs inside ``with_turn_id`` because a new thread starts with an
+    empty ContextVar — without it every span here carries ``turn_id=""``.
     """
-    signal = dispatch(
-        cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
-    )
-    if _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
-        return
-    follow_up.arm_follow_up(
-        signal, epoch=epoch, turn_id=turn_id, confidence=confidence
-    )
+    with with_turn_id(turn_id):
+        signal = dispatch(
+            cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
+        )
+        if _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
+            return
+        follow_up.arm_follow_up(
+            signal, epoch=epoch, turn_id=turn_id, confidence=confidence
+        )
 
 
 def dispatch_async(

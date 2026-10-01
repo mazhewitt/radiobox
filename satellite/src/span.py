@@ -51,7 +51,9 @@ def span(stage: str, attrs: dict[str, Any] | None = None) -> Iterator[dict[str, 
     Yields the mutable attrs dict so callers can record measurements taken
     during the timed block (e.g. ``with span("x") as a: a["k"] = v``).
     ``ok`` is ``True`` if the block completes without raising; ``False``
-    if an exception propagates out.
+    if an exception propagates out. A block that fails without raising
+    can set ``attrs["ok"] = False``; the reserved ``ok`` key is popped
+    from attrs and overrides the success flag (an exception still wins).
     """
     t_start_unix_ns = time.time_ns()
     mono_start = time.monotonic()
@@ -60,11 +62,13 @@ def span(stage: str, attrs: dict[str, Any] | None = None) -> Iterator[dict[str, 
     extra_attrs: dict[str, Any] = dict(attrs or {})
     try:
         yield extra_attrs
-        ok = True
+        ok = bool(extra_attrs.pop("ok", True))
     except Exception:
         ok = False
         raise
     finally:
+        if not ok:
+            extra_attrs.pop("ok", None)
         dur_ms = int((time.monotonic() - mono_start) * 1000)
         _emit(stage, t_start_unix_ns, dur_ms, ok, turn_id, extra_attrs)
 

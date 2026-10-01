@@ -27,6 +27,7 @@ class _RecordingHandler(BaseHTTPRequestHandler):
     """Records the last request headers + body for assertion."""
 
     recorded: list[dict] = []
+    status: int = 200
 
     def log_message(self, fmt, *args):  # silence request logs
         pass
@@ -37,14 +38,15 @@ class _RecordingHandler(BaseHTTPRequestHandler):
         _RecordingHandler.recorded.append(
             {"path": self.path, "headers": dict(self.headers), "body": body}
         )
-        self.send_response(200)
+        self.send_response(_RecordingHandler.status)
         self.end_headers()
         self.wfile.write(b'{"ok":true}')
 
 
 class StubServer:
-    def __init__(self):
+    def __init__(self, status: int = 200):
         _RecordingHandler.recorded = []
+        _RecordingHandler.status = status
         self._server = HTTPServer(("127.0.0.1", 0), _RecordingHandler)
         self.port = self._server.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}"
@@ -232,6 +234,113 @@ class TestWakewordDispatch(unittest.TestCase):
                 tid,
                 f"span {s['stage']} must carry turn_id={tid}",
             )
+
+
+class TestSpanOkOverride(unittest.TestCase):
+    """span() lets the caller mark a non-raising block not-ok."""
+
+    def test_ok_override_marks_span_failed_without_raising(self):
+        buf = io.StringIO()
+        old = sys.stderr
+        sys.stderr = buf
+        try:
+            with span_mod.span("wake.dispatch", {"endpoint": "/listen"}) as a:
+                a["ok"] = False
+        finally:
+            sys.stderr = old
+        spans = spans_from_stderr(buf.getvalue())
+        self.assertEqual(len(spans), 1)
+        self.assertIs(spans[0]["ok"], False)
+        self.assertNotIn("ok", spans[0]["attrs"])
+        self.assertEqual(spans[0]["attrs"], {"endpoint": "/listen"})
+
+
+class TestDispatchAsyncSpan(unittest.TestCase):
+    """wake.dispatch emitted on the real dispatch_async thread hop, real requests."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib
+        import requests  # real library
+        sys.modules.pop("dispatch", None)
+        cls.dispatch_mod = importlib.import_module("dispatch")
+        assert cls.dispatch_mod.requests is requests
+
+    def _cfg(self, url):
+        from pathlib import Path
+        import config as config_mod
+        return config_mod.Config(
+            enabled=True, input_mode="fixture", capture_device="default",
+            fixture_path=Path("/dev/null"), model_name="hey_jarvis",
+            confidence=0.5, capture_ms=4000, orchestrator_url=url,
+            request_timeout_s=5, listening_start_timeout_s=0.5,
+        )
+
+    def _run_async(self, url, tid):
+        """Run dispatch_async from a main context carrying a DIFFERENT turn id;
+        wait for the thread to reach arm_follow_up, return (spans, signal)."""
+        done = threading.Event()
+        seen = {}
+
+        def fake_arm(signal, **kw):
+            seen["signal"] = signal
+            done.set()
+
+        buf = io.StringIO()
+        old = sys.stderr
+        sys.stderr = buf
+        try:
+            with patch.object(self.dispatch_mod.follow_up, "arm_follow_up", fake_arm):
+                with with_turn_id("main-thread-other-id"):
+                    self.dispatch_mod.dispatch_async(
+                        self._cfg(url), b"RIFF", confidence=0.9,
+                        turn_id=tid, epoch=1,
+                    )
+                self.assertTrue(done.wait(10), "dispatch thread never finished")
+        finally:
+            sys.stderr = old
+        spans = [s for s in spans_from_stderr(buf.getvalue())
+                 if s["stage"] == "wake.dispatch"]
+        self.assertEqual(len(spans), 1, buf.getvalue())
+        return spans[0], seen["signal"]
+
+    def test_success_carries_turn_id_ok_and_status(self):
+        srv = StubServer(200)
+        try:
+            tid = new_turn_id()
+            sp, signal = self._run_async(srv.base_url, tid)
+            self.assertEqual(srv.requests()[0]["headers"].get("X-Radiobox-Turn"), tid)
+        finally:
+            srv.stop()
+        self.assertEqual(sp["turn_id"], tid)
+        self.assertIs(sp["ok"], True)
+        self.assertEqual(sp["attrs"]["status"], 200)
+        self.assertIsNone(signal)
+
+    def test_http_error_marks_span_not_ok_with_status(self):
+        srv = StubServer(500)
+        try:
+            tid = new_turn_id()
+            sp, signal = self._run_async(srv.base_url, tid)
+        finally:
+            srv.stop()
+        self.assertEqual(sp["turn_id"], tid)
+        self.assertIs(sp["ok"], False)
+        self.assertEqual(sp["attrs"]["status"], 500)
+        self.assertIsNone(signal)
+
+    def test_request_exception_marks_span_not_ok(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()  # nothing listening -> ConnectionError
+        tid = new_turn_id()
+        sp, signal = self._run_async(f"http://127.0.0.1:{port}", tid)
+        self.assertEqual(sp["turn_id"], tid)
+        self.assertIs(sp["ok"], False)
+        self.assertNotIn("status", sp["attrs"])
+        self.assertIsNone(signal)
 
 
 if __name__ == "__main__":
