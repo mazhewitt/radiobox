@@ -5,7 +5,7 @@ use crate::config::Config;
 
 use super::envelopes::{PlaybackEnvelope, ResolveResponse};
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// POST /resolve/candidates — fetch ranked candidate list from the resolver.
 ///
@@ -30,8 +30,7 @@ pub async fn fetch_candidates(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/resolve/candidates", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&serde_json::json!({ "name": name }))
         .send()
         .await
@@ -99,8 +98,7 @@ pub async fn resolve_chosen(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/resolve/chosen", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&chosen_body(candidate, episode_pid))
         .send()
         .await
@@ -155,8 +153,7 @@ pub async fn play_chosen(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/play/chosen", resolver_base(cfg));
 
-    let resp = client
-        .post(&url)
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&chosen_body(candidate, episode_pid))
         .send()
         .await

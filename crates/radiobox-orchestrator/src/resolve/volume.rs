@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::config::Config;
 
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// POST /volume/duck — attenuate playback volume by `delta_db`.
 ///
@@ -20,7 +20,7 @@ pub async fn duck(cfg: &Config, delta_db: u32) -> Result<Value, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/volume/duck", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&serde_json::json!({ "delta_db": delta_db }))
         .send()
         .await
@@ -44,7 +44,7 @@ pub async fn restore(cfg: &Config) -> Result<Value, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/volume/restore", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;

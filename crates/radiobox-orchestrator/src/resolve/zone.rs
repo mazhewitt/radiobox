@@ -6,7 +6,7 @@
 use crate::config::Config;
 
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// The two content output zones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub async fn get_effective_zone(cfg: &Config) -> Result<Option<Zone>, ResolverEr
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/output/zone", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.get(&url))
+    let resp = resolver_request(&client, reqwest::Method::GET, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -93,7 +93,7 @@ pub async fn set_zone(cfg: &Config, zone: Zone) -> Result<SetZoneOutcome, Resolv
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/output/zone", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&serde_json::json!({ "zone": zone.as_str() }))
         .send()
         .await

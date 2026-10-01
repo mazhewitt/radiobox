@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::config::Config;
 
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// Budget for ONE attempt at the listing call; a timeout is retried once (see
 /// [`programme_episodes_with_limit`]), so the worst case is two budgets. The
@@ -103,7 +103,7 @@ pub async fn programme_episodes_with_limit(
         Some(_) => EPISODES_LIMIT_TIMEOUT,
         None => EPISODES_TIMEOUT,
     };
-    let mut request = client.get(&url).timeout(timeout);
+    let mut request = resolver_request(&client, reqwest::Method::GET, &url).timeout(timeout);
     if let Some(pid) = edition_of {
         request = request.query(&[("edition_of", pid)]);
     }
@@ -118,9 +118,7 @@ pub async fn programme_episodes_with_limit(
     // retry answered in 0.6 s. Without it "the next one I haven't heard" fell
     // open to a plain "play More or Less" and asked about the heard latest.
     // A refused connection is not retried — a dead resolver fails fast.
-    let first = with_turn_id_header(request.try_clone().expect("GET has no body"))
-        .send()
-        .await;
+    let first = request.try_clone().expect("GET has no body").send().await;
     let resp = match first {
         Ok(resp) => resp,
         Err(e) if e.is_timeout() => {
@@ -130,7 +128,7 @@ pub async fn programme_episodes_with_limit(
                 episode.listing_retry = true,
                 "episode listing timed out; retrying once to join the resolver's in-flight parse"
             );
-            with_turn_id_header(request)
+            request
                 .send()
                 .await
                 .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?

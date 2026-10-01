@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use crate::config::Config;
 
-use super::{resolver_base, with_turn_id_header};
+use super::{resolver_base, resolver_request};
 
 /// Tight timeout for the catalog-match probe. The resolver answers this
 /// endpoint from an in-memory scan in ~50µs; a few hundred ms is generous
@@ -68,7 +68,8 @@ pub async fn catalog_match(cfg: &Config, query: &str) -> Option<CatalogMatch> {
 
     let url = format!("{}/catalog/match", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.get(&url).query(&[("q", query)]))
+    let resp = resolver_request(&client, reqwest::Method::GET, &url)
+        .query(&[("q", query)])
         .send()
         .await
         .ok()?;

@@ -1,6 +1,6 @@
 # The turn audit counts phantom "turns": spans whose turn_id never belonged to a voice turn (on-demand resolver calls and WhatsApp commands drop the turn_id), plus one day the logs never shipped
 
-Status: code landed 2026-10-01 (Unit B, turn_audit), Unit A (orchestrator) and the Loki acceptance re-run of 2026-09-13 / 09-06 outstanding — was: ready-for-agent (refined 2026-10-01, Maz + Claude). **No voice turns were dropped.** All 240 rows are explained: 229 are phantoms (turn_id propagation gaps) and 11 are a log-shipping gap. Two units of work, A (orchestrator) and B (turn_audit), are independent and can land in either order; C is optional. Details under "## Refinement 2026-10-01". Original report kept below under "## Original report (2026-09-20)".
+Status: code landed 2026-10-01 (Units A + B), `make test-all` (Fusion VM) and the Loki acceptance re-run of 2026-09-13 / 09-06 outstanding — was: code landed 2026-10-01 (Unit B, turn_audit), Unit A (orchestrator) and the Loki acceptance re-run of 2026-09-13 / 09-06 outstanding — was: ready-for-agent (refined 2026-10-01, Maz + Claude). **No voice turns were dropped.** All 240 rows are explained: 229 are phantoms (turn_id propagation gaps) and 11 are a log-shipping gap. Two units of work, A (orchestrator) and B (turn_audit), are independent and can land in either order; C is optional. Details under "## Refinement 2026-10-01". Original report kept below under "## Original report (2026-09-20)".
 Reported: 2026-09-20
 Reporter: Maz + Claude (hoisted from `.scratch/m5-ultra-studio-upgrade/01`, "Not fixed by hardware")
 
@@ -187,3 +187,15 @@ Unit B done test-first. `make test-local` EXIT=0; turn_audit suite 116/116.
 - Tests added: test_turns.py::{test_span_only_turn_id_without_clip_or_wake_capture_is_dropped, test_turn_id_with_wake_capture_span_but_no_clip_is_kept, test_phantom_turn_does_not_steal_text_line_by_proximity, test_orphan_span_turn_ids_lists_dropped_phantoms}; test_classify.py::{test_clip_with_zero_spans_is_unobserved_not_non_command, test_clip_with_only_wake_capture_span_is_still_non_command, test_real_turn_with_resolver_spans_classifies_as_before}; test_metrics.py::{test_unobserved_turns_are_counted_but_kept_out_of_success_rate, test_metrics_default_unobserved_and_orphans_zero}; test_report.py::{test_write_markdown_lists_unobserved_turns, test_write_markdown_omits_unobserved_section_when_none}. Two existing proximity fixtures gained a `wake.capture` span.
 - Red first for the right reasons; mutation testing: 11 mutations all red.
 - Deferred: Loki acceptance re-run of 2026-09-13 / 09-06 (change task 1.5, human); no end-to-end test of `cli.run_date` orphan count; Unit A (orchestrator) not started.
+
+### 2026-10-01 (scratch-loop, opus-implementer + adversarial-critic) — Unit A
+
+Unit A done test-first. `make test-local` EXIT=0; `cargo test --test span_propagation` 5/5, `--lib resolve::` 40/40.
+
+- New helper `resolve::resolver_request(client, Method, url) -> RequestBuilder` in `resolve/mod.rs` wraps `client.request(...)` in `with_turn_id_header` (now its only caller); header omitted when `current_turn_id()` is None, as before.
+- Fixed the five calls that dropped `X-Radiobox-Turn`: candidates.rs (fetch_candidates, resolve_chosen, play_chosen), state.rs (playback_state), schedule.rs (schedules GET).
+- Mechanically moved every other resolver call onto the helper: catalog_probe, episodes (header set at build time so the try_clone retry carries it), host_volume, play, playback, schedule, volume, zone. search.rs left alone as asked.
+- Tests added: span_propagation::on_demand_resolver_calls_carry_the_inbound_turn_id (contract-backed stub bodies; needs `on_demand_ranking = true` and an Ollama stub returning `content` too); resolve::resolver_request_guard::no_resolver_call_bypasses_resolver_request (fails on bare `client.get/post/put/delete/request(` in resolve/*.rs except search.rs).
+- Red first for the right reason (`<absent>` on both routes); mutation testing: 4 mutations all red, restored byte-for-byte.
+- No contract or spec change.
+- Deferred: `make test-all` (needs the Fusion VM); Loki acceptance re-run (human); pre-existing `cargo fmt --check` drift in http/listen/turn_decision*.rs untouched. A ships with the next routine Pi deploy.

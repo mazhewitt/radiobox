@@ -1,7 +1,7 @@
 use crate::config::Config;
 
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// Result of a `POST /volume/host` request.
 #[derive(Debug, Clone)]
@@ -24,7 +24,7 @@ async fn post_volume_host_with_body(
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/volume/host", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&body)
         .send()
         .await

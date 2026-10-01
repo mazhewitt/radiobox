@@ -574,3 +574,163 @@ fn follow_up_run_turn_shares_session_id_across_advancing_epoch() {
     }
     ollama_task.abort();
 }
+
+// ── on-demand path: every resolver call carries the turn's id ───────────────
+
+/// Ollama stub for the on-demand BBC path: every `/api/chat` answers with a
+/// `play_audio` tool call for "More or Less" (the ranker, if consulted, gets an
+/// unparseable reply and falls back to `merged[0]` — `/play/chosen` is still hit).
+async fn spawn_ollama_play_audio() -> (String, tokio::task::JoinHandle<()>) {
+    let router = Router::new()
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
+        .route(
+            "/api/chat",
+            post(|| async {
+                Json(json!({
+                    "message": {
+                        "role": "assistant",
+                        // Content doubles as the GemmaText ASR fallback's
+                        // transcript (the real ASR is unreachable here).
+                        "content": "play more or less",
+                        "tool_calls": [{
+                            "function": {
+                                "name": "play_audio",
+                                "arguments": { "name": "More or Less", "heard_text": "play more or less" }
+                            }
+                        }]
+                    },
+                    "done": true,
+                    "done_reason": "stop"
+                }))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), task)
+}
+
+/// Per-route record of the `X-Radiobox-Turn` value each request carried
+/// (`"<absent>"` when the header was missing, so a dropped header is visible).
+#[derive(Clone, Default)]
+struct RouteHeaders(Arc<Mutex<Vec<(String, String)>>>);
+
+impl RouteHeaders {
+    fn record(&self, route: &str, req: &Request) {
+        let val = req
+            .headers()
+            .get(TURN_ID_HEADER)
+            .map(|h| h.to_str().unwrap_or("").to_string())
+            .unwrap_or_else(|| "<absent>".to_string());
+        self.0.lock().unwrap().push((route.to_string(), val));
+    }
+    fn all(&self) -> Vec<(String, String)> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+async fn spawn_on_demand_resolver() -> (String, RouteHeaders, tokio::task::JoinHandle<()>) {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    let seen = RouteHeaders::default();
+    let route = |name: &'static str, case: &'static str, seen: RouteHeaders| {
+        move |req: Request| {
+            let seen = seen.clone();
+            async move {
+                seen.record(name, &req);
+                Json(contract(case))
+            }
+        }
+    };
+    let router = Router::new()
+        .route("/health", get(|| async { Json(json!({ "ok": true })) }))
+        .route(
+            "/resolve/candidates",
+            post(route(
+                "/resolve/candidates",
+                "resolve-candidates/basic",
+                seen.clone(),
+            )),
+        )
+        .route(
+            "/resolve/chosen",
+            post(route(
+                "/resolve/chosen",
+                "resolve-chosen/tier1",
+                seen.clone(),
+            )),
+        )
+        .route(
+            "/play/chosen",
+            post(route(
+                "/play/chosen",
+                "play-chosen/tier1-by-pid",
+                seen.clone(),
+            )),
+        )
+        .route(
+            "/state",
+            get(route("/state", "state/playing-on-demand", seen.clone())),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (format!("http://{addr}"), seen, task)
+}
+
+/// An on-demand voice play: `/resolve/candidates` and `/play/chosen` (and any
+/// other resolver route the path reaches) carry the inbound turn's id.
+#[test]
+fn on_demand_resolver_calls_carry_the_inbound_turn_id() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama_play_audio());
+    let (resolver_url, seen, resolver_task) = rt.block_on(spawn_on_demand_resolver());
+
+    let prev_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", &ollama_url);
+
+    let mut cfg = base_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver_url;
+    // The ranked on-demand path (`/resolve/candidates` → `/play/chosen`), not
+    // the legacy single `/play`.
+    cfg.subsystems.on_demand_ranking = true;
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let turn_id = Uuid::new_v4().to_string();
+    let _response = rt.block_on(async {
+        app.oneshot(listen_request_with_turn_id("od-boundary", &turn_id))
+            .await
+            .expect("response")
+    });
+
+    let calls = seen.all();
+    let routes: Vec<&str> = calls.iter().map(|(r, _)| r.as_str()).collect();
+    assert!(
+        routes.contains(&"/resolve/candidates"),
+        "on-demand path must reach /resolve/candidates; got: {calls:?}"
+    );
+    assert!(
+        routes.contains(&"/play/chosen"),
+        "on-demand path must reach /play/chosen; got: {calls:?}"
+    );
+    for (route, val) in &calls {
+        assert_eq!(
+            val, &turn_id,
+            "{route} must carry X-Radiobox-Turn={turn_id}; all calls: {calls:?}"
+        );
+    }
+
+    if let Some(prev) = prev_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+    ollama_task.abort();
+    resolver_task.abort();
+}

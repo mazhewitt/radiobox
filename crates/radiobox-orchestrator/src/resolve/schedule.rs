@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::config::Config;
 
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// Mode for `seek` requests against the resolver.
 #[derive(Debug, Clone, Copy)]
@@ -68,7 +68,7 @@ pub async fn seek(
         SeekMode::LiveEdge => serde_json::json!({ "mode": "live_edge" }),
     };
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&body)
         .send()
         .await
@@ -175,7 +175,7 @@ pub async fn seek_relative(
     };
     let body = serde_json::json!({ "delta_s": delta_s, "mode": mode });
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .json(&body)
         .send()
         .await
@@ -285,8 +285,7 @@ pub async fn schedule(
         date.format("%Y-%m-%d")
     );
 
-    let resp = client
-        .get(&url)
+    let resp = resolver_request(&client, reqwest::Method::GET, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;

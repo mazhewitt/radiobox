@@ -6,7 +6,7 @@ use crate::config::Config;
 
 use super::envelopes::PlaybackEnvelope;
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// POST /pause — pause playback via the resolver.
 pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
@@ -28,7 +28,7 @@ pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/pause", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -56,7 +56,7 @@ pub async fn unpause(cfg: &Config) -> Result<Value, ResolverError> {
     let client = vm_client(cfg).map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
     let url = format!("{}/unpause", resolver_base(cfg));
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
@@ -95,7 +95,7 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id).attr("endpoint", "/stop");
 
-    let resp = with_turn_id_header(client.post(&url))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;

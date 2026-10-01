@@ -6,7 +6,7 @@ use crate::config::Config;
 
 use super::envelopes::PlaybackEnvelope;
 use super::errors::{map_resolver_error, ResolverError};
-use super::{resolver_base, vm_client, with_turn_id_header};
+use super::{resolver_base, resolver_request, vm_client};
 
 /// POST /play — start playback via the resolver.
 pub async fn play(
@@ -46,7 +46,8 @@ pub async fn play(
     let turn_id = current_turn_id().unwrap_or_else(Uuid::new_v4);
     let span = SpanGuard::start("orchestrator", "orch.resolve", turn_id).attr("endpoint", "/play");
 
-    let resp = with_turn_id_header(client.post(&url).json(&body))
+    let resp = resolver_request(&client, reqwest::Method::POST, &url)
+        .json(&body)
         .send()
         .await
         .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;

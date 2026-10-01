@@ -48,6 +48,17 @@ fn resolver_base(cfg: &Config) -> String {
     cfg.resolver_url.trim_end_matches('/').to_string()
 }
 
+/// Build a request to the resolver. Every resolver call goes through here so
+/// the current turn's `X-Radiobox-Turn` header is never forgotten; outside a
+/// turn the header is omitted.
+fn resolver_request(
+    client: &reqwest::Client,
+    method: reqwest::Method,
+    url: &str,
+) -> reqwest::RequestBuilder {
+    with_turn_id_header(client.request(method, url))
+}
+
 fn with_turn_id_header(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     if let Some(id) = current_turn_id() {
         builder.header(TURN_ID_HEADER, id.to_string())
@@ -86,6 +97,45 @@ pub(super) mod testutil {
                 "/tmp/radiobox-resolve-test-forcestop.request",
             ),
             ..Config::test_default()
+        }
+    }
+}
+
+/// Structural guard: every resolver request in this module tree is built by
+/// [`resolver_request`], so none can drop the turn's `X-Radiobox-Turn`.
+/// (`search.rs` is excluded: it is being deleted by
+/// `.scratch/bbc-search-endpoint-missing/01`.)
+#[cfg(test)]
+mod resolver_request_guard {
+    const SOURCES: &[(&str, &str)] = &[
+        ("candidates.rs", include_str!("candidates.rs")),
+        ("catalog_probe.rs", include_str!("catalog_probe.rs")),
+        ("episodes.rs", include_str!("episodes.rs")),
+        ("host_volume.rs", include_str!("host_volume.rs")),
+        ("play.rs", include_str!("play.rs")),
+        ("playback.rs", include_str!("playback.rs")),
+        ("schedule.rs", include_str!("schedule.rs")),
+        ("state.rs", include_str!("state.rs")),
+        ("volume.rs", include_str!("volume.rs")),
+        ("zone.rs", include_str!("zone.rs")),
+    ];
+
+    #[test]
+    fn no_resolver_call_bypasses_resolver_request() {
+        for (file, src) in SOURCES {
+            let compact: String = src.split_whitespace().collect();
+            for bare in [
+                "client.get(",
+                "client.post(",
+                "client.put(",
+                "client.delete(",
+                "client.request(",
+            ] {
+                assert!(
+                    !compact.contains(bare),
+                    "{file} builds a bare `{bare}` — use `resolver_request` so the turn header is applied"
+                );
+            }
         }
     }
 }
