@@ -1,6 +1,6 @@
 # search_bbc_sounds calls `GET /resolve`, which the resolver never registers — the 404 body is returned to the user as search results
 
-Status: ready-for-agent (refined 2026-10-01, Maz) — **decision: RETIRE `search_bbc_sounds`**. Implement via OpenSpec promotion (it removes a spec'd MCP endpoint + tool). Scope, test plan and acceptance criteria in "## Refinement 2026-10-01" below. History: triaged 2026-09-13 as ready-for-human pending the repoint / real-route / retire decision; Loki showed zero `search_bbc_sounds` turns on the Pi in 30 days.
+Status: done (implemented 2026-10-01) — was: ready-for-agent (refined 2026-10-01, Maz) — **decision: RETIRE `search_bbc_sounds`**. Implement via OpenSpec promotion (it removes a spec'd MCP endpoint + tool). Scope, test plan and acceptance criteria in "## Refinement 2026-10-01" below. History: triaged 2026-09-13 as ready-for-human pending the repoint / real-route / retire decision; Loki showed zero `search_bbc_sounds` turns on the Pi in 30 days.
 Reported: 2026-08-31
 Reporter: Claude (fell out of the critic review of `.scratch/architecture-debt-survey/02` Unit A; not caused by that change)
 Severity: high — a live user-facing path that fails silently, with a passing contract test hiding it
@@ -169,3 +169,45 @@ Specs (through the OpenSpec change's deltas; never edit `openspec/specs/` direct
 
 - Any new search feature: a real search route, or reading results aloud. If the family ever asks for "what's on BBC Sounds about X", open a fresh issue.
 - `.scratch/architecture-debt-survey/12-content-resolution-spec-contradiction.md` (same area of code, separate problem).
+
+## Comments
+
+### 2026-10-01 — scratch-loop (opus-implementer + adversarial-critic)
+
+Retired `search_bbc_sounds` across the stack with OpenSpec change
+`openspec/changes/retire-search-bbc-sounds/` (proposal, tasks, deltas for
+mcp-tool-surface, playback, browser-control, voice-timers,
+content-resolution-service; `openspec validate --strict` valid; not archived,
+`openspec/specs/` untouched). No replacement tool: find/search requests go to
+`play_audio` (prompt line in aggregator + scoped BBC prompts, no example
+utterance).
+
+Removed: `SearchBbcSoundsArgs` + schema + BBC tool-list entry (radiobox-common);
+`ResolvedPlayable::Search` and arms, prompt copies in
+`examples/prompt_growth_smoke.rs` (radiobox-voice); `src/resolve/search.rs`
+(git rm, staged), endpoint + `HANDLED_TOOLS` entry, `dispatch_search` /
+`execute_search`, Search arms in `llm_fallthrough.rs` / `shared.rs`, CLI alias
+(orchestrator); fake `GET /resolve` and `POST /search` routes in test doubles;
+doc mentions in `design/DESIGN.md` and `design/ROADMAP.md`; stale
+`search_bbc_sounds` entries in other skills' forbidden-name test lists.
+Added `play_audio,find in our time` and `play_audio,search for more or less` to
+`sounds/picker_aug.csv` (inert until a retrain; not retrained).
+
+Tests added/changed:
+- radiobox-voice `tools::tests::retired_search_bbc_sounds_is_an_unknown_tool` (replaces `search_parses`)
+- orchestrator `skills::bbc::tests::bbc_prompts_do_not_offer_retired_search_tool`
+- orchestrator `skills::classifier::tests::committed_weights_route_find_requests_to_a_play_audio_path` (guard; green from the start)
+- orchestrator `tests/mcp_resolver_contract.rs::retired_search_bbc_sounds_endpoint_is_an_unknown_tool`
+- orchestrator `tests/mcp_contract_say.rs::say_post_action_and_typed_error_paths_speak_when_enabled` (first half moved onto `now_playing`)
+- orchestrator `tests/http_tool_schemas.rs::get_tool_schemas_returns_contract_names` (expected list updated)
+
+Red before green confirmed for the tool-list, unknown-tool parse and
+retired-endpoint tests. Mutation testing: 6 mutations, all red. Gate:
+`make test-local` exit 0.
+
+Deferred: `make test-all` (VM leg, task 1.5 unchecked); optional Studio corpus
+replay; picker retrain; OpenSpec archive (diff `openspec/specs/` afterwards —
+the ADDED "no BBC search tool" requirement names `search_bbc_sounds`, so the
+acceptance grep will still hit it); research scripts under `scripts/` still
+name the tool; turn-audit Unit A coupling on `resolve/` may need reconciling.
+Pi deploy ships with the next routine `make update-pi`.

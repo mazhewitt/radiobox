@@ -1,5 +1,5 @@
 //! BBC skill — closed-vocab live-radio fast path plus the per-variant
-//! dispatch handlers for live-radio / on-demand audio / search.
+//! dispatch handlers for live-radio / on-demand audio.
 //!
 //! Two roles in this file:
 //! 1. `BbcSkill::try_dispatch` is a regex-only closed-vocab skill: it
@@ -8,7 +8,7 @@
 //!    `dispatch_live_station` (preserving the concurrent
 //!    confirmation + resolver-play latency win). Non-matching utterances
 //!    return `None` and fall through to the LLM dispatcher.
-//! 2. `dispatch_live_station` / `dispatch_audio` / `dispatch_search` are
+//! 2. `dispatch_live_station` / `dispatch_audio` are
 //!    `pub(super)` so [`super::llm_fallthrough::dispatch_resolved`] can
 //!    invoke them when Gemma picks a BBC tool.
 
@@ -442,7 +442,6 @@ impl Skill<OrchestratorContext> for BbcSkill {
             ResolvedPlayable::ListEpisodes { .. } => {
                 dispatch_list_episodes(ctx, &resolved, IntentVia::Llm).await
             }
-            ResolvedPlayable::Search(_) => dispatch_search(ctx, &resolved, IntentVia::Llm).await,
             other => Err(SkillFailure::new(
                 SkillFailureKind::Internal,
                 format!("bbc scoped dispatch resolved a non-bbc tool: {other:?}"),
@@ -882,41 +881,6 @@ pub(super) async fn dispatch_audio(
         }
     }
 }
-pub(super) async fn dispatch_search(
-    ctx: &OrchestratorContext,
-    resolved: &ResolvedCommand,
-    via: IntentVia,
-) -> Result<SkillOutcome, SkillFailure> {
-    let query = match &resolved.playable {
-        ResolvedPlayable::Search(query) => query.clone(),
-        _ => unreachable!(),
-    };
-    let confirmation_text = format!("I found BBC Sounds results for {query}");
-
-    // Concurrent confirmation + search.
-    let (search_result, tts) = tokio::join!(
-        execute_search(&ctx.state, &query, Some(resolved.heard_text.clone())),
-        dispatch_confirmation(&ctx.state, &confirmation_text),
-    );
-
-    let mut result = search_result.map_err(app_error_to_skill_failure)?;
-    if let Some(tts) = tts {
-        attach_tts(&mut result, tts);
-    }
-
-    Ok(SkillOutcome {
-        via,
-        tool: Some("search_bbc_sounds".to_string()),
-        result,
-        confirmation: None,
-        activation_args: json!({ "query": query }),
-        // Search returned results but didn't start playback — release
-        // any prior pause that came in with the wakeword listen.
-        attributed_skill: Some("bbc"),
-        follow_up: None,
-    })
-}
-
 pub(super) fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
     let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
     if let Value::Object(map) = result {
@@ -972,34 +936,6 @@ pub(crate) async fn execute_resolve_and_play(
     })))
 }
 
-/// Hit the resolver's BBC Sounds search and shape its line-oriented
-/// snapshot into the response envelope. Shared between `BbcSkill`'s
-/// search dispatch and the `/mcp/tools/search_bbc_sounds` endpoint.
-pub(crate) async fn execute_search(
-    state: &Arc<ServerState>,
-    query: &str,
-    heard_text: Option<String>,
-) -> Result<Value, AppError> {
-    let snapshot = resolve::search(state.config.as_ref(), query)
-        .await
-        .map_err(|err| {
-            crate::http::map_resolver_error(Some("search_bbc_sounds".to_string()), err.to_string())
-        })?;
-
-    let results = snapshot
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
-
-    Ok(json!({
-        "heard_text": heard_text,
-        "query": query,
-        "results": results,
-        "snapshot": snapshot,
-    }))
-}
 
 /// Speakable confirmation phrase for a successful BBC play. The
 /// canned-lookup table in `canned_lookup.rs` keys on these exact

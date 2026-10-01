@@ -197,7 +197,6 @@ The orchestrator exposes the same tool surface Gemma sees, served from the Pi ov
 |------|-------------|
 | `play_live_radio` | Play a BBC live radio station by name or ID |
 | `play_audio` | Play any on-demand audio (podcast or programme) by name; resolver picks Tier 1 RSS or Tier 3 search |
-| `search_bbc_sounds` | Search the BBC Sounds catalogue |
 | `playback_control` | Pause, resume, stop, adjust volume |
 | `now_playing` | Return current playback status |
 | `add_to_shopping_list` | Post one item to the per-host configured WhatsApp group via the bridged whatsmeow session |
@@ -319,7 +318,7 @@ The Quadlet-managed `radiobox-resolver.container` is ordered after Chromium but 
 **MCP HTTP surface (canonical)**
 - `GET /health` → orchestrator + dependency health (`ollama`, `resolver`, `tts`, `whatsapp`), always HTTP 200. The `whatsapp` block reports `reachable, base_url, last_check, group_jid, control_group_jid, inbound_listener, inbound_last_seen_at?, reason?` (no `group_resolved` — the Go bridge has no `list_chats` over HTTP, so misconfigured JIDs surface on first send/inbound via spoken `whatsapp_send_failed` / logged `whatsapp_inbound_dropped` rather than at startup). `inbound_last_seen_at` is the RFC3339 timestamp of the most recent `POST /whatsapp/inbound` receipt (dispatched OR dropped) — handy for "is the bridge actually pushing?" diagnostics.
 - `GET /mcp/tools` and `GET /mcp/tools/now_playing`.
-- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_audio`, `POST /mcp/tools/search_bbc_sounds`, `POST /mcp/tools/playback_control`, `POST /mcp/tools/add_to_shopping_list`.
+- `POST /mcp/tools/play_live_radio`, `POST /mcp/tools/play_audio`, `POST /mcp/tools/playback_control`, `POST /mcp/tools/add_to_shopping_list`.
 - `POST /listen`, `POST /say`, `POST /voice/warmup`.
 - Tool/voice endpoints use a uniform envelope: `{ ok, tool, result, error }`.
 - Typed error kinds and HTTP statuses include `whatsapp_unreachable` (503) and `whatsapp_send_failed` (502) alongside the existing `validation` (400), `unknown_entity` (404), `resolver_unreachable` (503), `ollama_unreachable` (503), `resolve_failed` (502), `playback_failed` (502), `internal` (500). Two log-only kinds are emitted via structured logging but never propagate to the HTTP error envelope: `whatsapp_react_failed` (the `POST /api/react` call against the bridge failed; dispatch is still recorded as successful because the kitchen TTS already played) and `whatsapp_inbound_dropped` (the bridge POSTed a webhook we deliberately did not dispatch — `chat_jid_mismatch`, `control_jid_unset`, or `dedup_hit`).

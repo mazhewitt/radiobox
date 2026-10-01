@@ -5,7 +5,6 @@ use axum::response::IntoResponse;
 use axum::Json;
 use radiobox_common::tool_schemas::{
     AddToShoppingListArgs, PlayAudioArgs, PlayLiveRadioArgs, PlaybackControlArgs,
-    SearchBbcSoundsArgs,
 };
 use radiobox_common::types::ContentType;
 use serde_json::Value;
@@ -30,7 +29,6 @@ const HANDLED_TOOLS: &[&str] = &[
     "play_live_radio",
     "play_audio",
     "list_episodes",
-    "search_bbc_sounds",
     "playback_control",
     "now_playing",
     "add_to_shopping_list",
@@ -139,14 +137,6 @@ pub(super) async fn post_tool(
                         .collect::<Vec<_>>(),
                 }),
             ))
-        }
-        "search_bbc_sounds" => {
-            let args: SearchBbcSoundsArgs = serde_json::from_value(body)
-                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let result =
-                crate::skills::bbc::execute_search(&state, &args.query, Some(args.heard_text))
-                    .await?;
-            Ok(ok(Some("search_bbc_sounds"), result))
         }
         "playback_control" => {
             let args: PlaybackControlArgs = serde_json::from_value(body)

@@ -182,14 +182,6 @@ async fn spawn_resolver_stub(healthy: bool) -> TestServer {
             }),
         )
         .route(
-            "/search",
-            post(|| async {
-                Json(json!({
-                    "snapshot": "1. In Our Time\n2. More or Less"
-                }))
-            }),
-        )
-        .route(
             "/resolve",
             post(|Json(body): Json<Value>| async move {
                 let name = body.get("name").and_then(Value::as_str).unwrap_or("");

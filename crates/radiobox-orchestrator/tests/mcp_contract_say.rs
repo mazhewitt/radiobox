@@ -129,9 +129,12 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
     let log = event_log();
     let tts = spawn_tts_stub(log.clone(), StatusCode::OK).await;
     let resolver = spawn_voice_resolver_stub(log.clone()).await;
+    // Post-action vehicle: `now_playing` is a non-playback tool that reads
+    // the resolver first and speaks afterwards (it replaced the retired
+    // `search_bbc_sounds`, `.scratch/bbc-search-endpoint-missing/01`).
     let ollama = spawn_ollama_tool_stub(
-        "search_bbc_sounds",
-        json!({ "query": "in our time", "heard_text": "search in our time" }),
+        "now_playing",
+        json!({ "heard_text": "what's playing" }),
     )
     .await;
     let mut env = EnvGuard::default();
@@ -148,19 +151,19 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
     let (status, body) = json_post(
         &orchestrator.base_url,
         "/say",
-        json!({ "text": "search in our time" }),
+        json!({ "text": "what's playing" }),
     )
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["tool"], Value::String("search_bbc_sounds".to_string()));
+    assert_eq!(body["tool"], Value::String("now_playing".to_string()));
     assert!(body["result"].get("stream_url").is_none());
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
     assert_eq!(
         events(&log),
         vec![
-            "resolver:search".to_string(),
-            "tts:I found BBC Sounds results for in our time".to_string()
+            "resolver:state".to_string(),
+            "tts:Now playing Radio 4".to_string()
         ]
     );
     drop(env);

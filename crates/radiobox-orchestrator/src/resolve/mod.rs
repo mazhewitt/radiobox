@@ -16,7 +16,6 @@ mod host_volume;
 mod play;
 mod playback;
 mod schedule;
-mod search;
 mod state;
 mod volume;
 mod zone;
@@ -35,7 +34,6 @@ pub use schedule::{
     schedule, seek, seek_relative, Programme, RelativeSeekKind, RelativeSeekOutcome, Schedule,
     SeekMode, SeekOutcome,
 };
-pub use search::search;
 pub use state::{playback_state, PlaybackSnapshot};
 pub use volume::{duck, restore};
 pub use zone::{get_effective_zone, set_zone, SetZoneOutcome, Zone};

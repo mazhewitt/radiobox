@@ -152,8 +152,6 @@ pub enum ResolvedPlayable {
     ListEpisodes {
         name: String,
     },
-    /// Free-text search query.
-    Search(String),
     Playback(PlaybackAction),
     NowPlaying,
     /// Shopping-list item — orchestrator forwards to the WhatsApp bridge.

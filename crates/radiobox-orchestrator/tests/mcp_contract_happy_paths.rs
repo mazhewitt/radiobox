@@ -1,5 +1,5 @@
 //! MCP contract — happy-path tool dispatch (play_live_radio, play_audio,
-//! search_bbc_sounds, playback_control, now_playing).
+//! playback_control, now_playing).
 
 mod mcp_contract_common;
 
@@ -43,19 +43,6 @@ async fn mcp_tool_happy_paths_return_ok_envelopes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(audio["ok"], Value::Bool(true));
     assert_eq!(audio["tool"], Value::String("play_audio".to_string()));
-
-    let (status, search) = json_post(
-        &orchestrator.base_url,
-        "/mcp/tools/search_bbc_sounds",
-        json!({ "query": "in our time", "heard_text": "search in our time" }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(search["ok"], Value::Bool(true));
-    assert_eq!(
-        search["tool"],
-        Value::String("search_bbc_sounds".to_string())
-    );
 
     let (status, control) = json_post(
         &orchestrator.base_url,

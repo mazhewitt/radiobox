@@ -51,7 +51,6 @@ async fn get_tool_schemas_returns_contract_names() {
             // list_episodes is the spoken-list tool added by
             // `bbc-episode-topic-and-list`.
             "list_episodes",
-            "search_bbc_sounds",
             "playback_control",
             // GET /mcp/tools/now_playing — a handled tool, GET-only.
             "now_playing",

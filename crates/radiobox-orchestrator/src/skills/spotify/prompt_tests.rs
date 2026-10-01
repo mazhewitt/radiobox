@@ -58,7 +58,6 @@ fn scoped_prompt_excludes_cross_skill_rule_names() {
         "now_playing",
         "play_live_radio",
         "play_audio",
-        "search_bbc_sounds",
     ];
     for name in forbidden {
         assert!(

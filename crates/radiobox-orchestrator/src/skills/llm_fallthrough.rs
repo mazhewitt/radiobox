@@ -249,7 +249,6 @@ pub(super) async fn dispatch_resolved(
         ResolvedPlayable::ListEpisodes { .. } => {
             super::bbc::dispatch_list_episodes(ctx, &resolved, via).await
         }
-        ResolvedPlayable::Search(_) => super::bbc::dispatch_search(ctx, &resolved, via).await,
         ResolvedPlayable::Playback(_) => {
             super::playback_control::dispatch_playback(ctx, &resolved, via).await
         }

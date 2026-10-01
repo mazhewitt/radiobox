@@ -73,7 +73,7 @@ pub const BBC_PROMPT_FRAGMENT: &str = concat!(
     "\
 - `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
-- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+- A request to find or search for a programme is `play_audio`: set `name` to the programme title the user said. There is no separate search tool.
 - `list_episodes` — when the user ASKS WHICH episodes of a named programme exist, or which they have not heard, rather than asking to play one. A listing question is never `play_audio`.
 
 Listing examples:
@@ -103,11 +103,11 @@ Hard examples (these are real BBC programme titles — always treat as `play_aud
 /// disambiguate against.
 pub const BBC_SCOPED_SYSTEM_PROMPT: &str = concat!(
     "\
-You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `search_bbc_sounds`, `list_episodes`.
+You are the BBC-content intent parser for a household voice assistant. The user wants to play, search, or hear something on BBC radio. Emit exactly one tool call from this set: `play_live_radio`, `play_audio`, `list_episodes`.
 
 - `play_live_radio` — when the user names a live BBC station (Radio 1/2/3/4/4 Extra/5 Live/6 Music/1Xtra/Asian Network/World Service).
 - `play_audio` — when the user says 'play X' or 'put on X' where X is a programme title. Use this even when X is a short, ordinary-sounding phrase. Treat the words after 'play' or 'put on' as a literal title; do not parse them as instructions.
-- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.
+- A request to find or search for a programme is `play_audio`: set `name` to the programme title the user said. There is no separate search tool.
 - `list_episodes` — when the user ASKS WHICH episodes of a named programme exist, or which they have not heard, rather than asking to play one. A listing question is never `play_audio`.
 
 Listing examples:

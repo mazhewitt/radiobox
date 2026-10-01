@@ -147,35 +147,6 @@ async fn spawn_tracking_resolver() -> (TestServer, ResolverState) {
             }),
         )
         .route(
-            "/resolve",
-            get({
-                let st = router_state.clone();
-                move |axum::extract::Query(params): axum::extract::Query<
-                    std::collections::HashMap<String, String>,
-                >| async move {
-                    st.requests
-                        .lock()
-                        .unwrap()
-                        .push(json!({"query": params.get("q").cloned().unwrap_or_default()}));
-                    let status = *st.next_status.lock().unwrap();
-                    let resp = st.next_response.lock().unwrap().clone();
-                    (status, Json(resp))
-                }
-            }),
-        )
-        .route(
-            "/search",
-            post({
-                let st = router_state.clone();
-                move |Json(body): Json<Value>| async move {
-                    st.requests.lock().unwrap().push(body);
-                    let status = *st.next_status.lock().unwrap();
-                    let resp = st.next_response.lock().unwrap().clone();
-                    (status, Json(resp))
-                }
-            }),
-        )
-        .route(
             "/play",
             post({
                 let st = router_state.clone();
@@ -268,21 +239,6 @@ async fn tracking_mcp_tools_to_resolver() {
     assert_eq!(req["kind"], "audio");
     assert_eq!(req["name"], "In Our Time");
 
-    // test search_bbc_sounds - search uses GET /resolve?q=...
-    *state.next_response.lock().unwrap() = json!({"snapshot": "1. Test"});
-    let (status, resp) = json_post(
-        &orchestrator.base_url,
-        "/mcp/tools/search_bbc_sounds",
-        json!({"query": "news", "heard_text": "search"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(resp["ok"], true);
-
-    // Search hits GET /resolve?q=... endpoint
-    let req = { state.requests.lock().unwrap().pop().unwrap() };
-    assert_eq!(req["query"], "news");
-
     // test playback_control pause - hits /pause POST endpoint
     *state.next_response.lock().unwrap() = json!({"state": "paused"});
     let (status, resp) = json_post(
@@ -317,6 +273,38 @@ async fn tracking_mcp_tools_to_resolver() {
     assert!(
         state.requests.lock().unwrap().is_empty(),
         "unexpected requests left on resolver mock: {:?}",
+        state.requests.lock().unwrap()
+    );
+}
+
+/// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`):
+/// its endpoint answers exactly like any other unknown MCP tool, and nothing
+/// reaches the resolver.
+#[tokio::test]
+async fn retired_search_bbc_sounds_endpoint_is_an_unknown_tool() {
+    let (resolver, state) = spawn_tracking_resolver().await;
+    let orchestrator = spawn_orchestrator(resolver.base_url.clone()).await;
+
+    let (status, resp) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/search_bbc_sounds",
+        json!({"query": "news", "heard_text": "search for news"}),
+    )
+    .await;
+    let (other_status, other) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/do_homework",
+        json!({"query": "news", "heard_text": "search for news"}),
+    )
+    .await;
+
+    assert_eq!(status, other_status);
+    assert_eq!(resp["ok"], false);
+    assert_eq!(resp["error"]["kind"], other["error"]["kind"]);
+    assert_eq!(resp["error"]["message"], "unknown MCP tool: search_bbc_sounds");
+    assert!(
+        state.requests.lock().unwrap().is_empty(),
+        "retired endpoint reached the resolver: {:?}",
         state.requests.lock().unwrap()
     );
 }

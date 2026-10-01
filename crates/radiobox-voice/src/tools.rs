@@ -73,9 +73,6 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<ParsedCommand> {
         "list_episodes" => ResolvedPlayable::ListEpisodes {
             name: str_arg(&call.name, args, "name")?.to_string(),
         },
-        "search_bbc_sounds" => {
-            ResolvedPlayable::Search(str_arg(&call.name, args, "query")?.to_string())
-        }
         "playback_control" => {
             let raw = str_arg(&call.name, args, "action")?;
             let action = parse_action(raw).ok_or_else(|| VoiceError::BadArgument {
@@ -433,15 +430,19 @@ mod tests {
         }
     }
 
+    /// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`).
+    /// A model that still emits it from habit or a stale cache must hit the
+    /// ordinary unknown-tool error, not panic or play anything.
     #[test]
-    fn search_parses() {
-        let c = tool_call_to_command(&call(
+    fn retired_search_bbc_sounds_is_an_unknown_tool() {
+        let err = tool_call_to_command(&call(
             "search_bbc_sounds",
             json!({"query": "nature programmes", "heard_text": "search for nature programmes"}),
         ))
-        .unwrap();
+        .unwrap_err();
         assert!(
-            matches!(c.playable, ResolvedPlayable::Search(ref query) if query == "nature programmes")
+            err.to_string().contains("unknown tool"),
+            "expected the unknown-tool error, got {err}"
         );
     }
 
@@ -1095,7 +1096,6 @@ mod tests {
             ("play_live_radio", json!({"station": "Radio 4"})),
             ("play_audio", json!({"name": "More or Less"})),
             ("list_episodes", json!({"name": "More or Less"})),
-            ("search_bbc_sounds", json!({"query": "nature"})),
             ("playback_control", json!({"action": "pause"})),
             ("now_playing", json!({})),
             ("add_to_shopping_list", json!({"item": "eggs"})),

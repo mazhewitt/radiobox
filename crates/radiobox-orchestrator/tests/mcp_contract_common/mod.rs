@@ -107,14 +107,6 @@ pub async fn spawn_resolver_stub(healthy: bool) -> TestServer {
             }),
         )
         .route(
-            "/search",
-            post(|| async {
-                Json(json!({
-                    "snapshot": "1. In Our Time\n2. More or Less"
-                }))
-            }),
-        )
-        .route(
             "/resolve",
             post(|Json(body): Json<Value>| async move {
                 let name = body.get("name").and_then(Value::as_str).unwrap_or("");
@@ -431,22 +423,6 @@ pub async fn spawn_voice_resolver_stub(events: EventLog) -> TestServer {
                     }
                 }
             }),
-        )
-        .route(
-            "/resolve",
-            get({
-                let events = events.clone();
-                move || {
-                    let events = events.clone();
-                    async move {
-                        events
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .push("resolver:search".to_string());
-                        (StatusCode::OK, "1. In Our Time\n2. More or Less\n")
-                    }
-                }
-            }),
         );
 
     spawn_server(router).await
@@ -571,22 +547,6 @@ pub async fn spawn_conditional_voice_resolver_stub(
                                 "source": "resolver-owned-playback"
                             })),
                         )
-                    }
-                }
-            }),
-        )
-        .route(
-            "/resolve",
-            get({
-                let events = events.clone();
-                move || {
-                    let events = events.clone();
-                    async move {
-                        events
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .push("resolver:search".to_string());
-                        (StatusCode::OK, "1. In Our Time\n2. More or Less\n")
                     }
                 }
             }),

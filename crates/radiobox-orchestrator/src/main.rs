@@ -373,7 +373,6 @@ async fn run_remote_voice_eval(manifest_path: std::path::PathBuf) -> Result<()> 
 
 fn normalize_tool_name(tool: &str) -> String {
     match tool {
-        "search" => "search_bbc_sounds".to_string(),
         other => other.to_string(),
     }
 }
@@ -390,7 +389,6 @@ fn actual_entity_for_tool(tool: &str, result: &serde_json::Value) -> Option<Stri
     let key = match tool {
         "play_live_radio" => "station_id",
         "play_audio" => "programme",
-        "search_bbc_sounds" => "query",
         "playback_control" => "action",
         "now_playing" => return None,
         _ => return None,
@@ -456,16 +454,6 @@ fn print_voice_result(tool: &str, result: &serde_json::Value) {
     }
 
     match tool {
-        "search_bbc_sounds" => {
-            if let Some(results) = result.get("results").and_then(serde_json::Value::as_array) {
-                println!("Search results:");
-                for entry in results {
-                    if let Some(line) = entry.as_str() {
-                        println!("{}", line);
-                    }
-                }
-            }
-        }
         "playback_control" => {
             let state = result
                 .get("playback")

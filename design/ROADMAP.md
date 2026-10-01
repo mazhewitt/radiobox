@@ -70,7 +70,7 @@ Single content provider (BBC).            Provider hook on playback dispatch
   - `StopEverythingSkill` — pure regex.
   - `NowPlayingSkill` — pure regex.
   - `ShoppingListSkill` — regex on `add X to the shopping list` plus an LLM fallback for ambiguous phrasings (kept only if eval shows the LLM fallback earns its keep).
-  - `BbcSkill` — regex for live stations + LLM fallback for open-vocab titles + search. Carries `play_live_radio`, `play_audio`, `search_bbc_sounds`. **Becomes the configured fallthrough skill.**
+  - `BbcSkill` — regex for live stations + LLM fallback for open-vocab titles. Carries `play_live_radio`, `play_audio` (`search_bbc_sounds` was later retired by `retire-search-bbc-sounds`). **Becomes the configured fallthrough skill.**
 - `intent.skill` and `intent.via` fields in the activations buffer (S1) are now populated truthfully.
 - All existing eval cases pass; same 50-utterance corpus, same accuracy.
 

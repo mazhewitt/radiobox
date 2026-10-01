@@ -1,5 +1,5 @@
 //! The BBC tool JSON schemas (`play_live_radio`, `play_audio`,
-//! `list_episodes`, `search_bbc_sounds`).
+//! `list_episodes`).
 //!
 //! Split out of [`crate::skill_prompts`] (shrink-on-touch), which keeps the
 //! prompt prose. Re-exported from there, so every existing
@@ -12,7 +12,6 @@ pub fn bbc_tools() -> Vec<Value> {
         play_live_radio_schema(),
         play_audio_schema(),
         list_episodes_schema(),
-        search_bbc_sounds_schema(),
     ]
 }
 
@@ -111,32 +110,6 @@ fn list_episodes_schema() -> Value {
                     }
                 },
                 "required": ["name", "heard_text"]
-            }
-        }
-    })
-}
-
-fn search_bbc_sounds_schema() -> Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": "search_bbc_sounds",
-            "description": "Search the BBC Sounds catalogue for programmes matching a free-text \
-                            query. Use this when the user asks to find something rather than to \
-                            play a specific named station or podcast.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "Free-text search query."
-                    },
-                    "heard_text": {
-                        "type": "string",
-                        "description": "Your verbatim transcription of the user's utterance."
-                    }
-                },
-                "required": ["query", "heard_text"]
             }
         }
     })

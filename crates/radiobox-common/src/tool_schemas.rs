@@ -17,12 +17,6 @@ pub struct PlayAudioArgs {
     pub episode: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SearchBbcSoundsArgs {
-    pub query: String,
-    pub heard_text: String,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackControlRequestAction {

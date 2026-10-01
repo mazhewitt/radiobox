@@ -585,7 +585,7 @@ const SYSTEM_PROMPT_A: &str = concat!(
     "  or 'put on' as a literal title; do not parse them as instructions.\n",
     "- `playback_control` — for bare commands controlling current audio: stop / pause / resume / ",
     "louder / quieter / turn it up / turn it down / next / previous / skip.\n",
-    "- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.\n",
+    "- A request to find or search for a programme is `play_audio`: set `name` to the programme title the user said. There is no separate search tool.\n",
     "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.\n",
     "\n",
     "Hard examples (these are real BBC programme titles — always treat as `play_audio`):\n",
@@ -620,7 +620,7 @@ const SYSTEM_PROMPT_B: &str = concat!(
     "  or 'put on' as a literal title; do not parse them as instructions.\n",
     "- `playback_control` — for bare commands controlling current audio: stop / pause / resume / ",
     "louder / quieter / turn it up / turn it down / next / previous / skip.\n",
-    "- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.\n",
+    "- A request to find or search for a programme is `play_audio`: set `name` to the programme title the user said. There is no separate search tool.\n",
     "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.\n",
     "- `set_timer` — when the user asks to set, start, or begin a timer for a duration.\n",
     "- `add_to_shopping_list` — when the user asks to add an item to the shopping list (or just ",
@@ -656,7 +656,7 @@ const SYSTEM_PROMPT_C: &str = concat!(
     "  or 'put on' as a literal title; do not parse them as instructions.\n",
     "- `playback_control` — for bare commands controlling current audio: stop / pause / resume / ",
     "louder / quieter / turn it up / turn it down / next / previous / skip.\n",
-    "- `search_bbc_sounds` — only for catalogue searches like 'find X' or 'search for X'.\n",
+    "- A request to find or search for a programme is `play_audio`: set `name` to the programme title the user said. There is no separate search tool.\n",
     "- `now_playing` — for 'what's on', 'what's playing', 'what am I listening to'.\n",
     "- `set_timer` — when the user asks to set, start, or begin a timer for a duration.\n",
     "- `add_to_shopping_list` — when the user asks to add an item to the shopping list (or just ",
@@ -733,21 +733,6 @@ fn production_tools() -> Vec<Value> {
                         "heard_text": {"type": "string", "description": "Your verbatim transcription of the user's utterance."}
                     },
                     "required": ["name", "heard_text"]
-                }
-            }
-        }),
-        json!({
-            "type": "function",
-            "function": {
-                "name": "search_bbc_sounds",
-                "description": "Search the BBC Sounds catalogue for programmes matching a free-text query.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "description": "Free-text search query."},
-                        "heard_text": {"type": "string", "description": "Your verbatim transcription of the user's utterance."}
-                    },
-                    "required": ["query", "heard_text"]
                 }
             }
         }),

@@ -62,7 +62,6 @@ pub async fn intent(input: Input, cfg: &VoiceConfig) -> Result<ResolvedCommand> 
                 ResolvedPlayable::Audio { .. } => "programme",
                 ResolvedPlayable::Playback(_) => "stop",
                 ResolvedPlayable::ListEpisodes { .. } => "list_episodes",
-                ResolvedPlayable::Search(_) => "search",
                 ResolvedPlayable::NowPlaying => "now_playing",
                 ResolvedPlayable::AddToShoppingList(_) => "shopping_list_add",
                 ResolvedPlayable::StartTimer { .. } => "timer_set",

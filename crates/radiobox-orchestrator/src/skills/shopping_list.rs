@@ -279,7 +279,6 @@ mod tests {
         for forbidden in [
             "play_live_radio",
             "play_audio",
-            "search_bbc_sounds",
             "playback_control",
             "now_playing",
             "weather_query",
@@ -312,7 +311,6 @@ mod tests {
             "weather_query",
             "play_audio",
             "play_live_radio",
-            "search_bbc_sounds",
             "stop_everything",
             "now_playing",
             "bare 'stop'",

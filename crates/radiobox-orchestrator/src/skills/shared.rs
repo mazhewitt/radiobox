@@ -84,7 +84,6 @@ pub(crate) fn activation_args_for(resolved: &ResolvedCommand) -> Value {
         ResolvedPlayable::LiveStation(id) => json!({ "station": id }),
         ResolvedPlayable::Audio { name, .. } => json!({ "name": name }),
         ResolvedPlayable::ListEpisodes { name } => json!({ "name": name }),
-        ResolvedPlayable::Search(query) => json!({ "query": query }),
         ResolvedPlayable::Playback(action) => match action {
             PlaybackAction::Pause => json!({ "action": "pause" }),
             PlaybackAction::Resume => json!({ "action": "resume" }),

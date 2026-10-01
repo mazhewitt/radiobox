@@ -383,6 +383,25 @@ mod tests {
         );
     }
 
+    /// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`):
+    /// a find/search request for a programme must reach a path that offers
+    /// `play_audio` — the bbc skill's scoped call or the aggregator — and the
+    /// committed weights must not confidently send it anywhere else.
+    #[test]
+    fn committed_weights_route_find_requests_to_a_play_audio_path() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("data")
+            .join("picker_weights.json");
+        let c = Classifier::load_from_path(&path).expect("load committed picker weights");
+        for utt in ["find in our time", "search for more or less"] {
+            let (id, conf) = c.predict(utt);
+            assert!(
+                id == "bbc" || id == "llm_fallthrough" || conf < 0.6,
+                "find request {utt:?} confidently picked {id:?} at {conf:.2}"
+            );
+        }
+    }
+
     #[test]
     fn load_rejects_mismatched_shapes() {
         let bad = TfidfLrWeights {

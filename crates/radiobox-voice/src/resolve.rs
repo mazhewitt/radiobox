@@ -254,11 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn pass_through_search() {
-        assert_passes_through(ResolvedPlayable::Search(" Nature Programmes ".to_string()));
-    }
-
-    #[test]
     fn pass_through_playback() {
         assert_passes_through(ResolvedPlayable::Playback(PlaybackAction::SeekRelative {
             delta_s: -300,

@@ -727,7 +727,6 @@ fn bbc_scoped_tool_list_is_exactly_the_four_bbc_tools() {
         // BBC subset, because it lists BBC programmes and nothing else.
         "list_episodes".to_string(),
         "play_live_radio".to_string(),
-        "search_bbc_sounds".to_string(),
     ];
     expected.sort();
     assert_eq!(names, expected);
@@ -774,6 +773,37 @@ fn bbc_scoped_prompt_excludes_cross_skill_rules() {
         assert!(
             !prompt.contains(forbidden),
             "bbc scoped prompt leaked cross-skill rule `{forbidden}`"
+        );
+    }
+}
+
+/// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`):
+/// neither the scoped BBC prompt nor the aggregator may offer it, and both
+/// route a find/search request for a programme to `play_audio` instead.
+#[test]
+fn bbc_prompts_do_not_offer_retired_search_tool() {
+    let aggregator = radiobox_common::skill_prompts::default_intent_prompt();
+    let aggregator_tools =
+        serde_json::to_string(&radiobox_common::skill_prompts::default_intent_tools())
+            .expect("serialise");
+    for (label, text) in [
+        ("scoped prompt", BBC_SCOPED_SYSTEM_PROMPT),
+        ("bbc fragment", radiobox_common::skill_prompts::BBC_PROMPT_FRAGMENT),
+        ("aggregator prompt", aggregator.as_str()),
+        ("aggregator tools", aggregator_tools.as_str()),
+    ] {
+        assert!(
+            !text.contains("search_bbc_sounds"),
+            "{label} still names the retired search_bbc_sounds tool"
+        );
+    }
+    for (label, text) in [
+        ("scoped prompt", BBC_SCOPED_SYSTEM_PROMPT),
+        ("aggregator prompt", aggregator.as_str()),
+    ] {
+        assert!(
+            text.contains("find or search for a programme is `play_audio`"),
+            "{label} lacks the find/search → play_audio guidance"
         );
     }
 }
