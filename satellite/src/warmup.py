@@ -36,8 +36,20 @@ def _reap_warmup(proc: subprocess.Popen) -> None:
     clear the slot iff it is still the active one (a superseding start, or a
     stop_warmup(), may already have replaced/cleared it)."""
     global _warmup_process, _warmup_started_ns
+    spawned_ns = getattr(proc, "_radiobox_spawned_ns", None) or time.monotonic_ns()
     try:
-        proc.wait()
+        _out, err = proc.communicate()
+        dur_ms = (time.monotonic_ns() - spawned_ns) // 1_000_000
+        rc = proc.returncode
+        with _warmup_lock:
+            killed_on_purpose = getattr(proc, "_radiobox_killed", False)
+        if killed_on_purpose:
+            LOG.info("warmup.superseded rc=%s dur_ms=%d", rc, dur_ms)
+        elif rc == 0:
+            LOG.info("warmup.ended rc=0 dur_ms=%d", dur_ms)
+        else:
+            tail = (err or b"").decode("utf-8", "replace").strip()[-300:]
+            LOG.warning("warmup.failed rc=%s stderr=%s", rc, tail)
     finally:
         with _warmup_lock:
             if _warmup_process is proc:
@@ -83,12 +95,14 @@ def start_warmup(cfg: "config.Config") -> None:
                 _warmup_process is not None and _warmup_process.poll() is None
             )
             if prior_still_running:
+                _warmup_process._radiobox_killed = True
                 _warmup_process.kill()
             proc = subprocess.Popen(
                 audio_playback._pwplay_command(path),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
             )
+            proc._radiobox_spawned_ns = time.monotonic_ns()
             _warmup_process = proc
             if not prior_still_running:
                 _warmup_started_ns = time.monotonic_ns()
@@ -114,6 +128,7 @@ def stop_warmup() -> bool:
         proc = _warmup_process
         if proc is None or proc.poll() is not None:
             return False
+        proc._radiobox_killed = True
         proc.kill()
         _warmup_process = None
         _warmup_started_ns = None

@@ -67,7 +67,8 @@ def test_start_warmup_spawns_killable_pwplay(monkeypatch, tmp_path):
     playing = threading.Event()
     fake_proc = mock.Mock()
     fake_proc.poll.return_value = None
-    fake_proc.wait.side_effect = lambda: playing.wait(2.0)
+    fake_proc.communicate.side_effect = lambda *a, **k: (playing.wait(2.0), (b"", b""))[1]
+    fake_proc.returncode = 0
     popen_args: list = []
     monkeypatch.setattr(
         warmup.subprocess, "Popen", lambda *a, **k: popen_args.append(a) or fake_proc
@@ -107,10 +108,12 @@ def test_start_warmup_supersede_preserves_start_time_when_prior_still_running(
     playing1, playing2 = threading.Event(), threading.Event()
     first_proc = mock.Mock()
     first_proc.poll.return_value = None  # still running when superseded
-    first_proc.wait.side_effect = lambda: playing1.wait(2.0)
+    first_proc.communicate.side_effect = lambda *a, **k: (playing1.wait(2.0), (b"", b""))[1]
+    first_proc.returncode = 0
     second_proc = mock.Mock()
     second_proc.poll.return_value = None
-    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    second_proc.communicate.side_effect = lambda *a, **k: (playing2.wait(2.0), (b"", b""))[1]
+    second_proc.returncode = 0
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
         warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)
@@ -157,11 +160,13 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
     reaped1 = threading.Event()
     first_proc = mock.Mock()
     first_proc.poll.return_value = 0  # already exited
-    first_proc.wait.side_effect = lambda: reaped1.wait(2.0)
+    first_proc.communicate.side_effect = lambda *a, **k: (reaped1.wait(2.0), (b"", b""))[1]
+    first_proc.returncode = 0
     playing2 = threading.Event()
     second_proc = mock.Mock()
     second_proc.poll.return_value = None
-    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    second_proc.communicate.side_effect = lambda *a, **k: (playing2.wait(2.0), (b"", b""))[1]
+    second_proc.returncode = 0
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
         warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)
@@ -202,10 +207,12 @@ def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     playing1, playing2 = threading.Event(), threading.Event()
     first_proc = mock.Mock()
     first_proc.poll.return_value = None
-    first_proc.wait.side_effect = lambda: playing1.wait(2.0)
+    first_proc.communicate.side_effect = lambda *a, **k: (playing1.wait(2.0), (b"", b""))[1]
+    first_proc.returncode = 0
     second_proc = mock.Mock()
     second_proc.poll.return_value = None
-    second_proc.wait.side_effect = lambda: playing2.wait(2.0)
+    second_proc.communicate.side_effect = lambda *a, **k: (playing2.wait(2.0), (b"", b""))[1]
+    second_proc.returncode = 0
     procs = [first_proc, second_proc]
     monkeypatch.setattr(
         warmup.subprocess, "Popen", lambda *a, **k: procs.pop(0)

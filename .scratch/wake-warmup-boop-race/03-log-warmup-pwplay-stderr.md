@@ -1,6 +1,6 @@
 # Warm-up poke failures are invisible: `start_warmup` pipes pw-play's stderr and never reads or logs it
 
-Status: ready-for-agent
+Status: code landed 2026-10-01, Pi journal check after next routine deploy outstanding — was: ready-for-agent
 Reported: 2026-10-01
 Reporter: Claude (split from 02, "Next" step 3)
 Severity: low. Observability only, but it decides one row of 02's decision table in prod.
@@ -43,5 +43,35 @@ to exec freshly written temp binaries.
 ## Acceptance
 
 `make test-local` green. After the next routine Pi deploy, every
+`warmup.started` in the wakeword journal is followed by `warmup.ended`,
+`warmup.failed` or `warmup.superseded`.
+
+## Comments
+
+### 2026-10-01 (scratch-loop, opus-implementer + adversarial-critic)
+
+Done in code. `_reap_warmup` (`satellite/src/warmup.py`) now uses
+`communicate()` and logs exactly one line per poke end:
+`warmup.ended rc=0 dur_ms=N` (INFO), `warmup.failed rc=N stderr=<last 300
+chars>` (WARNING), or `warmup.superseded rc=N dur_ms=N` (INFO) when a
+superseding wake or `stop_warmup` marked the process (`_radiobox_killed`,
+set under `_warmup_lock` before `kill()`). Spawn time is kept on
+`_radiobox_spawned_ns`. Slot-clearing and `_warmup_started_ns` preservation
+are unchanged.
+
+Tests: new `satellite/tests/test_warmup_end_logging.py` (real `sh -c`
+subprocesses through a patched `audio_playback._pwplay_command`):
+test_natural_end_logs_ended_at_info, test_nonzero_rc_logs_failed_with_stderr,
+test_failed_stderr_is_tail_truncated,
+test_superseded_kill_is_not_a_failure_and_keeps_clock,
+test_stop_warmup_kill_is_not_a_failure. RED before the change, GREEN after.
+4 mocks in `test_wakeword_warmup.py` switched from faking `wait()` to
+`communicate()` + `returncode = 0` (fixtures only).
+
+Mutation: dropping the kill mark in `start_warmup`, in `stop_warmup`, and
+removing the 300-char tail limit each turned tests red. Gate:
+`make test-local` exit 0.
+
+Deferred (human): after the next routine Pi deploy, confirm every
 `warmup.started` in the wakeword journal is followed by `warmup.ended`,
 `warmup.failed` or `warmup.superseded`.
