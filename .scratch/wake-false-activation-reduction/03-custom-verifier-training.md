@@ -1,6 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: ready-for-human (re-labelled 2026-09-21: needs the NAS corpus mounted, a training run and a human ship decision — run as a supervised session, not from the loop; was ready-for-agent, re-triaged 2026-09-13) — UNBLOCKED: the re-collected corpus (325 labelled clips at 2 s preroll, 2026-08-30 labels on the NAS) reproduces 100 % under `wake_replay.reproduction_report`, which was the blocker. Train on the settled labels and EXCLUDE the 9 clips in `human-queue/QUEUE.md` until mazda calls them (clip 6, the quoted-phrase case, sets policy). Shadow-mode rollout per the plan below; ship decision is human.
+Status: ready-for-human (2026-10-01: corpus complete — 887 labelled clips, no human queue open; the day-one experiment is planned in [04](04-verifier-experiment-1-frozen-encoder-lr.md) and runs as a supervised laptop session on the LAN; ship decision is human. History: re-labelled 2026-09-21 when the 325-clip corpus reproduced 100 % under `wake_replay.reproduction_report`; the 9 `human-queue/QUEUE.md` clips and the 6 in `QUEUE-2026-10-01.md` have all been called.) Shadow-mode rollout per the plan below.
 
 Two independent ways that breaks this issue:
 
