@@ -15,6 +15,7 @@ Two workstreams, ordered:
 | 02 | [Clip-corpus labelling + evaluation](02-clip-corpus-labelling-and-eval.md) | Use the new wake-clip corpus (commit 95c71ec) to auto-label true/false wakes and evaluate thresholds, verifiers, and alternative engines offline |
 | 03 | [Custom verifier training](03-custom-verifier-training.md) | Train OpenWakeWord's per-environment second-stage verifier on the labelled corpus; shadow-mode rollout, retraining loop |
 | 04 | [Verifier experiment 1](04-verifier-experiment-1-frozen-encoder-lr.md) | Day-one plan (2026-10-01): oww embedding window at the replayed fire instant → logistic regression, whole days held out, pre-registered go/partial/no-go bar. **Done 2026-10-01: GO** (97.4 % false rejected @ 1.2 % true loss on held-out days) |
+| 05 | [Ship the verifier — enforce](05-ship-verifier-enforce.md) | ready-for-agent: numpy scorer in `detect_loop`, reject below 0.62 with a `wake.verifier_rejected` span + clip, `.npz` via host volume; **no shadow week** (Maz, 2026-10-01) |
 
 01 is shippable now with fixture tests. 02 unblocks ~2 weeks after the
 corpus starts accumulating on the NAS (needs the wake-clips receiver built

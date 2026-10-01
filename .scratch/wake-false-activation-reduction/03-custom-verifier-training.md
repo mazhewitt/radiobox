@@ -1,6 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: ready-for-human (2026-10-01: experiment 1 ([04](04-verifier-experiment-1-frozen-encoder-lr.md)) reads **GO** against the pre-registered bar — 97.4 % of held-out-day false wakes rejected at 1.2 % true loss with a training-only threshold; report + weights on the NAS at `wake-training-set/verifier-2026-10-01/`. Human owes: the go call, a listen to the 4 garbled-transcript rejected trues + the "Hey Jonathan" true row (errors.txt). On go → steps 2–4: numpy scorer in the satellite (shadow mode, per 04 "Not on day one"), shadow week, threshold from shadow data broken down by playback-active.) Shadow-mode rollout per the plan below.
+Status: ready-for-agent — via [05](05-ship-verifier-enforce.md) (2026-10-01: Maz listened to the 5 flagged clips — all real wakes — and called **GO, enforce directly, no shadow week**; "I'll see if it is ok, if it's not good we adjust". Experiment 1 ([04](04-verifier-experiment-1-frozen-encoder-lr.md)): 97.4 % of held-out-day false wakes rejected at 1.2 % true loss; weights on the NAS at `wake-training-set/verifier-2026-10-01/`. Steps 2–4 below are superseded by 05's spec: numpy scorer (not oww's hook), threshold 0.62 = the 1 %-loss point, rejected fires still spool a clip + span so the live loss is measurable.)
 
 Two independent ways that breaks this issue:
 
