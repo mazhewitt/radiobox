@@ -1,6 +1,6 @@
 # Verifier experiment 1: frozen detector encoder → fire-instant window → logistic regression
 
-Status: ready-for-agent (planned 2026-10-01; decided the same day to run it as a Claude Code session on the Mac Studio, on the LAN — the clips are pulled from the NAS. Steps 1–6 are agent work from transcripts, not audio; the go / partial / no-go call on the report stays human. Agent: run in a jj workspace off main, stop and report at step 3 if the true re-fire rate is below 95 %, do not move main.)
+Status: done (2026-10-01, run on the Mac Studio in jj workspace `radiobox-verifier-exp1`; code + issue updates on branch `wake-verifier-exp1`, not yet on main). Result: GO by the pre-registered bar (97.4 % false rejected at 1.2 % true loss, deployable threshold); verdict + re-fire tables in [03](03-custom-verifier-training.md) comments; report + weights on the NAS at `wake-training-set/verifier-2026-10-01/`. The go call stays human.
 
 Parent: [03 custom verifier training](03-custom-verifier-training.md). This file
 is the day-one experiment 03 has been waiting for, now that the replay-usable

@@ -1,6 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: ready-for-human (2026-10-01: corpus complete — 887 labelled clips, no human queue open; the day-one experiment is planned in [04](04-verifier-experiment-1-frozen-encoder-lr.md) and runs as a supervised laptop session on the LAN; ship decision is human. History: re-labelled 2026-09-21 when the 325-clip corpus reproduced 100 % under `wake_replay.reproduction_report`; the 9 `human-queue/QUEUE.md` clips and the 6 in `QUEUE-2026-10-01.md` have all been called.) Shadow-mode rollout per the plan below.
+Status: ready-for-human (2026-10-01: experiment 1 ([04](04-verifier-experiment-1-frozen-encoder-lr.md)) reads **GO** against the pre-registered bar — 97.4 % of held-out-day false wakes rejected at 1.2 % true loss with a training-only threshold; report + weights on the NAS at `wake-training-set/verifier-2026-10-01/`. Human owes: the go call, a listen to the 4 garbled-transcript rejected trues + the "Hey Jonathan" true row (errors.txt). On go → steps 2–4: numpy scorer in the satellite (shadow mode, per 04 "Not on day one"), shadow week, threshold from shadow data broken down by playback-active.) Shadow-mode rollout per the plan below.
 
 Two independent ways that breaks this issue:
 
@@ -186,3 +186,55 @@ corpus. Pushed to `wake-training-set/labels-2026-10-01/`. Queue table + clips: `
 Whole replay-usable corpus now: **887 labelled clips, 519 true / 368 false** across
 08-10 → 10-01, no queue open. READY FOR VERIFIER TRAINING. Near-miss negatives for the verifier are plentiful
 ("Hey, Dylan", "Hey Jonathan", "Hey, uh, mama said", "Hey, Michelle").
+
+### 2026-10-01 — verifier experiment 1 result: GO (pending human call)
+
+Ran [04](04-verifier-experiment-1-frozen-encoder-lr.md) end to end on the Mac Studio (jj
+workspace `radiobox-verifier-exp1`, `satellite/.venv` rebuilt from `uv.lock`, onnx). Report,
+weights and every number: NAS `wake-training-set/verifier-2026-10-01/` (`report.md`,
+`verifier-hey_jarvis-2026-10-01.npz`, `results.json`, `checks.json`, `errors.txt`, `features.npz`,
+`oof.npz`). Code: `tools/turn_audit/src/wake_verifier.py` + `verifier-exp1/`.
+
+**Re-fire table** (prod config: conf 0.72, patience 0, detector VAD 0.5; gate ≥ 95 % true):
+
+| label | pre 09-20 | post 09-20 | all |
+|---|---|---|---|
+| true_wake | 353/353 (100 %) | 166/166 (100 %) | **519/519 (100 %)** |
+| false_wake | 162/339 (47.8 %) | 28/29 (96.6 %) | 190/368 (51.6 %) |
+
+The verifier domain is 709 clips (519 true / 190 false, 52 days). 503/519 trues anchor on the
+1920 ms frame, i.e. where prod fired. ONNX replay equals live tflite `wake_confidence` at 4 dp on
+98 % of fires.
+
+**Verdict table** (winner **B: mean-pooled 96-d LR, C=0.1**, shipped as a tied-weight flat 1536-d LR
+in one numpy line; day-grouped 5-fold CV, 38 false per fold):
+
+| | false rejected (held out) | true loss | AUC |
+|---|---|---|---|
+| deployable (threshold from inner OOF of the training days only) | **97.4 %** (185/190), worst fold 94.7 % | **1.2 %** (6/519) | — |
+| pre-registered (pooled OOF @ 2 % true loss) | 98.4 % (187/190), CI 96.0–99.6 %, fold min 95 % | 1.9 % | 0.996 |
+| temporal (train ≤ 09-19 → test 09-20 → 10-01, 28 false), deployable | 92.9 % (26/28) | 0.6 % (1/166) | 0.996 |
+| baseline `wake_confidence` | 6.3 % | 2 % | 0.675 |
+
+| bar | needed | got |
+|---|---|---|
+| overall @ ≤ 2 % loss | ≥ 80 % | 97–98 % → **go** |
+| min fold | ≥ 60 % | ~95 % |
+| post-09-20 split | agrees | consistent (28 negatives only) |
+| AUC | ≥ 0.8 | 0.996 |
+
+- **Not better:** A (flat 1536-d) has the same pooled figure but a worst fold of 74–76 %, since it
+  overfits days. B′ (mean‖std) is +1 false wake, inside the noise band, and is non-linear.
+  Augmentation adds nothing. Training on heuristic-agree rows only gives 97.9 %, so agent-row
+  noise is not hurting.
+- **Where the signal lives:** the phrase embeddings (single-position AUC 0.996), not room
+  ambience (0.66).
+- **Caveat:** labels are Whisper and agent-derived, so this measures rejection of
+  "pipeline-says-not-jarvis" fires. A clearly spoken "…Jarvis" from the TV or a visitor is
+  under-represented as a negative.
+- **Still passed (3):** two radio/room-speech agent rows, and "Unreliable Jarvis" (human).
+- **Rejected trues (10):** 4 have garbled transcripts that Gemini adjudicated true (16.7 % of
+  the 24 no-"jarvis" trues are lost, against 1.2 % otherwise); listen before trusting the loss.
+  4 are "Hey Jarvis, stop…" over playback (3.1 % of stop/pause/volume commands against 1.5 %).
+  Shadow-week scores should be split by playback-active at fire.
+

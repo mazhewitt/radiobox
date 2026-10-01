@@ -41,6 +41,7 @@ py-modules = [
     "wake_labels",
     "wake_labels_cli",
     "wake_replay",
+    "wake_verifier",
 ]
 
 [dependency-groups]
