@@ -287,6 +287,29 @@
     group: root
     mode: "0750"
 
+# Second-stage wake verifier weights (.scratch/wake-false-activation-reduction/05).
+# The quadlet bind-mounts this dir read-only on every host, so it MUST exist
+# before the unit starts (rootful podman will not create a missing source).
+# Dated source in the repo (provenance), undated destination so
+# RADIOBOX_WAKE_VERIFIER_PATH never changes on a retrain. Copied everywhere
+# (64 KB); only hosts with a non-empty wake_verifier_path load it.
+- name: Ensure wake verifier models directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/models"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install wake verifier weights
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/satellite/models/verifier-hey_jarvis-2026-10-01.npz"
+    dest: "{{ radiobox_lib_dir }}/models/verifier-hey_jarvis.npz"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: "restart wakeword"
+
 - name: Render wakeword env file
   ansible.builtin.template:
     src: wakeword.env.j2

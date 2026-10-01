@@ -39,6 +39,10 @@ Volume={{ fixture_dir }}:{{ fixture_dir }}:ro
 # the feature is off (empty RADIOBOX_WAKE_CLIPS_DIR disables it) so enabling
 # is a value-only env change, not a unit change.
 Volume=/var/lib/radiobox/wake-clips:/var/lib/radiobox/wake-clips
+# Second-stage verifier weights (read-only). Host dir created by env_rendering
+# on every host; mounted even where the verifier is off (empty
+# RADIOBOX_WAKE_VERIFIER_PATH) so enabling it is a value-only env change.
+Volume=/var/lib/radiobox/models:/var/lib/radiobox/models:ro
 Pull=never
 {% if pipewire_enabled | default(false) | bool %}
 # §3.3: voice cues play via pw-play over the shared socket, not dmix, so no

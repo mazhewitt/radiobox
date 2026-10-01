@@ -151,6 +151,14 @@ wake_confidence: "0.72"
 wake_patience: "0"
 wake_detector_vad_threshold: "0.5"  # enabled 2026-09-20 after the 2026-08-30 offline sweep (-59 % false wakes, 2.2 % true loss)
 wake_speex_ns: "false"
+# Second-stage verifier (.scratch/wake-false-activation-reduction/05). OFF here
+# (empty path): the dev/CI VMs drive a fixture voice the verifier never saw,
+# so enabling it would reject the e2e wake. The Pi turns it on in pi.yml.
+# Threshold 0.62 = the 1 %-true-loss point of experiment 1 (04); adjust here.
+# Rollback: mode "shadow" (keeps the scores) or an empty path (off).
+wake_verifier_path: ""
+wake_verifier_threshold: "0.62"
+wake_verifier_mode: "enforce"
 # Patience of the SECOND capture window — the one opened after the late-boop
 # "go ahead" cue, and after an orchestrator re-prompt. Far more generous than
 # the first window's 500 ms because the user is explicitly waiting for the cue

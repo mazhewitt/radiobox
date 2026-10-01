@@ -164,6 +164,22 @@
     or wake_clips_dir_stat.stat.uid != 10001
   when: wake_clips_enabled | default(false) | bool
 
+# Second-stage wake verifier (05): when enabled, the weights must be on disk
+# and wakeword.env must point at them -- a missing file silently turns the
+# verifier off (wake_verifier.load logs and returns None, by design).
+- name: Check the wake verifier weights are installed (when enabled)
+  ansible.builtin.stat:
+    path: "{{ wake_verifier_path }}"
+  register: wake_verifier_stat
+  failed_when: not wake_verifier_stat.stat.exists or not wake_verifier_stat.stat.isreg
+  when: wake_verifier_path | default('') | length > 0
+
+- name: Check wakeword.env names the wake verifier weights (when enabled)
+  ansible.builtin.command:
+    argv: [grep, -qxF, "RADIOBOX_WAKE_VERIFIER_PATH={{ wake_verifier_path }}", "{{ radiobox_env_dir }}/wakeword.env"]
+  changed_when: false
+  when: wake_verifier_path | default('') | length > 0
+
 # ActiveState alone is a false green: systemd reports active the moment ExecStart
 # runs, before axum binds the port. Probe a real mock route so a non-listening
 # mock (bad image, port conflict, bad --listen) fails verify instead of silently

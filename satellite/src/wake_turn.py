@@ -58,8 +58,13 @@ def handle_wake_turn(
     best_score: float,
     wake_detect_ns: int,
     clip_spool,
+    verifier_score: float | None = None,
 ) -> None:
-    """Drive one wake-initiated turn: cues, window 1, and the policy action."""
+    """Drive one wake-initiated turn: cues, window 1, and the policy action.
+
+    `verifier_score` (None when the verifier is off or skipped) is recorded
+    on the `wake.capture` span beside `wake_confidence` -- the accepted-fire
+    record the verifier threshold is tuned from."""
     LOG.info(
         "wake detected model=%s confidence=%.3f capturing %d ms",
         cfg.model_name,
@@ -181,6 +186,11 @@ def handle_wake_turn(
             "wake_model": cfg.model_name,
             "preroll_bytes": int(preroll_slice.nbytes),
             "preroll_boundary_speech": bool(preroll_boundary_speech),
+            **(
+                {"verifier_score": round(float(verifier_score), 4)}
+                if verifier_score is not None
+                else {}
+            ),
         },
     ) as span_attrs:
         captured, speech_seen, speech_ms, no_speech_bailed, first_speech_ns = (

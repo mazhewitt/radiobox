@@ -15,6 +15,7 @@ turn_policy
 vad_capture
 wake_clips
 wake_turn
+wake_verifier
 wakeword
 warmup
 windows

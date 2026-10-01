@@ -135,5 +135,83 @@ class WakeKnobCodeDefaultsPinTests(unittest.TestCase):
         )
 
 
+PI_YML = REPO_ROOT / "deploy/ansible/inventory/group_vars/pi.yml"
+VM_GROUP_YMLS = [
+    REPO_ROOT / "deploy/ansible/inventory/group_vars/laptop_vms.yml",
+    REPO_ROOT / "deploy/ansible/inventory/group_vars/ci_vms.yml",
+    REPO_ROOT / "deploy/ansible/inventory/host_vars/radiobox-vm.yml",
+]
+WAKEWORD_QUADLET = (
+    REPO_ROOT / "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2"
+)
+ENV_RENDERING_TASKS = REPO_ROOT / "deploy/ansible/roles/env_rendering/tasks/main.yml"
+VERIFY_TASKS = REPO_ROOT / "deploy/ansible/roles/verification/tasks/main.yml"
+VERIFIER_WEIGHTS = REPO_ROOT / "deploy/satellite/models/verifier-hey_jarvis-2026-10-01.npz"
+PI_VERIFIER_PATH = "/var/lib/radiobox/models/verifier-hey_jarvis.npz"
+
+
+class WakeVerifierDeployTests(unittest.TestCase):
+    """.scratch/wake-false-activation-reduction/05: the second-stage verifier
+    is ON on the Pi (enforce) and OFF on the dev/CI VMs, whose fixture voice
+    the verifier never saw."""
+
+    def test_template_renders_the_three_verifier_env_lines(self):
+        text = TEMPLATE.read_text()
+        for line in (
+            "RADIOBOX_WAKE_VERIFIER_PATH={{ wake_verifier_path }}\n",
+            "RADIOBOX_WAKE_VERIFIER_THRESHOLD={{ wake_verifier_threshold }}\n",
+            "RADIOBOX_WAKE_VERIFIER_MODE={{ wake_verifier_mode }}\n",
+        ):
+            self.assertIn(line, text)
+
+    def test_all_yml_defaults_leave_the_verifier_off(self):
+        # VM render: RADIOBOX_WAKE_VERIFIER_PATH= (empty -> verifier off).
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(group["wake_verifier_path"], "")
+        self.assertEqual(group["wake_verifier_threshold"], "0.62")
+        self.assertEqual(group["wake_verifier_mode"], "enforce")
+
+    def test_only_the_pi_turns_the_verifier_on(self):
+        self.assertEqual(
+            _top_level_scalars(PI_YML).get("wake_verifier_path"), PI_VERIFIER_PATH
+        )
+        for vm in VM_GROUP_YMLS:
+            if vm.exists():
+                self.assertNotIn("wake_verifier_path", _top_level_scalars(vm), vm)
+
+    def test_code_defaults_match_group_vars(self):
+        cfg = WakeKnobCodeDefaultsPinTests()._config()
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(float(group["wake_verifier_threshold"]), cfg.DEFAULT_WAKE_VERIFIER_THRESHOLD)
+        self.assertEqual(group["wake_verifier_mode"], cfg.DEFAULT_WAKE_VERIFIER_MODE)
+
+    def test_weights_are_committed(self):
+        self.assertTrue(VERIFIER_WEIGHTS.is_file())
+
+    def test_models_dir_is_created_and_weights_copied_undated(self):
+        tasks = ENV_RENDERING_TASKS.read_text()
+        # rootful podman will not create a missing bind-mount source.
+        self.assertRegex(
+            tasks,
+            r'path: "\{\{ radiobox_lib_dir \}\}/models"\s*\n\s*state: directory',
+        )
+        self.assertIn(
+            'src: "{{ playbook_dir }}/../../deploy/satellite/models/verifier-hey_jarvis-2026-10-01.npz"',
+            tasks,
+        )
+        self.assertIn('dest: "{{ radiobox_lib_dir }}/models/verifier-hey_jarvis.npz"', tasks)
+
+    def test_wakeword_quadlet_mounts_models_read_only(self):
+        self.assertIn(
+            "Volume=/var/lib/radiobox/models:/var/lib/radiobox/models:ro\n",
+            WAKEWORD_QUADLET.read_text(),
+        )
+
+    def test_verify_checks_the_weights_when_enabled(self):
+        text = VERIFY_TASKS.read_text()
+        self.assertIn("wake_verifier_path", text)
+        self.assertIn("RADIOBOX_WAKE_VERIFIER_PATH=", text)
+
+
 if __name__ == "__main__":
     unittest.main()

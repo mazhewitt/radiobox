@@ -16,6 +16,7 @@ src/turn_policy.py
 src/vad_capture.py
 src/wake_clips.py
 src/wake_turn.py
+src/wake_verifier.py
 src/wakeword.py
 src/warmup.py
 src/windows.py
@@ -35,6 +36,7 @@ tests/test_pipewire_playback.py
 tests/test_span_propagation.py
 tests/test_turn_policy.py
 tests/test_wake_clips.py
+tests/test_wake_verifier.py
 tests/test_wakeword_aec_residual.py
 tests/test_wakeword_boop.py
 tests/test_wakeword_cancel.py

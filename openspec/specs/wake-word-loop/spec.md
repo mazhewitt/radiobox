@@ -868,3 +868,24 @@ The same one-shot arm carries the OTHER kind of orchestrator-requested window: a
 - **THEN** the satellite does not re-arm a second no-wake window off that dispatch
 - **AND** returns to ordinary wake-word-gated listening regardless of the response
 
+
+### Requirement: A household-trained verifier rejects false fires before a turn starts
+When `RADIOBOX_WAKE_VERIFIER_PATH` names a weights file, the satellite SHALL score every fire that passes the confidence/patience gate with a second-stage verifier over the detector's own 16-embedding window at the fire instant, before any cue, capture or dispatch. In `enforce` mode (`RADIOBOX_WAKE_VERIFIER_MODE`, the default) a fire scoring below `RADIOBOX_WAKE_VERIFIER_THRESHOLD` SHALL NOT start a turn, but SHALL still be recorded: a `wake.verifier_rejected` span carrying `wake_confidence`, `verifier_score` and `verifier_threshold`, and a wake-clip holding the pre-detection audio, under its own turn_id, so a real wake lost to the verifier is measurable. An accepted fire SHALL carry `verifier_score` on its `wake.capture` span. An empty path, or a weights file that cannot be loaded, SHALL leave wake detection exactly as it is without the verifier, never stop it.
+
+#### Scenario: TV speech that fires the detector is rejected silently
+- **WHEN** the detector fires at or above the confidence gate on speech the verifier scores below the threshold
+- **THEN** no boop, tick, `/listening/start`, capture or `/listen` dispatch happens
+- **AND** one `wake.verifier_rejected` span and one wake-clip (preroll only) are emitted under a fresh turn_id
+- **AND** the detector is reset so the tail of the same speech cannot re-fire
+
+#### Scenario: A real wake proceeds and records its verifier score
+- **WHEN** the verifier scores the fire at or above the threshold
+- **THEN** the wake turn runs unchanged and its `wake.capture` span carries `verifier_score` (4 dp) beside `wake_confidence`
+
+#### Scenario: Shadow mode records without rejecting
+- **WHEN** `RADIOBOX_WAKE_VERIFIER_MODE=shadow`
+- **THEN** every fire runs its normal turn and `wake.capture` carries `verifier_score`, whatever the score
+
+#### Scenario: Verifier off or unloadable leaves detection unchanged
+- **WHEN** `RADIOBOX_WAKE_VERIFIER_PATH` is empty, missing or unreadable
+- **THEN** wake turns run exactly as without the feature, with no `verifier_score` attribute, and an unreadable file is logged once at startup

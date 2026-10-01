@@ -50,6 +50,11 @@ log_shipping_journal_max_age: "12h"
 wake_clips_enabled: true
 wake_clips_endpoint: "http://192.168.1.9:3200/wake-clips"
 
+# Second-stage wake verifier, enforced from day one (decision 2026-10-01, 05).
+# env_rendering copies the dated weights from deploy/satellite/models/ to this
+# undated path, so a retrain is a file swap and this var never changes.
+wake_verifier_path: "/var/lib/radiobox/models/verifier-hey_jarvis.npz"
+
 # Base packages needed on guest (Podman host). Full-list override of the common
 # list in all.yml: Ansible cannot express "all.yml list + one extra" without a
 # second variable, so the Pi carries the whole list plus dfu-util.

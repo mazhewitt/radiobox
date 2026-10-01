@@ -1,6 +1,6 @@
 # Ship the wake verifier on the Pi — enforce from day one
 
-Status: ready-for-agent (decided 2026-10-01 by Maz: **no shadow week — enforce directly**, watch it live, adjust the threshold if real wakes go missing. Implementation is agent work in a jj workspace off main; the Pi deploy is run by Maz from a clean workspace — `! cd ~/radiobox-hotfix && caffeinate -i make update-pi` — per `prod-deploy-denied-in-auto-mode`.)
+Status: ready-for-human (2026-10-01: implemented + `make test-local` green in jj workspace `~/radiobox-verifier-ship` (Mac Studio), branch `wake-verifier-ship` on origin, not on main; laptop handoff: [05-handoff-laptop.md](05-handoff-laptop.md). Owed before `make update-pi`: `make test-from-scratch-deployment` (new `Volume=`) — which includes test-all's VM leg — run on the laptop, where the Fusion VM lives. Then the Pi deploy from that workspace. See comment below.)
 
 Parent: [03](03-custom-verifier-training.md) steps 2–4, collapsed. Weights and evidence:
 [04](04-verifier-experiment-1-frozen-encoder-lr.md) → NAS `wake-training-set/verifier-2026-10-01/`
@@ -133,3 +133,50 @@ tflite↔onnx parity ceremony (the ONNX replay already matched live tflite `wake
 to 4 dp on 98 % of fires, so the embedding models agree); the playback-conditioned
 threshold; the monthly retrain loop (`wake-corpus-workflows/03`) — it becomes real only once
 this has run for a month.
+
+## Comments
+
+### 2026-10-01 — implemented; Pi deploy not run (VM gates unmet)
+
+Done per §1–§5, TDD in §5's order, in jj workspace `~/radiobox-verifier-ship` off main:
+
+- **Scorer:** `satellite/src/wake_verifier.py` provides `load`, `Verifier.score`, `window_of`, plus
+  `safe_score`. `safe_score` was added after a critic pass: a raising or non-finite score fails
+  open (the fire runs as a normal turn, unscored) instead of killing the detect loop or writing
+  NaN into a span.
+- **Hook:** in `detect_loop.py`, with `_reject_wake` emitting the span and the preroll-only clip.
+  `wake_turn.handle_wake_turn(verifier_score=)` puts the score on `wake.capture`.
+- **Config:** 3 env vars. Defaults are an empty path, 0.62 and enforce. An unknown mode becomes
+  `shadow` with a WARN, so a typo never silently starts rejecting.
+- **Deploy:** `all.yml` (verifier off), `pi.yml` (path on), `wakeword.env.j2`, the models dir and
+  undated copy in `env_rendering`, `Volume=…/models:ro` on the wakeword quadlet, and the two
+  verify-pi checks.
+- **Weights:** committed at `deploy/satellite/models/verifier-hey_jarvis-2026-10-01.npz`
+  (md5 86f99901…, identical to the NAS copy).
+- **Spec:** the requirement went into `openspec/specs/wake-word-loop/spec.md`.
+  `wakeword-packaging/spec.md` carries no env-var list to extend, contrary to §3.
+- **Tests:**
+  - New: `satellite/tests/test_wake_verifier.py` (13) and `test_wakeword_verifier_hook.py`
+    (12, including fail-open).
+  - Extended: `deploy/_lib/tests/test_satellite_defaults.py` (+8: env lines, VM off / Pi on,
+    code-default pin, dir + copy, `Volume=`, verify).
+  - The existing satellite suite is unmodified and green (410 passed).
+- **Real-model check:** ONNX oww with the committed weights on 150 corpus clips gives 102/103
+  true fires accepted and 0/17 false (in-sample: this checks the plumbing, not the accuracy). The e2e
+  fixtures `wake-play-radio4.wav` and `wake-stop.wav` score p = 0.994 and 0.998, so
+  `verify-pi-full`'s fixture-mode wakes pass the verifier on the Pi.
+- **`make test-local` on the Mac Studio:**
+  - Every stage is green except one assertion in `scripts/tests/test_check_source_file_size.sh`
+    §15. That assertion recomputes its expected count with `git ls-files`, which yields 0 in a
+    jj secondary workspace (no `.git`).
+  - The gate itself passes, 295 files. That matches the same filter fed from `jj file list`
+    (main's 294 + `wake_verifier.py`).
+  - The pre-existing harness gap is worth a scratch issue. The checks after it (session
+    artifacts, quadlet source, whatsapp vendor, span-export) were run by hand: all green.
+  - Host setup needed on the Studio: `brew install protobuf cmake`, `npm ci` in `resolver/`, and
+    `python3` → 3.12 on PATH (the non-interactive `python3` is Xcode's 3.9).
+- **Not run:**
+  - `make test-all`'s VM leg and `make test-from-scratch-deployment`: the Fusion VM lives on the
+    laptop and does not resolve from the Studio.
+  - `make update-pi`, which needs both of those first.
+

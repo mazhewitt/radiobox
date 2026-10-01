@@ -23,7 +23,13 @@ import turn_policy
 import vad_capture
 import wake_clips
 import wake_turn
+import wake_verifier
 import windows
+
+try:
+    from span import new_turn_id, set_turn_id, span as trace_span
+except ImportError:
+    from src.span import new_turn_id, set_turn_id, span as trace_span
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -44,6 +50,50 @@ def _per_turn_cleanup(model) -> None:
         model.reset()
     capture._aec_residual.reset()
     capture.flush_capture_queue()
+
+
+def _reject_wake(
+    cfg: config.Config,
+    *,
+    preroll: vad_capture.PrerollBuffer,
+    clip_spool,
+    best_score: float,
+    verifier_score: float,
+    wake_detect_ns: int,
+) -> None:
+    """A fire the verifier scored below threshold: no turn (no cue, capture
+    or dispatch), but its own turn_id, a `wake.verifier_rejected` span and the
+    preroll clip -- the clip is how a real wake lost here surfaces (the
+    labelling pipeline turns a rejected clip with the phrase in it into a
+    transcript disagreement), so neither is optional."""
+    turn_id = new_turn_id()
+    set_turn_id(turn_id)
+    LOG.info(
+        "wake rejected by verifier confidence=%.3f verifier_score=%.3f threshold=%.2f",
+        best_score,
+        verifier_score,
+        cfg.wake_verifier_threshold,
+    )
+    with trace_span(
+        "wake.verifier_rejected",
+        {
+            "wake_confidence": round(float(best_score), 4),
+            "verifier_score": round(float(verifier_score), 4),
+            "verifier_threshold": float(cfg.wake_verifier_threshold),
+        },
+    ):
+        pass
+    if clip_spool is not None:
+        # The 2 s preroll IS the verifier's whole window, so the clip replays
+        # and relabels like any other.
+        clip_spool.save_async(
+            preroll=preroll.slice_from(
+                wake_detect_ns - cfg.wake_clip_preroll_ms * 1_000_000
+            ),
+            captured=[],
+            turn_id=turn_id,
+            confidence=best_score,
+        )
 
 
 def run_loop(cfg: config.Config) -> None:
@@ -87,6 +137,9 @@ def run_loop(cfg: config.Config) -> None:
     # NAS receiver, building the labelled corpus for wake-model evaluation.
     # None when RADIOBOX_WAKE_CLIPS_DIR is unset (dev VMs, no NAS).
     clip_spool = wake_clips.from_env()
+    # Second-stage verifier; None = off (empty path, or an unloadable file,
+    # which load() logs: a broken file must never take wake detection down).
+    verifier = wake_verifier.load(cfg.wake_verifier_path)
     vad = SileroVoiceActivityDetector()
     # Warm the ONNX session so the first wake event isn't penalised by cold load.
     vad.process_array(np.zeros(capture.VAD_CHUNK_SAMPLES, dtype=np.float32))
@@ -242,6 +295,30 @@ def run_loop(cfg: config.Config) -> None:
             _wake_patience_streak = 0
 
         wake_detect_ns = time.monotonic_ns()
+        # Score the window the detector fired on. Read it BEFORE anything
+        # else touches the model: _per_turn_cleanup resets the embedding
+        # buffer.
+        verifier_score = wake_verifier.safe_score(verifier, model)
+        if (
+            verifier_score is not None
+            and cfg.wake_verifier_mode == "enforce"
+            and verifier_score < cfg.wake_verifier_threshold
+        ):
+            _reject_wake(
+                cfg,
+                preroll=preroll,
+                clip_spool=clip_spool,
+                best_score=best_score,
+                verifier_score=verifier_score,
+                wake_detect_ns=wake_detect_ns,
+            )
+            # Same cleanup as a completed turn, so the phrase tail cannot
+            # re-fire into a second rejection.
+            _per_turn_cleanup(model)
+            _aec_frame_counter = 0
+            _wake_patience_streak = 0
+            continue
+
         # Discard the partial pre-wake AEC residual window: it's <10 s and
         # the post-capture window will be contaminated by in-capture speech
         # unless we drop both the accumulator and the counter here, then
@@ -258,6 +335,7 @@ def run_loop(cfg: config.Config) -> None:
             best_score=best_score,
             wake_detect_ns=wake_detect_ns,
             clip_spool=clip_spool,
+            verifier_score=verifier_score,
         )
 
         # Per-turn cleanup — the same helper the follow-up window exit uses.

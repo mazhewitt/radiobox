@@ -106,6 +106,10 @@ DEFAULT_VAD_MIN_SPEECH_MS = 200
 # vad-short-command-endpointing change proposal for the corpus numbers.
 DEFAULT_VAD_PREROLL_BOUNDARY_MS = 96
 
+DEFAULT_WAKE_VERIFIER_THRESHOLD = 0.62
+DEFAULT_WAKE_VERIFIER_MODE = "enforce"
+WAKE_VERIFIER_MODES = ("enforce", "shadow")
+
 
 @dataclass(frozen=True)
 class Config:
@@ -177,6 +181,14 @@ class Config:
     # Constructs the detector Model with Speex noise suppression
     # (`Model(enable_speex_noise_suppression=True)`), Linux-only.
     wake_speex_ns: bool = False
+    # Second-stage verifier (.scratch/wake-false-activation-reduction/05): a
+    # numpy LR over the detector's own window at the fire instant. Empty path
+    # = off (today's behaviour). `enforce` drops fires scoring below the
+    # threshold (no turn; clip + span still emitted); `shadow` only records
+    # the score. 0.62 = the 1 %-true-loss point of experiment 1.
+    wake_verifier_path: str = ""
+    wake_verifier_threshold: float = DEFAULT_WAKE_VERIFIER_THRESHOLD
+    wake_verifier_mode: str = DEFAULT_WAKE_VERIFIER_MODE
 
 
 
@@ -290,7 +302,29 @@ def load_config() -> Config:
             )),
         ),
         wake_speex_ns=_bool("RADIOBOX_WAKE_SPEEX_NS", False),
+        wake_verifier_path=os.environ.get("RADIOBOX_WAKE_VERIFIER_PATH", "").strip(),
+        wake_verifier_threshold=float(
+            os.environ.get(
+                "RADIOBOX_WAKE_VERIFIER_THRESHOLD", str(DEFAULT_WAKE_VERIFIER_THRESHOLD)
+            )
+        ),
+        wake_verifier_mode=_verifier_mode(
+            os.environ.get("RADIOBOX_WAKE_VERIFIER_MODE", DEFAULT_WAKE_VERIFIER_MODE)
+        ),
     )
+
+
+def _verifier_mode(raw: str) -> str:
+    """Unknown mode -> shadow with a WARN: a typo must never silently start
+    rejecting wakes, and must never crash the wake service either."""
+    mode = raw.strip().lower()
+    if mode not in WAKE_VERIFIER_MODES:
+        LOG.warning(
+            "RADIOBOX_WAKE_VERIFIER_MODE=%r unknown (expected %s); using shadow",
+            raw, "|".join(WAKE_VERIFIER_MODES),
+        )
+        return "shadow"
+    return mode
 
 
 def _non_negative_int(name: str, value: int) -> int:
