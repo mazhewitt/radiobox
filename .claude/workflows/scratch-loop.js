@@ -272,6 +272,7 @@ const LENSES = [
 function criticPrompt(item, name, q) {
   return `Review the uncommitted change in ${CWD} (\`jj diff\`; the change is the diff against @-). Lens "${name}": ${q}
 Issue: ${item.file}. Recorded decision (this is the spec for the change): ${item.decision}
+${CWD}/CODING_STANDARDS.md also binds the diff: cite the rule heading; a Hard rule breach is major, a Judgement rule breach is minor; skip anything it lists as mechanically enforced.
 Return only evidence-backed findings (file:line + what breaks). Severity: blocker = must not land; major = fix before landing; minor = note. Empty findings is a valid answer.${STAGING}${READ_ONLY}${RAILS}`
 }
 
