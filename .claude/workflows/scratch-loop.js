@@ -104,7 +104,7 @@ const MUTATION = {
       type: 'array',
       items: {
         type: 'object',
-        properties: { test: { type: 'string' }, mutation: { type: 'string' }, wentRed: { type: 'boolean' }, restoredGreen: { type: 'boolean' } },
+        properties: { test: { type: 'string' }, mutation: { type: 'string' }, wentRed: { type: 'boolean' }, restoredGreen: { type: 'boolean' }, guard: { type: 'boolean' } },
         required: ['test', 'mutation', 'wentRed', 'restoredGreen'],
       },
     },
@@ -259,7 +259,7 @@ async function runGate(item, tag) {
 }
 
 function mutationPrompt(impl) {
-  return `Mutation-test the NEW tests only. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. For each new test: delete or invert the branch it claims to cover, run its focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. Report every test that stayed green under mutation — that test is inert. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
+  return `Mutation-test the NEW tests only. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. For each new test: delete or invert the branch it claims to cover — the mutated line must be one the diff added or changed — run its focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. Report every test that stayed green under mutation — that test is inert. A test that only goes red when you mutate code OUTSIDE the diff is a guard on existing behaviour, not coverage of this change: report it with guard=true and the outside file in `mutation`. Guards are reported, not failed: they leave allTestsObserveDefect true. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
 }
 
 // Two lenses instead of five: the 2026-09-22 run showed deploy-rollback never produced a surviving
@@ -273,7 +273,7 @@ function criticPrompt(item, name, q) {
   return `Review the uncommitted change in ${CWD} (\`jj diff\`; the change is the diff against @-). Lens "${name}": ${q}
 Issue: ${item.file}. Recorded decision (this is the spec for the change): ${item.decision}
 ${CWD}/CODING_STANDARDS.md also binds the diff: cite the rule heading; a Hard rule breach is major, a Judgement rule breach is minor; skip anything it lists as mechanically enforced.
-Return only evidence-backed findings (file:line + what breaks). Severity: blocker = must not land; major = fix before landing; minor = note. Empty findings is a valid answer.${STAGING}${READ_ONLY}${RAILS}`
+Return only evidence-backed findings (file:line + what breaks). Severity: blocker = must not land; major = fix before landing; minor = note. Floor: contradicting an openspec/specs/ requirement, the recorded decision, or a sibling issue's recorded decision is at least major. Empty findings is a valid answer.${STAGING}${READ_ONLY}${RAILS}`
 }
 
 // One refuter per finding; a second only when the first is not confident (or failed).
@@ -353,7 +353,7 @@ async function revertAndEscalate(item, impl, why) {
 
 async function land(item, impl, v) {
   return agent(`Land ONE finished .scratch item in ${CWD}. Diff: jj diff. Issue: ${item.file}.
-1. Update the issue file: Status → "done (implemented ${TODAY})" — or keep it open with "code landed ${TODAY}, <human step> outstanding" if the file names a Pi/live validation step — keeping the previous status after " — was: ". Add a "## Comments" entry dated ${TODAY} (scratch-loop, opus-implementer + adversarial-critic): what was done (${impl.summary}), files, tests added (${impl.testsAdded.join(', ')}), mutation-test result (${v.mutation?.results?.length || 0} mutations all red), gate (make test-local exit ${v.gate?.exitCode})${impl.rebuttals ? `, critic findings rebutted rather than fixed (${impl.rebuttals})` : ''}, anything deferred.
+1. Update the issue file: Status → "done (implemented ${TODAY})" — or keep it open with "code landed ${TODAY}, <human step> outstanding" if the file names a Pi/live validation step — keeping the previous status after " — was: ". Add a "## Comments" entry dated ${TODAY} (scratch-loop, opus-implementer + adversarial-critic): what was done (${impl.summary}), files, tests added (${impl.testsAdded.join(', ')}), mutation-test result (${(v.mutation?.results || []).filter(r => !r.guard).length} mutations inside the diff, all red${(v.mutation?.results || []).some(r => r.guard) ? `; guard tests that do not cover this change: ${v.mutation.results.filter(r => r.guard).map(r => r.test).join(', ')}` : ''}), gate (make test-local exit ${v.gate?.exitCode})${impl.rebuttals ? `, critic findings rebutted rather than fixed (${impl.rebuttals})` : ''}, anything deferred.
 2. If .scratch/README.md lists this item under "Loop-able now", strike it through with a landed note.
 3. jj commit everything as ONE commit: message "<type>(<scope>): <what> (.scratch/<path>)" with a body and the final line "${CO_AUTHOR_LINE}". Then jj bookmark set main -r @-. Do NOT push.
 Return the commit hash and the issue's new Status line.${RAILS}`,

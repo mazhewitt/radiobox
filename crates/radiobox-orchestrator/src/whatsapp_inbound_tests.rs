@@ -435,32 +435,15 @@ async fn confirmation_bearing_skill_dispatches_canned_wav_and_wa_reply() {
     assert!(!state.timer_service.snapshot().is_empty());
 }
 
-/// Drain the thread-local span sink until the dispatch's closing `orch.recv`
-/// span lands. The react is NOT a completion signal: `orch.recv` ends after
-/// the react response returns, so taking at react-time races it. take+start
-/// run with no await between them, so no span is lost across a poll.
+/// Take the captured spans once the dispatch's closing `orch.recv` lands. The
+/// react is NOT a completion signal: `orch.recv` ends after the react response
+/// returns, so taking at react-time races it.
 async fn take_spans_until_recv(within: std::time::Duration) -> Vec<Value> {
-    let deadline = std::time::Instant::now() + within;
-    let mut spans: Vec<Value> = Vec::new();
-    loop {
-        spans.extend(
-            radiobox_common::span::test_capture_take()
-                .iter()
-                .map(|l| serde_json::from_str::<Value>(l).expect("span json")),
-        );
-        if spans
-            .iter()
-            .any(|s| s["stage"].as_str() == Some("orch.recv"))
-        {
-            return spans;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "orch.recv never emitted within {within:?}; got {spans:?}"
-        );
-        radiobox_common::span::test_capture_start();
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    radiobox_common::span::test_capture_until_stage("orch.recv", within).await;
+    radiobox_common::span::test_capture_take()
+        .iter()
+        .map(|l| serde_json::from_str::<Value>(l).expect("span json"))
+        .collect()
 }
 
 /// Unit A2 (.scratch/turn-audit-orchestrator-join-gap/01): the bridge sends

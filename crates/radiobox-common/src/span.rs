@@ -215,6 +215,29 @@ pub fn test_capture_take() -> Vec<String> {
     TEST_SINK.with(|s| s.borrow_mut().take().unwrap_or_default())
 }
 
+/// Test-only hook: wait until a span for `stage` has been captured on this
+/// thread, then return a copy of every line captured so far. The capture keeps
+/// running. Wait on the span you assert on, not a proxy event that fires
+/// before it; panics with the captured lines once `within` elapses.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn test_capture_until_stage(stage: &str, within: std::time::Duration) -> Vec<String> {
+    let deadline = Instant::now() + within;
+    loop {
+        let lines = TEST_SINK.with(|s| s.borrow().clone().unwrap_or_default());
+        let seen = lines.iter().any(|l| {
+            serde_json::from_str::<Value>(l).is_ok_and(|v| v["stage"] == stage)
+        });
+        if seen {
+            return lines;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{stage} never emitted within {within:?}; captured {lines:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 fn emit_span(
     component: &'static str,
     stage: &'static str,
@@ -331,6 +354,40 @@ mod tests {
 
         let lines = test_capture_take();
         assert_eq!(lines.len(), 1, "end() must emit exactly one span, not two");
+    }
+
+    /// The retro of scratch-loop run wf_6a0ee820-7d0: a test that took the
+    /// capture at a proxy event (the WhatsApp react) raced a span emitted by a
+    /// task still finishing. Waiting on the span itself, without ending the
+    /// capture, is the race-free shape.
+    #[tokio::test(flavor = "current_thread")]
+    async fn capture_until_stage_waits_for_a_span_a_task_emits_later() {
+        let turn_id = Uuid::new_v4();
+        test_capture_start();
+        SpanGuard::start("orchestrator", "voice.intent", turn_id).end(true);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            SpanGuard::start("orchestrator", "orch.recv", turn_id).end(true);
+        });
+
+        let lines = test_capture_until_stage("orch.recv", std::time::Duration::from_secs(2)).await;
+        let stages: Vec<String> = lines
+            .iter()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["stage"].to_string())
+            .collect();
+        assert_eq!(stages, [r#""voice.intent""#, r#""orch.recv""#]);
+
+        // Non-destructive: the capture is still running and still holds both.
+        SpanGuard::start("orchestrator", "orch.tts.confirm", turn_id).end(true);
+        assert_eq!(test_capture_take().len(), 3);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[should_panic(expected = "orch.recv never emitted")]
+    async fn capture_until_stage_panics_with_the_captured_lines_at_the_deadline() {
+        test_capture_start();
+        SpanGuard::start("orchestrator", "voice.intent", Uuid::new_v4()).end(true);
+        test_capture_until_stage("orch.recv", std::time::Duration::from_millis(50)).await;
     }
 
     #[test]

@@ -70,7 +70,7 @@ This is the reviewer's highest-value section: past runs shipped green tests that
 Name the branch it covers. A test double that returns the happy value whatever its input cannot see the defect; the double must be able to observe the behaviour under test.
 
 ### Hard: no wall-clock synchronisation
-No `sleep`, `waitForTimeout` or fixed delays to wait for an effect. Use `tokio::time::pause`, fake timers, web-first assertions, or poll with a deadline. Timing-based tests collide under load in `make test-local`.
+No `sleep`, `waitForTimeout` or fixed delays to wait for an effect. Use `tokio::time::pause`, fake timers, web-first assertions, or poll with a deadline. Timing-based tests collide under load in `make test-local`. For spans, wait on the asserted span itself with `radiobox_common::span::test_capture_until_stage`, never on an earlier proxy event.
 
 ### Hard: shell test stubs are exported functions
 Under `deploy/_lib/tests` and `scripts/tests`, stub commands as exported bash functions, not freshly written temp executables, because macOS stalls the first exec of a new binary.
