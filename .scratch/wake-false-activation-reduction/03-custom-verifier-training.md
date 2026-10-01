@@ -238,3 +238,20 @@ in one numpy line; day-grouped 5-fold CV, 38 false per fold):
   4 are "Hey Jarvis, stop…" over playback (3.1 % of stop/pause/volume commands against 1.5 %).
   Shadow-week scores should be split by playback-active at fire.
 
+
+### 2026-10-01 — human listen on the 5 flagged clips: all TRUE, loss figure stands
+
+Maz listened to the four garbled-transcript rejected trues and the "Hey Jonathan" row
+(`human-queue/QUEUE-2026-10-01-verifier.md`): **all five are real wakes.** No label value
+changed, so the 1.2 % (deployable) / 2 % (pooled) true loss is as measured, not an artefact
+of label noise; the four agent rows are now `label_source: human` on the NAS. Two of the
+rejects (08-22 "Garvin", 08-27 "Joris") are **"hey jarvis" said in a silly voice** (one by
+his daughter) — Maz is happy for the verifier to reject those. That names the rejected-true
+families as: silly-voice (2), mumbled/garbled real wakes (2: "drivers", "tissues"), stop-over-
+playback (4), ordinary just-under-threshold (2). "Hey Jonathan" (09-14) was a real wake that
+Whisper misheard, so the verifier passing it is correct.
+
+Experiment-1 branch `wake-verifier-exp1` passed `make test-local` on the laptop and is landed
+on main with this comment. Next: the go call on shipping (steps 2–4, shadow mode first), then a
+`05` implementation issue for the numpy scorer + `verifier_score` span attribute + playback-
+active flag + `.npz` host volume.
