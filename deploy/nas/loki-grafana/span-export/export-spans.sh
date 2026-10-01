@@ -113,7 +113,10 @@ export_once() {
     n_at_last_max=0               # window moved past the boundary; nothing to skip
   fi
 
-  resp="$(curl -sG "${LOKI_URL}/loki/api/v1/query_range" \
+  # Bounded: a Loki response that stalls mid-body (2026-09-13) hung this call
+  # for 18 days with no --max-time — container "Up", archive frozen. A failed
+  # tick just retries in EXPORT_INTERVAL_SECONDS; a hung one never does.
+  resp="$(curl -sG --connect-timeout 10 --max-time 120 "${LOKI_URL}/loki/api/v1/query_range" \
     --data-urlencode "query=${SPAN_SELECTOR}" \
     --data-urlencode "start=${start_ns}" \
     --data-urlencode "end=${now_ns}" \

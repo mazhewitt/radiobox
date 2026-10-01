@@ -166,6 +166,13 @@ run_local() {
     bash scripts/tests/test_check_no_session_artifacts.sh
   )
   (
+    # NAS span exporter: its one Loki curl must be time-bounded. Without it a
+    # stalled response hung the export loop for 18 days (2026-09-13 → 10-01)
+    # with the container "Up" and the archive silently frozen.
+    cd "$REPO_ROOT"
+    bash scripts/tests/test_export_spans_curl_timeout.sh
+  )
+  (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
     # *.volume or *.network file (with or without .j2) lives outside
     # deploy/ansible/roles/quadlet_install/templates/ (openspec change
