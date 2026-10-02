@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .DEFAULT_GOAL := help
 
-.PHONY: help test-all test-local test-vm test-from-scratch-deployment podman-check deploy-vm verify-vm test-pi-connection deploy-pi update-pi verify-pi verify-pi-full verify-vm-full verify-pi-asr verify-vm-asr trace-pi trace-vm canned list-whatsapp-groups-pi list-whatsapp-groups-vm pair-whatsapp-pi pair-whatsapp-vm stop-whatsapp-pi stop-whatsapp-vm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
+.PHONY: help test-all test-local test-vm test-from-scratch-deployment podman-check setup-dev-host deploy-vm verify-vm test-pi-connection deploy-pi update-pi verify-pi verify-pi-full verify-vm-full verify-pi-asr verify-vm-asr trace-pi trace-vm canned list-whatsapp-groups-pi list-whatsapp-groups-vm pair-whatsapp-pi pair-whatsapp-vm stop-whatsapp-pi stop-whatsapp-vm asr-server-dev bootstrap-macstudio deploy-macstudio spotify-auth
 
 help: ## Show available targets.
 	@awk 'BEGIN { FS = ":.*##"; printf "Radiobox test targets:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-24s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -34,6 +34,9 @@ podman-check: ## Fail fast if the local Podman machine isn't reachable (macOS on
 		echo "  Run 'podman machine start' and retry."; \
 		exit 1; \
 	fi
+
+setup-dev-host: ## One-shot, idempotent macOS dev-host setup for the Fusion dev VM (tooling, vmnet8 NAT, SSH, Debian guest, dev ASR port, test deps). Assumes VMware Fusion is installed. See deploy/fusion/setup-host.sh.
+	@bash deploy/fusion/setup-host.sh
 
 deploy-vm: podman-check ## Deploy latest local build to the Fusion dev VM. Image tags include the git short SHA (and -dirty-<epoch> on a dirty tree), so any commit auto-invalidates the build cache and ships fresh. Defaults VM_HOST=radiobox-vm, VM_USER=mazhewitt; override for a different guest.
 	@VM_HOST="$${VM_HOST:-radiobox-vm}" \

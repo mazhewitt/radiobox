@@ -3,6 +3,10 @@
 This is the short operator flow for running the satellite stack on a Fusion guest.
 Use [VM-REQUIREMENTS.md](./VM-REQUIREMENTS.md) for full prerequisites and VM setup.
 
+## New dev host
+
+With VMware Fusion installed on an Apple Silicon Mac, `make setup-dev-host` (= `deploy/fusion/setup-host.sh`) does the rest idempotently: Homebrew tooling + Podman machine, vmnet8 NAT on 192.168.158.0/24 with a static lease for `radiobox-vm`, SSH key/config, the Debian 13 guest (cloud image + cloud-init), the dev ASR port, and local test deps. It finishes by printing the manual steps left (SOPS key, start dev ASR, deploy).
+
 ## Deploy
 
 From the laptop:
@@ -53,6 +57,7 @@ Options:
 - `VM_PORT`: guest SSH port; defaults to `22`.
 - `VM_ANSIBLE_LIMIT`: inventory host to use; defaults to `radiobox-vm`.
 - `VM_OLLAMA_BASE_URL`: Ollama URL reachable from the Fusion guest; defaults to `http://192.168.158.1:11434`.
+- `RADIOBOX_VM_ASR_URL`: ASR URL reachable from the Fusion guest; defaults to `http://192.168.158.1:8645`. On the Mac Studio, prod ASR already holds 8645, so run `RADIOBOX_ASR_BIND_ADDR=0.0.0.0:8646 make asr-server-dev` and set `RADIOBOX_VM_ASR_URL=http://192.168.158.1:8646` (in `~/.zshenv`).
 - `DEPLOY_VM_SKIP_HEALTH=1`: skip the post-deploy fast health check.
 - `DEPLOY_VM_RUN_VERIFY=1`: run the slow `verify.yml` pass after the fast health check.
 

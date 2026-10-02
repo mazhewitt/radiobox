@@ -33,7 +33,9 @@ ansible_become_method: sudo
 # bridged setup used mDNS; NAT replaces that with the gateway IP.)
 # See crates/radiobox-asr-server/IMPL_NOTES.md.
 # ASR is mandatory — boot fails if `radiobox_asr_url` is unset.
-radiobox_asr_url: "http://192.168.158.1:8645"
+# RADIOBOX_VM_ASR_URL overrides it for a dev host that also runs prod ASR on
+# 8645 (the Mac Studio): there `make asr-server-dev` binds 0.0.0.0:8646.
+radiobox_asr_url: "{{ lookup('env', 'RADIOBOX_VM_ASR_URL') | default('http://192.168.158.1:8645', true) }}"
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms). The VM previously ran 1500 ms while the Pi ran
 # 3000 ms, so the dev VM was a strictly tighter deadline than prod and could
