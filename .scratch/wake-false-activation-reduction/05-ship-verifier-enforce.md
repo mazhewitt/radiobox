@@ -1,6 +1,6 @@
 # Ship the wake verifier on the Pi — enforce from day one
 
-Status: ready-for-human (2026-10-02: ON MAIN, all gates green — `make test-local` (Studio), `make deploy-vm` + `make test-vm` on the Fusion VM (laptop; = the owed test-from-scratch-deployment, models dir created before the unit started, `:ro` volume mounted, 14/14 e2e stages). **Pi deploy still owed, by Maz:** `! cd ~/radiobox && caffeinate -i make update-pi` from the clean main checkout, then `make verify-pi`, then the smoke checks in the 2026-10-02 comment. Laptop handoff [05-handoff-laptop.md](05-handoff-laptop.md) is complete except its steps 3–5.)
+Status: ready-for-human (DEPLOYED to the Pi 2026-10-02 13:10 UTC by Maz — `make update-pi` + `verify-pi` passed; journal: `wake verifier loaded from /var/lib/radiobox/models/verifier-hey_jarvis.npz`, env PATH/THRESHOLD=0.62/MODE=enforce rendered. Smoke owed on the first real wake (`verifier_score` on `wake.capture`) and the first TV-speech fire (`wake.verifier_rejected`); then set done. Watch the false-wake rate for a week per "After deploy"; rollback knobs there.)
 
 Parent: [03](03-custom-verifier-training.md) steps 2–4, collapsed. Weights and evidence:
 [04](04-verifier-experiment-1-frozen-encoder-lr.md) → NAS `wake-training-set/verifier-2026-10-01/`
@@ -195,3 +195,12 @@ and `wake-verifier-ship` were deleted on origin. Remaining, human: `make update-
 then smoke: journal `wake verifier loaded from /var/lib/radiobox/models/verifier-hey_jarvis.npz`;
 `verifier_score` on the first real wake's `wake.capture`; first `wake.verifier_rejected` span from
 TV speech (Loki). Then set this issue to done.
+
+### 2026-10-02 — deployed to the Pi 13:10 UTC
+
+`update-pi` + `verify-pi` green (Maz). Pi: unit active, weights 64 KB at the undated path, env rendered
+(enforce, 0.62), journal `wake verifier loaded from …` 0.3 s after `starting detector`. No wake fired in
+the first hour after deploy (quiet house; last `wake.capture` in Loki 11:03 UTC, pre-deploy), so the
+live smoke — `verifier_score` on an accepted wake, a `wake.verifier_rejected` span from TV speech —
+is still owed. Loki from the laptop: `aduki-nas.local` mDNS flaked again; query via
+`ssh radiobox-pi curl http://192.168.1.9:3100/...` (memory `loki-unreachable-from-laptop-query-via-pi`).
