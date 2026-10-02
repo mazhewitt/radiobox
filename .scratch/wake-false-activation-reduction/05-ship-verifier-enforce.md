@@ -1,6 +1,6 @@
 # Ship the wake verifier on the Pi — enforce from day one
 
-Status: ready-for-human (2026-10-01: implemented + `make test-local` green in jj workspace `~/radiobox-verifier-ship` (Mac Studio), branch `wake-verifier-ship` on origin, not on main; laptop handoff: [05-handoff-laptop.md](05-handoff-laptop.md). Owed before `make update-pi`: `make test-from-scratch-deployment` (new `Volume=`) — which includes test-all's VM leg — run on the laptop, where the Fusion VM lives. Then the Pi deploy from that workspace. See comment below.)
+Status: ready-for-human (2026-10-02: ON MAIN, all gates green — `make test-local` (Studio), `make deploy-vm` + `make test-vm` on the Fusion VM (laptop; = the owed test-from-scratch-deployment, models dir created before the unit started, `:ro` volume mounted, 14/14 e2e stages). **Pi deploy still owed, by Maz:** `! cd ~/radiobox && caffeinate -i make update-pi` from the clean main checkout, then `make verify-pi`, then the smoke checks in the 2026-10-02 comment. Laptop handoff [05-handoff-laptop.md](05-handoff-laptop.md) is complete except its steps 3–5.)
 
 Parent: [03](03-custom-verifier-training.md) steps 2–4, collapsed. Weights and evidence:
 [04](04-verifier-experiment-1-frozen-encoder-lr.md) → NAS `wake-training-set/verifier-2026-10-01/`
@@ -180,3 +180,18 @@ Done per §1–§5, TDD in §5's order, in jj workspace `~/radiobox-verifier-shi
     laptop and does not resolve from the Studio.
   - `make update-pi`, which needs both of those first.
 
+
+### 2026-10-02 — laptop leg done; landed on main; Pi deploy owed
+
+Handoff steps 1–2 done from the clean primary checkout (colocated, so the size-gate self-test
+passes — no workspace needed). `make test-from-scratch-deployment` ran overnight: `deploy-vm`
+ok=59 failed=0 (new `/var/lib/radiobox/models` + `:ro` mount, wakeword active, weights 64 KB on
+the VM, verifier OFF there as designed), local gate green, VM e2e green up to the episode-memory
+leg (b), where the run died because the laptop lid was closed on battery at 19:52 (`caffeinate -i`
+does not hold off clamshell sleep). `make test-vm` re-run this morning: 14/14 stages, EXIT=0.
+
+Branch `wake-verifier-ship` (196a91fb) is now `main`; the merged branches `wake-verifier-exp1`
+and `wake-verifier-ship` were deleted on origin. Remaining, human: `make update-pi` + `verify-pi`,
+then smoke: journal `wake verifier loaded from /var/lib/radiobox/models/verifier-hey_jarvis.npz`;
+`verifier_score` on the first real wake's `wake.capture`; first `wake.verifier_rejected` span from
+TV speech (Loki). Then set this issue to done.
