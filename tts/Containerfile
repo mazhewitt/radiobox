@@ -15,11 +15,15 @@ RUN apt-get update && apt-get install -y \
     build-essential \
     ca-certificates \
     cmake \
-    cargo \
     curl \
     libssl-dev \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
+
+# Current stable Rust via rustup: apt's cargo on 22.04 (1.75) can't read the
+# v4 Cargo.lock. The builder stays on 22.04 so the binary matches the runtime's glibc.
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+ENV PATH="/root/.cargo/bin:${PATH}"
 
 # Download Piper. The archive includes the binary and shared libraries.
 WORKDIR /build
@@ -33,7 +37,7 @@ COPY . /tts-source
 WORKDIR /tts-source
 
 # Build the TTS wrapper
-RUN cargo build --release
+RUN cargo build --release --locked
 
 # Final runtime image
 FROM ubuntu:22.04
