@@ -247,7 +247,7 @@ Timer state SHALL persist as a versioned envelope `{ "version": 2, "timers": [..
 
 ### Requirement: Non-timer utterances continue to use existing tool handlers
 
-Utterances that don't match a timer tool SHALL be dispatched by Gemma to the appropriate non-timer tool (`play_live_radio`, `play_audio`, `playback_control`, `search_bbc_sounds`, `now_playing`, `add_to_shopping_list`) and handled by the existing arms in `execute_voice_resolved_command`. No special "timer-vocab reject" path SHALL exist — the seven timer tools coexist with the six non-timer tools in Gemma's function-calling surface, and tool selection is Gemma's responsibility.
+Utterances that don't match a timer tool SHALL be dispatched by Gemma to the appropriate non-timer tool (`play_live_radio`, `play_audio`, `playback_control`, `now_playing`, `add_to_shopping_list`) and handled by the existing arms in `execute_voice_resolved_command`. No special "timer-vocab reject" path SHALL exist — the seven timer tools coexist with the non-timer tools in Gemma's function-calling surface, and tool selection is Gemma's responsibility.
 
 #### Scenario: Non-timer utterance dispatches as today
 

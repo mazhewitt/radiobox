@@ -141,7 +141,7 @@ The orchestrator SHALL delegate every content-resolution operation to the resolv
 
 - **WHEN** an operator runs `git grep -n '"/resolve"\|}/resolve"' crates/radiobox-orchestrator/src/`
 - **THEN** no production match issues a `POST` with a `content_ref` body
-- **AND** the only remaining production match is the `GET /resolve?q=` search call, which is a tracked defect (`.scratch/bbc-search-endpoint-missing/`), not a sanctioned use of this surface
+- **AND** there are no production matches
 
 ### Requirement: Resolver `/health` reports tier-level readiness
 
@@ -267,7 +267,7 @@ The resolver SHALL retain `POST /resolve` accepting the same `content_ref` body 
 
 - **WHEN** an operator inspects the orchestrator's MCP `play_live_radio` / `play_audio` handlers, the voice BBC play skill, and `crates/radiobox-orchestrator/src/resolve/{play,candidates}.rs`
 - **THEN** none of them issue a request to `POST /resolve`; they call `/play`, `/resolve/candidates`, `/resolve/chosen` and `/play/chosen` only
-- **AND** the single remaining production caller of `/resolve` (`resolve/search.rs`, `GET /resolve?q=`) is on the search path, not the play path, and is tracked as a defect in `.scratch/bbc-search-endpoint-missing/` — this scenario does not sanction it
+- **AND** the orchestrator has no production caller of `/resolve`
 
 #### Scenario: /resolve does not appear in the orchestrator's MCP envelope
 
