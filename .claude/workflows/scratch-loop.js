@@ -24,7 +24,7 @@ const FINAL_GATE = !(args && args.finalGate === false)
 // The model is not visible to the script; pass coAuthor when the session runs on a different one.
 const CO_AUTHOR = (args && args.coAuthor) || 'Claude Opus 5.5 (1M context) <noreply@anthropic.com>'
 const CO_AUTHOR_LINE = `Co-Authored-By: ${CO_AUTHOR}`
-const CWD = '/Users/mazhewitt/radiobox'
+const CWD = '/Users/mazhewitt/projects/radiobox'
 
 const RAILS = `
 SAFETY RAILS (non-negotiable): never run make deploy-pi / update-pi / deploy-macstudio / pair-* or any ansible playbook directly, and never deploy to the Pi, Mac Studio or NAS; \`make deploy-vm\` (the laptop's Fusion dev VM) is allowed ONLY when this prompt explicitly asks for it. Never edit files under openspec/specs/ directly (spec deltas go in openspec/changes/<name>/); never push, never force-push, never rewrite history; never touch the Pi or NAS except read-only queries where the task explicitly says so. Never pipe a gate command (make test-local | tail) — redirect to a file, check $?, then read the tail. Working directory: ${CWD}. Finish the task within your turn — never end your turn waiting for a background task notification; poll the output file in-turn instead.`
@@ -259,7 +259,7 @@ async function runGate(item, tag) {
 }
 
 function mutationPrompt(impl) {
-  return `Mutation-test the NEW tests only. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. For each new test: delete or invert the branch it claims to cover — the mutated line must be one the diff added or changed — run its focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. Report every test that stayed green under mutation — that test is inert. A test that only goes red when you mutate code OUTSIDE the diff is a guard on existing behaviour, not coverage of this change: report it with guard=true and the outside file in `mutation`. Guards are reported, not failed: they leave allTestsObserveDefect true. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
+  return `Mutation-test the NEW tests only. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. For each new test: delete or invert the branch it claims to cover — the mutated line must be one the diff added or changed — run its focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. Report every test that stayed green under mutation — that test is inert. A test that only goes red when you mutate code OUTSIDE the diff is a guard on existing behaviour, not coverage of this change: report it with guard=true and the outside file in \`mutation\`. Guards are reported, not failed: they leave allTestsObserveDefect true. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
 }
 
 // Two lenses instead of five: the 2026-09-22 run showed deploy-rollback never produced a surviving
@@ -302,7 +302,7 @@ async function verify(item, impl, prior) {
     const [g, ...panel] = await parallel([
       () => runGate(item, ''),
       ...LENSES.map(([name, q]) => () => agent(criticPrompt(item, name, q),
-        { schema: FINDINGS, phase: 'Verify', label: `critic:${name}:${item.title}`, agentType: 'adversarial-critic', effort: 'medium' })),
+        { schema: FINDINGS, phase: 'Verify', label: `critic:${name}:${item.title}`, agentType: 'critic', model: 'opus', effort: 'medium' })),
     ])
     gate = g
     const raw = panel.filter(Boolean).flatMap(p => p.findings).filter(f => f.severity !== 'minor')
@@ -315,7 +315,7 @@ async function verify(item, impl, prior) {
       () => agent(`A retry was made to address these confirmed findings on the uncommitted change in ${CWD} (\`jj diff\`). For EACH (echo its \`id\`), decide from the current code whether it is now fixed, credibly rebutted (the implementer's rebuttal below is correct on the evidence), or still open. Judge only these findings — do not start a fresh review.
 Findings:\n${JSON.stringify(prior.confirmed.map((f, id) => ({ id, ...f })))}
 ${prior.inert.length ? `Tests previously found inert under mutation: ${JSON.stringify(prior.inert)}\n` : ''}Implementer summary:\n${impl.summary}\nImplementer rebuttals:\n${impl.rebuttals || '(none)'}${STAGING}${READ_ONLY}${RAILS}`,
-        { schema: RESOLUTION, phase: 'Verify', label: `resolution:${item.title}`, agentType: 'adversarial-critic', effort: 'medium' }),
+        { schema: RESOLUTION, phase: 'Verify', label: `resolution:${item.title}`, agentType: 'critic', model: 'opus', effort: 'medium' }),
     ])
     gate = g
     resolution = res
@@ -405,7 +405,7 @@ for (const item of ordered) {
   const pkg = await assemblePackage(item)
 
   phase('Implement')
-  let impl = await agent(implPrompt(item, pkg), { schema: IMPL, phase: 'Implement', label: `impl:${item.title}`, agentType: 'opus-implementer', effort: 'low' })
+  let impl = await agent(implPrompt(item, pkg), { schema: IMPL, phase: 'Implement', label: `impl:${item.title}`, agentType: 'general-purpose', model: 'opus', effort: 'low' })
   if (!impl || impl.status !== 'done') {
     const r = await revertAndEscalate(item, impl, `Implementer returned ${impl?.status || 'null'}: ${impl?.pushback || impl?.summary || 'no output'}`)
     if (!r?.commit) { stopped = `escalate failed for ${item.file} — working copy may be dirty; loop stopped`; log(stopped); break }
@@ -424,7 +424,7 @@ for (const item of ordered) {
     phase('Fix')
     const note = retryNote(v)
     log(`Retry ${item.title} with a sharper spec (${v.confirmed.length} findings, ${v.inert.length} inert tests, gate ${v.gate?.green ? 'green' : 'red'})`)
-    impl = await agent(implPrompt(item, pkg, note), { schema: IMPL, phase: 'Fix', label: `fix:${item.title}`, agentType: 'opus-implementer', effort: 'medium' })
+    impl = await agent(implPrompt(item, pkg, note), { schema: IMPL, phase: 'Fix', label: `fix:${item.title}`, agentType: 'general-purpose', model: 'opus', effort: 'medium' })
     if (impl && impl.status === 'done') {
       v = await verify(item, impl, { confirmed: v.confirmed, inert: v.inert })
       if (v.envBlocked) {
