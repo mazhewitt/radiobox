@@ -1,6 +1,6 @@
 # 2026-09-28 post-deploy silence = TWO faults: (1) A10 line-in stage dead while every telemetry point said "sound" — fixed by power-cycling the A10; (2) 20 min later the XVF3800 dropped off USB 5× in 80 s → ~3 min wake outage (known re-enumeration class, self-heal fired)
 
-Status: needs-triage (filed 2026-09-28, timeline corrected 16:30 — fault 1 (A10) is a hardware/amp question: accept-and-record the recipe, or hunt an API field that reflects the analog input stage; fault 2 (XVF3800 USB re-enumeration storm) is the `xvf-udev-self-heal-producer-resync` class — D4 fired as designed, evidence + the two remaining gaps recorded there; nothing here is a deploy regression)
+Status: closed (2026-10-03, Maz) — accept-and-record: the fix for fault 1 is power-cycling the A10 (see Recipe). No tripwire or API hunt. If it recurs often, consider a scheduled weekly A10 reboot. Fault 2 is tracked in `xvf-udev-self-heal-producer-resync`. — was: needs-triage (filed 2026-09-28, timeline corrected 16:30 — fault 1 (A10) is a hardware/amp question: accept-and-record the recipe, or hunt an API field that reflects the analog input stage; fault 2 (XVF3800 USB re-enumeration storm) is the `xvf-udev-self-heal-producer-resync` class — D4 fired as designed, evidence + the two remaining gaps recorded there; nothing here is a deploy regression)
 Reported: 2026-09-28
 Reporter: Maz (by ear) + Claude (read-only Pi/A10 checks)
 Severity: high when it happens (total silence: no ack, no TTS, no radio), rare
@@ -114,3 +114,13 @@ the self-heal needs up to ~3 min and the wakeword unit will show status=137
 kills meanwhile, (4) say "hey jarvis, what's the weather" (needs TTS, no
 resolver), (5) only if still silent after that, reboot the Pi. A Pi reboot was
 NOT needed today; it just short-cut the last minute of self-heal.
+
+## Comments
+
+**2026-10-03 — closed (Maz).** Fault 1 is accepted as a known A10 failure
+mode. The fix is to power-cycle the A10, using the Recipe above: A10 first,
+wait 3 min, and reboot the Pi only if the room is still silent. No detection
+work (open question 4) and no hunt for an API field that reflects the line-in
+stage (open question 2). If this starts happening often, the next step is a
+scheduled weekly A10 reboot. Reopen with the dates of recurrences if so. Fault 2
+(XVF3800 re-enumeration) stays open in `xvf-udev-self-heal-producer-resync/`.

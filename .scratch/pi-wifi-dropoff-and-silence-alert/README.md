@@ -109,3 +109,12 @@ touches `loki-grafana`), so whoever implements it should decide whether a YAML
 validity check is worth adding — `make test-local` will not catch a malformed
 provisioning file, and a broken contact point fails silently, which is exactly
 the failure mode this issue exists to remove.
+
+## Comments
+
+**2026-10-03 — more rules waiting on the contact point.** `nas-archive-freshness-alert/01`
+(refined today) adds `nas-archive-freshness.yml` with three rules: span-export
+heartbeat absent, span archive stale, and wake-clip uploads absent. Like
+the others they are Grafana-only until ntfy lands. Maz chose to keep delivery
+tracked here rather than in a new issue. When the "which ntfy" blocker is
+resolved, wire all provisioned rules (now six files), not just `pi-log-silence-15m`.
