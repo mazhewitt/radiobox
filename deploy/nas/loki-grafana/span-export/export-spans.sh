@@ -45,6 +45,11 @@ RETENTION_DAYS="${RETENTION_DAYS:-90}"
 ARCHIVE_DIR="${ARCHIVE_DIR:-/spans}"
 STATE_FILE="${ARCHIVE_DIR}/.export-state"
 QUERY_LIMIT="${QUERY_LIMIT:-5000}"
+# Liveness file touched every loop tick (whether or not spans were appended);
+# compose's healthcheck fails when it is >15 min old. Not .export-state: that
+# is only rewritten when spans land, so quiet nights would read as unhealthy.
+LIVENESS_FILE="${LIVENESS_FILE:-/tmp/span-export.alive}"
+HEARTBEAT_HOST="${HEARTBEAT_HOST:-aduki-nas}"
 
 # Dependencies (curl, jq, and GNU date for "-90 days" pruning — busybox date
 # can't do that arithmetic). The shipped image (span-export/Dockerfile) bakes
@@ -89,6 +94,8 @@ prune_old_partitions() {
   done
 }
 
+# Returns 1 on a failed Loki query (no response / non-success status) so the
+# loop reports tick_ok=false in the heartbeat; the loop's || keeps it running.
 export_once() {
   now_ns="$(date +%s)000000000"
   window_ns="$(window_to_ns "$EXPORT_WINDOW")"
@@ -125,13 +132,13 @@ export_once() {
 
   if [ -z "$resp" ]; then
     echo "[span-export] no response from Loki at ${LOKI_URL} (will retry next tick)" >&2
-    return 0
+    return 1
   fi
 
   status="$(printf '%s' "$resp" | jq -r '.status // "error"' 2>/dev/null || echo error)"
   if [ "$status" != "success" ]; then
     echo "[span-export] Loki query not successful: $(printf '%s' "$resp" | head -c 200)" >&2
-    return 0
+    return 1
   fi
 
   # Emit "<ns>\t<YYYY-MM-DD>\t<raw span json line>" per entry, forward-ordered.
@@ -180,9 +187,37 @@ export_once() {
   echo "[span-export] appended ${count} span(s) (window ${EXPORT_WINDOW}, skipped ${skipped} boundary dup(s), cursor ts ${new_max})"
 }
 
+# One heartbeat per tick into Loki ({job="nas-archive", archive="spans"}),
+# read by grafana/provisioning/alerting/nas-archive-freshness.yml: absent >= 1 h
+# = exporter hung; newest_span_age_s > 36 h = alive but exporting nothing.
+# With no state file yet the age is -1 (never "stale" under the > 129600 rule).
+# Bounded curl and never fatal: a failed push logs one line and the loop goes on.
+push_heartbeat() {
+  tick_ok="$1"
+  age=-1
+  if [ -f "$STATE_FILE" ]; then
+    cursor_ns="$(awk '{print $1}' "$STATE_FILE" 2>/dev/null || echo '')"
+    case "$cursor_ns" in
+      ''|*[!0-9]*) age=-1 ;;
+      *) age=$(( $(date +%s) - cursor_ns / 1000000000 )) ;;
+    esac
+  fi
+  line="nas_archive.heartbeat archive=spans newest_span_age_s=${age} tick_ok=${tick_ok}"
+  body="$(printf '{"streams":[{"stream":{"job":"nas-archive","archive":"spans","host":"%s"},"values":[["%s000000000","%s"]]}]}' \
+    "$HEARTBEAT_HOST" "$(date +%s)" "$line")"
+  curl -s --connect-timeout 10 --max-time 20 -o /dev/null -f \
+    -H 'Content-Type: application/json' -X POST \
+    --data "$body" "${LOKI_URL}/loki/api/v1/push" 2>/dev/null \
+    || echo "[span-export] heartbeat push to ${LOKI_URL} failed (continuing)" >&2
+  return 0
+}
+
 echo "[span-export] starting: LOKI_URL=${LOKI_URL} interval=${EXPORT_INTERVAL_SECONDS}s window=${EXPORT_WINDOW} retention=${RETENTION_DAYS}d archive=${ARCHIVE_DIR}"
 while true; do
-  export_once || echo "[span-export] export tick failed (continuing)" >&2
+  tick_ok=true
+  export_once || { tick_ok=false; echo "[span-export] export tick failed (continuing)" >&2; }
   prune_old_partitions || true
+  push_heartbeat "$tick_ok" || true
+  touch "$LIVENESS_FILE" || true
   sleep "$EXPORT_INTERVAL_SECONDS"
 done

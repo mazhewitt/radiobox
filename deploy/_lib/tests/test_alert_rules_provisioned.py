@@ -175,3 +175,70 @@ class VpnGeoBlockedRule(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ARCHIVE_RULE = ALERTING_DIR / "nas-archive-freshness.yml"
+EXPORT_SCRIPT = REPO_ROOT / "deploy/nas/loki-grafana/span-export/export-spans.sh"
+WAKE_CLIPS_SRC = REPO_ROOT / "satellite/src/wake_clips.py"
+
+
+class NasArchiveFreshnessRules(unittest.TestCase):
+    """`.scratch/nas-archive-freshness-alert/01-archive-freshness-alert.md`"""
+
+    def _rule_block(self, uid: str) -> str:
+        text = ARCHIVE_RULE.read_text()
+        m = re.search(rf"(?ms)^\s*-\s*uid:\s*{re.escape(uid)}\s*$(.*?)(?=^\s*-\s*uid:|\Z)", text)
+        self.assertIsNotNone(m, f"no rule uid {uid}")
+        return m.group(1)
+
+    def test_rule_file_exists(self) -> None:
+        self.assertTrue(ARCHIVE_RULE.exists(), f"missing {ARCHIVE_RULE}")
+
+    def test_provisions_exactly_the_three_rules(self) -> None:
+        uids = re.findall(r"(?m)^\s*-\s*uid:\s*(\S+)\s*$", ARCHIVE_RULE.read_text())
+        self.assertEqual(
+            uids,
+            [
+                "nas-span-export-heartbeat-absent-1h",
+                "nas-span-archive-stale-36h",
+                "wake-clips-uploads-absent-48h",
+            ],
+        )
+
+    def test_group_and_labels(self) -> None:
+        text = ARCHIVE_RULE.read_text()
+        self.assertRegex(text, r"(?m)^\s+name: radiobox-nas-archives$")
+        self.assertRegex(text, r"(?m)^\s+interval: 5m$")
+        self.assertEqual(len(re.findall(r"(?m)^\s+surface: nas-archive$", text)), 3)
+        self.assertEqual(len(re.findall(r"(?m)^\s+runbook:", text)), 3)
+
+    def test_heartbeat_rule_selects_what_the_exporter_pushes(self) -> None:
+        block = self._rule_block("nas-span-export-heartbeat-absent-1h")
+        self.assertIn('{job="nas-archive", archive="spans"}[1h]', block)
+        self.assertIn("count_over_time", block)
+        self.assertIn("mode: replaceNN", block)
+        self.assertRegex(block, r"expression: \$FA == 0")
+        script = EXPORT_SCRIPT.read_text()
+        self.assertIn('"job":"nas-archive"', script)
+        self.assertIn('"archive":"spans"', script)
+
+    def test_stale_rule_unwraps_the_heartbeat_age_field(self) -> None:
+        block = self._rule_block("nas-span-archive-stale-36h")
+        self.assertIn("| logfmt", block)
+        self.assertIn("unwrap newest_span_age_s", block)
+        self.assertRegex(block, r"> 129600")
+        self.assertIn("noDataState: OK", block)
+        self.assertIn("newest_span_age_s=", EXPORT_SCRIPT.read_text())
+
+    def test_wake_clips_rule_matches_the_pi_upload_line(self) -> None:
+        # D1: the Pi's own log line, emitted only after a 2xx upload.
+        self.assertIn('"wake_clips.uploaded clip=', WAKE_CLIPS_SRC.read_text())
+        block = self._rule_block("wake-clips-uploads-absent-48h")
+        self.assertIn(
+            '{job="systemd-journal", unit="radiobox-wakeword.service"} |= "wake_clips.uploaded"',
+            block,
+        )
+        self.assertIn("[48h]", block)
+        self.assertIn("from: 172800", block)
+        self.assertIn("mode: replaceNN", block)
+        self.assertRegex(block, r"expression: \$FA == 0")

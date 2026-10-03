@@ -1,0 +1,197 @@
+# Provisioned alerts: the NAS on-disk archives have gone stale.
+#
+# Incident (.scratch/nas-archive-freshness-alert/01, write-up in
+# .scratch/wake-false-activation-reduction/03): radiobox-loki-span-export hung
+# in a curl with no timeout on 2026-09-13 and wrote nothing to spans/date=*
+# for 18 days. The container stayed "Up", every other alert read Loki (which
+# was fine), and nothing looked at the archive's age. The wake-clips corpus
+# had the same blind spot.
+#
+# Signals:
+# - Spans: export-spans.sh pushes one heartbeat per 5-min tick to
+#   {job="nas-archive", archive="spans"} carrying newest_span_age_s (now minus
+#   the export cursor; -1 before the first export, never "stale"). Heartbeat
+#   absent >= 1 h = exporter hung/dead; age > 36 h (129600 s) = alive but
+#   exporting nothing (two quiet days back-to-back is unusual).
+# - Wake clips: the Pi's own `wake_clips.uploaded clip=` line
+#   (satellite/src/wake_clips.py, logged only after a 2xx from the receiver,
+#   which writes before answering). None for 48 h = Pi stopped uploading,
+#   uploads failing, or the receiver wedged. ~15-18 clips/day when healthy.
+# Both thresholds ride out a day away from home; a week away fires once.
+#
+# No contact point is configured in this stack (LAN-only), so delivery is
+# Grafana alert state; these rules join the ntfy list in
+# .scratch/pi-wifi-dropoff-and-silence-alert/README.md ("Blocker (2026-08-03)").
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-nas-archives
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: nas-span-export-heartbeat-absent-1h
+        title: Span exporter silent — no heartbeat for 1 h
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            radiobox-loki-span-export has pushed no heartbeat to Loki in the
+            last hour (it pushes one every 5 min). The export loop is hung or
+            the container is down, so the span archive is not growing.
+          runbook: >-
+            On aduki-nas: `docker logs radiobox-loki-span-export` and
+            `docker ps` (healthcheck shows unhealthy when the loop is hung),
+            then restart the container; backfill the gap from Loki as in
+            .scratch/wake-false-activation-reduction/03. If heartbeats never
+            appeared after a deploy, rebuild the image (`docker compose up -d
+            --build loki-span-export`); a restart reuses the old script and is
+            not enough.
+        labels:
+          service: radiobox
+          surface: nas-archive
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="nas-archive", archive="spans"}[1h]))
+          # Loki returns NoData, not 0, on silence — the firing case. Reduce
+          # with replace-NoData-with-0 so the comparison always has a number.
+          - refId: FA
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: C
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA == 0
+
+      - uid: nas-span-archive-stale-36h
+        title: Span archive stale — newest exported span older than 36 h
+        condition: C
+        for: 0s
+        # NoData (no heartbeat) is covered by the heartbeat rule above.
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The span exporter is alive but the newest span it has exported is
+            more than 36 h old. Either the Pi has shipped no spans for a day
+            and a half, or the exporter's query is returning nothing.
+          runbook: >-
+            Check pi-log-silence first. Then `docker logs
+            radiobox-loki-span-export` for query errors, compare with
+            {job="systemd-journal"} |~ `^\{.*radiobox\.span/v1` in Explore,
+            restart the container and backfill as in
+            .scratch/wake-false-activation-reduction/03.
+        labels:
+          service: radiobox
+          surface: nas-archive
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                max(max_over_time({job="nas-archive", archive="spans"} | logfmt | unwrap newest_span_age_s [15m]))
+          - refId: B
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $B > 129600
+
+      - uid: wake-clips-uploads-absent-48h
+        title: Wake-clip corpus stale — no clip uploaded for 48 h
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The Pi has logged no successful wake-clip upload in 48 h (healthy
+            is ~15-18/day). The wake-verifier training corpus has stopped
+            growing.
+          runbook: >-
+            Check pi-log-silence first. If the Pi is alive, on the Pi
+            `journalctl -u radiobox-wakeword | grep wake_clips.upload`, then
+            the receiver's /ready on aduki-nas:3200.
+        labels:
+          service: radiobox
+          surface: nas-archive
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 172800
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="systemd-journal", unit="radiobox-wakeword.service"} |= "wake_clips.uploaded" [48h]))
+          - refId: FA
+            relativeTimeRange:
+              from: 172800
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: C
+            relativeTimeRange:
+              from: 172800
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA == 0

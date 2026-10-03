@@ -96,6 +96,16 @@ services:
       # compose projects under the `docker` share). Default targets a dedicated
       # `radiobox-logs` share (README step 2).
       - ${SPANS_HOST_DIR:-/volume1/radiobox-logs/spans}:/spans
+    healthcheck:
+      # export-spans.sh touches this every tick (5 min); >15 min stale (3 ticks)
+      # = the loop is hung (2026-09-13: 18 days "Up", archive frozen). Docker
+      # does not restart on unhealthy — this is a `docker ps` signal; the
+      # Grafana rule nas-span-export-heartbeat-absent-1h is the alert.
+      test: ["CMD-SHELL", "[ -n \"$$(find /tmp/span-export.alive -mmin -15 2>/dev/null)\" ] || exit 1"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
 
   # Wake-clips receiver (wake-clip-corpus). The Pi's wakeword service PUTs one
   # WAV per wake detection here; clips land date-partitioned on the same

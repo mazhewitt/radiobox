@@ -365,6 +365,58 @@ point" is not a reason to skip a rule.
 `grafana` container (or POST `/api/admin/provisioning/alerting/reload` as
 admin) after changing the YAML.
 
+## Archive freshness alerts (span archive / wake clips)
+
+The span exporter hung in a timeout-less curl on 2026-09-13 and wrote nothing
+for 18 days while the container showed "Up" and every Loki-reading alert stayed
+green (`.scratch/nas-archive-freshness-alert/01`). The on-disk archives are now
+watched directly by `grafana/provisioning/alerting/nas-archive-freshness.yml`
+(folder Radiobox, group `radiobox-nas-archives`, every 5 min):
+
+- **`nas-span-export-heartbeat-absent-1h`** — `export-spans.sh` pushes one
+  line per tick to `{job="nas-archive", archive="spans", host="aduki-nas"}`:
+  `nas_archive.heartbeat archive=spans newest_span_age_s=<s> tick_ok=<bool>`.
+  Zero heartbeats in 1 h = the loop is hung or the container is gone.
+- **`nas-span-archive-stale-36h`** — max `newest_span_age_s` (now minus the
+  export cursor in `.export-state`) over 15 min `> 129600`. Before the first
+  export the field is `-1`, which never fires. NoData → OK (the heartbeat rule
+  owns absence).
+- **`wake-clips-uploads-absent-48h`** — zero `wake_clips.uploaded` lines from
+  `radiobox-wakeword.service` in 48 h. The Pi logs that only after the
+  receiver answers 2xx (it writes before answering), so this covers the Pi,
+  the upload and a wedged receiver. No receiver code involved.
+
+The absence rules use the replace-NoData-with-0 reduce (like `pi-log-silence`)
+so Loki's empty result fires instead of sitting in NoData. The exporter also
+touches `/tmp/span-export.alive` every tick and compose healthchecks it
+(unhealthy after 15 min); Docker does not restart on unhealthy — it is a
+`docker ps` signal only. Delivery is Grafana alert state (same ntfy blocker as
+the VPN alerts above).
+
+**Rebuild the exporter when `span-export/` changes.** `export-spans.sh` is
+baked into the `radiobox-loki-span-export:local` image, and
+`deploy/nas/deploy-loki-grafana.sh` only rsyncs the tree and restarts Grafana.
+Run alone, it loads these rules while the old exporter keeps running without
+heartbeats, so `nas-span-export-heartbeat-absent-1h` fires within the hour.
+`docker restart` reuses the old image and cannot clear it. Recreate without
+`--build` and the healthcheck runs against the old script, which never touches
+the liveness file, so the container goes `unhealthy`.
+
+**Fire drill:**
+
+0. With or before the Grafana restart, rebuild and recreate the exporter on
+   the NAS: `docker compose up -d --build loki-span-export` in the project
+   directory (or DSM → Container Manager → Project → Build).
+1. Explore `{job="nas-archive"}`: a heartbeat every ~5 min with a sensible
+   `newest_span_age_s` and `tick_ok=true` (`false` = that tick's Loki query
+   failed).
+2. `docker kill -s STOP radiobox-loki-span-export` → within ~1 h the heartbeat
+   rule fires and `docker ps` shows `unhealthy`; `docker kill -s CONT
+   radiobox-loki-span-export` → both clear.
+3. Clips: confirm Normal on real data; do not stage a 48 h outage — duplicate
+   the rule in the UI with a 30 m window, watch it fire in a quiet stretch,
+   delete the copy.
+
 ## Wake-clip corpus (wake-model evaluation surface)
 
 The `wake-clips` service is an HTTP PUT sink for the satellite's wake-clip

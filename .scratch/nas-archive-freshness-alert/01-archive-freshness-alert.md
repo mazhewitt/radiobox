@@ -1,6 +1,6 @@
 # NAS archives need a freshness alert: span-export was hung for 18 days and nothing said so
 
-Status: ready-for-agent (refined 2026-10-03, Maz — see "## Refinement 2026-10-03"; the agent part ends at landed code + green `make test-local`; the NAS deploy + fire drill is a ready-for-human tail) — was: needs-triage
+Status: code landed 2026-10-03, NAS deploy (with `docker compose up -d --build loki-span-export`) + fire drill outstanding (ready-for-human) — was: ready-for-agent (refined 2026-10-03, Maz — see "## Refinement 2026-10-03"; the agent part ends at landed code + green `make test-local`; the NAS deploy + fire drill is a ready-for-human tail) — was: needs-triage
 Reported: 2026-10-01
 Reporter: mazda (found by Claude while pulling spans for the wake-corpus labelling run)
 
@@ -171,3 +171,20 @@ drill (below) and a NoData note.
 - memory `nas-loki-grafana-log-stack`, `wake-corpus-census-2026-10-01`
 
 ## Comments
+
+### 2026-10-03 (scratch-loop, opus-implementer + adversarial-critic)
+
+**Done.** Fixed all three critic retry items:
+1. Inert test: `scripts/tests/test_export_spans_heartbeat.sh` now runs one real tick of `export-spans.sh` under `sh` with a stubbed `curl` (canned query response, records the push body) and asserts the pushed heartbeat line. The critic's mutation (drop `tick_ok=` from the line and `tick_ok=false;` from the loop) turns it red (4 failed); restored script is green (25/25).
+2. `tick_ok` always true: `export_once` in `deploy/nas/loki-grafana/span-export/export-spans.sh` now returns 1 on no-response and non-success status, so the loop's `|| { tick_ok=false; ... }` fires. Two failure-case tests were red before the fix, green after.
+3. Rebuild gap: README "Archive freshness alerts" gains "Rebuild the exporter when span-export/ changes" (script is baked into the image; deploy only rsyncs + restarts Grafana; `docker restart` reuses the old image). Fire drill step 0 is `docker compose up -d --build loki-span-export`; step 1 explains `tick_ok`. The `nas-span-export-heartbeat-absent-1h` runbook says to rebuild the image, not just restart it.
+
+**Files:** export-spans.sh, compose.yml, README.md, grafana/provisioning/alerting/nas-archive-freshness.yml, deploy/_lib/tests/test_alert_rules_provisioned.py, deploy/test-all.sh, scripts/tests/test_export_spans_heartbeat.sh, openspec/changes/nas-archive-freshness-alert/.
+
+**Tests added:** no Loki response -> `tick_ok=false`; Loki error status -> `tick_ok=false`; successful tick -> `tick_ok=true`; no state file -> `newest_span_age_s=-1` (all behavioural, stubbed curl); README tells the operator to rebuild loki-span-export; heartbeat runbook says rebuild the image.
+
+**Mutation testing:** 6 mutations inside the diff, all red. **Gate:** `make test-local` exit 0.
+
+**Critic findings rebutted:** none. All three were valid and fixed.
+
+**Deferred:** the optional warning in `deploy-loki-grafana.sh` was not added. Human tail: deploy to the NAS (rebuild the exporter image) and run the fire drill.

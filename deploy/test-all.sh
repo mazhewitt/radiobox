@@ -171,6 +171,9 @@ run_local() {
     # with the container "Up" and the archive silently frozen.
     cd "$REPO_ROOT"
     bash scripts/tests/test_export_spans_curl_timeout.sh
+    # ...and it heartbeats into Loki + touches a healthchecked liveness file
+    # every tick (.scratch/nas-archive-freshness-alert/01).
+    bash scripts/tests/test_export_spans_heartbeat.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
