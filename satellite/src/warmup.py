@@ -31,6 +31,13 @@ _warmup_started_ns: int | None = None
 _WARMUP_MISSING_WARNED = False
 
 
+def _stderr_tail(err: bytes | None) -> str:
+    """Last 300 chars of stderr, newlines joined with " | " so one log call
+    stays one journald/Loki line."""
+    tail = (err or b"").decode("utf-8", "replace").strip()[-300:]
+    return " | ".join(line for line in tail.splitlines())
+
+
 def _reap_warmup(proc: subprocess.Popen) -> None:
     """Wait for a warm-up process to end at its natural asset length, then
     clear the slot iff it is still the active one (a superseding start, or a
@@ -46,10 +53,13 @@ def _reap_warmup(proc: subprocess.Popen) -> None:
         if killed_on_purpose:
             LOG.info("warmup.superseded rc=%s dur_ms=%d", rc, dur_ms)
         elif rc == 0:
-            LOG.info("warmup.ended rc=0 dur_ms=%d", dur_ms)
+            tail = _stderr_tail(err)
+            if tail:
+                LOG.info("warmup.ended rc=0 dur_ms=%d stderr=%s", dur_ms, tail)
+            else:
+                LOG.info("warmup.ended rc=0 dur_ms=%d", dur_ms)
         else:
-            tail = (err or b"").decode("utf-8", "replace").strip()[-300:]
-            LOG.warning("warmup.failed rc=%s stderr=%s", rc, tail)
+            LOG.warning("warmup.failed rc=%s stderr=%s", rc, _stderr_tail(err))
     finally:
         with _warmup_lock:
             if _warmup_process is proc:

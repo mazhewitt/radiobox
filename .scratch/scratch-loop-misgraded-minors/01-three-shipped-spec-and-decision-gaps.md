@@ -1,6 +1,6 @@
 # Three spec/decision gaps shipped as "minor" critic findings in scratch-loop run wf_6a0ee820-7d0
 
-Status: ready-for-agent
+Status: code landed 2026-10-03, Pi journal single-line warmup.ended check outstanding (human, after next deploy) — was: ready-for-agent
 Reported: 2026-10-01
 Reporter: Claude (retro of scratch-loop run `wf_6a0ee820-7d0`, Maz agreed to file)
 Severity: low. Observability and test-guard gaps; no user-facing behaviour changes.
@@ -96,3 +96,27 @@ The three are independent. Each one is a few lines plus a test.
   the satellite journal, still single-line.
 
 ## Comments
+
+- 2026-10-03 (scratch-loop, opus-implementer + adversarial-critic): landed.
+  - A: `dispatch.py` marks `wake.dispatch` `ok=False` for any status outside
+    200-299. The existing warning log text is unchanged and now also fires for 1xx/3xx.
+  - B: `warmup.py` has a new `_stderr_tail` helper (last 300 chars, newlines joined
+    with " | "). `warmup.ended rc=0` appends ` stderr=<tail>` only when stderr is
+    non-empty; with empty stderr the line is byte-identical to before.
+    `warmup.failed` is flattened to one line. Prefixes and `rc=`/`dur_ms=` unchanged.
+  - C: `resolver_request_guard` enumerates `src/resolve/*.rs` via
+    `read_dir(CARGO_MANIFEST_DIR)` with a reasoned ALLOWLIST (mod.rs, contracts.rs,
+    envelopes.rs, errors.rs). A self-check confirms every allowlisted file exists;
+    a sanity test confirms the known HTTP modules are scanned. Stale `search.rs`
+    sentence deleted.
+  - Files: satellite/src/dispatch.py, satellite/src/warmup.py,
+    crates/radiobox-orchestrator/src/resolve/mod.rs, satellite tests.
+  - Tests added: test_span_propagation.py::TestDispatchAsyncSpan::test_redirect_status_marks_span_not_ok;
+    test_warmup_end_logging.py::{test_ended_with_multiline_stderr_logs_flattened_tail,
+    test_ended_with_empty_stderr_is_unchanged, test_failed_multiline_stderr_is_one_line};
+    resolve::resolver_request_guard::{allowlist_names_only_existing_files, scans_the_known_http_modules}.
+  - Red/green: the 3 new Python tests failed first, then passed. For C, a temporary
+    probe file containing `client.get(` was caught by the guard, then removed.
+  - Mutation testing: 6 mutations inside the diff, all red.
+  - Gate: `make test-local` exit 0.
+  - Deferred: Pi journal single-line `warmup.ended` check (human tail, after the next deploy).

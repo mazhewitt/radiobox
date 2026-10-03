@@ -93,6 +93,39 @@ def test_failed_stderr_is_tail_truncated(poke, caplog):
     assert len(tail) <= 310, len(tail)
 
 
+def test_ended_with_multiline_stderr_logs_flattened_tail(poke, caplog):
+    scripts, _ = poke
+    scripts.append("printf 'line one\\nline two\\n' >&2; exit 0")
+    with caplog.at_level(logging.DEBUG, logger="radiobox.wakeword"):
+        warmup.start_warmup(_cfg())
+        _join_reapers()
+    (msg,) = [m for m in _msgs(caplog, logging.INFO) if m.startswith("warmup.ended")]
+    assert msg.startswith("warmup.ended rc=0 dur_ms=")
+    assert msg.endswith(" stderr=line one | line two"), msg
+    assert "\n" not in msg
+
+
+def test_ended_with_empty_stderr_is_unchanged(poke, caplog):
+    import re
+    scripts, _ = poke
+    scripts.append("exit 0")
+    with caplog.at_level(logging.DEBUG, logger="radiobox.wakeword"):
+        warmup.start_warmup(_cfg())
+        _join_reapers()
+    (msg,) = [m for m in _msgs(caplog, logging.INFO) if m.startswith("warmup.ended")]
+    assert re.fullmatch(r"warmup\.ended rc=0 dur_ms=\d+", msg), msg
+
+
+def test_failed_multiline_stderr_is_one_line(poke, caplog):
+    scripts, _ = poke
+    scripts.append("printf 'first\\nsecond\\n' >&2; exit 2")
+    with caplog.at_level(logging.DEBUG, logger="radiobox.wakeword"):
+        warmup.start_warmup(_cfg())
+        _join_reapers()
+    (msg,) = [m for m in _msgs(caplog, logging.WARNING) if m.startswith("warmup.failed")]
+    assert msg == "warmup.failed rc=2 stderr=first | second", msg
+
+
 def test_superseded_kill_is_not_a_failure_and_keeps_clock(poke, caplog):
     scripts, procs = poke
     scripts += ["exec sleep 5", "exec sleep 5"]

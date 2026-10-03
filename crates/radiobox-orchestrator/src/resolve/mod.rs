@@ -101,26 +101,64 @@ pub(super) mod testutil {
 
 /// Structural guard: every resolver request in this module tree is built by
 /// [`resolver_request`], so none can drop the turn's `X-Radiobox-Turn`.
-/// (`search.rs` is excluded: it is being deleted by
-/// `.scratch/bbc-search-endpoint-missing/01`.)
+/// Every `src/resolve/*.rs` is enumerated at test time, so a new module is
+/// scanned automatically unless it is explicitly allowlisted below.
 #[cfg(test)]
 mod resolver_request_guard {
-    const SOURCES: &[(&str, &str)] = &[
-        ("candidates.rs", include_str!("candidates.rs")),
-        ("catalog_probe.rs", include_str!("catalog_probe.rs")),
-        ("episodes.rs", include_str!("episodes.rs")),
-        ("host_volume.rs", include_str!("host_volume.rs")),
-        ("play.rs", include_str!("play.rs")),
-        ("playback.rs", include_str!("playback.rs")),
-        ("schedule.rs", include_str!("schedule.rs")),
-        ("state.rs", include_str!("state.rs")),
-        ("volume.rs", include_str!("volume.rs")),
-        ("zone.rs", include_str!("zone.rs")),
+    use std::path::Path;
+
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/resolve");
+
+    /// Files exempt from the scan, each with the reason.
+    const ALLOWLIST: &[(&str, &str)] = &[
+        (
+            "mod.rs",
+            "defines `resolver_request` itself and this guard's needle strings",
+        ),
+        ("contracts.rs", "test-only contract fixture loader; no HTTP client use"),
+        ("envelopes.rs", "response envelope types; no HTTP client use"),
+        ("errors.rs", "maps resolver status codes to errors; no HTTP client use"),
     ];
+
+    fn sources() -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(DIR).expect("read src/resolve") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if ALLOWLIST.iter().any(|(f, _)| *f == name) {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).expect("read source");
+            out.push((name, src));
+        }
+        out
+    }
+
+    #[test]
+    fn allowlist_names_only_existing_files() {
+        for (file, reason) in ALLOWLIST {
+            assert!(!reason.is_empty(), "{file} allowlisted without a reason");
+            assert!(
+                Path::new(DIR).join(file).is_file(),
+                "allowlisted {file} no longer exists — drop it from ALLOWLIST"
+            );
+        }
+    }
+
+    #[test]
+    fn scans_the_known_http_modules() {
+        let names: Vec<String> = sources().into_iter().map(|(n, _)| n).collect();
+        for expected in ["candidates.rs", "play.rs", "playback.rs", "zone.rs"] {
+            assert!(names.iter().any(|n| n == expected), "{expected} not scanned: {names:?}");
+        }
+    }
 
     #[test]
     fn no_resolver_call_bypasses_resolver_request() {
-        for (file, src) in SOURCES {
+        for (file, src) in sources() {
             let compact: String = src.split_whitespace().collect();
             for bare in [
                 "client.get(",

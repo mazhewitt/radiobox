@@ -55,6 +55,7 @@ tests/test_wakeword_preroll_boundary.py
 tests/test_wakeword_reprompt.py
 tests/test_wakeword_result_kill.py
 tests/test_wakeword_vad.py
+tests/test_wakeword_verifier_hook.py
 tests/test_wakeword_warmup.py
 tests/test_warmup_end_logging.py
 tests/test_warmup_flag_and_manifest.py

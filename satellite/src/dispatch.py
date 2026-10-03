@@ -89,7 +89,8 @@ def dispatch(
             span_attrs["ok"] = False
             return None
         span_attrs["status"] = resp.status_code
-        if resp.status_code >= 400:
+        if not 200 <= resp.status_code < 300:
+            # Spec (latency-observability): `ok` is true on 2xx, false otherwise.
             span_attrs["ok"] = False
             LOG.warning(
                 "dispatch to %s returned HTTP %d: %s",

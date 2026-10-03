@@ -224,7 +224,7 @@ five OpenSpec changes were archived that evening; `needs-triage` is empty):
 - ~~`courtesy-phrase-turns/01`~~ — **done 2026-09-20** (silent `courtesy` pre-claim; spec deltas
   in `openspec/changes/courtesy-phrase-turns/`, archive owed; "thank you, jarvis" on the
   wakeword source is still swallowed by the wake-only strip — human call).
-- `scratch-loop-misgraded-minors/01` — **filed 2026-10-01** (retro of run
+- ~~`scratch-loop-misgraded-minors/01`~~ — **code landed 2026-10-03** (A/B/C done; Pi single-line `warmup.ended` check owed after next deploy). Was: **filed 2026-10-01** (retro of run
   `wf_6a0ee820-7d0`): three spec/decision gaps that shipped as dropped critic
   minors. A: `wake.dispatch` `ok` on non-2xx; B: warm-up stderr on rc=0, plus
   single-line tails; C: the resolver turn-header guard enumerates `resolve/*.rs`.

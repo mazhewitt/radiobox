@@ -329,6 +329,19 @@ class TestDispatchAsyncSpan(unittest.TestCase):
         self.assertEqual(sp["attrs"]["status"], 500)
         self.assertIsNone(signal)
 
+    def test_redirect_status_marks_span_not_ok(self):
+        # 302 with no Location: requests cannot follow it, so the 3xx reaches
+        # dispatch. Spec: `ok` is true on HTTP 2xx, false otherwise.
+        srv = StubServer(302)
+        try:
+            tid = new_turn_id()
+            sp, signal = self._run_async(srv.base_url, tid)
+        finally:
+            srv.stop()
+        self.assertIs(sp["ok"], False)
+        self.assertEqual(sp["attrs"]["status"], 302)
+        self.assertIsNone(signal)
+
     def test_request_exception_marks_span_not_ok(self):
         import socket
         s = socket.socket()
