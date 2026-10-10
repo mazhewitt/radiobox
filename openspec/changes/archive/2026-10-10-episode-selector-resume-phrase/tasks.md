@@ -12,4 +12,4 @@
 ## 3. Verify
 
 - [x] 3.1 `cargo test -p radiobox-orchestrator --lib` green, Spotify tests unchanged
-- [ ] 3.2 `make test-local`, then `make test-all`
+- [x] 3.2 `make test-local`, then `make test-all`
