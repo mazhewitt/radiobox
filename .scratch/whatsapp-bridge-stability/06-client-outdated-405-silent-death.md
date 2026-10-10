@@ -131,3 +131,12 @@ no QR re-scan should be needed. Check with `curl 127.0.0.1:8092/api/health`
 - `deploy/whatsapp/Containerfile` (copy the new files; pin bump)
 - `crates/radiobox-orchestrator/src/whatsapp.rs`, `http/errors.rs`, `http/shopping.rs`, `health.rs`
 - `deploy/ansible/roles/verification/tasks/main.yml` (layer C)
+
+## Comments
+
+- 2026-10-10 (Claude): **Immediate remediation deployed.** `fe3baf59` pins whatsmeow to
+  `c386243a72ba` (advertises 2.3000.1049558099) with a `golang:1.27-bookworm` build stage,
+  deployed to the Pi at 10:08 CEST from a clean hotfix workspace (`update-pi`: only whatsapp
+  built, everything else reused). Bridge `connected:true`, HTTP 200, no 405, still paired
+  (no QR scan needed), `verify-pi` green. Outage: 2026-10-06 00:24 → 2026-10-10 10:08.
+  Layers A–C above are still open; this issue stays needs-triage.
