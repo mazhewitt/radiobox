@@ -56,7 +56,10 @@ pub(crate) enum EpisodePlan {
 /// within, so "the one before" never lands on a World Service cut or a bonus
 /// item published in between.
 ///
-/// `episode.decision` is `"step"` or `"miss"` here, with `episode.miss_reason`
+/// A [`EpisodeSelector::Resume`] phrase returns `None` (no selector) when
+/// there is no cursor or on a Tier 3 pick.
+///
+/// `episode.decision` is `"step"`, `"resume"` or `"miss"` here, with `episode.miss_reason`
 /// on the miss. The `rank_path` lines above are untouched.
 pub(crate) async fn plan_selected_episode(
     cfg: &crate::config::Config,
@@ -65,6 +68,12 @@ pub(crate) async fn plan_selected_episode(
     name: &str,
     can_ask: bool,
 ) -> Option<EpisodePlan> {
+    // A resume phrase on a Tier 3 pick has no per-episode memory to resume
+    // from: it is "no selector", never the Tier 3 miss.
+    if matches!(selector, EpisodeSelector::Resume) && chosen.source.as_deref() != Some("tier1") {
+        return None;
+    }
+
     // Tier 3 has no RSS listing to step through, and playing the brand's
     // newest item instead would silently ignore the selector.
     if chosen.source.as_deref() != Some("tier1") {
@@ -104,6 +113,28 @@ pub(crate) async fn plan_selected_episode(
         }
     };
     let cursor = cursor_for(&chosen.programme_id, snapshot.as_ref(), &listing.episodes);
+
+    // A resume phrase plays the cursor episode from its own memory; with no
+    // cursor it is "no selector".
+    if matches!(selector, EpisodeSelector::Resume) {
+        let cursor = cursor?;
+        let episode = find_cursor_episode(cfg, &chosen.programme_id, &cursor, &listing).await?;
+        let resume_from_s = resume_point(&episode);
+        tracing::info!(
+            programme_id = %chosen.programme_id,
+            episode.decision = "resume",
+            episode.resume_from_s = resume_from_s,
+            episode_pid = %episode.episode_pid,
+            "on-demand episode resumed by phrase"
+        );
+        return Some(EpisodePlan::Play {
+            episode_pid: episode.episode_pid,
+            title: episode.title,
+            resume_from_s,
+            announcement: None,
+            named: true,
+        });
+    }
 
     // A topic phrase is scored over the WHOLE feed (design D15), not stepped
     // through, so it takes its own listing call and never needs an anchor: with
@@ -212,6 +243,47 @@ pub(crate) async fn plan_selected_episode(
                 "episode selector resolved nothing"
             );
             Some(EpisodePlan::Miss(reason))
+        }
+    }
+}
+
+/// The listing entry for a resume phrase's cursor. The default listing holds
+/// only the newest 50, but a cursor can be years old (reached by a topic
+/// search, then paused), so a miss there is looked up in the whole feed
+/// (`limit=2000`, design D15) before giving up. `None` — the pid is in no
+/// listing, or the wide fetch failed — falls open to "no selector".
+async fn find_cursor_episode(
+    cfg: &crate::config::Config,
+    programme_id: &str,
+    cursor: &str,
+    listing: &resolve::EpisodeListing,
+) -> Option<resolve::Episode> {
+    if let Some(episode) = listing.episodes.iter().find(|e| e.episode_pid == cursor) {
+        return Some(episode.clone());
+    }
+    match resolve::programme_episodes_with_limit(cfg, programme_id, None, Some(TOPIC_LISTING_LIMIT))
+        .await
+    {
+        Ok(wide) => {
+            let found = wide.episodes.into_iter().find(|e| e.episode_pid == cursor);
+            if found.is_none() {
+                tracing::warn!(
+                    programme_id,
+                    cursor,
+                    "resume cursor is not in the programme feed; playing as no selector"
+                );
+            }
+            found
+        }
+        Err(err) => {
+            tracing::warn!(
+                ?err,
+                programme_id,
+                cursor,
+                episode.decision = "listing_unavailable",
+                "whole-feed listing unavailable for a resume cursor; playing as no selector"
+            );
+            None
         }
     }
 }

@@ -2729,6 +2729,265 @@ mod episode_stepping {
         drop(resolver);
     }
 
+    fn resume_phrase() -> Option<EpisodeSelector> {
+        Some(crate::episode_selector::classify_episode_selector(
+            "where I left off",
+            crate::episode_selector::Numerals::Reject,
+        ))
+    }
+
+    /// `bbc-resume-after-pause` 02 (prod repro "play from our own
+    /// correspondent where I left off"): a resume phrase plays the CURSOR
+    /// episode by pid from its own `resume_from_s`, named — never a topic
+    /// search that 404s.
+    #[tokio::test]
+    async fn a_resume_phrase_with_a_cursor_resumes_the_cursor_episode() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listings(
+            &resolver,
+            vec![
+                ep("m005", "Newest", None),
+                with(
+                    ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
+                    "resume_from_s",
+                    json!(840.0),
+                ),
+                ep("m003", "Older", Some("2026-09-01T18:00:00Z")),
+            ],
+        )
+        .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(
+                candidate_entry("tier1").adding_field("episode_pid", json!("m004")),
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m004"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .and(body_json(json!({ "position_s": 840 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(contract("seek/on-demand")))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                resume_phrase(),
+            )
+            .await
+            .expect("play"),
+        );
+        assert_eq!(result["episode_pid"], "m004");
+        assert_eq!(result["resume_from_s"], 840, "{result}");
+        assert_eq!(
+            result["spoken_confirmation"], "Playing more or less, Middle, from 14 minutes in",
+            "{result}"
+        );
+        drop(resolver);
+    }
+
+    /// A cursor older than the default 50-entry listing (e.g. reached by a
+    /// topic search, then paused) is looked up in the whole-feed listing and
+    /// resumed by pid; it never silently becomes the newest episode.
+    #[tokio::test]
+    async fn a_resume_phrase_finds_a_cursor_outside_the_default_listing() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(
+            &resolver,
+            contract("state/paused").with_field("episode_pid", json!("m001")),
+        )
+        .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param_is_missing("limit"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", None),
+            ])))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .and(query_param("limit", "2000"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", None),
+                with(
+                    ep("m001", "Years Old", Some("2026-09-12T18:00:00Z")),
+                    "resume_from_s",
+                    json!(1167.0),
+                ),
+            ])))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(
+                candidate_entry("tier1").adding_field("episode_pid", json!("m001")),
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m001"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .and(body_json(json!({ "position_s": 1167 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(contract("seek/on-demand")))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                resume_phrase(),
+            )
+            .await
+            .expect("play"),
+        );
+        assert_eq!(result["episode_pid"], "m001", "{result}");
+        assert_eq!(result["resume_from_s"], 1167, "{result}");
+        assert_eq!(
+            result["spoken_confirmation"], "Playing more or less, Years Old, from 19 minutes in",
+            "{result}"
+        );
+        drop(resolver);
+    }
+
+    /// No cursor: a resume phrase is exactly a no-selector turn (heard-aware
+    /// newest), never a miss.
+    #[tokio::test]
+    async fn a_resume_phrase_with_no_cursor_is_exactly_a_no_selector_turn() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        mock_state(&resolver, state_idle()).await;
+        let mut newest = ep("m005", "Newest", None);
+        newest["heard"] = json!(true);
+        mock_listings(&resolver, vec![newest, ep("m004", "Unheard", None)]).await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
+            .expect(0)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = execute(
+            &ctx.state,
+            "play_audio",
+            "more or less",
+            None,
+            true,
+            resume_phrase(),
+        )
+        .await
+        .expect("outcome");
+        match outcome {
+            PlayOutcome::AskEpisode(ask) => {
+                assert_eq!(ask.candidate.episode_pid, "m004");
+                assert_eq!(ask.kind, crate::on_demand::EpisodeAskKind::UnheardOffer);
+            }
+            other => panic!("expected the heard-aware offer, got {other:?}"),
+        }
+        drop(resolver);
+    }
+
+    /// Tier 3: a resume phrase plays as a no-selector turn, not the Tier 3 miss.
+    #[tokio::test]
+    async fn a_resume_phrase_on_a_tier3_pick_plays_as_no_selector() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier3").await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(candidate_entry("tier3")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen_tier3("More or Less")),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let outcome = execute(
+            &ctx.state,
+            "play_audio",
+            "more or less",
+            None,
+            true,
+            resume_phrase(),
+        )
+        .await
+        .expect("outcome");
+        assert!(matches!(outcome, PlayOutcome::Played(_)), "{outcome:?}");
+        drop(resolver);
+    }
+
+    /// Listing unavailable: falls open to today's play, as for any selector.
+    #[tokio::test]
+    async fn a_resume_phrase_with_a_listing_failure_falls_open_to_todays_play() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver, "tier1").await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(500).set_body_json(contract("errors/upstream_bad")))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(candidate_entry("tier1")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                resume_phrase(),
+            )
+            .await
+            .expect("play"),
+        );
+        assert!(result.get("episode_pid").is_none(), "{result}");
+        drop(resolver);
+    }
+
     /// Mixed deploy: an OLD resolver's `/play/chosen` reply carries only
     /// `{state,title,source,started_at}` — no `programme_id` / `episode_pid`.
     /// The orchestrator already knows both (it chose them), so `last_bbc`

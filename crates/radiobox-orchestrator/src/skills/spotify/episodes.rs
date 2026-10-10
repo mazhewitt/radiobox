@@ -142,7 +142,7 @@ pub(crate) async fn resolve_show_episode_pick(
     let selector = classify_episode_selector(token, Numerals::Accept);
     if matches!(
         selector,
-        EpisodeSelector::Unrecognised | EpisodeSelector::Topic(_)
+        EpisodeSelector::Unrecognised | EpisodeSelector::Topic(_) | EpisodeSelector::Resume
     ) {
         // Unclassifiable token → "no selector" → default latest (spec).
         // `Topic` is the BBC path's class (`bbc-episode-topic-and-list`);

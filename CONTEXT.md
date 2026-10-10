@@ -77,7 +77,7 @@ Two surfaces over the same data:
 
 ## BBC on-demand — episode selection
 
-- **Episode selector** — the optional `episode` argument on `play_audio`: a relative ordinal ("previous"), a date ("last saturday"), or a **topic phrase**. Classified deterministically by `episode_selector::classify_episode_selector`; no LLM in selection.
+- **Episode selector** — the optional `episode` argument on `play_audio`: a relative ordinal ("previous"), a date ("last saturday"), a **resume phrase** ("where I left off"; BBC only, plays the cursor episode from its resume point), or a **topic phrase**. Classified deterministically by `episode_selector::classify_episode_selector`; no LLM in selection.
 - **Topic phrase** — any selector token that is none of the positional/date classes ("about card shuffles", "with the seagulls"). Scored by `skills::episode_topic` over the whole feed in the cursor's edition with asymmetric query coverage (title 1.0 / subtitle 0.8 / description 0.5); `CONFIDENT` 0.6 and `MARGIN` 0.15 decide play / ask (≤3) / miss. The programme's own name and the word "episode" are never a topic.
 - **Cursor** — the programme entry with the greatest `last_played_at` in the resolver's listing; relative stepping and the topic/list searches stay in its **edition** (same pid prefix, similar duration).
 

@@ -24,6 +24,7 @@
 //!   Spotify's vocabulary is exactly what it was.
 
 pub(crate) mod date;
+mod resume;
 
 use crate::spotify::EpisodeMeta;
 
@@ -60,6 +61,11 @@ pub(crate) enum EpisodeSelector {
     /// orchestrator"). Resolved by scoring against the listing, never by
     /// the positional arithmetic in [`select_episode`].
     Topic(String),
+    /// A resume phrase ("where I left off", "carry on") — BBC vocabulary
+    /// only. Plays the programme's cursor episode from its own resume
+    /// point; with no cursor it is "no selector" (`bbc-resume-after-pause`
+    /// 02). Never produced under [`Numerals::Accept`].
+    Resume,
     /// Not a selector we understand — an empty/whitespace-only token, or a
     /// numeral on a vocabulary that rejects numerals. Caller treats as "no
     /// selector" (default latest).
@@ -163,6 +169,9 @@ pub(crate) fn classify_episode_selector(token: &str, numerals: Numerals) -> Epis
         // Numerals are not this provider's vocabulary — and a number is
         // never a date token, so stop here rather than fall through.
         return EpisodeSelector::Unrecognised;
+    }
+    if numerals == Numerals::Reject && resume::is_resume_phrase(&t) {
+        return EpisodeSelector::Resume;
     }
     if date::is_relative_date_token(&t) {
         return EpisodeSelector::RelativeDate(t);
@@ -275,7 +284,9 @@ pub(crate) fn select_episode<'a, E: SelectableEpisode>(
         // A topic phrase is decided elsewhere — by the scorer over the
         // listing's title/subtitle/description — so refuse here rather
         // than silently picking the newest.
-        EpisodeSelector::Topic(_) => Err(SelectErr::TopicNotPositional),
+        // A resume phrase targets the cursor, decided by the planner — like
+        // a topic it is never resolved positionally.
+        EpisodeSelector::Topic(_) | EpisodeSelector::Resume => Err(SelectErr::TopicNotPositional),
         // Unrecognised never reaches here in production (the caller treats
         // it as "no selector" → default latest); fall back to the newest
         // episode rather than erroring, keeping the function total.

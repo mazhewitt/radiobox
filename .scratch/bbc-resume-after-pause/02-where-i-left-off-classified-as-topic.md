@@ -1,6 +1,6 @@
 # Bug: "play X where I left off" refuses — the phrase is scored as an episode topic
 
-Status: ready-for-agent
+Status: done (implemented 2026-10-10) — was: ready-for-agent
 Priority: medium
 Reported: 2026-10-10
 Reporter: mazda (prod incident, turn `cf47ea73-d2fc-4dc3-a0c1-73c0e59e4bb8`)
@@ -104,3 +104,21 @@ Implement in the same iteration; it's small.
 - Sibling 01 (bare "resume" via `resume_bbc`) touches
   `http/playback/mod.rs` and `playback_ops/resume.rs`, not the selector or
   planner. No shared files.
+
+## Comments
+
+### 2026-10-10 (scratch-loop, opus-implementer + adversarial-critic)
+
+**What was done.** A resume phrase ("where I left off" etc.) in the `episode` argument is now classified as a resume selector (new `episode_selector/resume.rs`, OpenSpec change `episode-selector-resume-phrase`) and resumes the cursor episode rather than being scored as a topic. The critic's major finding was fixed: previously a cursor pid outside the newest 50 entries of the default listing silently played the newest episode. Now `plan_selected_episode` (`on_demand_plan.rs`) calls a new helper `find_cursor_episode`: it looks in the default listing first, and if absent refetches the whole feed (`programme_episodes_with_limit`, limit=`TOPIC_LISTING_LIMIT`=2000, the same whole-feed call topic search uses) and resumes the cursor episode by pid from its `resume_from_s`. It falls open to the no-selector path only when the pid is in no listing or the wide fetch fails; both log a warning and are recorded in the spec delta. Hand-typed seek bodies in the resume tests were swapped for `contract("seek/on-demand")`. No-selector, Spotify and other selector paths unchanged.
+
+**Files.** `CONTEXT.md`, `crates/radiobox-orchestrator/src/episode_selector/{mod.rs,resume.rs}`, `crates/radiobox-orchestrator/src/on_demand_plan.rs`, `crates/radiobox-orchestrator/src/skills/bbc_tests.rs`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs`, `openspec/changes/episode-selector-resume-phrase/{proposal.md,tasks.md,specs/episode-navigation/spec.md}`.
+
+**Tests added.** `skills::bbc::tests::episode_stepping::a_resume_phrase_finds_a_cursor_outside_the_default_listing` (paused on m001; default listing m005/m004 only; limit=2000 listing contains m001 at 1167 s; expects `/play/chosen` once with m001, seek to 1167, "Playing more or less, Years Old, from 19 minutes in"). Red before the fix (404, newest played), green after. `openspec validate --strict` passes; scenario "A resume phrase finds a cursor older than the default listing" and task 2.3 added.
+
+**Mutation test.** 1 mutation inside the diff, all red.
+
+**Gate.** `make test-local` exit 0; all 1570 orchestrator lib tests pass.
+
+**Critic findings.** Fixed rather than rebutted: limit=2000 was used rather than `edition_of` because the resolver also caps an `edition_of` listing at 50 entries of that edition (`resolver/src/programmesRoute.ts`, "Cap AFTER the edition filter"); pinned by the test in `bbc_tests.rs`.
+
+**Deferred.** `make test-all` not run — tasks.md item 3.2 remains unchecked.
