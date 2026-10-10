@@ -1,0 +1,133 @@
+# Bridge goes permanently dead on "Client outdated (405)"; user hears "please try again"
+
+Status: needs-triage
+Priority: high
+Reported: 2026-10-10
+Reporter: mazda (prod: "the Pi cannot reach WhatsApp")
+
+## Symptom
+
+"Add oat milk" / "add tinned chickpeas" (2026-10-10 08:56 and 09:20 CEST) →
+spoken "I couldn't reach WhatsApp, please try again." Retrying can't help: the
+bridge had been dead since **2026-10-06 00:24 CEST**, over 4 days, and nothing
+flagged it before a user tried to send.
+
+## This is NOT a logout (issues 01–03 don't cover it)
+
+| Signal | Logout (01–03) | This incident |
+|---|---|---|
+| `whatsmeow_device` rows | 0 | **1** (still paired) |
+| unpaired sentinel | present | absent |
+| unit | active / skipped | `active running`, `NRestarts=0` since 09-28 |
+| `/api/health` | 503 / refused | **503** `{"connected":false,"status":"disconnected"}` |
+| orchestrator span | `whatsapp.failure="unpaired"` | `whatsapp.failure="down"` |
+
+## Root cause (Pi journal, `journalctl -u radiobox-whatsapp`)
+
+```
+Oct 06 00:24:42  <stream:error code="503"/>  → routine disconnect, auto-reconnect
+Oct 06 00:24:45  <failure location="lla" reason="405"/>
+                 Client outdated (405) connect failure (client version: 2.3000.1040847988)
+                 OnDisconnect() called, but it was expected, so not emitting event
+Oct 06 00:24:51  <failure location="atn" reason="405"/> … same; then silence
+```
+
+1. **WhatsApp raised its minimum client version.** whatsmeow hard-codes the
+   version it advertises (`store.waVersion`). Our pin
+   (`WHATSMEOW_VERSION=v0.0.0-20260604205742-c6a4b703e48f` in
+   `deploy/whatsapp/Containerfile`) sends `2.3000.1040847988`; whatsmeow main
+   now sends `2.3000.1049558099`. **This is the second time:** `a5687bde`
+   (2026-06-11) bumped the pin for the same 405, and the Containerfile comment
+   says "Bump again on the next 405". Expect this roughly every few months.
+2. **The bridge never retries.** whatsmeow treats a 405 as an *expected*
+   disconnect and emits `events.ClientOutdated` instead of `events.Disconnected`.
+   Upstream `main.go` only logs on `ClientOutdated` (≈ line 1805) and never
+   signals `reconnectChan`, so the reconnect loop stops. The process stays
+   alive and healthy as far as systemd can tell. `Restart=always` never fires,
+   and a restart would not help anyway because the baked version is the same.
+3. **Every layer misreports it:**
+   - `/api/send` → HTTP 500 `"Not connected to WhatsApp"` → `BridgeError::Unreachable`
+     → `AppError::WhatsAppUnreachable{unpaired:false}` → "I couldn't reach
+     WhatsApp, **please try again**" (`http/errors.rs:345`). That tells the user a
+     retry might work, which is wrong for a permanent fault.
+   - orchestrator `/health` reason = "bridge HTTP up but not authenticated"
+     (`health.rs`), which is wrong too: the bridge *is* authenticated.
+   - Nothing alerts. The `Client outdated` ERROR line sat in Loki for 4 days.
+
+## Fix: two layers (self-heal first, better error as the backstop)
+
+### A. Self-heal: refresh the advertised version at runtime (bridge patch)
+
+whatsmeow already has the pieces:
+`whatsmeow.GetLatestVersion(ctx, httpClient) (*store.WAVersionContainer, error)`
+(scrapes web.whatsapp.com's current version) and `store.SetWAVersion(v)`.
+mautrix-style bridges use this so a version bump doesn't need a rebuild.
+
+- New `deploy/whatsapp/patches/radiobox_version.go`:
+  - **At startup, before `client.Connect()`:** fetch the latest version and
+    `SetWAVersion` it if it is newer than the baked one. Fail open: on a fetch
+    error, keep the baked version and log it.
+  - **On `*events.ClientOutdated`:** refresh the version. If it changed, signal
+    `reconnectChan` (the existing loop handles backoff). Rate-limit refreshes
+    (e.g. at most one per 10 min) so a protocol-level break can't hammer
+    web.whatsapp.com. If the version did not change or the fetch failed, stay
+    down and record the state for layer B.
+  - Log a structured, greppable line on each outcome
+    (`radiobox whatsapp client_outdated refreshed=<old>→<new>` / `refresh_failed`).
+- `0001-radiobox-hooks.patch`: add a hunk so the `ClientOutdated` case and the
+  pre-connect point call into the new file. Keep the hunk minimal; the logic
+  belongs in the `radiobox_*.go` file.
+- Tests: `radiobox_version_test.go` with an injectable fetcher (stdlib only,
+  like the existing `radiobox_*_test.go`; the Containerfile already gates the
+  build on `go test ./...`). Cover: newer → set + reconnect signalled; same or
+  older → no reconnect; fetch error → baked version kept, no reconnect;
+  rate-limit respected.
+- **Limit:** this only fixes the version-number gate. If WhatsApp also changed
+  the wire protocol, a library bump is still needed, and layer B must say so.
+  Both 405s so far (June, October) look like the version gate. Not proven.
+
+### B. Better error: a precise, non-retry message when healing fails (bridge + orchestrator)
+
+- Bridge `/api/health`: add a `reason` field (`client_outdated` |
+  `logged_out` | `disconnected`), set from the event handler. Extend the
+  existing patch; keep `connected`/`status` unchanged for compatibility.
+- Orchestrator: on a WhatsApp action failure, read the health reason (the same
+  way the unpaired sentinel is read, or a health call on the failure path).
+  `client_outdated` → speak something like "WhatsApp needs a software update
+  before I can send messages." (no "try again"), and emit
+  `whatsapp.failure="outdated"`. Fix the `health.rs` reason string so it
+  reports the bridge's reason instead of "not authenticated".
+- Tests: `whatsapp.rs` / `errors.rs` unit tests for the new variant, using the
+  real bridge 500 body (`{"success":false,"message":"Not connected to WhatsApp"}`)
+  and the 503 health body with `reason`.
+
+### C. Detection (cheap, optional)
+
+- verify-pi / deep-health: a warn when `/api/health` is 503 **and** the store is
+  paired, i.e. paired-but-disconnected for more than N minutes. That catches
+  this whole class, not just 405.
+- Or a Loki alert on `Client outdated` (stack: memory `nas-loki-grafana-log-stack`).
+
+## Immediate remediation (independent of the above)
+
+Bump `WHATSMEOW_VERSION` in `deploy/whatsapp/Containerfile` to a current
+whatsmeow pseudo-version, rebuild, and deploy to the Pi from a clean
+workspace. That is the README §bumping recipe; the bridge pin stays (it is
+held before upstream 0.3.x bearer-token auth). The store is still paired, so
+no QR re-scan should be needed. Check with `curl 127.0.0.1:8092/api/health`
+→ 200 `connected:true`.
+
+## Acceptance
+
+- A bridge built with a deliberately stale baked version connects anyway
+  (startup refresh), and recovers from a mid-session `ClientOutdated` without
+  a restart or redeploy.
+- When refresh can't heal it, the spoken reply names the real problem and
+  does not say "try again"; the span carries `whatsapp.failure="outdated"`.
+
+## Files
+
+- `deploy/whatsapp/patches/` (new `radiobox_version.go` + test, hunk in `0001-radiobox-hooks.patch`)
+- `deploy/whatsapp/Containerfile` (copy the new files; pin bump)
+- `crates/radiobox-orchestrator/src/whatsapp.rs`, `http/errors.rs`, `http/shopping.rs`, `health.rs`
+- `deploy/ansible/roles/verification/tasks/main.yml` (layer C)
