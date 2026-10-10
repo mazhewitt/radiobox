@@ -31,6 +31,8 @@ use crate::http::{app_error_to_skill_failure, execute_playback_control};
 use crate::spotify::Provider;
 
 mod back_to_live;
+#[cfg(test)]
+mod bare_resume_tests;
 mod pause_resume_stop;
 mod restart;
 mod resume_provider;

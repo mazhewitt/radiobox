@@ -1,6 +1,6 @@
 # Bug: bare "resume" on BBC re-resolves by title (404) instead of unpausing
 
-Status: ready-for-agent
+Status: done (implemented 2026-10-10) — was: ready-for-agent
 Priority: high
 Reported: 2026-10-10
 Reporter: mazda (prod incident, turn `0905f29e-c7c8-4742-889c-a3fa6bf3d81f`)
@@ -106,3 +106,46 @@ Record the behaviour in this issue's Comments when landing.
 - "resume for my own correspondent" (16:30:13) fell to the LLM with no tool
   call. "resume <programme>" is a separate vocabulary gap. If it shows up
   again, file it separately.
+
+## Comments
+
+### 2026-10-10 — scratch-loop (opus-implementer + adversarial-critic)
+
+**Done.** Bare `Resume` in `execute_playback_control_with_delta` now routes
+through `playback_ops::resume::resume_bbc_bare` (pub(crate)), which calls
+`resume_bbc(last_bbc)` (warm → `/unpause`; cold on-demand → `/play/chosen` by
+`episode_pid` + `/seek` to `resume_from_s`; live → `/play` by station) and then
+reads resolver `/state` to build the same `PlaybackEnvelope` as before.
+`last_bbc == None` still returns PlaybackFailed "no previous playback to
+resume". `PlaybackOpsError` maps to `AppError::PlaybackFailed`. The bare path
+never writes `current_provider` and never touches Spotify. This retry added the
+cold-path and provider-invariance tests the critic asked for, and dropped a
+vacuous `current_provider == Bbc` assertion from the warm test.
+
+**Files:** `crates/radiobox-orchestrator/src/playback_ops/resume.rs`,
+`src/http/playback/mod.rs`, `src/http/playback/resume_mcp_tests.rs` (new),
+`src/skills/playback_control/mod.rs`,
+`src/skills/playback_control/bare_resume_tests.rs` (new).
+
+**Tests added:**
+- `http::playback::resume_mcp_tests::warm_on_demand_bare_resume_unpauses_without_re_resolving`
+- `http::playback::resume_mcp_tests::cold_on_demand_bare_resume_replays_episode_by_pid_and_seeks`
+- `http::playback::resume_mcp_tests::live_bare_resume_rejoins_live_edge_by_station`
+- `http::playback::resume_mcp_tests::bare_resume_without_last_bbc_fails`
+- `http::playback::resume_mcp_tests::bare_bbc_resume_leaves_current_provider_and_spotify_untouched`
+- `skills::playback_control::bare_resume_tests::voice_bare_resume_warm_on_demand_unpauses`
+
+All stub resolver bodies come from contract fixtures.
+
+**Mutation testing:** 6 mutations inside the diff, all red (incl. routing
+`resume_bbc_bare` through `resume_provider(state, ResumeTarget::Bbc)` → provider
+test fails on the `current_provider` assertion).
+
+**Gate:** `make test-local` exit 0.
+
+**Critic findings rebutted:** none — the missing cold-path and
+provider-invariance tests were accepted and added.
+
+**Deferred:** nothing. No OpenSpec or contract change. No audio clips involved
+(nothing sent to Gemini). "resume <programme>" vocabulary gap remains out of
+scope as noted above.

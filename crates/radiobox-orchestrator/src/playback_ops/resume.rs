@@ -102,6 +102,19 @@ pub async fn pause_other_provider(state: &Arc<ServerState>, target: ResumeTarget
     }
 }
 
+/// Bare-resume core: [`resume_bbc`] then read the resolver `/state`, so the
+/// caller can return the unchanged playback envelope. Does not touch
+/// `current_provider` or Spotify.
+pub(crate) async fn resume_bbc_bare(
+    state: &Arc<ServerState>,
+    last: crate::server::LastBbc,
+) -> Result<serde_json::Value, PlaybackOpsError> {
+    resume_bbc(state, last).await?;
+    crate::resolve::playback_state(&state.config)
+        .await
+        .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))
+}
+
 async fn resume_bbc(
     state: &Arc<ServerState>,
     last: crate::server::LastBbc,

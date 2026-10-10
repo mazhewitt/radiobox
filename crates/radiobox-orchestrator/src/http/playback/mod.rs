@@ -39,24 +39,7 @@ pub async fn execute_playback_control_with_delta(
         PlaybackControlRequestAction::Stop => resolve::stop(state.config.as_ref())
             .await
             .map_err(|err| map_resolve_error("playback_control", err))?,
-        PlaybackControlRequestAction::Resume => {
-            let last = state.playback.now_playing().await;
-            if let Some(title) = last.title.as_deref() {
-                let name = title;
-                let content_type = match last.tier.as_deref() {
-                    Some("tier1") | Some("tier3") => ContentType::Audio,
-                    _ => ContentType::LiveRadio,
-                };
-                resolve::play(state.config.as_ref(), content_type, name)
-                    .await
-                    .map_err(|err| map_resolve_error("playback_control", err))?
-            } else {
-                return Err(AppError::PlaybackFailed {
-                    tool: Some("playback_control".to_string()),
-                    message: "no previous playback to resume".to_string(),
-                });
-            }
-        }
+        PlaybackControlRequestAction::Resume => resume_bbc_bare(state).await?,
         // Next/Previous are provider-aware: Spotify→API skip; BBC→graceful
         // refusal. Route via playback_ops::skip (shared with voice path).
         action @ (PlaybackControlRequestAction::Next | PlaybackControlRequestAction::Previous) => {
@@ -122,6 +105,30 @@ pub async fn execute_playback_control_with_delta(
         .update_now_playing(|current| update_state_from_envelope(current, &envelope))
         .await;
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
+}
+
+/// Bare `resume` on the BBC: reuse the provider-named-resume BBC routing
+/// (`playback_ops::resume::resume_bbc` — warm unpause / exact-episode cold
+/// replay / live-edge rejoin) WITHOUT writing `current_provider` or pausing
+/// Spotify. The returned envelope is the resolver state after resuming,
+/// so the response shape is unchanged.
+async fn resume_bbc_bare(state: &Arc<ServerState>) -> Result<PlaybackEnvelope, AppError> {
+    let Some(last) = state.playback.last_bbc().await else {
+        return Err(AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: "no previous playback to resume".to_string(),
+        });
+    };
+    let value = crate::playback_ops::resume::resume_bbc_bare(state, last)
+        .await
+        .map_err(|err| AppError::PlaybackFailed {
+            tool: Some("playback_control".to_string()),
+            message: err.to_string(),
+        })?;
+    serde_json::from_value(value).map_err(|err| AppError::PlaybackFailed {
+        tool: Some("playback_control".to_string()),
+        message: format!("unexpected resolver state: {err}"),
+    })
 }
 
 /// Thin MCP adapter for Next/Previous actions.
@@ -610,6 +617,8 @@ mod last_bbc_memory_tests;
 mod playback_ops_error_to_app_error_mapping;
 #[cfg(test)]
 mod restart_mcp_tests;
+#[cfg(test)]
+mod resume_mcp_tests;
 #[cfg(test)]
 mod resume_provider_mcp_tests;
 #[cfg(test)]
