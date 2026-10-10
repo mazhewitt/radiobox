@@ -9,14 +9,19 @@
 # POST /api/download, POST /api/typing. Group enumeration is via the
 # bridge's SQLite store at $WORKDIR/store/messages.db (no HTTP endpoint).
 
-FROM docker.io/library/golang:1.25-bookworm AS build
+# golang:1.27 because whatsmeow >= 2026-10 declares `go 1.26.0` and the official
+# golang images set GOTOOLCHAIN=local (no auto toolchain download). Stay on
+# bookworm so the CGO binary's glibc matches the bookworm-slim runtime stage.
+FROM docker.io/library/golang:1.27-bookworm AS build
 ARG WHATSAPP_BRIDGE_COMMIT
 # WhatsApp rejects old client versions outright ("Client outdated (405)"),
 # so whatsmeow is pinned independently of the bridge commit: the bridge pin
 # stays behind upstream's mandatory-bearer-token REST rework (>= 0.3.x),
-# which our orchestrator does not speak. Same version upstream used in
-# verygoodplugins/whatsapp-mcp#128. Bump again on the next 405.
-ARG WHATSMEOW_VERSION=v0.0.0-20260604205742-c6a4b703e48f
+# which our orchestrator does not speak. Bump again on the next 405.
+# History: 2026-06-11 (a5687bde, upstream #128's version); 2026-10-10
+# (WhatsApp cut off 2.3000.1040847988 on 2026-10-06; this pin advertises
+# 2.3000.1049558099). Durable fix: .scratch/whatsapp-bridge-stability/06.
+ARG WHATSMEOW_VERSION=v0.0.0-20261007111105-c386243a72ba
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates patch \
