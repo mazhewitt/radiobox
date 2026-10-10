@@ -183,9 +183,11 @@ describeLive('POST /resolve (kind:audio) — non-curated brands via pc/cvid', ()
 // Unknown audio name returns 404
 describeLive('POST /resolve (kind:audio) — unknown', () => {
   it('returns 404 with unknown_entity for nonexistent brand', async () => {
+    // No real words: the live catalogue drifts, and any dictionary token can
+    // start fuzzy-matching a real title ("brand" → "Russell Brand on Trial").
     const { status, body } = await post('/resolve', {
       kind: 'audio',
-      name: 'nonexistent-brand-12345-xyzzy',
+      name: 'zqxvj-48213-xyzzy',
     })
 
     expect(status).toBe(404)
