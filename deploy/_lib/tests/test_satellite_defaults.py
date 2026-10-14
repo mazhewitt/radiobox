@@ -213,5 +213,28 @@ class WakeVerifierDeployTests(unittest.TestCase):
         self.assertIn("RADIOBOX_WAKE_VERIFIER_PATH=", text)
 
 
+
+class A10GateNudgeDeployTests(unittest.TestCase):
+    """.scratch/wake-warmup-boop-race/02: the satellite nudges the A10's line-in
+    gate over its API on the Pi (the only host with an A10); off on the VMs."""
+
+    def test_template_renders_the_nudge_env_lines(self):
+        text = TEMPLATE.read_text()
+        self.assertIn("RADIOBOX_A10_GATE_NUDGE_ENABLED={{ a10_gate_nudge_enabled }}\n", text)
+        self.assertIn("RADIOBOX_A10_HOST={{ a10_host }}", text)
+
+    def test_all_yml_defaults_leave_the_nudge_off(self):
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(group["a10_gate_nudge_enabled"], "false")
+        self.assertEqual(group["a10_host"], "")
+
+    def test_only_the_pi_turns_the_nudge_on(self):
+        pi = _top_level_scalars(PI_YML)
+        self.assertEqual(pi.get("a10_gate_nudge_enabled"), "true")
+        self.assertTrue(pi.get("a10_host"))
+        for vm in VM_GROUP_YMLS:
+            if vm.exists():
+                self.assertNotIn("a10_gate_nudge_enabled", _top_level_scalars(vm), vm)
+
 if __name__ == "__main__":
     unittest.main()

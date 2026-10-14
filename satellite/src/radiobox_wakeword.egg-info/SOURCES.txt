@@ -1,4 +1,5 @@
 pyproject.toml
+src/a10_gate.py
 src/ack.py
 src/audio_playback.py
 src/canned.py
@@ -26,6 +27,7 @@ src/radiobox_wakeword.egg-info/dependency_links.txt
 src/radiobox_wakeword.egg-info/entry_points.txt
 src/radiobox_wakeword.egg-info/requires.txt
 src/radiobox_wakeword.egg-info/top_level.txt
+tests/test_a10_gate_nudge.py
 tests/test_canned_cue.py
 tests/test_conftest_hygiene.py
 tests/test_execute_dispatch_source.py

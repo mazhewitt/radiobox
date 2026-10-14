@@ -9,6 +9,7 @@ import json
 import logging
 import urllib.parse
 
+import a10_gate
 import ack
 import audio_playback
 import canned
@@ -91,6 +92,9 @@ def run_health_server(cfg: config.Config, port: int = 8081) -> None:
                 if not wav:
                     self._send_json(400, {"error": "missing_wav_file"})
                     return
+                # The chime's lead-in can't open a "deaf" A10 gate; the API
+                # nudge can (fire-and-forget, opens in < ~1 s of the ~2 s lead-in).
+                a10_gate.nudge(cfg)
                 result = chime_control.play_chime_blocking(
                     wav, warmup_enabled=cfg.warmup_enabled
                 )

@@ -163,6 +163,11 @@ class Config:
     # wake-speaker-warmup: play a quiet warm-up signal at wake detection so the
     # kitchen amplifier's signal-sensing input gate is open before the reply.
     warmup_enabled: bool = False
+    # wake-warmup-boop-race/02: also open the A10's line-in gate over its
+    # LinkPlay API (`setPlayerCmd:resume`) — works in the A10's "deaf" spells,
+    # when the warm-up poke alone doesn't. Empty host = off.
+    a10_gate_nudge_enabled: bool = False
+    a10_host: str = ""
     # detector-config-hardening: three independent, env-gated false-wake
     # defences. Patience and speex default OFF (0 / False); the detector VAD
     # defaults to the tuned deployed value (group_vars
@@ -290,6 +295,8 @@ def load_config() -> Config:
         tick_enabled=_bool("RADIOBOX_TICK_ENABLED", True),
         tick_volume_db=float(os.environ.get("RADIOBOX_TICK_VOLUME_DB", "0")),
         warmup_enabled=_bool("RADIOBOX_WARMUP_ENABLED", False),
+        a10_gate_nudge_enabled=_bool("RADIOBOX_A10_GATE_NUDGE_ENABLED", False),
+        a10_host=os.environ.get("RADIOBOX_A10_HOST", "").strip(),
         wake_patience=_non_negative_int(
             "RADIOBOX_WAKE_PATIENCE",
             int(os.environ.get("RADIOBOX_WAKE_PATIENCE", "0")),

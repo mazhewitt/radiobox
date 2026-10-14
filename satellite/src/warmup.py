@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 
+import a10_gate
 import audio_playback
 import canned
 import chime
@@ -75,8 +76,12 @@ def start_warmup(cfg: "config.Config") -> None:
     or when the asset is missing (warned once). Spawns `pw-play` as a
     background process registered in `_warmup_process` so `stop_warmup()` can
     end it early; a reaper thread clears the slot when it ends naturally. The
-    calling thread never blocks on playback."""
+    calling thread never blocks on playback.
+
+    Also nudges the A10 over its API (`a10_gate`, own flag): in the A10's
+    "deaf" spells the poke alone never opens the gate."""
     global _warmup_process, _warmup_started_ns, _WARMUP_MISSING_WARNED
+    a10_gate.nudge(cfg)
     if not cfg.warmup_enabled:
         return
     if not audio_playback.PIPEWIRE_MODE:

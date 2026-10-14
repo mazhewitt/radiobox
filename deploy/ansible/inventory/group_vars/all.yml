@@ -187,6 +187,10 @@ wake_clips_max_mb: "100"
 warmup_enabled: "false"
 warmup_lead_in_ms: "2000"
 warmup_dbfs: "-42"
+# A10 line-in gate nudge over the LinkPlay API (.scratch/wake-warmup-boop-race/02).
+# Off unless the host has an A10 (pi.yml).
+a10_gate_nudge_enabled: "false"
+a10_host: ""
 
 # Journald retention. Persistent storage keeps ~30 days of host logs (incl. the
 # `wake detected` / `wake.no_speech` lines used for false-wake / confidence
