@@ -1,6 +1,6 @@
 # Cold late-boop is still swallowed after a long idle — first wake of the day is silently abandoned
 
-Status: needs-info — measurement RUNNING since 2026-10-01 10:05 CEST (transient `a10-gate-probe.timer` on the Pi, see "## Refinement 2026-10-01"); decide the fix from the decision table once ≥3 cold samples are in. Step 3 (pw-play stderr) split out as 03, ready-for-agent.
+Status: needs-triage — measurement DONE 2026-10-14 (92 probes, see "## Results 2026-10-14"): idle length is NOT the variable; the A10 alternates between spells where the −42 dBFS poke opens the gate in ~1.3 s and spells where it never opens it, cold or control alike. Fix direction = louder/two-stage poke (decision row 3), needs an audibility check with Maz. Probe timer still running on the Pi (useful for testing poke levels). Step 3 (pw-play stderr) split out as 03, ready-for-agent.
 Priority: medium
 Reported: 2026-09-27
 Reporter: mazda (prod — "radiobox unresponsive for a short while this morning, maybe the A10 was sleeping")
@@ -127,3 +127,50 @@ fix it before trusting the cold numbers.
 ### Split out
 
 - `03-log-warmup-pwplay-stderr.md`: step 3, ready-for-agent.
+
+## Results 2026-10-14 (Claude, triggered by a real recurrence)
+
+**Recurrence:** 2026-10-14 07:51:58 CEST, turn `65b09cec-5960-4c92-b167-b7e317fc206f`.
+First wake after ~13.7 h idle. Poke started, `late_boop_gated wait_ms=1438`, user
+heard no boop but spoke anyway ("play radio 4", dispatched after the boop window),
+`orch.tts.confirm` fired at 07:52:08, Radio 4 (tier3, 6.4 s resolve) started ~07:52:15.
+User heard **the radio but no boop and no TTS confirm**. The A10 was on-network the
+whole time (ping OK, `getPlayerStatus` OK, EQ applied over https at 07:52:15). Only
+one wake detection since 05:00; no verifier rejections.
+
+**Probe summary** (`/var/lib/a10-gate-probe/results.ndjson`, 10-01 17:35 → 10-14 04:25):
+
+| kind | probes | gate opened | first_play_ms when opened (min / median / max) |
+|---|---|---|---|
+| cold (≥3 h idle, up to 5.9 h) | 47 | 25 (53 %) | 1039 / 1333 / 2108 |
+| control (5 min later) | 45 | 26 (58 %) | 1065 / 1363 / 2589 |
+
+`pwplay_rc` = 0 and stderr empty on all 92 → the poke always plays (row 4 ruled out).
+Default sink = `kitchen` (poke not misrouted).
+
+**The variable is not idle length; it is an A10 state that lasts hours to days.**
+When it opens, it opens in ~1.3 s even after 6 h idle (the July model holds). When the
+A10 is in a "deaf" spell, the cold probe AND its 5-min control both stay `stop` for
+the full 15 s. Deaf spells (CEST): 10-04 05:35→17:40, 10-07 17:35→10-09 11:40 (~42 h),
+10-10 22:25→10-11 10:30, 10-12 05:25→11:20, 10-13 13:05→10-14 04:25 (and
+today's 07:51 wake). A few isolated misses in between (10-02 17:35, 10-02 23:35,
+10-03 05:40/11:35, 10-13 01:05).
+
+The spells do NOT correlate with the A10 EQ preset (Voice "Spoken Word" vs Music
+"Dance"; checked every `eq:` line since 10-01). Playback sessions sometimes end a
+spell (10-04 19:04, 10-09 13:16, 10-12 12:01) and sometimes come just before one starts
+(10-10 08:49, 10-13 08:11), so it looks like an internal A10 state, not something we set.
+Loud content (radio, normal-level TTS) still opens the gate in a deaf spell, so this is a
+**signal-sense threshold** that moves, not a dead input stage (unlike 09-28).
+
+**Why the earlier 14-day "≥3 h idle → 9/9 missed" stat looked like idle:** the first
+wake of the day falls outside the 139 s gate-hold window of any earlier activity, so
+it is the only turn that depends on the poke alone; later turns ride a gate opened by
+earlier content.
+
+**Decision:** row 3 of the table applies, generalised. A −42 dBFS poke opens the gate
+only ~55 % of the time, regardless of idle. Next step is to test the July −36 / −30 dBFS
+candidates **during a deaf spell** (the probe can be pointed at an alternative
+asset), then check audibility with Maz. A gate-confirmed boop (row 2: poll
+`getPlayerStatus`, boop on `play`) would not help on its own, because in a deaf spell
+the gate never opens until real content plays.
