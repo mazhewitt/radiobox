@@ -25,7 +25,7 @@
 # Optional env overrides:
 #   ADUKI_NAS_HOST    (default: aduki-nas)
 #   AGE_KEY_FILE      (default: ~/.config/sops/age/keys.txt)
-#   NAS_REMOTE_DIR    (default: /volume1/ImportantFiles/radiobox-backups)
+#   NAS_REMOTE_DIR    (default: /volume3/ImportantFiles/radiobox-backups)
 #   NAS_BACKUP_NAME   (default: radiobox-sops-age-key.txt.age)
 #   RESTORE_OUT       (default: <AGE_KEY_FILE>.restored)
 
@@ -56,7 +56,7 @@ NAS_PASS="$(get_env ADUKI_NAS_PASSWORD)"
 
 NAS_HOST="${ADUKI_NAS_HOST:-aduki-nas}"
 AGE_KEY_FILE="${AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
-REMOTE_DIR="${NAS_REMOTE_DIR:-/volume1/ImportantFiles/radiobox-backups}"
+REMOTE_DIR="${NAS_REMOTE_DIR:-/volume3/ImportantFiles/radiobox-backups}"
 BACKUP_NAME="${NAS_BACKUP_NAME:-radiobox-sops-age-key.txt.age}"
 REMOTE_PATH="$REMOTE_DIR/$BACKUP_NAME"
 

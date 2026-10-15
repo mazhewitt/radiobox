@@ -55,7 +55,7 @@ deploy/scripts/sops-key-nas.sh restore     # download -> decrypt locally
 
 Credentials are read from the repo `.env` (`ADUKI_NAS_USERNAME`,
 `ADUKI_NAS_PASSWORD`); no need to `source .env` first. By default the encrypted
-blob lands at `aduki-nas:/volume1/ImportantFiles/radiobox-backups/radiobox-sops-age-key.txt.age`.
+blob lands at `aduki-nas:/volume3/ImportantFiles/radiobox-backups/radiobox-sops-age-key.txt.age`.
 `restore` writes the decrypted key to `keys.txt.restored` so it won't clobber a
 live key — review it, then `mv` it into place. Override paths via
 `NAS_REMOTE_DIR`, `NAS_BACKUP_NAME`, `AGE_KEY_FILE`, `RESTORE_OUT`, `ADUKI_NAS_HOST`.
