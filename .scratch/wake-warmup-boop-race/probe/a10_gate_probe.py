@@ -14,10 +14,14 @@ README in this directory). Each tick:
      getPlayerStatus as fast as it answers, for SAMPLE_S seconds.
   3. Five minutes later runs the same probe as a CONTROL (gate minutes-cold,
      the condition July's 1.18 s figure was measured in).
+  4. (2026-10-18) Five minutes after that, a RESUME arm: no audio, just the
+     A10 API `setPlayerCmd:resume` (only in line-in mode 60, status stop), the
+     candidate fix that opened the gate 3/3 by ear during a deaf spell. The
+     -42 arms before it say whether this tick fell in a deaf spell.
 
 One JSON line per probe -> RESULTS (survives reboot). Idle granularity is the
 tick interval (5 min). The -42 dBFS poke is the same asset every wake plays
-and was user-confirmed inaudible (2026-07-11).
+and was user-confirmed inaudible (2026-07-11); the resume arm plays nothing.
 """
 from __future__ import annotations
 
@@ -29,12 +33,15 @@ import sys
 import time
 import urllib.request
 
-A10_URL = "https://192.168.2.182/httpapi.asp?command=getPlayerStatus"
+A10_API = "https://192.168.2.182/httpapi.asp?command="
+A10_URL = A10_API + "getPlayerStatus"
+LINE_IN_MODE = "60"  # the A10's getPlayerStatus mode while on line-in (undocumented)
 STATE_DIR = os.environ.get("PROBE_STATE_DIR", "/var/lib/a10-gate-probe")
 RESULTS = os.path.join(STATE_DIR, "results.ndjson")
 MIN_IDLE_S = int(os.environ.get("MIN_IDLE_S", 3 * 3600))
 COOLDOWN_S = int(os.environ.get("COOLDOWN_S", 6 * 3600))
 CONTROL_DELAY_S = int(os.environ.get("CONTROL_DELAY_S", 300))
+RESUME_DELAY_S = int(os.environ.get("RESUME_DELAY_S", 300))
 SAMPLE_S = float(os.environ.get("SAMPLE_S", 15))
 POKE = ["podman", "exec", "radiobox-wakeword",
         "pw-play", "--media-role=Notification", "/opt/radiobox/canned/warmup.wav"]
@@ -42,12 +49,26 @@ POKE = ["podman", "exec", "radiobox-wakeword",
 _CTX = ssl._create_unverified_context()  # A10 serves a self-signed cert
 
 
-def a10_status() -> str:
+def a10_state() -> tuple[str, str]:
+    """(status, mode); ("unreachable", "?") when the A10 doesn't answer."""
     try:
         with urllib.request.urlopen(A10_URL, timeout=1.0, context=_CTX) as r:
-            return json.loads(r.read().decode("utf-8", "replace")).get("status", "?")
+            d = json.loads(r.read().decode("utf-8", "replace"))
+            return d.get("status", "?"), d.get("mode", "?")
     except Exception:
-        return "unreachable"
+        return "unreachable", "?"
+
+
+def a10_status() -> str:
+    return a10_state()[0]
+
+
+def a10_command(command: str) -> str:
+    try:
+        with urllib.request.urlopen(A10_API + command, timeout=3.0, context=_CTX) as r:
+            return r.read().decode("utf-8", "replace")[:200]
+    except Exception as e:
+        return f"error: {e}"[:200]
 
 
 def _read_int(name: str) -> int:
@@ -77,9 +98,15 @@ def last_wake_epoch() -> int:
     return 0
 
 
-def probe(kind: str, idle_s: int) -> dict:
+def probe(kind: str, idle_s: int, resume: bool = False) -> dict:
+    """Poke arm (play warmup.wav) or, with `resume`, the silent API arm."""
     t0 = time.monotonic()
-    proc = subprocess.Popen(POKE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = None
+    api_resp = None
+    if resume:
+        api_resp = a10_command("setPlayerCmd:resume")
+    else:
+        proc = subprocess.Popen(POKE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     samples: list[tuple[int, str]] = []
     first_play_ms = None
     while time.monotonic() - t0 < SAMPLE_S:
@@ -89,17 +116,20 @@ def probe(kind: str, idle_s: int) -> dict:
         if first_play_ms is None and s == "play":
             first_play_ms = t
         time.sleep(0.1)
-    try:
-        _, err = proc.communicate(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        _, err = proc.communicate()
+    err = b""
+    if proc is not None:
+        try:
+            _, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _, err = proc.communicate()
     return {
         "ts": int(time.time()),
         "kind": kind,
         "idle_s": idle_s,
         "first_play_ms": first_play_ms,
-        "pwplay_rc": proc.returncode,
+        "api_resp": api_resp,
+        "pwplay_rc": proc.returncode if proc is not None else None,
         "pwplay_stderr": (err or b"").decode("utf-8", "replace")[-400:],
         "n_samples": len(samples),
         "samples": samples,
@@ -136,6 +166,13 @@ def main() -> int:
     if a10_status() != "stop" or last_wake_epoch() > now:
         return 0  # someone used it in between: the control would not be clean
     record(probe("control", int(time.time()) - _read_int("last_active")))
+    _write_int("last_active", int(time.time()))
+
+    time.sleep(RESUME_DELAY_S)
+    status, mode = a10_state()
+    if status != "stop" or mode != LINE_IN_MODE or last_wake_epoch() > now:
+        return 0  # gate still open, A10 off line-in, or someone used it
+    record(probe("resume", int(time.time()) - _read_int("last_active"), resume=True))
     _write_int("last_active", int(time.time()))
     return 0
 

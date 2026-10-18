@@ -1,6 +1,6 @@
 # Cold late-boop is still swallowed after a long idle — first wake of the day is silently abandoned
 
-Status: needs-triage — measurement DONE 2026-10-14 (92 probes, see "## Results 2026-10-14"): idle length is NOT the variable; the A10 alternates between spells where the −42 dBFS poke opens the gate in ~1.3 s and spells where it never opens it, cold or control alike. Fix direction = louder/two-stage poke (decision row 3), needs an audibility check with Maz. Probe timer still running on the Pi (useful for testing poke levels). Step 3 (pw-play stderr) split out as 03, ready-for-agent.
+Status: ready-for-agent: fix found 2026-10-18. `setPlayerCmd:resume` on the A10 opened the gate silently 3/3 times during a deaf spell (Maz confirmed by ear). Implement the "Revised fix plan" (satellite nudge at wake, mode-60 + stop guard; then chime and orchestrator). Probe timer still running on the Pi. History: 2026-10-14 measurement showed idle length is NOT the variable; the A10 has deaf spells where the −42 dBFS poke never opens the gate.
 Priority: medium
 Reported: 2026-09-27
 Reporter: mazda (prod — "radiobox unresponsive for a short while this morning, maybe the A10 was sleeping")
@@ -174,3 +174,177 @@ candidates **during a deaf spell** (the probe can be pointed at an alternative
 asset), then check audibility with Maz. A gate-confirmed boop (row 2: poll
 `getPlayerStatus`, boop on `play`) would not help on its own, because in a deaf spell
 the gate never opens until real content plays.
+
+## Fix plan 2026-10-18 (Claude; Maz decides the level)
+
+### New facts (checked today)
+
+- **A deaf spell is running now.** Since 10-15 13:20 only 1 of 24 probes opened
+  the gate (10-18 03:20 cold, 1413 ms, and its control 5 min later failed). The
+  ladder in step 1 can run while it lasts.
+- **The poke goes through the user's volume.** Voice volume moves the XVF3800
+  hardware `PCM` control (`hw:CARD=Array`, 1 dB/step, 60 = 0 dB), which feeds
+  the A10 line-in. The poke therefore reaches the A10 at −42 dBFS + PCM gain:
+  −54 at today's 48/60 ("8") and −60 at 42/60 ("7"), which is the deploy
+  default and the level July's validation ran at (archived README: "clean probes
+  all ran at the user's 42/60"). Volume does **not** cause the deaf spells: the
+  gate is deaf now at −54, while July's poke opened it at −60. Still, a fixed
+  digital level moves 1 dB per volume step, so at "set volume 3" the poke would
+  be 24 dB below its validated level. Over the last 18 days, voice commands only
+  set 7–8.
+- **The lead-ins are ~8 dB weaker than the poke.** `warmup.wav` is −42 dBFS
+  **RMS** noise (peak −30). The chime lead-in (`satellite/src/chime.py`
+  `_warmup_lead_in_pcm`) and the piper lead-in (`tts/src/main.rs`
+  `generate_lead_in_pcm`) read `warmup_dbfs` as the **peak** of a 3-tone sum:
+  −49.8 dBFS RMS (peak −42). So WhatsApp, `say` and the timer chime depend on a
+  signal ~8 dB below the one that already fails in a deaf spell.
+- `openspec/specs/speaker-warmup` does not pin −42. It requires "enough energy
+  … for the amplifier's signal detector to register it within ~1 s" and a signal
+  "quiet enough not to be noticed as program material". Deaf spells break the
+  first clause, so changing the level is a bug fix (TDD), not a spec change.
+- An A10 `getStatusEx` was taken during the deaf spell (fw Linkplay.5.2.818333,
+  mcu 211, RSSI −69). No field looks deaf-related.
+
+### Results 2026-10-18: `setPlayerCmd:resume` opens the gate silently (Maz in the kitchen)
+
+All trials ran during the deaf spell at volume 8 (PCM 48/60), using
+`probe/a10_trial.py` (run on the Pi as root:
+`ssh radiobox-pi 'sudo python3 - ARGS' < a10_trial.py`). Ear test = 0.4 s
+boops played through the normal kitchen path.
+
+| Trial | Action | API status | Boops heard |
+|---|---|---|---|
+| 0 | −42 poke | `stop` for 15 s | 0/2. A closed gate swallows boops, so the ear test is valid |
+| A | `setPlayerCmd:switchmode:line-in` → `OK` | `stop`, mode stays 60 | 0/2 |
+| B | `setPlayerCmd:resume` → `OK` | `play` at 1002 ms | 2/2 (at +15 s) |
+| check | −42 poke after the gate closed | `stop` | (none played) Still deaf, so `resume` does not end the spell |
+| B2 | `resume` | `play` at 402 ms | 5/5, boops at +0.5 / 1.5 / 2.5 / 3.5 / 5 s |
+| check | −42 poke | `stop` | (none played) |
+| B3 | `resume` | `play` at 758 ms | 2/3. The boop sent at t=0, before the command returned at 242 ms, was lost; the +1 s and +2 s boops were heard |
+
+- The A10 made no sound of its own (no click, hiss or prompt) on any `resume`.
+- After a `resume` with no further audio, the status fell back to `stop` 83–96 s later.
+- The command always answered `OK` within 250 ms (`switchmode` took 682 ms).
+  In 2 of 3 trials one status poll timed out (1 s) shortly after the `resume`.
+- Sound reaches the room ≤ ~1 s after the command; that figure includes the
+  ~0.3 s `podman exec` overhead on the test boops. When the −42 poke works, it
+  takes ~1.3 s plus a ~0.6 s status→room lag.
+- Volume doesn't matter: the command never touches the audio path.
+
+### Revised fix plan (supersedes the level ladder)
+
+The level ladder is no longer needed: the API opens the gate silently, during a
+deaf spell, independent of volume. It was not run.
+
+**Fix: send the A10 `setPlayerCmd:resume` whenever the warm-up runs.**
+
+1. **Satellite, at wake** (`satellite/src/warmup.py`, beside `start_warmup`).
+   The wakeword container is `Network=host`, so it can reach the A10 directly.
+   In a background thread, send `getPlayerStatus` (~1 s timeout); if
+   `mode == "60"` (line-in) and `status == "stop"`, send
+   `setPlayerCmd:resume`. Keep it off the wake hot path and never raise. Log
+   one line: `warmup.a10_nudge result=sent|skipped|unreachable mode=… status=… ms=…`.
+   - The mode guard is load-bearing. In any other mode, `resume` would unpause
+     whatever the A10 last streamed by itself (Spotify Connect or AirPlay
+     straight to the A10), i.e. play something nobody asked for.
+   - Host: reuse `radiobox_a10_eq_host` (`audio-pro.aduki.co.uk`), or better,
+     rename it to a general `radiobox_a10_host` for both users. Use HTTPS with
+     an unverified context and fall back to HTTP, as
+     `crates/radiobox-orchestrator/src/eq.rs` does (the A10 runs
+     `securemode=1`). Make the line-in mode value config (`60` today), since it
+     is undocumented.
+   - Keep the −42 poke. Outside deaf spells it still covers the case where the
+     API is unreachable, and it costs nothing.
+   - Leave the gate wait as is: the boop goes out ~2.0 s after wake. Worst case
+     observed: 0.7 s for the command plus 0.9 s for the flip.
+2. **Timer chime** (satellite `chime.py`): call the same helper before the
+   chime plays.
+3. **Spoken output without a wake** (WhatsApp, `say`): nudge from the
+   orchestrator through the existing `eq.rs` A10 client before dispatch. Keep
+   the piper lead-in.
+4. Tests first. Satellite: a stub HTTP server in a thread. Assert that
+   `resume` is sent only on mode 60 + `stop`; that it is skipped on `play` and
+   on other modes; that an unreachable host raises nothing and `start_warmup`
+   still returns at once; and that the log line is written. Rust: follow the
+   existing `eq.rs` test pattern.
+5. `make test-local` → `make test-all` → Pi deploy from a clean jj workspace.
+
+**Can start now, no code needed:** add a `resume` arm to the Pi probe. Keep
+the −42 arm as the deaf-spell detector, then run `resume` 3 min later. Both
+arms are silent. A week of unattended data shows whether `resume` works on
+every deaf spell, in parallel with the implementation.
+
+**Verify in prod:** the probe's `resume` arm reaches `play` on every arm,
+deaf spells included. Cold turns log `warmup.a10_nudge result=sent`. The first
+wake of each day goes from `late_boop_gated` to a dispatched command. Do 03's
+deferred check in the same pass. Then stop the timer, remove the Pi scripts,
+and archive 02 and 03.
+
+**Lower priority (not blocking):**
+- Lead-in level mismatch: the chime and piper lead-ins are ~8 dB RMS under the
+  poke. Now only a cleanup, since it only matters when the API is unreachable.
+- Volume compensation: moot on the API path.
+
+**Ruled out (don't re-try):**
+- `switchmode:line-in`: answers `OK`, does nothing.
+- Gate-confirmed boop on its own, or a longer wait or lead-in: in a deaf spell
+  the gate stays shut.
+- User volume as the cause of the deaf spells.
+- The louder poke was never tested. It is not needed unless `resume` stops
+  working.
+
+## Comments
+
+### 2026-10-18 (Claude): resume probe installed, satellite nudge implemented + VM-gated (not deployed to the Pi)
+
+**Probe.** `probe/a10_gate_probe.py` gained a third arm, installed on the Pi
+(`/home/mazhewitt/a10_gate_probe.py`; the transient timer runs it unchanged).
+Five minutes after the control, if the A10 is `stop` on mode 60, the arm sends
+`setPlayerCmd:resume` (no audio) and records `kind:"resume"`, `first_play_ms`
+and `api_resp`. Dry run: `play` at 562 ms. Read the results with:
+`... | jq -c 'select(.kind=="resume") | {ts,first_play_ms,api_resp}'`.
+A deaf tick is one where the cold/control arms just before show
+`first_play_ms: null`.
+
+**Satellite (plan items 1 and 2).**
+- New `satellite/src/a10_gate.py`: `nudge(cfg)` starts a daemon thread that
+  sends `getPlayerStatus`, then `setPlayerCmd:resume` only on
+  `status=stop` + `mode=60`. It logs
+  `warmup.a10_nudge result=sent|skipped|error` (`error` at WARNING), uses
+  HTTPS with an unverified context for a bare host, and never raises.
+- Called from `warmup.start_warmup` (wake and follow-up windows) and from the
+  `/chime/start` handler before the chime plays. It has its own flag, independent
+  of `warmup_enabled`.
+- Config: `RADIOBOX_A10_GATE_NUDGE_ENABLED` and `RADIOBOX_A10_HOST`. In
+  group_vars, `all.yml` has it off with an empty host; `pi.yml` turns it on
+  with `a10_host: "{{ radiobox_a10_eq_host }}"`.
+- Added to `pyproject.toml` `py-modules`.
+- Tests: `satellite/tests/test_a10_gate_nudge.py` (12, using
+  pytest-httpserver as a stub A10) and `A10GateNudgeDeployTests` in
+  `deploy/_lib/tests/test_satellite_defaults.py` (3). Red before, green after.
+  All 10 mutants were killed: mode guard, status guard, enable flag, host
+  required, background thread, WARNING level, https default, start_warmup
+  wiring, chime wiring, env name.
+- `make test-local` exit 0.
+- From inside the real Pi wakeword container,
+  `https://audio-pro.aduki.co.uk/...getPlayerStatus` answered in 138 ms, so
+  DNS, TLS and the network path all work.
+
+**VM gate.** `deploy-vm` passed (failed=0, healthy). Checked inside the VM
+container: `a10_gate` is present, `start_warmup` calls it, and the env renders
+`RADIOBOX_A10_GATE_NUDGE_ENABLED=false` with an empty host, as intended. In
+`test-vm`, every leg passed (verify probes, the wake-word fixture round-trips
+through `start_warmup`, play/stop, podcast, follow-up and episode e2e) except
+the known `search-improvements/17` resolver test ("nonexistent brand" → 200).
+That failure is live data and the resolver image is untouched by this change.
+`origin/main` already carries a test fix for it (03f15b85).
+
+**Still owed:**
+- Reconcile local `main` with `origin/main`: they diverged on 10-02, and both
+  sides carry a sops NAS-path fix.
+- Pi deploy from a clean workspace.
+- Plan item 3 (orchestrator nudge before WhatsApp/`say`).
+- Prod verification:
+  - `warmup.a10_nudge result=sent` on cold wakes;
+  - first wake of the day reaches a command;
+  - the probe's resume arm keeps working through deaf spells.
