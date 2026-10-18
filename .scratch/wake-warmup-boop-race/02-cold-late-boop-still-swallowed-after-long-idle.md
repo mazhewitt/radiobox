@@ -349,8 +349,18 @@ empty and was dropped). On the combined tree:
   `.scratch/vm-test-suite-gaps/04`); it passed on an immediate re-run, as did
   the resolver integration leg (9/9).
 
+**Deployed to the Pi 2026-10-18 16:48Z** from clean `main` (`b1f573a4`;
+wakeword image `v1.0.0-abe4ffc`). In the container: `a10_gate` present,
+`RADIOBOX_A10_GATE_NUDGE_ENABLED=true`, `RADIOBOX_A10_HOST=audio-pro.aduki.co.uk`.
+`make verify-pi`: ok=83 failed=0. First real wake 17:37:35Z: the nudge was sent
+during a cold stop+60 (`result=sent reply=OK ms=556`), and the deferred "right you
+are" ack played 2.3 s later. The re-wake 5 s later logged `result=skipped
+status=play mode=60` (gate still open). Neither turn reached a command, but for
+reasons unrelated to the gate: turn 1's capture closed after 750 ms
+("put eggs on the..."), and turn 2's "i always put bread on the shopping list" went
+`voice.intent ok:false` → silent, *after* the "will do" ack had played.
+
 **Still owed:**
-- Pi deploy from a clean workspace.
 - Plan item 3 (orchestrator nudge before WhatsApp/`say`).
 - Prod verification:
   - `warmup.a10_nudge result=sent` on cold wakes;
