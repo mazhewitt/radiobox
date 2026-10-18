@@ -339,9 +339,17 @@ the known `search-improvements/17` resolver test ("nonexistent brand" → 200).
 That failure is live data and the resolver image is untouched by this change.
 `origin/main` already carries a test fix for it (03f15b85).
 
+**Rebased + re-verified (2026-10-18).** The local line was rebased onto
+`origin/main` (it had diverged on 10-02; the duplicate sops commit came out
+empty and was dropped). On the combined tree:
+- `make test-local` exit 0.
+- `deploy-vm` failed=0.
+- `test-vm`: every leg passed. The episode-topic e2e failed once, because a
+  live false wake via the Fusion mic superseded the test turn (filed as
+  `.scratch/vm-test-suite-gaps/04`); it passed on an immediate re-run, as did
+  the resolver integration leg (9/9).
+
 **Still owed:**
-- Reconcile local `main` with `origin/main`: they diverged on 10-02, and both
-  sides carry a sops NAS-path fix.
 - Pi deploy from a clean workspace.
 - Plan item 3 (orchestrator nudge before WhatsApp/`say`).
 - Prod verification:
