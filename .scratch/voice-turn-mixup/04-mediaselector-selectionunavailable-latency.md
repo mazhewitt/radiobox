@@ -88,3 +88,25 @@ the three directions and directly targets this pattern.
   learn whether the ~10 s still happens at all. The signed-URL TTL question from the escalation
   is moot unless that evidence points back at MediaSelector.
 
+
+- 2026-10-14 (Claude, recurrence — supplies the owed resolver breakdown): turn
+  `65b09cec-5960-4c92-b167-b7e317fc206f`, "play radio 4" at 07:52 CEST, `orch.resolve dur_ms=6448`.
+  Resolver spans for that `/play` (req-spp):
+
+  | stage | dur_ms | notes |
+  |---|---|---|
+  | `resolver.tier1` | 0 | skip, `live_radio` |
+  | `resolver.tier2` | 425 | **win** — MediaSelector `selectionunavailable` (419 ms) → deterministic URL; `feed=uk degraded=false feed_basis=probe_gb` |
+  | `resolver.tier3` | 0 | skip, `live_radio_no_tier3` |
+  | `resolver.mpv.first_playing` | **5812** | 58 polls, timeout 10 000 |
+
+  So the 2026-09-23 re-triage holds: the MediaSelector miss costs ~0.4 s and the fallback is
+  instant; **~90 % of the slow `/play` is mpv open → first audio** (gluetun/Nord tunnel, the Pi's
+  marginal WiFi — see memory `pi-wifi-marginal-winerack` — and the DASH manifest/segment fetch).
+  The refusal still happens a lot: on the Pi journal, 2026-09-14 → 10-14, 38 `selectionunavailable`
+  warns on 17 of 31 days, almost all `bbc_radio_fourfm` on `mediaset=pc` (one each for
+  `bbc_radio_three` and `bbc_radio_one`), clustered around 07:00–08:30 and 17:00–19:00 CEST.
+  **Suggested reframe on next triage:** the issue is "mpv first-audio takes ~6 s on live
+  radio", not MediaSelector. Next evidence: `resolver.mpv.first_playing` `dur_ms` distribution
+  from the span archive, split by `selectionunavailable` vs a normal MediaSelector win (does the
+  deterministic DASH URL start slower than the MediaSelector HLS URL?).
