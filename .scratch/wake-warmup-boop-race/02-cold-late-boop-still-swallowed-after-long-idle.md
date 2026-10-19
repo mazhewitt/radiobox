@@ -1,6 +1,6 @@
 # Cold late-boop is still swallowed after a long idle — first wake of the day is silently abandoned
 
-Status: ready-for-agent: fix found 2026-10-18. `setPlayerCmd:resume` on the A10 opened the gate silently 3/3 times during a deaf spell (Maz confirmed by ear). Implement the "Revised fix plan" (satellite nudge at wake, mode-60 + stop guard; then chime and orchestrator). Probe timer still running on the Pi. History: 2026-10-14 measurement showed idle length is NOT the variable; the A10 has deaf spells where the −42 dBFS poke never opens the gate.
+Status: ready-for-agent (after 2026-10-25): FIXED. Deployed to the Pi 2026-10-18 and prod-confirmed by ear 10-19 (the probe shows the poke opening the gate 0/4 times and API resume 4/4). Remaining: once the prod week is out, re-check the first wake of each day plus the probe's resume arm. Then stop `a10-gate-probe.timer`, remove the Pi scripts, and archive 02 + 03. Plan item 3 split to `04`. — was: ready-for-agent: fix found 2026-10-18. `setPlayerCmd:resume` on the A10 opened the gate silently 3/3 times during a deaf spell (Maz confirmed by ear). Implement the "Revised fix plan" (satellite nudge at wake, mode-60 + stop guard; then chime and orchestrator). Probe timer still running on the Pi. History: 2026-10-14 measurement showed idle length is NOT the variable; the A10 has deaf spells where the −42 dBFS poke never opens the gate.
 Priority: medium
 Reported: 2026-09-27
 Reporter: mazda (prod — "radiobox unresponsive for a short while this morning, maybe the A10 was sleeping")
@@ -377,9 +377,14 @@ The probe's resume arm agrees. In all four cycles since it went in
 (cold and control `first_play_ms=null`), and the API `resume` 5 min later
 flipped it to `play` in 412–458 ms, 4/4.
 
+The two failed turns on 10-18 are filed separately:
+`.scratch/satellite-post-wake-endpointing/02` (300 ms tail cut "put eggs on
+the...") and `.scratch/deferred-ack-then-silence/01` ("will do", then a
+silent weak-wake no-route).
+
 **Still owed:**
-- Plan item 3 (orchestrator nudge before WhatsApp/`say`).
-- Prod verification:
+- Plan item 3: split to `04-orchestrator-a10-nudge-before-unprompted-speech.md`.
+- Prod verification (re-check after 2026-10-25):
   - `warmup.a10_nudge result=sent` on cold wakes;
   - first wake of the day reaches a command;
   - the probe's resume arm keeps working through deaf spells.
