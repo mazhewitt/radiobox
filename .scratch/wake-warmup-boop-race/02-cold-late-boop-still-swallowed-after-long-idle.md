@@ -360,6 +360,23 @@ reasons unrelated to the gate: turn 1's capture closed after 750 ms
 ("put eggs on the..."), and turn 2's "i always put bread on the shopping list" went
 `voice.intent ok:false` → silent, *after* the "will do" ack had played.
 
+**Prod truth, day 1 (2026-10-19): it works.** The user reports an immediate
+response both this morning and this evening. Both were first wakes after a
+long idle, in a deaf spell that is still running:
+
+| wake (UTC) | idle since last turn | nudge | turn |
+|---|---|---|---|
+| 04:56:23 | ~11 h | `sent reply=OK ms=564` | "play radio 4" → bbc (regex claim) |
+| 05:09:24 | 13 min | `skipped status=play` | "stop playing" → playback-control |
+| 16:11:31 | ~11 h | `sent reply=OK ms=562` | "play radio 4" → bbc (regex claim) |
+
+Before the fix, the boop was missed 9/9 times after ≥3 h idle.
+
+The probe's resume arm agrees. In all four cycles since it went in
+(10-18 20:40Z → 10-19 14:50Z), the −42 dBFS poke failed to open the gate
+(cold and control `first_play_ms=null`), and the API `resume` 5 min later
+flipped it to `play` in 412–458 ms, 4/4.
+
 **Still owed:**
 - Plan item 3 (orchestrator nudge before WhatsApp/`say`).
 - Prod verification:
