@@ -12,7 +12,7 @@ use super::channel_fixtures::{
 use super::channel_mocks::spawn_satellite_202;
 use super::channel_mocks::{
     canned_today_body, geocode_empty_body, geocode_flims_body, spawn_geocoder, spawn_open_meteo,
-    spawn_open_meteo_capturing,
+    spawn_open_meteo_capturing, spawn_open_meteo_outside_icon_ch2,
 };
 use super::dispatch::dispatch_weather;
 use crate::skills::{Channel, OrchestratorContext};
@@ -213,5 +213,33 @@ async fn say_channel_with_location_calls_geocoder_and_openmeteo_serially_no_sate
     assert!(
         om_q.contains("longitude=8.9511"),
         "open-meteo query must include Lugano longitude; got: {om_q}"
+    );
+}
+
+/// weather-non-swiss-location/01: Madrid is outside the ICON-CH2 domain.
+/// The pinned request's no-data 400 falls back to an unpinned request and
+/// the turn speaks a forecast, not the error template.
+#[tokio::test]
+async fn location_outside_icon_ch2_domain_is_served_by_the_default_model() {
+    let (sat_url, _sat_calls) = spawn_satellite_202().await;
+    let madrid = json!({"results": [
+        {"name": "Madrid", "country_code": "ES", "latitude": 40.4165, "longitude": -3.7026}
+    ]});
+    let (geocoder_url, _geo) = spawn_geocoder(madrid).await;
+    let (om_url, om_queries) = spawn_open_meteo_outside_icon_ch2(canned_today_body()).await;
+    let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+    let ctx = OrchestratorContext::with_channel(state, Channel::Say);
+    let cmd = weather_command_with_location("Madrid");
+
+    let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+        .await
+        .expect("dispatch_weather must succeed");
+
+    assert_eq!(outcome.result["state"], "ok", "got {:?}", outcome.result);
+    assert_eq!(outcome.result["location"], "Madrid");
+    let om_qs = om_queries.lock().unwrap().clone();
+    assert!(
+        om_qs.iter().any(|q| !q.contains("models=")),
+        "an unpinned request must have served the forecast; got {om_qs:?}"
     );
 }

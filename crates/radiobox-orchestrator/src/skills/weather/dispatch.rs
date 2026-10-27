@@ -160,7 +160,9 @@ pub(in crate::skills) async fn dispatch_weather(
     if served_horizon != requested_horizon {
         // Refetch with Tomorrow shape so the prose prompt has the right
         // payload. The first Today fetch was speculative; cost is one
-        // extra round-trip (~1 s on the happy path, ~6.3 s on retry).
+        // extra round-trip (~1 s on the happy path, ~6.3 s on retry; an
+        // out-of-domain location is memoised by the client, so this
+        // refetch skips the doomed pinned request).
         match ctx
             .state
             .weather_client

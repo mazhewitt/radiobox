@@ -10,14 +10,24 @@
 //! (`models=a,b`) does NOT mean "use a, fall back to b" — it returns
 //! both models' fields side-by-side as model-suffixed columns
 //! (`temperature_2m_max_meteoswiss_icon_ch1`, etc.). That breaks the
-//! un-suffixed deserialiser. We request exactly one model. If
-//! meteoswiss_icon_ch2 is ever unavailable, the response shape changes
-//! and `fetch` errors out — the orchestrator's existing fetch-failure
-//! path speaks the error template.
+//! un-suffixed deserialiser. We request exactly one model. ICON-CH2 only
+//! covers Switzerland and the Alps: elsewhere open-meteo answers the pinned
+//! request with `400 {"reason":"No data is available for this location"}`,
+//! and `fetch` asks once more with NO `models=` parameter at all (open-meteo's
+//! default best-match model, still un-suffixed). Open-meteo's own 400 is the
+//! domain test — there is deliberately no bounding box here. Any other model
+//! problem errors out and the orchestrator's fetch-failure path speaks the
+//! error template.
 //!
 //! Retry policy (weather-skill-followups §3): a failed first attempt
 //! sleeps 300 ms and retries exactly once with another 3-second timeout.
-//! Worst-case wall-clock for the failure path is ~6.3 s.
+//! Worst-case wall-clock for the failure path is ~6.3 s. The no-data 400
+//! is deterministic, so it skips that retry and goes straight to the
+//! unpinned URL, which gets the same retry-once policy. A no-data 400 on
+//! the pinned RETRY (first attempt transient) also falls back, so the
+//! out-of-domain worst case is ~12.6 s. Coordinates found outside the
+//! domain are memoised in-process (2 dp, no TTL — the domain doesn't move)
+//! and go straight to the unpinned URL on later fetches.
 //!
 //! Hourly/current data (weather-skill-followups §4): for `Horizon::Today`
 //! and `Horizon::Tomorrow`, the request also asks for `current_weather=true`
@@ -28,15 +38,32 @@
 //! (open-meteo's view of "tomorrow" in the location's timezone, courtesy
 //! of `timezone=auto`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tracing::debug;
+use tracing::{debug, info};
 
 pub(crate) const DEFAULT_BASE_URL: &str = "https://api.open-meteo.com";
+
+/// Open-meteo's 400 reason when the pinned model has no grid at the
+/// requested coordinates (location outside the ICON-CH2 domain).
+const NO_DATA_REASON: &str = "No data is available for this location";
+
+/// The pinned request hit a location outside the model's domain. Kept as
+/// a distinct type so `fetch` can tell it apart from transient failures.
+#[derive(Debug)]
+struct OutsideModelDomain(String);
+
+impl std::fmt::Display for OutsideModelDomain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "open-meteo returned 400 Bad Request: {}", self.0)
+    }
+}
+
+impl std::error::Error for OutsideModelDomain {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Horizon {
@@ -152,6 +179,13 @@ struct OpenMeteoHourly {
 pub struct WeatherClient {
     http: reqwest::Client,
     base_url: String,
+    /// Coordinates (lat/lon × 100, rounded) known to be outside the
+    /// ICON-CH2 domain; these skip the pinned request.
+    outside_domain: Mutex<HashSet<(i64, i64)>>,
+}
+
+fn coord_key(lat: f64, lon: f64) -> (i64, i64) {
+    ((lat * 100.0).round() as i64, (lon * 100.0).round() as i64)
 }
 
 impl WeatherClient {
@@ -168,18 +202,28 @@ impl WeatherClient {
             .timeout(Duration::from_secs(3))
             .build()
             .context("building weather http client")?;
-        Ok(Self { http, base_url })
+        Ok(Self {
+            http,
+            base_url,
+            outside_domain: Mutex::new(HashSet::new()),
+        })
     }
 
-    fn build_url(&self, lat: f64, lon: f64, horizon: Horizon) -> String {
+    /// `pin_model` adds `models=meteoswiss_icon_ch2`; without it open-meteo
+    /// picks its default model (the outside-domain fallback).
+    fn build_url(&self, lat: f64, lon: f64, horizon: Horizon, pin_model: bool) -> String {
         let base = self.base_url.trim_end_matches('/');
         let days = horizon.forecast_days();
         // `timezone=auto` is REQUIRED so open-meteo returns timestamps and
         // day boundaries in the location's local time — the orchestrator
         // relies on this when slicing the hourly array for Tomorrow.
+        let models = if pin_model {
+            "&models=meteoswiss_icon_ch2"
+        } else {
+            ""
+        };
         let mut url = format!(
-            "{base}/v1/forecast?latitude={lat}&longitude={lon}\
-             &models=meteoswiss_icon_ch2\
+            "{base}/v1/forecast?latitude={lat}&longitude={lon}{models}\
              &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code\
              &forecast_days={days}&timezone=auto"
         );
@@ -202,9 +246,28 @@ impl WeatherClient {
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::BAD_REQUEST && is_no_data_reason(&body) {
+                return Err(OutsideModelDomain(body).into());
+            }
             anyhow::bail!("open-meteo returned {status}: {body}");
         }
         resp.text().await.with_context(|| "reading open-meteo body")
+    }
+
+    /// `fetch_once` plus the retry-once policy. An `OutsideModelDomain`
+    /// answer is deterministic, so it is returned without retrying.
+    async fn fetch_with_retry(&self, url: &str) -> Result<String> {
+        // First failure is silent — only the final outcome is
+        // interesting. Backoff is fixed 300 ms; exponential adds
+        // complexity for no real benefit at one retry.
+        match self.fetch_once(url).await {
+            Ok(b) => Ok(b),
+            Err(e) if e.is::<OutsideModelDomain>() => Err(e),
+            Err(_first_err) => {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                self.fetch_once(url).await
+            }
+        }
     }
 
     pub async fn fetch(
@@ -214,18 +277,23 @@ impl WeatherClient {
         horizon: Horizon,
         location_name: &str,
     ) -> Result<Forecast> {
-        let url = self.build_url(lat, lon, horizon);
+        let key = coord_key(lat, lon);
+        let known_outside = self.outside_domain.lock().unwrap().contains(&key);
+        let url = self.build_url(lat, lon, horizon, !known_outside);
         debug!(url = %url, horizon = horizon.as_str(), "weather: fetch");
 
-        // One-retry loop. First failure is silent — only the final
-        // outcome is interesting. Backoff is fixed 300 ms; exponential
-        // adds complexity for no real benefit at one retry.
-        let body = match self.fetch_once(&url).await {
+        let body = match self.fetch_with_retry(&url).await {
             Ok(b) => b,
-            Err(_first_err) => {
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                self.fetch_once(&url).await?
+            Err(e) if !known_outside && e.is::<OutsideModelDomain>() => {
+                self.outside_domain.lock().unwrap().insert(key);
+                let url = self.build_url(lat, lon, horizon, false);
+                info!(location = %location_name, horizon = horizon.as_str(),
+                      "weather: location outside ICON-CH2 domain; using open-meteo default model");
+                self.fetch_with_retry(&url)
+                    .await
+                    .context("open-meteo default-model fallback")?
             }
+            Err(e) => return Err(e),
         };
 
         let parsed: OpenMeteoResponse =
@@ -492,6 +560,18 @@ impl Geocoder {
 
 // ---------------------------------------------------------------------------
 
+/// Whether an open-meteo 400 body carries the no-data-for-location reason.
+fn is_no_data_reason(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.get("reason")?
+                .as_str()
+                .map(|r| r.contains(NO_DATA_REASON))
+        })
+        .unwrap_or(false)
+}
+
 /// Retain only the hourly entries whose `time` ISO string starts with
 /// `date` (formatted `YYYY-MM-DD`). open-meteo's hourly timestamps look
 /// like `"2026-05-23T15:00"` in the location's timezone (thanks to
@@ -559,7 +639,7 @@ mod tests {
 
     /// Open-meteo response for a 1-day Today request, with hourly +
     /// current_weather. Hourly has 24 entries dated 2026-05-12.
-    fn canned_today_with_hourly() -> Value {
+    pub(super) fn canned_today_with_hourly() -> Value {
         let hours: Vec<String> = (0..24).map(|h| format!("2026-05-12T{:02}:00", h)).collect();
         json!({
             "daily": {
@@ -853,91 +933,6 @@ mod tests {
         assert!(
             err.to_string().contains("inconsistent lengths"),
             "expected inconsistent-lengths error; got: {err}"
-        );
-    }
-
-    /// §3.4: first attempt 503, second attempt 200 → `Ok(Forecast)` with
-    /// no spurious WARN. The retry loop in `fetch` swallows the first
-    /// failure silently.
-    #[tokio::test]
-    async fn first_attempt_503_then_second_attempt_200_succeeds() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let attempts_router = attempts.clone();
-        let router = Router::new().route(
-            "/v1/forecast",
-            get(move || {
-                let attempts = attempts_router.clone();
-                async move {
-                    let n = attempts.fetch_add(1, Ordering::SeqCst);
-                    if n == 0 {
-                        return (
-                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                            [("content-type", "text/plain")],
-                            "transient".to_string(),
-                        )
-                            .into_response();
-                    }
-                    (
-                        axum::http::StatusCode::OK,
-                        [("content-type", "application/json")],
-                        canned_today_with_hourly().to_string(),
-                    )
-                        .into_response()
-                }
-            }),
-        );
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let base = format!("http://{}", addr);
-
-        let client = WeatherClient::with_base_url(base).unwrap();
-        let f = client
-            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
-            .await
-            .expect("retry should rescue a single transient");
-        assert_eq!(f.horizon, "today");
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            2,
-            "fetch must make exactly two attempts on a single transient"
-        );
-    }
-
-    /// §3.5: two consecutive failures → error propagated unchanged.
-    #[tokio::test]
-    async fn two_consecutive_failures_propagate_error() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let attempts_router = attempts.clone();
-        let router = Router::new().route(
-            "/v1/forecast",
-            get(move || {
-                let attempts = attempts_router.clone();
-                async move {
-                    attempts.fetch_add(1, Ordering::SeqCst);
-                    (
-                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                        [("content-type", "text/plain")],
-                        "still down",
-                    )
-                }
-            }),
-        );
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let base = format!("http://{}", addr);
-
-        let client = WeatherClient::with_base_url(base).unwrap();
-        let err = client
-            .fetch(47.0, 8.0, Horizon::Today, "Zürich")
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("open-meteo returned"));
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            2,
-            "fetch must attempt exactly twice and then surface the failure"
         );
     }
 
@@ -1248,3 +1243,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "weather_client_retry_tests.rs"]
+mod retry_tests;

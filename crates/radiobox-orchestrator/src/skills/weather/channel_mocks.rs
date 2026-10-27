@@ -166,3 +166,34 @@ pub(super) fn geocode_flims_body() -> Value {
 pub(super) fn geocode_empty_body() -> Value {
     json!({"results": []})
 }
+
+/// Mock open-meteo for a location outside the ICON-CH2 domain: a request
+/// pinning `models=` gets open-meteo's no-data 400, an unpinned one gets
+/// `body`. Records each query string.
+pub(super) async fn spawn_open_meteo_outside_icon_ch2(
+    body: Value,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tracked = queries.clone();
+    let body = Arc::new(body);
+    let router = Router::new().route(
+        "/v1/forecast",
+        get(move |req: axum::http::Request<axum::body::Body>| {
+            let body = body.clone();
+            let tracked = tracked.clone();
+            async move {
+                let q = req.uri().query().unwrap_or("").to_string();
+                let pinned = q.contains("models=");
+                tracked.lock().unwrap().push(q);
+                if pinned {
+                    let no_data = json!({"error": true,
+                        "reason": "No data is available for this location"});
+                    (axum::http::StatusCode::BAD_REQUEST, Json(no_data))
+                } else {
+                    (axum::http::StatusCode::OK, Json((*body).clone()))
+                }
+            }
+        }),
+    );
+    (spawn(router).await, queries)
+}
