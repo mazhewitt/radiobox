@@ -13,7 +13,7 @@ use super::hue::{self, HueAppKey, HueZone};
 use super::runtime::LightsRuntime;
 use super::shelly::{ShellyDevice, ShellyZone};
 use super::zone::LightZone;
-use crate::config::Config;
+use crate::config::{Config, ShellyCredentials};
 
 /// Load YAML, build per-backend zones (Shelly inline; Hue requires
 /// async bridge discovery), and return the runtime ready for skill
@@ -43,6 +43,7 @@ pub async fn init_lights_runtime(config: &Config) -> anyhow::Result<Option<Arc<L
         &config.lights_config_path,
         &config.hue_app_key_path,
         &config.hue_groups_cache_path,
+        config.shelly_credentials.clone(),
     )
     .await
 }
@@ -54,6 +55,7 @@ pub(super) async fn init_lights_runtime_inner(
     lights_config_path: &Path,
     hue_app_key_path: &Path,
     hue_groups_cache_path: &Path,
+    shelly_credentials: Option<ShellyCredentials>,
 ) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
     let cfg = LightsConfig::load_or_empty(lights_config_path)?;
     if cfg.is_empty() {
@@ -139,12 +141,14 @@ pub(super) async fn init_lights_runtime_inner(
                     .map(|d| ShellyDevice {
                         ip: d.ip,
                         channel: d.channel,
+                        port: d.port,
                     })
                     .collect();
                 Arc::new(ShellyZone::new(
                     zone.name.clone(),
                     devices,
                     shelly_http.clone(),
+                    shelly_credentials.clone(),
                 ))
             }
             BackendConfig::Hue { hue_name } => {

@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 use tracing::warn;
 
 use super::zone::{DeviceError, LightCommand, LightZone, ZoneOutcome};
+use crate::config::ShellyCredentials;
 
 /// Per-device timeout. LAN latency is sub-100 ms in practice; the relay
 /// itself responds promptly. 1500 ms is the spec's stated value and
@@ -31,6 +32,8 @@ const PER_DEVICE_TIMEOUT: Duration = Duration::from_millis(1500);
 pub struct ShellyDevice {
     pub ip: IpAddr,
     pub channel: u8,
+    /// Test seam (see `ShellyDeviceConfig::port`); `None` = port 80.
+    pub port: Option<u16>,
 }
 
 impl ShellyDevice {
@@ -40,7 +43,13 @@ impl ShellyDevice {
 
     fn url(&self, on: bool) -> String {
         let turn = if on { "on" } else { "off" };
-        format!("http://{}/relay/{}?turn={}", self.ip, self.channel, turn)
+        match self.port {
+            None => format!("http://{}/relay/{}?turn={}", self.ip, self.channel, turn),
+            Some(port) => format!(
+                "http://{}:{}/relay/{}?turn={}",
+                self.ip, port, self.channel, turn
+            ),
+        }
     }
 }
 
@@ -48,15 +57,61 @@ pub struct ShellyZone {
     name: String,
     devices: Vec<ShellyDevice>,
     http: Arc<Client>,
+    credentials: Option<ShellyCredentials>,
 }
 
 impl ShellyZone {
-    pub fn new(name: String, devices: Vec<ShellyDevice>, http: Arc<Client>) -> Self {
+    pub fn new(
+        name: String,
+        devices: Vec<ShellyDevice>,
+        http: Arc<Client>,
+        credentials: Option<ShellyCredentials>,
+    ) -> Self {
         Self {
             name,
             devices,
             http,
+            credentials,
         }
+    }
+}
+
+/// One relay request. Gen1 login is HTTP Basic; with `credentials` set
+/// every request carries it, otherwise no `Authorization` header is sent.
+/// A 401 reason says whether credentials were configured, so a lockout
+/// is diagnosable from the WARN line alone.
+async fn send_relay(
+    http: &Client,
+    url: String,
+    label: String,
+    credentials: Option<&ShellyCredentials>,
+) -> Result<String, DeviceError> {
+    let mut req = http.get(url).timeout(PER_DEVICE_TIMEOUT);
+    if let Some(c) = credentials {
+        req = req.basic_auth(&c.username, Some(&c.password));
+    }
+    match req.send().await {
+        Ok(resp) if resp.status().is_success() => Ok(label),
+        Ok(resp) if resp.status().as_u16() == 401 => Err(DeviceError {
+            device: label,
+            reason: if credentials.is_some() {
+                "http 401 (auth rejected)".to_string()
+            } else {
+                "http 401 (no credentials configured)".to_string()
+            },
+        }),
+        Ok(resp) => Err(DeviceError {
+            device: label,
+            reason: format!("http {}", resp.status().as_u16()),
+        }),
+        Err(err) if err.is_timeout() => Err(DeviceError {
+            device: label,
+            reason: "timeout".to_string(),
+        }),
+        Err(err) => Err(DeviceError {
+            device: label,
+            reason: format!("transport: {err}"),
+        }),
     }
 }
 
@@ -87,28 +142,9 @@ impl LightZone for ShellyZone {
         for device in &self.devices {
             let http = self.http.clone();
             let device = device.clone();
+            let credentials = self.credentials.clone();
             tasks.spawn(async move {
-                let result = http
-                    .get(device.url(on))
-                    .timeout(PER_DEVICE_TIMEOUT)
-                    .send()
-                    .await;
-                let label = device.label();
-                match result {
-                    Ok(resp) if resp.status().is_success() => Ok(label),
-                    Ok(resp) => Err(DeviceError {
-                        device: label,
-                        reason: format!("http {}", resp.status().as_u16()),
-                    }),
-                    Err(err) if err.is_timeout() => Err(DeviceError {
-                        device: label,
-                        reason: "timeout".to_string(),
-                    }),
-                    Err(err) => Err(DeviceError {
-                        device: label,
-                        reason: format!("transport: {err}"),
-                    }),
-                }
+                send_relay(&http, device.url(on), device.label(), credentials.as_ref()).await
             });
         }
 
@@ -150,7 +186,7 @@ impl LightZone for ShellyZone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wiremock::matchers::{method, path, query_param};
+    use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     async fn make_device(server: &MockServer, channel: u8) -> ShellyDevice {
@@ -163,6 +199,7 @@ mod tests {
         ShellyDevice {
             ip: ip_str.parse().unwrap(),
             channel,
+            port: None,
         }
     }
 
@@ -305,7 +342,7 @@ mod tests {
 
     #[tokio::test]
     async fn zero_devices_is_all_failed() {
-        let z = ShellyZone::new("empty".into(), vec![], Arc::new(Client::new()));
+        let z = ShellyZone::new("empty".into(), vec![], Arc::new(Client::new()), None);
         match z.set(LightCommand::On).await {
             ZoneOutcome::AllFailed { errors } => assert!(errors.is_empty()),
             other => panic!("expected AllFailed, got {other:?}"),
@@ -323,8 +360,10 @@ mod tests {
             vec![ShellyDevice {
                 ip: "192.168.2.197".parse().unwrap(),
                 channel: 0,
+                port: None,
             }],
             Arc::new(Client::new()),
+            None,
         );
         let cmd = LightCommand::Set(LightState {
             color: Some(ColorTarget::Mirek(370)),
@@ -354,11 +393,164 @@ mod tests {
         assert_eq!(a.received_requests().await.unwrap().len(), 1);
     }
 
+    /// A relay that only answers 200 with the exact Basic header for
+    /// admin:s3cret, and 401 otherwise (Gen1 behaviour since 2026-07-23).
+    async fn mount_auth_relay(server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/relay/0"))
+            .and(query_param("turn", "on"))
+            .and(header("authorization", "Basic YWRtaW46czNjcmV0"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(server)
+            .await;
+    }
+
+    fn creds(password: &str) -> ShellyCredentials {
+        ShellyCredentials {
+            username: "admin".into(),
+            password: password.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn send_relay_with_credentials_sends_basic_auth_and_succeeds() {
+        let a = MockServer::start().await;
+        mount_auth_relay(&a).await;
+        let c = creds("s3cret");
+        let res = send_relay(
+            &Client::new(),
+            format!("{}/relay/0?turn=on", a.uri()),
+            "a".into(),
+            Some(&c),
+        )
+        .await;
+        assert_eq!(res.unwrap(), "a");
+        let reqs = a.received_requests().await.unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(
+            reqs[0].headers.get("authorization").unwrap(),
+            "Basic YWRtaW46czNjcmV0"
+        );
+    }
+
+    #[tokio::test]
+    async fn send_relay_without_credentials_sends_no_header_and_reports_401() {
+        let a = MockServer::start().await;
+        mount_auth_relay(&a).await;
+        let err = send_relay(
+            &Client::new(),
+            format!("{}/relay/0?turn=on", a.uri()),
+            "a".into(),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.reason, "http 401 (no credentials configured)");
+        let reqs = a.received_requests().await.unwrap();
+        assert!(reqs[0].headers.get("authorization").is_none());
+    }
+
+    #[tokio::test]
+    async fn send_relay_wrong_credentials_reports_auth_rejected() {
+        let a = MockServer::start().await;
+        mount_auth_relay(&a).await;
+        let c = creds("wrong");
+        let err = send_relay(
+            &Client::new(),
+            format!("{}/relay/0?turn=on", a.uri()),
+            "a".into(),
+            Some(&c),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.reason, "http 401 (auth rejected)");
+    }
+
+    #[tokio::test]
+    async fn send_relay_other_status_reason_unchanged() {
+        let a = MockServer::start().await;
+        mount_fail(&a, 0, "on", 500).await;
+        let c = creds("s3cret");
+        let err = send_relay(
+            &Client::new(),
+            format!("{}/relay/0?turn=on", a.uri()),
+            "a".into(),
+            Some(&c),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.reason, "http 500");
+    }
+
+    fn mock_device(server: &MockServer) -> ShellyDevice {
+        let addr = *server.address();
+        ShellyDevice {
+            ip: addr.ip(),
+            channel: 0,
+            port: Some(addr.port()),
+        }
+    }
+
+    #[tokio::test]
+    async fn zone_set_with_credentials_sends_basic_auth() {
+        let a = MockServer::start().await;
+        mount_auth_relay(&a).await;
+        let z = ShellyZone::new(
+            "kitchen".into(),
+            vec![mock_device(&a)],
+            Arc::new(Client::new()),
+            Some(creds("s3cret")),
+        );
+        match z.set(LightCommand::On).await {
+            ZoneOutcome::Ok { partial_failures } => assert!(partial_failures.is_empty()),
+            other => panic!("expected Ok, got {other:?}"),
+        }
+        let reqs = a.received_requests().await.unwrap();
+        assert_eq!(
+            reqs[0].headers.get("authorization").unwrap(),
+            "Basic YWRtaW46czNjcmV0"
+        );
+    }
+
+    #[tokio::test]
+    async fn zone_set_without_credentials_fails_with_401_reason() {
+        let a = MockServer::start().await;
+        mount_auth_relay(&a).await;
+        let z = ShellyZone::new(
+            "kitchen".into(),
+            vec![mock_device(&a)],
+            Arc::new(Client::new()),
+            None,
+        );
+        match z.set(LightCommand::On).await {
+            ZoneOutcome::AllFailed { errors } => {
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].reason, "http 401 (no credentials configured)");
+            }
+            other => panic!("expected AllFailed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn url_with_port_seam_includes_port() {
+        let d = ShellyDevice {
+            ip: "127.0.0.1".parse().unwrap(),
+            channel: 0,
+            port: Some(8080),
+        };
+        assert_eq!(d.url(true), "http://127.0.0.1:8080/relay/0?turn=on");
+    }
+
     #[test]
     fn url_shapes_match_gen1() {
         let d = ShellyDevice {
             ip: "192.168.2.197".parse().unwrap(),
             channel: 0,
+            port: None,
         };
         assert_eq!(d.url(true), "http://192.168.2.197/relay/0?turn=on");
         assert_eq!(d.url(false), "http://192.168.2.197/relay/0?turn=off");

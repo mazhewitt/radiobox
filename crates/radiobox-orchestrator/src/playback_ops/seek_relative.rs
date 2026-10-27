@@ -419,6 +419,7 @@ mod tests {
             lights_config_path: std::path::PathBuf::from("/tmp/test-lights.yaml"),
             hue_app_key_path: std::path::PathBuf::from("/tmp/test-hue-app-key.json"),
             hue_groups_cache_path: std::path::PathBuf::from("/tmp/test-hue-groups.json"),
+            shelly_credentials: None,
             listen_watchdog_ms: 20_000,
             reclaim_enabled: false,
             reclaim_sentinel_path: std::path::PathBuf::from("/tmp/radiobox-test-reclaim.request"),

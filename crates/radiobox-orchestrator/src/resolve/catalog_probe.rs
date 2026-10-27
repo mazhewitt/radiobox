@@ -120,6 +120,7 @@ mod tests {
             hue_groups_cache_path: std::path::PathBuf::from(
                 "/tmp/radiobox-catalog-probe-test-hue-groups.json",
             ),
+            shelly_credentials: None,
             reclaim_sentinel_path: std::path::PathBuf::from(
                 "/tmp/radiobox-catalog-probe-test-reclaim.request",
             ),

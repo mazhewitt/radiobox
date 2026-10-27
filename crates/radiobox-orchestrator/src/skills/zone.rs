@@ -264,6 +264,7 @@ mod tests {
             lights_config_path: dir.path().join("lights.yaml"),
             hue_app_key_path: dir.path().join("hue-app-key.json"),
             hue_groups_cache_path: dir.path().join("hue-groups.json"),
+            shelly_credentials: None,
             reclaim_sentinel_path: dir.path().join("reclaim.request"),
             forcestop_sentinel_path: dir.path().join("forcestop.request"),
             ..crate::config::Config::test_default()

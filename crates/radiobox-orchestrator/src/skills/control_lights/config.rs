@@ -71,6 +71,10 @@ pub enum BackendConfig {
 pub struct ShellyDeviceConfig {
     pub ip: IpAddr,
     pub channel: u8,
+    /// Test seam only: lets tests point a zone at a wiremock port. Real
+    /// configs omit it and the relay is addressed on port 80.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
 }
 
 impl LightsConfig {

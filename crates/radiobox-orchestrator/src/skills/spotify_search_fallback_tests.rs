@@ -37,6 +37,7 @@ fn test_config(dir: &TempDir) -> Config {
         lights_config_path: dir.path().join("lights.yaml"),
         hue_app_key_path: dir.path().join("hue-app-key.json"),
         hue_groups_cache_path: dir.path().join("hue-groups.json"),
+        shelly_credentials: None,
         reclaim_sentinel_path: dir.path().join("reclaim/reclaim.request"),
         reclaim_timeout_ms: 1_500,
         reclaim_poll_interval_ms: 20,

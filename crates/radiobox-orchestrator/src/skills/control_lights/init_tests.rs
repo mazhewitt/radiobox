@@ -32,7 +32,7 @@ async fn missing_hue_app_key_degrades_skipping_hue_keeping_shelly() {
     let missing_app_key = dir.path().join("hue-app-key.json");
     let cache = dir.path().join("hue-groups.json");
 
-    let rt = init_lights_runtime_inner(&lights, &missing_app_key, &cache)
+    let rt = init_lights_runtime_inner(&lights, &missing_app_key, &cache, None)
         .await
         .expect("missing Hue app_key must degrade, not error")
         .expect("the Shelly zone keeps lighting registered");
@@ -82,7 +82,7 @@ async fn unreachable_bridge_no_cache_degrades_and_registers_zone() {
     .unwrap();
     let cache = dir.path().join("hue-groups.json");
 
-    let rt = init_lights_runtime_inner(&lights, &app_key, &cache)
+    let rt = init_lights_runtime_inner(&lights, &app_key, &cache, None)
         .await
         .expect("unreachable bridge with no cache must degrade, not abort")
         .expect("zones are registered");
@@ -117,6 +117,7 @@ async fn hue_only_config_with_missing_app_key_returns_none() {
         &lights,
         &dir.path().join("absent.json"),
         &dir.path().join("cache.json"),
+        None,
     )
     .await
     .expect("missing Hue app_key must degrade, not error");
@@ -125,4 +126,58 @@ async fn hue_only_config_with_missing_app_key_returns_none() {
         rt.is_none(),
         "all-Hue config with no app_key resolves to zero zones"
     );
+}
+
+/// `.scratch/shelly-basic-auth/01`: credentials handed to init reach the
+/// built Shelly zone, so a real relay request carries Basic auth.
+#[tokio::test]
+async fn shelly_credentials_flow_through_init_to_relay_requests() {
+    use super::zone::{LightCommand, ZoneOutcome};
+    use crate::config::ShellyCredentials;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/relay/0"))
+        .and(header("authorization", "Basic YWRtaW46czNjcmV0"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let addr = *server.address();
+
+    let dir = tempfile::tempdir().unwrap();
+    let lights = dir.path().join("lights.yaml");
+    std::fs::write(
+        &lights,
+        format!(
+            "zones:\n- name: kitchen\n  aliases: [the kitchen]\n  backend: shelly\n  devices:\n  - ip: {}\n    channel: 0\n    port: {}\n",
+            addr.ip(),
+            addr.port()
+        ),
+    )
+    .unwrap();
+
+    // Through the `&Config` entry point so both init pass-throughs are pinned.
+    let mut cfg = crate::config::Config::test_default();
+    cfg.lights_config_path = lights;
+    cfg.hue_app_key_path = dir.path().join("absent.json");
+    cfg.hue_groups_cache_path = dir.path().join("cache.json");
+    cfg.shelly_credentials = Some(ShellyCredentials {
+        username: "admin".into(),
+        password: "s3cret".into(),
+    });
+    let rt = super::init::init_lights_runtime(&cfg)
+        .await
+        .unwrap()
+        .expect("shelly zone registered");
+    let zone = rt.find_by_canonical("kitchen").expect("kitchen zone");
+    match zone.backend.set(LightCommand::On).await {
+        ZoneOutcome::Ok { partial_failures } => assert!(partial_failures.is_empty()),
+        other => panic!("expected Ok (auth sent), got {other:?}"),
+    }
 }

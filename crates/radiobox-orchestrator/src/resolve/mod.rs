@@ -88,6 +88,7 @@ pub(super) mod testutil {
             hue_groups_cache_path: std::path::PathBuf::from(
                 "/tmp/radiobox-resolve-test-hue-groups.json",
             ),
+            shelly_credentials: None,
             reclaim_sentinel_path: std::path::PathBuf::from(
                 "/tmp/radiobox-resolve-test-reclaim.request",
             ),

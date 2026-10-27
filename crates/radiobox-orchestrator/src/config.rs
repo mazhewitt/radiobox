@@ -5,6 +5,10 @@ use std::path::PathBuf;
 
 use crate::skills::PickerKind;
 
+mod shelly_credentials;
+pub(crate) use shelly_credentials::shelly_credentials_from_env;
+pub use shelly_credentials::ShellyCredentials;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub http_listen: String,
@@ -134,6 +138,11 @@ pub struct Config {
     /// `RADIOBOX_HUE_GROUPS_CACHE_PATH`. Default
     /// `/var/lib/radiobox/hue-groups.json`.
     pub hue_groups_cache_path: PathBuf,
+    /// HTTP Basic credentials sent on every Shelly Gen1 relay request
+    /// (one pair for all relays). Read from `RADIOBOX_SHELLY_USERNAME` /
+    /// `RADIOBOX_SHELLY_PASSWORD`; both must be set, otherwise `None`
+    /// (no `Authorization` header). See `.scratch/shelly-basic-auth/01`.
+    pub shelly_credentials: Option<ShellyCredentials>,
     /// Watchdog duration (ms) for the `/listening/start` → end-of-listen
     /// timeout. If neither `/listen` nor `/listening/cancel` arrives
     /// within this window, the watchdog fires and ends the listen
@@ -481,6 +490,7 @@ impl Config {
         let hue_groups_cache_path = std::env::var("RADIOBOX_HUE_GROUPS_CACHE_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/lib/radiobox/hue-groups.json"));
+        let shelly_credentials = shelly_credentials_from_env();
         let listen_watchdog_ms = match std::env::var("RADIOBOX_LISTEN_WATCHDOG_MS") {
             Err(_) => 20_000,
             Ok(raw) => match raw.trim().parse::<u64>() {
@@ -590,6 +600,7 @@ impl Config {
             lights_config_path,
             hue_app_key_path,
             hue_groups_cache_path,
+            shelly_credentials,
             listen_watchdog_ms,
             reclaim_enabled,
             reclaim_sentinel_path,

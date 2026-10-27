@@ -34,6 +34,7 @@ fn test_config(dir: &TempDir) -> Config {
         lights_config_path: dir.path().join("lights.yaml"),
         hue_app_key_path: dir.path().join("hue-app-key.json"),
         hue_groups_cache_path: dir.path().join("hue-groups.json"),
+        shelly_credentials: None,
         // Reclaim/force-stop enabled (matching `spotify_drift_tests.rs`) so
         // the cold-replay leg's device-lookup-miss and transfer-5xx recovery
         // tests below exercise the real trigger/wait machinery. Tests that
