@@ -81,7 +81,7 @@ if ! systemctl restart radiobox-wakeword.service; then
 fi
 dispatch_seen=0
 for _ in \$(seq 1 45); do
-  if journal_since -u radiobox-wakeword.service | grep -Eq 'dispatch to .*/listen ok'; then
+  if journal_since -u radiobox-wakeword.service | grep -E 'dispatch to .*/listen ok' >/dev/null; then
     dispatch_seen=1
     break
   fi

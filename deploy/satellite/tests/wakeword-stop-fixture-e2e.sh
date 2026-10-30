@@ -146,15 +146,15 @@ if ! systemctl restart radiobox-wakeword.service; then
 fi
 dispatch_seen=0
 for _ in \$(seq 1 45); do
-  if journal_since -u radiobox-wakeword.service | grep -Eq 'dispatch to .*/listen ok'; then
+  if journal_since -u radiobox-wakeword.service | grep -E 'dispatch to .*/listen ok' >/dev/null; then
     dispatch_seen=1
     break
   fi
   sleep 1
 done
 test \"\$dispatch_seen\" = 1
-journal_since -u radiobox-wakeword.service | grep -Eq 'wake detected model='
-journal_since -u radiobox-orchestrator.service | grep -Eq '\[listen\].*source=wakeword'
+journal_since -u radiobox-wakeword.service | grep -E 'wake detected model=' >/dev/null
+journal_since -u radiobox-orchestrator.service | grep -E '\[listen\].*source=wakeword' >/dev/null
 python3 - <<'PY'
 import json
 import time

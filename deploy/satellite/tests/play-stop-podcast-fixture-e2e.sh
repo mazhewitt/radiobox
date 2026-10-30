@@ -177,7 +177,7 @@ if podman top radiobox-resolver -eo pid,comm,args 2>/dev/null | grep -Eq '[m]pv'
 fi
 
 # Assert no /unpause was called after a stop (the predicate excludes Stop from implicit unpause)
-if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -Eq 'POST /unpause'; then
+if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -E 'POST /unpause' >/dev/null; then
   echo 'expected no POST /unpause on resolver after stop command' >&2
   exit 1
 fi
@@ -209,7 +209,7 @@ if podman top radiobox-resolver -eo pid,comm,args 2>/dev/null | grep -Eq '[m]pv'
 fi
 
 # Assert no /unpause was called after a stop (the predicate excludes Stop from implicit unpause)
-if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -Eq 'POST /unpause'; then
+if journalctl -u radiobox-resolver.service --since '30 seconds ago' --no-pager | grep -E 'POST /unpause' >/dev/null; then
   echo 'expected no POST /unpause on resolver after stop command' >&2
   exit 1
 fi
