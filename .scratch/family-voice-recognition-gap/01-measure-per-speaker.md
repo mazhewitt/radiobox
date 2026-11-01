@@ -1,0 +1,150 @@
+# The box understands Maz better than the rest of the family
+
+Status: ready-for-agent (build the tooling); recording sessions are ready-for-human
+Reported: 2026-11-01
+Reporter: mazda (from the family)
+
+## Description
+
+The female members of the family say Radiobox doesn't understand them, and it
+does seem to work better for Maz. A first look at the prod clips
+(2026-11-01, on the Studio) supports this. It also shows the biggest measurable
+loss is the **wake verifier**, not speech-to-text.
+
+There are no speaker labels, so median voice pitch (autocorrelation F0 per
+clip) is the stand-in, split at 185 Hz. That hasn't been checked by ear yet.
+Children may be among the higher voices.
+
+### Finding 1: the verifier rejects their real wakes about 8× as often
+
+Between 2026-10-02 (verifier enforced at 0.62) and 2026-11-01, Loki shows 127
+`wake rejected by verifier` lines. 124 matched a local clip by confidence and
+time (the Pi logs in UTC; filenames carry confidence to 4 dp). Of those, 6 have
+a wake phrase in the nightly whisper-large transcript. The rest are correct
+rejections.
+
+| Voice | Real wakes accepted | Real wakes rejected | Loss |
+|---|---|---|---|
+| Lower (<185 Hz) | 163 | 2 | 1.2% |
+| Higher (≥185 Hz) | 36 | 4 | 10% |
+
+Fisher's exact test: p = 0.014. The 1.2% true-wake loss measured when the
+verifier was validated ([[verifier-experiment-1-result]]) holds for Maz's
+voice only. The training corpus was mostly Maz.
+
+The four lost wakes (all under `/usr/local/var/radiobox/turn-audit/clips/`):
+- `20261005T101135` (340 Hz)
+- `20261022T221527` (372 Hz)
+- `20261022T221734` (390 Hz)
+- `20261024T154036` (258 Hz)
+
+### Finding 2: speech-to-text is worse for them, but less clearly
+
+These are the 177 hand-labelled clips from `.scratch/asr-prod-corpus-eval/`
+(the eval data is in `/usr/local/var/radiobox/turn-audit/asr-eval/`). The
+figures are command-correct after the wake strip.
+
+| Config | <185 Hz (n=148) | ≥185 Hz (n=29) |
+|---|---|---|
+| medium.en + word list (prod until the bump) | 48% | 41% |
+| medium.en + sentence prompt | 68% | 52% |
+| large-v3 + sentence4 (being deployed) | 76% | 59% |
+
+The large-v3 gap is p = 0.07 (Fisher). Some of the ≥185 Hz misses are
+background speech or scoring nits. The real ones:
+- "oat milk" heard as "oatmeal"
+- "ajvar" heard as "ivar"
+- "jarvis stop" heard as "stop it, stop it, stop"
+- "hey jarvis stop" heard as "hey jarvis.", which looks like the end of speech
+  detected too early (`satellite-post-wake-endpointing`), not whisper
+
+### Finding 3: the biggest gap may not be in the data
+
+Only 18% of accepted wakes are higher voices. Either they use the box less, or
+the openWakeWord detector never fires for them. A wake that doesn't fire leaves
+no span and no clip, so no log can measure it. That is what the recording
+session below is for.
+
+## Plan
+
+### A. Tooling (ready-for-agent)
+
+1. **`make record-voice-session`**. This records raw XVF3800 audio on the Pi
+   for N minutes, labelled, and pulls the WAV back to the Studio under
+   `/usr/local/var/radiobox/voice-sessions/<date>-<label>/`.
+   - Open question: can `arecord` open the capture device while the wakeword
+     container's PipeWire holds it? If it can't, stop
+     `radiobox-wakeword.service` for the recording and restart it in a trap,
+     so it comes back even on Ctrl-C.
+   - Reuse `deploy/scripts/xvf_aec_measure.sh record` where possible.
+   - Capture what the detector hears (the same channel and processing), or
+     the replay won't be faithful. Check against the wake-loop input path.
+   - Mind [[pi-pipewire-xvf-reenumeration-spinloop]]: don't start a second
+     PipeWire.
+2. **Replay harness.** This runs a session WAV through the prod pipeline
+   offline:
+   - the streaming openWakeWord detector, with the detector VAD at 0.5 as in
+     prod;
+   - the verifier;
+   - the 600 ms ASR preroll;
+   - large-v3 + `deploy/asr-vocabulary.txt`, scored with `asr_eval_score`.
+
+   It reports per speaker: utterances, detector fired, verifier accepted,
+   command right. It also sweeps the detector and verifier thresholds, so a
+   threshold change can be judged without re-recording. Segment speakers with
+   the spoken "This is <name>" markers, or a cue sheet with timestamps.
+   Reuse whatever the wake knob sweep used to replay ([[wake-knob-sweep-result]]).
+3. **Near-miss logging** (separate small change). Log detector peaks between
+   about 0.2 and the fire threshold (rate-limited), so failed wake attempts
+   show up in day-to-day Loki data, not only in sessions.
+4. **Printable script card** for each person, in the scratch folder. It lists
+   the lines and the positions (below).
+
+### B. Recording sessions (ready-for-human)
+
+Every family member who's willing, Maz included as the baseline.
+
+- **Round 1: raw recording, about 10 minutes.** The box is deaf. Each person
+  starts with "This is <name>", then reads about 20 lines:
+  - some from where they usually stand;
+  - some from across the room;
+  - a few with music at normal volume.
+- **Round 2: live, about 5 minutes.** The box is listening. Each person talks
+  to it normally and keeps a tally of tries and of times it responded. This
+  catches end-of-speech, beep and repetition effects that a replay misses.
+
+Lines: their own real commands plus a shared set everyone says, so speakers
+can be compared on the same words:
+- "Hey Jarvis, put oat milk on the shopping list"
+- "Hey Jarvis, stop"
+- "Hey Jarvis, play Radio 4"
+- "Hey Jarvis, what's the weather like?"
+- "Hey Jarvis, pause"
+
+The audio stays on the Studio (family voices: never an artifact, never
+published). The NAS training set can take a copy once labelled.
+
+### C. Likely fixes, once measured
+
+- **Verifier.** Retrain with their real wakes (session audio plus the 4 lost
+  clips) properly represented, possibly reweighted by speaker. A lower
+  threshold is the stopgap: the cost is the share of about 120 rejections a
+  month of false fires that would get through. The session sweep gives the
+  exact trade-off.
+- **Detector.** If Round 1 shows misses before the verifier, look at the
+  openWakeWord threshold and VAD for their voices, or a custom
+  `hey_jarvis` model trained with their samples.
+- **ASR.** large-v3 is already the step up. Re-measure on session audio before
+  doing anything further.
+- **Endpointing.** Feed early cut-offs into `satellite-post-wake-endpointing`.
+
+## Reproducing the first look
+
+The scripts are throwaway (session scratchpad), but the method is simple:
+- **F0:** numpy autocorrelation over 40 ms frames, keeping the top 40% of
+  frames by energy with a peak above 0.6, lag range 70–400 Hz; take the
+  median.
+- **Rejections:** a Loki query on `{host=~".+"} |= "wake rejected by
+  verifier"`, matched to clip filenames by confidence (±0.0006) and time
+  (±10 s).
+- **Wake phrase:** a regex over `transcripts-cache.json`.
