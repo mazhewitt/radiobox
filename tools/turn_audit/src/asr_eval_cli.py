@@ -333,6 +333,49 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run_mlx(args: argparse.Namespace) -> int:
+    """Transcribe the split in-process with an mlx-audio STT model (Parakeet,
+    Granite Speech, Moonshine, SenseVoice, ...). Latency is in-process wall
+    time after one warm-up call: indicative only, not comparable to the
+    gRPC server numbers until the model has a serving path.
+
+    Needs mlx-audio, which is not a package dependency:
+      uv run --with mlx-audio --with jinja2 radiobox-asr-eval run-mlx ...
+    """
+    from mlx_audio.stt.utils import load_model
+
+    out: Path = args.out
+    rows = _split_rows(out, args.split)
+    rdir = results_dir(out, args.split)
+    rdir.mkdir(parents=True, exist_ok=True)
+    kwargs: dict = {}
+    if args.hotwords_file:
+        kwargs["hotwords"] = [
+            w.strip() for w in args.hotwords_file.read_text().split(",") if w.strip()
+        ]
+    if args.language:
+        kwargs["language"] = args.language
+
+    model = load_model(args.hf_model)
+    paths = [out / args.audio_dir / r["clip"] for r in rows]
+    model.generate(str(paths[0]), **kwargs)  # warm-up: compile + caches
+
+    results = []
+    for p in paths:
+        t0 = time.monotonic()
+        try:
+            text = str(getattr(model.generate(str(p), **kwargs), "text", "")).strip()
+            err = ""
+        except Exception as exc:  # one bad clip must not sink the run
+            text, err = "", str(exc)
+        results.append({"clip": p.name, "transcript": text,
+                        "server_ms": int((time.monotonic() - t0) * 1000), "error": err})
+    (rdir / f"{args.name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in results))
+    errors = sum(bool(r["error"]) for r in results)
+    print(f"{args.name}: {len(results)} transcripts ({errors} errors) -> {rdir / args.name}.jsonl")
+    return 0
+
+
 def _load_results(out: Path, split: str, name: str) -> dict[str, str]:
     p = results_dir(out, split) / f"{name}.jsonl"
     return {r["clip"]: r["transcript"] for r in map(json.loads, p.read_text().splitlines())
@@ -476,6 +519,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--audio-dir", default="audio",
                    help="audio folder under --out, e.g. audio-preroll1400")
     r.set_defaults(fn=cmd_run)
+
+    rm = sub.add_parser("run-mlx", help="transcribe a split in-process with an mlx-audio model")
+    rm.add_argument("--out", type=Path, required=True)
+    rm.add_argument("--name", required=True, help="results name, e.g. parakeet-v2")
+    rm.add_argument("--hf-model", required=True, help="e.g. mlx-community/parakeet-tdt-0.6b-v2")
+    rm.add_argument("--split", choices=("holdout", "dev", "all"), default="holdout")
+    rm.add_argument("--audio-dir", default="audio")
+    rm.add_argument("--hotwords-file", type=Path,
+                    help="comma-separated keywords (Granite Speech keyword biasing)")
+    rm.add_argument("--language", help="pin the language, for models that take one")
+    rm.set_defaults(fn=cmd_run_mlx)
 
     pv = sub.add_parser("preroll-variant", help="rebuild audio with a longer ASR preroll")
     pv.add_argument("--out", type=Path, required=True)

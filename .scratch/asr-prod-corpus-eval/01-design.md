@@ -315,3 +315,42 @@ and follow-up-clarify legs (`asr-model-bump-llm-decider-coupling`).
     resolver still finds it.
   - `run` now starts its own server (`--model`, `--prompt-file`); prompts live
     in `asr-eval/prompts/`. A rerun reproduced earlier transcripts 100/100.
+
+- 2026-11-01 (Maz, via Claude): **Non-whisper candidates (Maz asked for Parakeet v2,
+  FluidAudio, Granite 5.0; Moonshine and SenseVoice came free with mlx-audio).**
+  Added `run-mlx` (in-process mlx-audio adapter; run with
+  `uv run --with mlx-audio --with jinja2`). FluidAudio ran through a throwaway
+  Swift batch runner (scratchpad, not committed). All 805 labelled clips.
+  "human 177" = commands Maz labelled by hand. This is the fair column, since the
+  auto-labels came from Gemini agreeing with *whisper* setups. "content" = gold
+  command contained in the output, i.e. right words even if a garbled "Jarvis"
+  survives the wake strip:
+
+  | model | human 177 | content | all 676 | p50/p95 ms (in-process unless noted) |
+  |---|---|---|---|---|
+  | **medium.en + example prompt (shipping)** | **116** | **127** | **577** | 148/192 (gRPC) |
+  | large-v3 + example prompt | 129 | 134 | 606 | 247/309 (gRPC) |
+  | large-v3-turbo + example prompt | 119 | 129 | 566 | 160/174 (gRPC) |
+  | medium.en + word list (prod today) | 83 | 116 | 416 | 156/203 (gRPC) |
+  | Granite Speech 5.0 2B + keyword biasing | 84 | 111 | 470 | 102/141 |
+  | Granite Speech 5.0 2B | 64 | 103 | 366 | 88/127 |
+  | Granite Speech 5.0 470m TurboCTC | 80 | 105 | 445 | 6/6 |
+  | Parakeet TDT 0.6B v3 (MLX) | 78 | 101 | 405 | 20/23 |
+  | Parakeet TDT 0.6B v2 (MLX) | 70 | 101 | 370 | 19/23 |
+  | Parakeet TDT 0.6B v2 (FluidAudio, CoreML/ANE, default int8 encoder) | 63 | — | 332 | 35/38 |
+  | SenseVoice-Small | 58 | 90 | 312 | 11/12 |
+  | Moonshine base | 32 | 65 | 152 | 17/33 |
+
+  - No non-whisper model reaches medium.en with the example prompt, even on
+    "content" (which forgives the wake phrase): they hear fewer of the family's
+    far-field words, not just "Jarvis". Prompt context is whisper's edge here.
+  - Granite's keyword biasing is worth +20 human-labelled commands, but only
+    gets it to the old word-list level.
+  - Parakeet and Granite TurboCTC are 10–25× faster, but latency isn't the
+    constraint (medium.en p95 192 ms against a 3,000 ms deadline).
+  - FluidAudio's ANE build is *less* accurate than the MLX build of the same
+    weights (agrees on 501/805 commands) and slower per clip here (35 vs 19 ms).
+    That's likely its default int8 encoder; not pursued.
+  - large-v3 + example prompt leads the human column (129 vs 116), but it
+    echoes the prompt about 3× more and costs about 100 ms. It's the only
+    candidate worth a future look, with its own prompt-tail tuning.
