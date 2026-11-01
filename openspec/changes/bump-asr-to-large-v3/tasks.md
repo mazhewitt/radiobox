@@ -16,6 +16,6 @@
 
 - [x] 3.1 Laptop: download `ggml-large-v3.bin` to `~/.cache/radiobox/models/`, start `make asr-server-dev`
 - [x] 3.2 `make test-all`; on a shape-coupling failure, prefer a deterministic pre-claim over prompt hardening (green 2026-11-01, no fixes needed)
-- [ ] 3.3 `make deploy-macstudio` from a clean workspace; confirm the plist names `ggml-large-v3` and the first transcript arrives
+- [x] 3.3 `make deploy-macstudio` from a clean workspace; confirm the plist names `ggml-large-v3` and the first transcript arrives — deployed 2026-11-01 19:26Z from the Studio; sha256 verified, plist + prompt confirmed, 6 eval clips reproduce the eval transcripts exactly (p50 287 ms)
 - [ ] 3.4 Watch a few days of the nightly turn audit for asr-divergence and misroute counts; check "The World This Weekend" still resolves
 - [ ] 3.5 Archive this change (diff `openspec/specs/` after archiving)
