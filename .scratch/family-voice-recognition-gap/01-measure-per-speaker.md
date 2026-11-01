@@ -148,3 +148,42 @@ The scripts are throwaway (session scratchpad), but the method is simple:
   verifier"`, matched to clip filenames by confidence (±0.0006) and time
   (±10 s).
 - **Wake phrase:** a regex over `transcripts-cache.json`.
+
+## 2026-11-01 evening: 11 wakes, all Maz's wife (speaker confirmed by Maz)
+
+Clips are in `/usr/local/var/radiobox/turn-audit/voice-sessions/2026-11-01-wife-recent/`.
+Pitch 216–330 Hz, except one at 143 Hz ("thank you." on near-silence; probably
+not her). Of 10 real attempts, **5 worked**:
+
+- worked: Mr Green ×2, cardboard and paper collection, weather. The weather one
+  got a place name wrong: heard as "kuzmat", unconfirmed.
+- **verifier rejected 2**: 18:58 "hey jarvis, play the music" (score 0.002) and
+  19:23:11 "hey jarvis!" (0.574, just under 0.62).
+- **window 1 bailed while she was still talking, 3**: 19:23:18, 19:28:38 and
+  19:28:50. In each, the 500 ms after the fire is at 50–67 dB with her speech
+  in it ("…what's the"), yet `vad_speech_ms=0` and `vad_no_speech_bailed=true`.
+  The late boop then plays over her, she stops, and the second window gets
+  nothing, or noise that becomes the teaching reply.
+
+### Finding 4: window-1 bails over speech, far more for higher voices
+
+Across 1,132 prod `wake.capture` spans with a local clip (2026-07-24 to
+2026-10-31), the energy in the first 500 ms after the fire is the clip from
+2.0 to 2.5 s. 50 ms frames over 45 dB count as loud.
+
+| Voice | n | window 1 bailed | bailed with ≥200 ms loud |
+|---|---|---|---|
+| <185 Hz | 782 | 22% | 6% |
+| ≥185 Hz | 350 | 46% | 20% |
+
+This includes false wakes and TV (media can be loud), so it's an upper bound
+on real cut-offs. The gap is still 3×. Suspects:
+
+- `DEFAULT_VAD_NO_SPEECH_MS=500` with `DEFAULT_VAD_MIN_SPEECH_MS=200` leaves
+  little slack after a late fire.
+- Silero at 0.5 may score her far-field voice lower.
+- The VAD's state resets at window start.
+
+Replaying these clips through the satellite's VAD offline would show which.
+This is likely the cheapest win in the issue, and possibly bigger than the
+verifier.
