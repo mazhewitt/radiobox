@@ -1,6 +1,6 @@
 # Hand-off: gate the large-v3 ASR bump on the laptop (`make test-all`)
 
-Status: ready-for-agent — laptop session, 2026-11-01. Written by the Studio
+Status: ready-for-human — laptop gate green 2026-11-01; Studio deploy next. Written by the Studio
 session that built the eval and made the change.
 
 ## What's on main (pushed)
@@ -83,3 +83,34 @@ What changed that the VM legs exercise:
 - Known, not a failure: "The World This Weekend" is transcribed "the world this
   weeknd" ("The Weeknd" is in the prompt). If a BBC resolution leg names that
   programme, that's the cause. Report it, don't patch the prompt.
+
+## Comments
+
+- 2026-11-01 (Maz, via Claude, laptop): **`make test-all` green on large-v3, no fixes
+  needed.** Every leg passed: cargo 71 suites / 0 failed, resolver vitest 1,199,
+  contracts 25, satellite pytest 426 (4 skipped), turn_audit 175, shell gates; VM
+  verify probes all pass; VM e2e all pass (wake fixture, play/stop, live radio,
+  In Our Time, Woman's Hour, podcasts, follow-up clarify classes 3/1/4 on real
+  Gemma, episode offer, stepping and topic legs a–c). The sha256 matched. The laptop
+  ASR log shows 46 real turn transcripts during the VM legs, all through
+  `whisper.cpp/ggml-large-v3` with the new prompt: p50 343 ms, p95 392 ms, max
+  722 ms (deadline 3,000 ms). No transcript echoed the prompt or its "Thank you.".
+  Deviations from the steps above:
+  - **main had diverged.** The laptop held 5 unpushed commits (Shelly Basic auth,
+    weather fallback, Shelly secret, e2e SIGPIPE, their scratch filing) on
+    `8fbe74a7`. Rebased onto this hand-off (`983b8372`) with no conflicts; the gate
+    ran on the rebased tip and they go up with this push.
+  - **`deploy-vm` was needed after all.** "Nothing touches VM images" isn't true:
+    `wake_phrase.rs` is orchestrator code. The VM was running orchestrator
+    `8d110a7`; deployed the rebased tree first (orchestrator image `7b66c30`).
+  - **The VM's IP had drifted** to `192.168.158.131` (`.129` in `~/.ssh/config`
+    and `/etc/hosts`, same host keys). Ran with `VM_HOST=192.168.158.131`; the
+    pinned config is not fixed.
+  - **A stale `asr-server-dev` on medium.en** (started 2026-10-30) was holding
+    :8645, so the gate would have run the old model; stopped it and restarted
+    on large-v3.
+- **Deploy order on prod.** `deploy-macstudio` only ships the ASR server. The
+  `thank you jarvis` wake strip reaches prod only via `make update-pi`, from a
+  clean workspace. Until the Pi has it, the ~3/595 commands that large-v3
+  prefixes "thank you jarvis …" (per `01-design.md`) reach the Pi orchestrator
+  unstripped. Run `update-pi` with, or before, `deploy-macstudio`.
