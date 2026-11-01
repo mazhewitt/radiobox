@@ -15,11 +15,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import csv
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -258,10 +261,47 @@ def _split_rows(out: Path, split: str) -> list[dict]:
     return [r for r in read_manifest(out) if split == "all" or r["split"] == split]
 
 
+@contextlib.contextmanager
+def _asr_server(args: argparse.Namespace):
+    """Yield a server URL: --server as given, or a radiobox-asr-server this
+    run starts on --port with --model and --prompt-file and stops after."""
+    if args.server:
+        yield args.server
+        return
+    env = dict(os.environ, RUST_LOG="warn",
+               RADIOBOX_ASR_BIND_ADDR=f"127.0.0.1:{args.port}",
+               RADIOBOX_ASR_MODEL_PATH=str(args.model))
+    env.pop("RADIOBOX_ASR_INITIAL_PROMPT", None)
+    if args.prompt_file:
+        prompt = args.prompt_file.read_text().strip()
+        if prompt:
+            env["RADIOBOX_ASR_INITIAL_PROMPT"] = prompt
+    log = (results_dir(args.out, args.split) / f"{args.name}.server.log").open("w")
+    proc = subprocess.Popen([str(args.asr_server)], env=env, stdout=log, stderr=log)
+    try:
+        deadline = time.monotonic() + 300
+        while True:
+            if proc.poll() is not None:
+                raise RuntimeError(f"asr server exited rc={proc.returncode}; see {log.name}")
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", args.port)) == 0:
+                    break
+            if time.monotonic() > deadline:
+                raise RuntimeError("asr server did not bind within 300 s")
+            time.sleep(0.3)
+        yield f"http://127.0.0.1:{args.port}"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=30)
+        log.close()
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    """Transcribe the split through a running radiobox-asr-server, via the
-    Rust eval-asr harness: same gRPC client and server-measured latency as
-    the 2026-11-01 latency runs, so numbers are comparable to prod."""
+    """Transcribe the split through radiobox-asr-server, via the Rust
+    eval-asr harness: same gRPC client and server-measured latency as the
+    2026-11-01 latency runs, so numbers are comparable to prod."""
+    if not args.server and not args.model:
+        raise SystemExit("run: give --server URL, or --model PATH [--prompt-file FILE]")
     out: Path = args.out
     rows = _split_rows(out, args.split)
     rdir = results_dir(out, args.split)
@@ -271,11 +311,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         f'[[entry]]\nfile = "{(out / args.audio_dir / r["clip"]).resolve()}"\ntranscript = "-"\n\n'
         for r in rows
     ))
-    proc = subprocess.run(
-        [str(args.eval_asr), "--manifest", str(manifest), "--server", args.server,
-         "--timeout-ms", str(args.timeout_ms)],
-        capture_output=True, text=True,
-    )
+    with _asr_server(args) as server:
+        proc = subprocess.run(
+            [str(args.eval_asr), "--manifest", str(manifest), "--server", server,
+             "--timeout-ms", str(args.timeout_ms)],
+            capture_output=True, text=True,
+        )
     if proc.returncode not in (0, 1):  # 1 = harness gate FAIL, still has rows
         print(proc.stderr[-2000:], file=sys.stderr)
         return proc.returncode
@@ -420,10 +461,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="sends clip audio off-LAN (needs GEMINI_API_KEY)")
     d.set_defaults(fn=cmd_draft)
 
-    r = sub.add_parser("run", help="transcribe a split through a running radiobox-asr-server")
+    r = sub.add_parser("run", help="transcribe a split through radiobox-asr-server")
     r.add_argument("--out", type=Path, required=True)
-    r.add_argument("--name", required=True, help="results name, e.g. turbo__sentence-prompt")
-    r.add_argument("--server", required=True, help="e.g. http://127.0.0.1:8647")
+    r.add_argument("--name", required=True, help="results name, e.g. medium.en__sentence")
+    r.add_argument("--server", help="an already-running server, e.g. http://127.0.0.1:8647")
+    r.add_argument("--model", type=Path, help="ggml weights: start a server for this run")
+    r.add_argument("--prompt-file", type=Path, help="initial prompt for --model (default none)")
+    r.add_argument("--port", type=int, default=8648)
+    r.add_argument("--asr-server", type=Path,
+                   default=Path("../../target/release/radiobox-asr-server"))
     r.add_argument("--split", choices=("holdout", "dev", "all"), default="holdout")
     r.add_argument("--eval-asr", type=Path, default=Path("../../target/release/eval-asr"))
     r.add_argument("--timeout-ms", type=int, default=10000)
