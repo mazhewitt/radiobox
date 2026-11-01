@@ -187,3 +187,37 @@ on real cut-offs. The gap is still 3×. Suspects:
 Replaying these clips through the satellite's VAD offline would show which.
 This is likely the cheapest win in the issue, and possibly bigger than the
 verifier.
+
+### Finding 4, continued: offline VAD replay
+
+The replay uses the satellite's own `pysilero_vad` and the same 600 ms
+`prime_vad_with_preroll` priming. It reproduces prod's window-1 bail decision
+on 94% of 1,036 clips. The scripts are throwaway (session scratchpad):
+`vadsim.py` / `vadknobs16.py`.
+
+Window-1 bail rate in the replay, first 500 ms only, because bailed clips end
+there. "Command" means the whisper-large transcript of the clip has ≥2 words
+after "jarvis".
+
+| Clips | prod (0.5, 200 ms) | thr 0.35 | min 128 ms | thr 0.35 + min 128 ms |
+|---|---|---|---|---|
+| real command, <185 Hz (n=429) | 2% | 1% | 1% | 0% |
+| real command, ≥185 Hz (n=79) | **13%** | 9% | 11% | **5%** |
+| no wake phrase (false), <185 (n=212) | 67% | 63% | 62% | 56% |
+| no wake phrase (false), ≥185 (n=186) | 72% | 65% | 66% | 59% |
+
+- Her far-field speech scores 0.2–0.6 on silero, where Maz's sits at 0.85+.
+  At a 0.5 threshold with 7 consecutive chunks needed inside 16, she often
+  never qualifies.
+- Priming made her 3 cut-off clips score *lower* than a cold VAD would have.
+  The aggregate doesn't show that (cold bails slightly more overall), so
+  priming is not the general cause.
+- Cost of `thr 0.35 + min 128 ms`: about 11 points fewer false wakes bail in
+  window 1. That matters less now that the verifier rejects most false wakes
+  before capture.
+- Lowering `vad_threshold` globally would also move the end-of-speech tail
+  (silence = prob < thr), so captures would run on into background audio.
+  The fix should be a **window-1 onset threshold and min-speech** that are
+  separate from the tail threshold.
+- Next: TDD the separate window-1 onset knobs, then check on the VM, then
+  ask her.
