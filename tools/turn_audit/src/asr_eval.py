@@ -28,7 +28,8 @@ PREROLL_CUTOVER_DAY = "2026-08-09"
 EXTRA_CLIP_PREROLL_MS = 2000 - 600
 
 GOLD_FLAGS = ("ok", "media", "none")
-GOLD_FIELDS = ("clip", "turn_id", "gold", "flag", "labelled_at")
+GOLD_FIELDS = ("clip", "turn_id", "gold", "flag", "labelled_at", "source")
+GOLD_SOURCES = ("human", "auto")
 
 # Household vocabulary (deploy/asr-vocabulary.txt) plus the command shapes
 # whose argument is a proper noun or free-text item.
@@ -140,11 +141,15 @@ def read_gold(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def upsert_gold(path: Path, *, clip: str, turn_id: str, gold: str, flag: str) -> None:
+def upsert_gold(
+    path: Path, *, clip: str, turn_id: str, gold: str, flag: str, source: str = "human"
+) -> None:
     """Insert or replace one clip's label; atomic rewrite so a crash mid-save
     never truncates an hour of labelling."""
     if flag not in GOLD_FLAGS:
         raise ValueError(f"flag must be one of {GOLD_FLAGS}, got {flag!r}")
+    if source not in GOLD_SOURCES:
+        raise ValueError(f"source must be one of {GOLD_SOURCES}, got {source!r}")
     rows = [r for r in read_gold(path) if r["clip"] != clip]
     rows.append({
         "clip": clip,
@@ -152,7 +157,10 @@ def upsert_gold(path: Path, *, clip: str, turn_id: str, gold: str, flag: str) ->
         "gold": gold.strip(),
         "flag": flag,
         "labelled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": source,
     })
+    for r in rows:  # rows written before the source column existed were human
+        r["source"] = r.get("source") or "human"
     rows.sort(key=lambda r: r["clip"])
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")

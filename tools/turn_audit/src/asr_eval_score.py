@@ -118,3 +118,15 @@ def score_model(gold: list[dict], hyps: dict[str, str]) -> ModelScore:
             s.n_media += 1
             s.media_nonempty += bool(hyp)
     return s
+
+
+def auto_label(gemini: str, partners: list[str]) -> str | None:
+    """Gemini's transcript as an automatic gold label, or None to queue the
+    clip for a human. Accepted only when it carries a wake phrase (agreeing
+    models can't tell TV speech from a command) and at least one whisper
+    partner yields the same command. On the 100-clip human gold this
+    accepted 68 clips with one miss (chilli/chili)."""
+    if not gemini or strip_wakeword(gemini).strip() == gemini.strip():
+        return None
+    target = command(gemini)
+    return gemini if any(command(p) == target for p in partners) else None

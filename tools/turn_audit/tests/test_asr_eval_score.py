@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from asr_eval_score import command, normalise, score_model, strip_wakeword, wer
+from asr_eval_score import auto_label, command, normalise, score_model, strip_wakeword, wer
 
 
 class TestStripWakeword:
@@ -78,3 +78,26 @@ class TestScoreModel:
     def test_missing_hypothesis_is_reported_not_scored_as_wrong(self):
         s = score_model([{"clip": "a", "gold": "hey jarvis, stop", "flag": "ok"}], {})
         assert (s.n_commands, s.missing) == (0, 1)
+
+
+class TestAutoLabel:
+    # Validated on the 100-clip human gold 2026-11-01: 68 auto-accepted, the
+    # only miss a chilli/chili spelling.
+    def test_accepts_when_gemini_agrees_with_any_partner_and_has_a_wake_phrase(self):
+        assert auto_label(
+            "Jarvis, add oats to the shopping list.",
+            ["jarvis add oats to the shopping list", "java's at oats"],
+        ) == "Jarvis, add oats to the shopping list."
+
+    def test_rejects_without_agreement(self):
+        assert auto_label("Hey Jarvis, stop.", ["hey jarvis, top.", ""]) is None
+
+    def test_rejects_agreed_text_without_a_wake_phrase(self):
+        # TV speech: models agree on the words, but nobody addressed the box.
+        assert auto_label(
+            "an uprising against the rule of the company",
+            ["An uprising against the rule of the company."],
+        ) is None
+
+    def test_rejects_empty_gemini(self):
+        assert auto_label("", [""]) is None

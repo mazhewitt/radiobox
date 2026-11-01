@@ -180,3 +180,11 @@ class TestGold:
     def test_rejects_unknown_flag(self, tmp_path):
         with pytest.raises(ValueError):
             upsert_gold(tmp_path / "g.csv", clip="a.wav", turn_id="t", gold="x", flag="maybe")
+
+
+class TestGoldSource:
+    def test_source_defaults_to_human_and_auto_is_recorded(self, tmp_path):
+        p = tmp_path / "gold.csv"
+        upsert_gold(p, clip="a.wav", turn_id="t1", gold="hey jarvis, stop", flag="ok")
+        upsert_gold(p, clip="b.wav", turn_id="t2", gold="jarvis, next", flag="ok", source="auto")
+        assert [(r["clip"], r["source"]) for r in read_gold(p)] == [("a.wav", "human"), ("b.wav", "auto")]

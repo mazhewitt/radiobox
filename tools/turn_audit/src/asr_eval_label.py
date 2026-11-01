@@ -1,7 +1,8 @@
-"""Local labelling page for the ASR eval holdout.
+"""Local labelling page for the ASR eval (holdout, or the dev review queue).
 
 Served from the Studio, never published: the clips are family voices.
-Writes <out>/gold.csv via asr_eval.upsert_gold on every save.
+Writes the split's gold file (asr_eval_cli.gold_path) on every save. For dev,
+only clips without an auto label are shown.
 """
 from __future__ import annotations
 
@@ -15,14 +16,14 @@ import asr_eval
 DRAFT_LABELLERS = ("large-v3", "gemini")
 
 
-def _items(out: Path) -> list[dict]:
+def _items(out: Path, split: str) -> list[dict]:
     import asr_eval_cli
 
     drafts = {}
     for name in DRAFT_LABELLERS:
         p = out / "drafts" / f"{name}.json"
         drafts[name] = json.loads(p.read_text()) if p.is_file() else {}
-    gold = {r["clip"]: r for r in asr_eval.read_gold(out / "gold.csv")}
+    gold = {r["clip"]: r for r in asr_eval.read_gold(asr_eval_cli.gold_path(out, split))}
     return [
         {
             "clip": r["clip"],
@@ -34,7 +35,7 @@ def _items(out: Path) -> list[dict]:
             "gold": gold.get(r["clip"]),
         }
         for r in asr_eval_cli.read_manifest(out)
-        if r["split"] == "holdout"
+        if r["split"] == split and (gold.get(r["clip"]) or {}).get("source") != "auto"
     ]
 
 
@@ -103,7 +104,7 @@ function progress() {
 function render() {
   progress();
   const it = items[i];
-  if (!it) { $("card").innerHTML = "<p>No holdout clips. Run build first.</p>"; return; }
+  if (!it) { $("card").innerHTML = "<p>No clips to label here.</p>"; return; }
   // Blind: the gold set judges prod (medium.en) and the whisper family, so
   // the labeller must not know which text came from which model. Drafts are
   // deduplicated, unnamed, and shuffled per clip; nothing is prefilled.
@@ -167,7 +168,9 @@ load();
 """
 
 
-def make_handler(out: Path):
+def make_handler(out: Path, split: str):
+    import asr_eval_cli
+
     audio_dir = (out / "audio").resolve()
 
     class Handler(BaseHTTPRequestHandler):
@@ -186,7 +189,7 @@ def make_handler(out: Path):
             if self.path in ("/", "/index.html"):
                 self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             elif self.path == "/api/items":
-                self._send(200, json.dumps(_items(out)).encode(), "application/json")
+                self._send(200, json.dumps(_items(out, split)).encode(), "application/json")
             elif self.path.startswith("/audio/"):
                 p = (audio_dir / unquote(self.path[len("/audio/"):])).resolve()
                 if p.parent != audio_dir or not p.is_file():
@@ -202,10 +205,10 @@ def make_handler(out: Path):
                 return
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                holdout = {it["clip"] for it in _items(out)}
-                if body["clip"] not in holdout:
-                    raise ValueError("clip is not in the holdout")
-                asr_eval.upsert_gold(out / "gold.csv", clip=body["clip"],
+                queue = {it["clip"] for it in _items(out, split)}
+                if body["clip"] not in queue:
+                    raise ValueError(f"clip is not in the {split} labelling queue")
+                asr_eval.upsert_gold(asr_eval_cli.gold_path(out, split), clip=body["clip"],
                                      turn_id=body["turn_id"], gold=body["gold"], flag=body["flag"])
             except (KeyError, ValueError, json.JSONDecodeError) as exc:
                 self._send(400, str(exc).encode(), "text/plain")
@@ -216,7 +219,10 @@ def make_handler(out: Path):
     return Handler
 
 
-def serve(out: Path, *, host: str, port: int) -> None:
-    server = ThreadingHTTPServer((host, port), make_handler(out))
-    print(f"labelling page: http://{host}:{port}/  (gold -> {out / 'gold.csv'})", flush=True)
+def serve(out: Path, *, split: str, host: str, port: int) -> None:
+    import asr_eval_cli
+
+    server = ThreadingHTTPServer((host, port), make_handler(out, split))
+    print(f"labelling page ({split}): http://{host}:{port}/  "
+          f"(gold -> {asr_eval_cli.gold_path(out, split)})", flush=True)
     server.serve_forever()

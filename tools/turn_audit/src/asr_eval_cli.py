@@ -3,7 +3,10 @@ transcripts, and serve the human labelling page.
 
     radiobox-asr-eval build --out DIR      # freeze audio + manifest, pick holdout
     radiobox-asr-eval draft --out DIR --labeller large-v3|gemini [--split holdout|all]
-    radiobox-asr-eval label --out DIR      # http://127.0.0.1:8765
+    radiobox-asr-eval run --out DIR --name NAME --server URL [--split dev]
+    radiobox-asr-eval autogold --out DIR --partners a,b    # dev: Gemini + whisper agreement
+    radiobox-asr-eval label --out DIR [--split dev]        # http://127.0.0.1:8765
+    radiobox-asr-eval score --out DIR [--split dev]
 
 Design: .scratch/asr-prod-corpus-eval/01-design.md. Every stage is
 idempotent and resumable: re-running skips work already on disk.
@@ -242,6 +245,15 @@ def cmd_draft(args: argparse.Namespace) -> int:
     return 0
 
 
+def gold_path(out: Path, split: str) -> Path:
+    """The holdout's gold is Maz's hand labels; dev's mixes auto + human."""
+    return out / ("gold.csv" if split == "holdout" else f"gold-{split}.csv")
+
+
+def results_dir(out: Path, split: str) -> Path:
+    return out / "results" / split
+
+
 def _split_rows(out: Path, split: str) -> list[dict]:
     return [r for r in read_manifest(out) if split == "all" or r["split"] == split]
 
@@ -252,9 +264,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     the 2026-11-01 latency runs, so numbers are comparable to prod."""
     out: Path = args.out
     rows = _split_rows(out, args.split)
-    results_dir = out / "results"
-    results_dir.mkdir(exist_ok=True)
-    manifest = results_dir / f"{args.name}.eval-asr.toml"
+    rdir = results_dir(out, args.split)
+    rdir.mkdir(parents=True, exist_ok=True)
+    manifest = rdir / f"{args.name}.eval-asr.toml"
     manifest.write_text("".join(
         f'[[entry]]\nfile = "{(out / args.audio_dir / r["clip"]).resolve()}"\ntranscript = "-"\n\n'
         for r in rows
@@ -272,15 +284,21 @@ def cmd_run(args: argparse.Namespace) -> int:
          "error": r["error"]}
         for r in csv.DictReader(proc.stdout.splitlines())
     ]
-    (results_dir / f"{args.name}.jsonl").write_text(
+    (rdir / f"{args.name}.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in results)
     )
     errors = sum(bool(r["error"]) for r in results)
-    print(f"{args.name}: {len(results)} transcripts ({errors} errors) -> results/{args.name}.jsonl")
+    print(f"{args.name}: {len(results)} transcripts ({errors} errors) -> {rdir / args.name}.jsonl")
     return 0
 
 
-def _load_hypotheses(out: Path) -> dict[str, tuple[dict[str, str], list[int]]]:
+def _load_results(out: Path, split: str, name: str) -> dict[str, str]:
+    p = results_dir(out, split) / f"{name}.jsonl"
+    return {r["clip"]: r["transcript"] for r in map(json.loads, p.read_text().splitlines())
+            if not r["error"]}
+
+
+def _load_hypotheses(out: Path, split: str) -> dict[str, tuple[dict[str, str], list[int]]]:
     """name -> ({clip: transcript}, [latency ms]). Includes prod's live
     transcript and the labeller drafts as comparison rows."""
     models: dict[str, tuple[dict[str, str], list[int]]] = {
@@ -290,7 +308,7 @@ def _load_hypotheses(out: Path) -> dict[str, tuple[dict[str, str], list[int]]]:
         p = out / "drafts" / f"{name}.json"
         if p.is_file():
             models[f"{name} (labeller draft)"] = (json.loads(p.read_text()), [])
-    for p in sorted((out / "results").glob("*.jsonl")):
+    for p in sorted(results_dir(out, split).glob("*.jsonl")):
         hyps, lat = {}, []
         for line in p.read_text().splitlines():
             r = json.loads(line)
@@ -306,9 +324,9 @@ def _load_hypotheses(out: Path) -> dict[str, tuple[dict[str, str], list[int]]]:
 def cmd_score(args: argparse.Namespace) -> int:
     import asr_eval_score as sc
 
-    gold = asr_eval.read_gold(args.out / "gold.csv")
+    gold = asr_eval.read_gold(gold_path(args.out, args.split))
     if not gold:
-        print("no gold.csv labels yet", file=sys.stderr)
+        print(f"no {gold_path(args.out, args.split).name} labels yet", file=sys.stderr)
         return 1
     strata = {r["clip"]: r["stratum"] for r in read_manifest(args.out)}
     names = sorted({strata[g["clip"]] for g in gold})
@@ -316,7 +334,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     header = ("| model | command match | " + " | ".join(names)
               + " | empty | WER | media → command | p50 / p95 ms |")
     lines = [header, "|" + "---|" * (header.count("|") - 1)]
-    for name, (hyps, lat) in _load_hypotheses(args.out).items():
+    for name, (hyps, lat) in _load_hypotheses(args.out, args.split).items():
         s = sc.score_model(gold, hyps)
         per = []
         for st in names:
@@ -333,7 +351,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     report = "\n".join(lines) + "\n"
     print(report)
     if args.diffs:
-        for name, (hyps, _) in _load_hypotheses(args.out).items():
+        for name, (hyps, _) in _load_hypotheses(args.out, args.split).items():
             if name != args.diffs:
                 continue
             for g in gold:
@@ -341,14 +359,45 @@ def cmd_score(args: argparse.Namespace) -> int:
                     ref, hyp = sc.command(g["gold"]), sc.command(hyps[g["clip"]])
                     if ref != hyp:
                         print(f"[{strata[g['clip']]}] gold={ref!r}  got={hyp!r}")
-    (args.out / "report.md").write_text(report)
+    (args.out / f"report-{args.split}.md").write_text(report)
+    return 0
+
+
+def cmd_autogold(args: argparse.Namespace) -> int:
+    """Auto-label a split where Gemini agrees with a whisper partner (see
+    asr_eval_score.auto_label); everything else is left for `label`."""
+    import asr_eval_score as sc
+
+    out: Path = args.out
+    gemini = json.loads((out / "drafts" / "gemini.json").read_text())
+    partners = [_load_results(out, args.split, n) for n in args.partners.split(",")]
+    gpath = gold_path(out, args.split)
+    labelled = {r["clip"] for r in asr_eval.read_gold(gpath)}
+    rows = _split_rows(out, args.split)
+    accepted = queued = 0
+    for r in rows:
+        if r["clip"] in labelled:
+            continue
+        if r["clip"] not in gemini or any(r["clip"] not in p for p in partners):
+            print(f"  {r['clip']}: missing a draft or partner result; queued", file=sys.stderr)
+            queued += 1
+            continue
+        text = sc.auto_label(gemini[r["clip"]], [p[r["clip"]] for p in partners])
+        if text is None:
+            queued += 1
+            continue
+        asr_eval.upsert_gold(gpath, clip=r["clip"], turn_id=r["turn_id"], gold=text,
+                             flag="ok", source="auto")
+        accepted += 1
+    print(f"{args.split}: auto-labelled {accepted}, human queue {queued}, "
+          f"already labelled {len(labelled)} -> {gpath.name}")
     return 0
 
 
 def cmd_label(args: argparse.Namespace) -> int:
     import asr_eval_label
 
-    asr_eval_label.serve(args.out, host=args.host, port=args.port)
+    asr_eval_label.serve(args.out, split=args.split, host=args.host, port=args.port)
     return 0
 
 
@@ -393,12 +442,22 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("score", help="score every model against gold.csv")
     sc.add_argument("--out", type=Path, required=True)
     sc.add_argument("--diffs", help="also list gold/model mismatches for this model name")
+    sc.add_argument("--split", choices=("holdout", "dev"), default="holdout")
     sc.set_defaults(fn=cmd_score)
 
-    lab = sub.add_parser("label", help="serve the human labelling page for the holdout")
+    ag = sub.add_parser("autogold", help="auto-label clips where Gemini agrees with a partner")
+    ag.add_argument("--out", type=Path, required=True)
+    ag.add_argument("--split", choices=("dev",), default="dev")
+    ag.add_argument("--partners", required=True,
+                    help="comma-separated results names in results/<split>/")
+    ag.set_defaults(fn=cmd_autogold)
+
+    lab = sub.add_parser("label", help="serve the human labelling page")
     lab.add_argument("--out", type=Path, required=True)
     lab.add_argument("--host", default="127.0.0.1")
     lab.add_argument("--port", type=int, default=8765)
+    lab.add_argument("--split", choices=("holdout", "dev"), default="holdout",
+                     help="dev shows only clips autogold left for a human")
     lab.set_defaults(fn=cmd_label)
 
     args = p.parse_args(argv)
