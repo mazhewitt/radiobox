@@ -259,10 +259,11 @@ def test_window1_min_speech_relaxed_when_preroll_boundary_speech(monkeypatch):
     )
 
 
-def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatch):
-    """When preroll_tail_has_speech is False, window 1 keeps the configured
-    (non-relaxed) min_speech_ms — no behaviour change for the normal case."""
-    cfg = _alsa_cfg(vad_min_speech_ms=200)
+def test_window1_min_speech_is_onset_gate_when_no_preroll_boundary_speech(monkeypatch):
+    """When preroll_tail_has_speech is False, window 1 uses its own
+    (non-relaxed) onset min-speech gate, not the shared vad_min_speech_ms
+    (.scratch/family-voice-recognition-gap/01; see test_wakeword_vad_onset)."""
+    cfg = _alsa_cfg(vad_min_speech_ms=200, vad_onset_min_speech_ms=160)
     silence_frames = [
         np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(50)
     ]
@@ -282,7 +283,7 @@ def test_window1_min_speech_unchanged_when_no_preroll_boundary_speech(monkeypatc
         m.setattr(canned, "late_boop_available", lambda: False)
         detect_loop.run_loop(cfg)
 
-    assert calls and calls[0]["min_speech_ms"] == 200
+    assert calls and calls[0]["min_speech_ms"] == 160
 
 
 def test_window1_priming_skipped_when_disabled(monkeypatch):

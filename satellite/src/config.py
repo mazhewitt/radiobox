@@ -83,6 +83,17 @@ DEFAULT_CLIP_PREROLL_MS = 2000
 # speaking the command. Set to 0 to restore the old "any chunk counts"
 # behaviour.
 DEFAULT_VAD_MIN_SPEECH_MS = 200
+# Window 1's onset gate (.scratch/family-voice-recognition-gap/01, Finding 4):
+# a lower bar for the START of the command after the wake word, window 1
+# only. Silero scores a far-field higher voice at 0.2-0.6 where a close
+# lower one scores 0.85+, so at the shared 0.5 / 200 ms bar inside the
+# 500 ms no-speech window, window 1 bailed (late boop over the speaker) on
+# 13% of higher-voice real commands vs 2% for lower voices. 0.35 / 128 ms
+# cut that to 5% / 0% in an offline replay of 1,036 prod clips. Once speech
+# has latched, the end-of-speech tail still uses DEFAULT_VAD_THRESHOLD, so
+# a capture doesn't run on into background audio.
+DEFAULT_VAD_ONSET_THRESHOLD = 0.35
+DEFAULT_VAD_ONSET_MIN_SPEECH_MS = 128
 # voice-reliability/02-vad-short-command-endpointing: a short imperative
 # ("stop", "resume") spoken promptly after the wake word can have its speech
 # energy sitting mostly (or entirely) in the preroll span, with only a
@@ -134,6 +145,9 @@ class Config:
     second_window_no_speech_ms: int = DEFAULT_SECOND_WINDOW_NO_SPEECH_MS
     vad_threshold: float = DEFAULT_VAD_THRESHOLD
     vad_min_speech_ms: int = DEFAULT_VAD_MIN_SPEECH_MS
+    # Window 1 only; see DEFAULT_VAD_ONSET_THRESHOLD.
+    vad_onset_threshold: float = DEFAULT_VAD_ONSET_THRESHOLD
+    vad_onset_min_speech_ms: int = DEFAULT_VAD_ONSET_MIN_SPEECH_MS
     # voice-reliability/02-vad-short-command-endpointing: see
     # DEFAULT_VAD_PREROLL_BOUNDARY_MS docstring. 0 disables the relaxed-gate
     # check entirely (window 1 always uses the full vad_min_speech_ms gate).
@@ -273,6 +287,17 @@ def load_config() -> Config:
         vad_min_speech_ms=int(
             os.environ.get(
                 "RADIOBOX_WAKE_VAD_MIN_SPEECH_MS", str(DEFAULT_VAD_MIN_SPEECH_MS)
+            )
+        ),
+        vad_onset_threshold=float(
+            os.environ.get(
+                "RADIOBOX_WAKE_VAD_ONSET_THRESHOLD", str(DEFAULT_VAD_ONSET_THRESHOLD)
+            )
+        ),
+        vad_onset_min_speech_ms=int(
+            os.environ.get(
+                "RADIOBOX_WAKE_VAD_ONSET_MIN_SPEECH_MS",
+                str(DEFAULT_VAD_ONSET_MIN_SPEECH_MS),
             )
         ),
         vad_preroll_boundary_ms=int(

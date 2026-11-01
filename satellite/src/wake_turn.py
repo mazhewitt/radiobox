@@ -176,7 +176,17 @@ def handle_wake_turn(
     window1_min_speech = window1_min_speech_ms(
         input_mode=cfg.input_mode,
         preroll_boundary_speech=preroll_boundary_speech,
-        vad_min_speech_ms=cfg.vad_min_speech_ms,
+        # Window 1's own onset bar (.scratch/family-voice-recognition-gap/01);
+        # the after-boop and follow-up windows keep cfg.vad_min_speech_ms.
+        vad_min_speech_ms=cfg.vad_onset_min_speech_ms,
+    )
+    # The lower onset probability bar rides with the onset min-speech gate.
+    # When the preroll boundary has relaxed the gate to "any chunk counts",
+    # keep the shared threshold so a wake word's trailing decay is judged
+    # exactly as before.
+    # (preroll_boundary_speech is only ever True in alsa mode.)
+    window1_onset_threshold = (
+        None if preroll_boundary_speech else cfg.vad_onset_threshold
     )
 
     with trace_span(
@@ -202,6 +212,7 @@ def handle_wake_turn(
                 no_speech_ms=cfg.vad_no_speech_ms,
                 threshold=cfg.vad_threshold,
                 min_speech_ms=window1_min_speech,
+                onset_threshold=window1_onset_threshold,
             )
         )
         span_attrs["vad_endpointed"] = bool(speech_seen and not no_speech_bailed)
@@ -258,7 +269,7 @@ def handle_wake_turn(
         captured=bool(captured),
         late_boop_available=canned.late_boop_available(),
         speech_ms=speech_ms,
-        vad_min_speech_ms=cfg.vad_min_speech_ms,
+        vad_min_speech_ms=cfg.vad_onset_min_speech_ms,
         preroll_boundary_speech=preroll_boundary_speech,
     )
     if facts.on_no_speech_path:
@@ -279,7 +290,7 @@ def handle_wake_turn(
             "wake.tick_held speech_ms=%d min_speech_ms=%d — capture may be "
             "wake-phrase-only, letting the outcome speak instead",
             speech_ms,
-            cfg.vad_min_speech_ms,
+            cfg.vad_onset_min_speech_ms,
         )
     action = decide_after_first_window(facts)
 

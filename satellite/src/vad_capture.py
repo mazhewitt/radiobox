@@ -177,6 +177,7 @@ def vad_endpointed_capture(
     no_speech_ms: int,
     threshold: float,
     min_speech_ms: int = 0,
+    onset_threshold: float | None = None,
 ) -> tuple[list[np.ndarray], bool, int, bool, int | None]:
     """Capture frames from `frames_iter` until VAD endpoints, hard cap is hit, or no speech is detected.
 
@@ -197,6 +198,13 @@ def vad_endpointed_capture(
     consecutive counter and don't qualify as a real utterance — so the loop
     keeps listening through a natural pause between "Hey Jarvis" and the
     command. ``min_speech_ms=0`` restores the old "any chunk counts" behaviour.
+
+    ``onset_threshold``, when set, is the probability bar a chunk must clear
+    to count toward the speech *latch* (``min_speech_ms`` consecutive chunks)
+    -- window 1's lower onset gate for quieter/higher voices
+    (.scratch/family-voice-recognition-gap/01). Once ``speech_seen`` has
+    latched, chunks are judged against ``threshold`` again, so the
+    end-of-speech tail is unchanged. ``None`` uses ``threshold`` throughout.
     """
     sub_chunk = capture.VAD_CHUNK_SAMPLES
     tail_chunks = max(1, (tail_ms + capture.VAD_CHUNK_MS - 1) // capture.VAD_CHUNK_MS)
@@ -242,7 +250,8 @@ def vad_endpointed_capture(
                     first_speech_ns,
                 )
 
-            if prob >= threshold:
+            bar = threshold if speech_seen or onset_threshold is None else onset_threshold
+            if prob >= bar:
                 # Stamp the first threshold crossing. This is the VAD-*response*
                 # onset (wall-clock when process_array returned a positive for
                 # this sub-chunk), so it includes one VAD-chunk processing
