@@ -354,3 +354,15 @@ and follow-up-clarify legs (`asr-model-bump-llm-decider-coupling`).
   - large-v3 + example prompt leads the human column (129 vs 116), but it
     echoes the prompt about 3× more and costs about 100 ms. It's the only
     candidate worth a future look, with its own prompt-tail tuning.
+
+- 2026-11-01 (Maz, via Claude): **large-v3 with its own prompt.** large-v3 +
+  the shipping prompt ("…Thank you."): 130/177 human-labelled, 605/676, vs
+  medium.en 116 / 577. Paired: 21 vs 7 on the human set (p=0.013), 46 vs 18 on
+  all (p=0.001). But large-v3 echoes the prompt's middle ("play the bbc world
+  service" on 3 TV clips) and glues the tail onto real commands ("thank you
+  jarvis stop"). `sentence4` drops the World Service command sentence ("BBC
+  World Service" kept in a name list): 129 / 595, command-shaped echoes 5 (same
+  as medium.en), with 3 commands still prefixed "thank you jarvis …". The
+  orchestrator wake strip doesn't remove that prefix. Other "thank you" outputs
+  are on TV/silence clips (harmless courtesy phrase). Cost: p50/p95 254/317 ms
+  vs 148/192 (deadline 3,000 ms), 3.1 GB weights vs 1.5 GB.

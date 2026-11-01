@@ -22,6 +22,7 @@ FUZZY_WAKE_PREFIXES = (
     ("the", "day", "job", "is"),
     ("your", "job", "is"),
     ("my", "job", "is"),
+    ("thank", "you", "jarvis"),
     ("good", "job"),
     ("great", "jarvis"),
     ("job", "is"),

@@ -10,8 +10,9 @@
   # First-run init can take up to ~240 s on M1 Max while whisper.cpp compiles
   # its Metal kernels (subsequent restarts are seconds — kernels are cached).
   # The 240 s upper bound is documented in the asr-server spec's cold-start
-  # scenario; it was derived for small.en and is carried forward unmeasured
-  # for medium.en (1.5 GiB, ~3.3× small.en). The port binds BEFORE the lazy
+  # scenario; it was derived for small.en on the M1 Max. On the M5 Ultra a
+  # large-v3 (2.9 GiB) server binds in ~0.6 s and answers its first call in
+  # under 1 s once kernels are cached (2026-11-01). The port binds BEFORE the lazy
   # first-RPC kernel compile, so this wait_for is unlikely to be the edge
   # that a bigger model pushes over; 300 s stays as the outer bound. If it
   # ever times out, roll back: one-commit revert of the four model

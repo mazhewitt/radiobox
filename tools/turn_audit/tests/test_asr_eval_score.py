@@ -15,6 +15,8 @@ class TestStripWakeword:
             ("- nothing. - hey, jarvis. stop", "stop"),          # last match wins
             ("my job is resume playing.", "resume playing."),    # fuzzy table
             ("good job, add honey", "add honey"),
+            ("thank you jarvis, stop.", "stop."),                # large-v3 prompt-tail glue
+            ("thank you.", "thank you."),                        # no jarvis: untouched
             ("jarvis, add oats", "add oats"),                    # bare leading j-word
             ("now this is play radio 4", "play radio 4"),
             ("happy jarvis.", ""),                               # wake-only utterance

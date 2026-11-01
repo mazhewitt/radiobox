@@ -52,9 +52,9 @@ FUSION_PREFS="/Library/Preferences/VMware Fusion"
 DHCPD_CONF="$FUSION_PREFS/vmnet8/dhcpd.conf"
 
 PROD_ASR_PLIST="/Library/LaunchDaemons/co.radiobox.asr-server.plist"
-PROD_ASR_MODEL="/usr/local/var/radiobox/models/ggml-medium.en.bin"
-ASR_MODEL="$HOME/.cache/radiobox/models/ggml-medium.en.bin"
-ASR_MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin"
+PROD_ASR_MODEL="/usr/local/var/radiobox/models/ggml-large-v3.bin"
+ASR_MODEL="$HOME/.cache/radiobox/models/ggml-large-v3.bin"
+ASR_MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin"
 
 step() { printf '\n==> %s\n' "$*"; }
 ok()   { printf '  ok: %s\n' "$*"; }

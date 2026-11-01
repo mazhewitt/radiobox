@@ -4,7 +4,7 @@
 # `make deploy-macstudio`. See openspec/changes/whisper-asr-server/design.md D6.
 
 radiobox_asr_bind_addr: "0.0.0.0:8645"
-radiobox_asr_model_id: "whisper.cpp/ggml-medium.en"
+radiobox_asr_model_id: "whisper.cpp/ggml-large-v3"
 
 # Whisper initial-prompt vocabulary hint. Biases the decoder toward
 # household-specific proper nouns that ggml-base.en otherwise mangles
@@ -12,11 +12,14 @@ radiobox_asr_model_id: "whisper.cpp/ggml-medium.en"
 # Written as example commands, not a word list: whisper reads the prompt as
 # the preceding transcript, so "Hey Jarvis, play Radio 4." restores the
 # wake-phrase context the 600 ms ASR preroll clips off ("ey jarvis").
-# Measured 2026-11-01 on 676 labelled prod commands: 577 right vs 416 for the
-# word list (.scratch/asr-prod-corpus-eval/01-design.md). On near-silence
-# whisper echoes the prompt's LAST sentence, so it must stay harmless:
-# "Thank you." is a courtesy phrase the orchestrator ignores. Ending on a
-# command ("Add 5 minutes.") made it invent timers.
+# Measured 2026-11-01 on 676 labelled prod commands
+# (.scratch/asr-prod-corpus-eval/01-design.md): large-v3 with this prompt gets
+# 598 right; medium.en 577 with its version, 416 with the old word list.
+# whisper echoes the prompt on near-silence, so no sentence here may be a
+# command it would be harmful to invent: the tail is "Thank you." (a courtesy
+# phrase the orchestrator ignores; large-v3 sometimes glues it on as
+# "thank you jarvis …", which the wake strip removes), and the World Service
+# appears as a name, not "play the BBC World Service" (TV clips became that).
 # Shared with `make asr-server-dev` — both consumers read the same file
 # so dev and prod can't drift. Keep the file short: whisper's prompt
 # budget is ~224 tokens (the last 4s of context).
@@ -25,20 +28,22 @@ radiobox_asr_initial_prompt: "{{ lookup('file', playbook_dir + '/../asr-vocabula
 # Where the binary and model live on Mac Studio.
 radiobox_asr_binary_path: "/usr/local/bin/radiobox-asr-server"
 radiobox_asr_model_dir: "/usr/local/var/radiobox/models"
-radiobox_asr_model_filename: "ggml-medium.en.bin"
+radiobox_asr_model_filename: "ggml-large-v3.bin"
 radiobox_asr_model_path: "{{ radiobox_asr_model_dir }}/{{ radiobox_asr_model_filename }}"
 radiobox_asr_log_dir: "/usr/local/var/log"
 
 # Model download (one-shot, idempotent — sha256-verified). The standard
-# whisper.cpp ggml-medium.en weights (f16, ~1.5 GiB) from ggerganov/whisper.cpp
-# on HuggingFace. Bumped from small.en 2026-07-25; see openspec/changes/
-# bump-asr-to-medium-en/. Prior small.en sha256 was
+# whisper.cpp ggml-large-v3 weights (f16, ~2.9 GiB) from ggerganov/whisper.cpp
+# on HuggingFace. Bumped from medium.en 2026-11-01 on the M5 Ultra; see
+# openspec/changes/bump-asr-to-large-v3/. Prior medium.en sha256 was
+# cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356 (kept on
+# disk for one-revert rollback, as are the older models). Small.en sha256 was
 # c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d — that file
 # stays on disk at radiobox_asr_model_dir for one-revert rollback (as does the
 # base.en file from the swap before that, sha256
 # a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002).
-radiobox_asr_model_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin"
-radiobox_asr_model_sha256: "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356"
+radiobox_asr_model_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin"
+radiobox_asr_model_sha256: "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
 
 # Where the laptop's local cargo build deposits the macOS binary.
 # `make deploy-macstudio` runs `cargo build --release --target aarch64-apple-darwin`

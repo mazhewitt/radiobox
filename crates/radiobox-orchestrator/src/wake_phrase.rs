@@ -132,7 +132,10 @@ fn compile(pattern: &str) -> Result<Regex, regex::Error> {
 ///
 /// Each entry is a start-anchored, case-insensitive, punctuation-tolerant
 /// sequence of normalized word tokens. Corpus source: the 2026-07-24/25
-/// household bench (small.en and medium.en renderings of "hey jarvis").
+/// household bench (small.en and medium.en renderings of "hey jarvis"), plus
+/// large-v3's "thank you jarvis": with the example-command initial prompt it
+/// glues the prompt's closing "Thank you." onto a clipped "ey jarvis"
+/// (`.scratch/asr-prod-corpus-eval/01-design.md`, 2026-11-01).
 /// Every entry's first word is distinct, so match order does not affect
 /// which entry (if any) fires — listed longest-first for readability.
 /// [`fuzzy_wake_prefix_entries_have_unique_first_words`] enforces this.
@@ -151,6 +154,7 @@ const FUZZY_WAKE_PREFIXES: &[&[&str]] = &[
     &["the", "day", "job", "is"],
     &["your", "job", "is"],
     &["my", "job", "is"],
+    &["thank", "you", "jarvis"],
     &["good", "job"],
     &["great", "jarvis"],
     &["job", "is"],
@@ -769,6 +773,29 @@ mod tests {
         let (out, removed) = strip_wakeword("the day job is resume playing.", DEFAULT_PATTERN);
         assert_eq!(out, StripOutcome::Stripped("resume playing.".to_string()));
         assert!(removed.is_some());
+    }
+
+    // large-v3 with the example-command initial prompt glues the prompt's
+    // last sentence ("Thank you.") onto a clipped "ey jarvis": measured
+    // 2026-11-01 on 676 labelled prod commands
+    // (.scratch/asr-prod-corpus-eval/01-design.md).
+    #[test]
+    fn fuzzy_strips_thank_you_jarvis_prefix_large_v3() {
+        for (heard, command) in [
+            ("thank you jarvis stop.", "stop."),
+            ("thank you jarvis, play radio 4.", "play radio 4."),
+            ("thank you, jarvis, volume down.", "volume down."),
+        ] {
+            let (out, removed) = strip_wakeword(heard, DEFAULT_PATTERN);
+            assert_eq!(out, StripOutcome::Stripped(command.to_string()), "{heard:?}");
+            assert!(removed.is_some(), "{heard:?}");
+        }
+    }
+
+    #[test]
+    fn fuzzy_leaves_thank_you_without_jarvis_alone() {
+        assert_eq!(strip_fuzzy_wake_prefix("thank you."), None);
+        assert_eq!(strip_fuzzy_wake_prefix("thank you for the music"), None);
     }
 
     // NOTE: F2/medium.en's "play jarvis resume." rendering is NOT covered

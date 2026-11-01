@@ -141,13 +141,13 @@ stop-whatsapp-vm: ## Stop the VM bridge (no QR cycling, no pairing attempts).
 	 VM_USER="$${VM_USER:-mazhewitt}"; \
 	 ssh "$$VM_USER@$$VM_HOST" 'sudo systemctl stop radiobox-whatsapp.service'
 
-asr-server-dev: ## Run the laptop ASR server in release mode for VM clients to hit. Requires ggml-medium.en.bin at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp). Shares the prompt vocabulary file with prod (deploy/asr-vocabulary.txt).
-	@MODEL="$${RADIOBOX_ASR_MODEL_PATH:-$$HOME/.cache/radiobox/models/ggml-medium.en.bin}"; \
+asr-server-dev: ## Run the laptop ASR server in release mode for VM clients to hit. Requires ggml-large-v3.bin (the prod model) at $$HOME/.cache/radiobox/models (download once from huggingface.co/ggerganov/whisper.cpp). Shares the prompt vocabulary file with prod (deploy/asr-vocabulary.txt).
+	@MODEL="$${RADIOBOX_ASR_MODEL_PATH:-$$HOME/.cache/radiobox/models/ggml-large-v3.bin}"; \
 	 BIND="$${RADIOBOX_ASR_BIND_ADDR:-0.0.0.0:8645}"; \
 	 PROMPT="$${RADIOBOX_ASR_INITIAL_PROMPT:-$$(cat deploy/asr-vocabulary.txt)}"; \
 	 if [ ! -f "$$MODEL" ]; then \
 	   echo "missing model: $$MODEL"; \
-	   echo "download with: mkdir -p $$(dirname $$MODEL) && curl -L -o $$MODEL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin"; \
+	   echo "download with: mkdir -p $$(dirname $$MODEL) && curl -L -o $$MODEL https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin"; \
 	   exit 1; \
 	 fi; \
 	 echo "asr-server: model=$$MODEL bind=$$BIND prompt='$$PROMPT'"; \

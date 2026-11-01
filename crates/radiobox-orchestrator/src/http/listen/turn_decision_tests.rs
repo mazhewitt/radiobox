@@ -5,6 +5,24 @@ use super::turn_decision::{
 };
 use crate::wake_phrase::StripOutcome;
 
+/// The real strip feeding the decision: the `thank you jarvis` fuzzy entry
+/// (large-v3 prompt-tail glue) must strip a following command, yet leave the
+/// bare sign-off "thank you, jarvis." a silent courtesy turn as before.
+#[test]
+fn thank_you_jarvis_strip_keeps_courtesy_and_frees_the_command() {
+    // Same default as config.rs (wake_phrase.rs tests keep the same copy).
+    const PATTERN: &str = r"(\b(hey|hi|ok|okay|ay|may|my)\b[,.!?\s\-]+j\w+[,.!?\s\-]*)+|^\s*-?\s*j\w+[,.!?\s\-]+|^\s*-?\s*now\s+this\s+is[,.!?\s\-]+";
+    let decide = |raw: &str| {
+        let (outcome, _) = crate::wake_phrase::strip_wakeword(raw, PATTERN);
+        decide_strip("wakeword", raw, outcome)
+    };
+    assert_eq!(decide("thank you, jarvis."), StripDecision::CourtesyKeepRaw);
+    assert_eq!(
+        decide("thank you jarvis stop."),
+        StripDecision::Stripped("stop.".into())
+    );
+}
+
 #[test]
 fn strip_decision_table() {
     let cases: Vec<(&str, &str, StripOutcome, StripDecision)> = vec![
