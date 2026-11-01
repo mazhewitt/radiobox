@@ -9,6 +9,14 @@ radiobox_asr_model_id: "whisper.cpp/ggml-medium.en"
 # Whisper initial-prompt vocabulary hint. Biases the decoder toward
 # household-specific proper nouns that ggml-base.en otherwise mangles
 # phonetically (e.g. "Avicii" → "a vichy", "Charli XCX" → "Charlie XX").
+# Written as example commands, not a word list: whisper reads the prompt as
+# the preceding transcript, so "Hey Jarvis, play Radio 4." restores the
+# wake-phrase context the 600 ms ASR preroll clips off ("ey jarvis").
+# Measured 2026-11-01 on 676 labelled prod commands: 577 right vs 416 for the
+# word list (.scratch/asr-prod-corpus-eval/01-design.md). On near-silence
+# whisper echoes the prompt's LAST sentence, so it must stay harmless:
+# "Thank you." is a courtesy phrase the orchestrator ignores. Ending on a
+# command ("Add 5 minutes.") made it invent timers.
 # Shared with `make asr-server-dev` — both consumers read the same file
 # so dev and prod can't drift. Keep the file short: whisper's prompt
 # budget is ~224 tokens (the last 4s of context).

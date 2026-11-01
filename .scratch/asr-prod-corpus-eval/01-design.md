@@ -288,3 +288,30 @@ and follow-up-clarify legs (`asr-model-bump-llm-decider-coupling`).
   on agreement, with the ~25% disagreements going to a human queue. Bias note:
   that auto-gold favours medium.en, so use dev for prompt-regression checks,
   not model choice.
+
+- 2026-11-01 (Maz, via Claude): **Dev set fully labelled; prompt chosen.** Gemini
+  drafted all 705 dev clips. `autogold` accepted 499 (Gemini agrees with any of
+  medium.en list/sentence, large-v3 sentence or turbo no-prompt, and the
+  transcript carries a wake phrase). Maz labelled the other 206 on the page,
+  served to the LAN for phone use (93 ok, 109 media, 4 none). Commands right, all
+  labelled clips (holdout 84 + dev 592 = 676):
+
+  | medium.en prompt | holdout | all 676 | command-shaped prompt echoes |
+  |---|---|---|---|
+  | word list (prod today) | 52 | 416 | 17, mostly "the weeknd placebo blur daily mix" |
+  | example commands | 69 | 580 | 4× "play the bbc world service", "add 5 minutes", "play your daily mix" |
+  | example commands, reordered, ends "What's the weather like in Flims?" | 66 | 563 | 22, 7× the Flims line on TV/silence |
+  | **example commands + "Thank you."** | 68 | 577 | 1× "play the bbc world service"; 2 TV clips → harmless "thank you" |
+
+  - list → example commands on dev: 156 commands fixed, 9 broken (p≈1e-35).
+  - **Whisper echoes the prompt's last sentence on near-silence**, so the tail
+    must be harmless. "Thank you." is a courtesy phrase the orchestrator
+    ignores. This is the shipped prompt (`deploy/asr-vocabulary.txt`).
+  - large-v3 vs medium.en (both example prompts) on the 177 human-labelled
+    commands: 19 vs 9, p=0.09. Not significant, and large-v3 echoes the prompt
+    far more (29) and costs about 100 ms, so it isn't pursued now.
+  - Every prompt mis-spells the BBC programme "The World This Weekend" as
+    "weeknd" because "The Weeknd" is in the vocabulary. Check whether the BBC
+    resolver still finds it.
+  - `run` now starts its own server (`--model`, `--prompt-file`); prompts live
+    in `asr-eval/prompts/`. A rerun reproduced earlier transcripts 100/100.
