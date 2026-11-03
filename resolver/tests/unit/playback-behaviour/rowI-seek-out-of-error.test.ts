@@ -228,8 +228,9 @@ describe('a seek out of error starts a fresh stall episode', () => {
     await expectFreshLedger(before)
   })
 
-  it('a rewind from the master after the give-up whose shim never reports a duration answers ok:false, and the shim it started gets a fresh ledger', async () => {
-    // Every shim manifest reports no duration: the rewind cannot seek into it.
+  it('a rewind from the master after the give-up whose shim never reports a duration still answers ok (positioned spawn), and the shim it started gets a fresh ledger', async () => {
+    // Every shim manifest reports no duration: the target rides on the spawn,
+    // so the rewind still answers ok with the requested rewind.
     fakeMpv.onSpawn((c) => {
       if (isShim(c)) c.setProperty('duration', undefined)
     })
@@ -239,9 +240,10 @@ describe('a seek out of error starts a fresh stall episode', () => {
     const children = fakeMpv.children.length
 
     const res = await seek({ mode: 'relative_back_from_live', position_s: 60 })
-    expect(res.json()).toMatchObject({ ok: false, error: { kind: 'internal', message: 'shim manifest duration not reported after spawn' } })
+    expect(res.json()).toEqual({ ok: true, rewound_s: 60, swapped: true })
     expect(fakeMpv.children).toHaveLength(children + 1)
     expect(isShim(fakeMpv.latest())).toBe(true)
+    expect(fakeMpv.latest().arg('--start')).toBe('-60')
     await flushIo()
     expect(getState().state).toBe('playing')
 

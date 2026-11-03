@@ -94,7 +94,7 @@ export function buildMpvArgs(
   audioOut: string,
   cookieHeader?: string,
   audioDevice?: string | null,
-  opts?: { startAtPercent?: number; startAtSeconds?: number; targetSink?: string; volumePercent?: number; paused?: boolean },
+  opts?: { startAtPercent?: number; startAtSeconds?: number; startFromEndSeconds?: number; targetSink?: string; volumePercent?: number; paused?: boolean },
 ): string[] {
   const args = [
     '--no-video',
@@ -150,6 +150,17 @@ export function buildMpvArgs(
   // on-demand content so it resumes near where it was, not from the top.
   if (opts?.startAtSeconds !== undefined) {
     args.push(`--start=${opts.startAtSeconds}`)
+  }
+
+  // `--start=-N`: N seconds before the end of the content, applied by mpv when
+  // the file opens (a target before its start lands on its oldest point). The
+  // live-shim rewind spawns with it, so a slow manifest delays the start but
+  // never moves it (live-rewind-lands-on-target; verified on mpv 0.40 against
+  // the real shim: -300 → time-pos 21299.9 of 21600).
+  // At least 1: mpv reads `--start=-0` as 0 from the START, the oldest point
+  // (verified on mpv 0.40), so a zero placement would land ~6 h back.
+  if (opts?.startFromEndSeconds !== undefined) {
+    args.push(`--start=-${Math.max(1, opts.startFromEndSeconds)}`)
   }
 
   if (opts?.paused) {

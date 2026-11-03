@@ -153,7 +153,7 @@ function setup(): void {
 // ── Rewind from live: the master → shim swap ─────────────────────────────────
 
 describe('rewind from live (relative_back_from_live on the master URL)', () => {
-  it('kills the master mpv, spawns the shim URL with no --start, and seeks to duration - position_s', async () => {
+  it('kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC', async () => {
     setup()
     shimDuration(21_600)
     const master = await playing(LIVE_UK)
@@ -167,8 +167,8 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
     expect(master.exited).toBe(true)
     const shim = fakeMpv.latest()
     expect(shim.url).toBe(SHIM_URL)
-    expect(shim.arg('--start')).toBeUndefined()
-    expect(shim.sent('seek')).toEqual([['seek', 19_800, 'absolute']])
+    expect(shim.arg('--start')).toBe('-1800')
+    expect(shim.sent('seek')).toEqual([])
     expect(master.sent('seek')).toEqual([])
     await flushIo()
     expect(getState()).toMatchObject({ state: 'playing', title: 'BBC Radio 4', source: 'tier2', stationId: STATION, duration: 21_600 })
@@ -182,7 +182,23 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
     const res = await seek({ mode: 'relative_back_from_live', position_s: 5000 })
 
     expect(res.json()).toEqual({ ok: true, rewound_s: 3600, swapped: true })
-    expect(fakeMpv.latest().sent('seek')).toEqual([['seek', 0, 'absolute']])
+    // mpv clamps a --start before the snapshot's start to its oldest point.
+    expect(fakeMpv.latest().arg('--start')).toBe('-5000')
+    expect(fakeMpv.latest().sent('seek')).toEqual([])
+  })
+
+  // mpv reads `--start=-0` as 0 from the START (verified on mpv 0.40 against
+  // the real shim: time-pos 0 of 21600), i.e. the oldest point, ~6 h back. A
+  // live restart in a programme's first second sends position_s 0.
+  it('position_s 0 lands 1 s behind the end, never --start=-0 (the oldest point)', async () => {
+    setup()
+    shimDuration(21_600)
+    await playing(LIVE_UK)
+
+    const res = await seek({ mode: 'relative_back_from_live', position_s: 0 })
+
+    expect(res.json()).toEqual({ ok: true, rewound_s: 0, swapped: true })
+    expect(fakeMpv.latest().arg('--start')).toBe('-1')
   })
 
   it('carries a WW session onto a ?feed=ww shim URL', async () => {
@@ -194,20 +210,28 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
 
     expect(res.json()).toEqual({ ok: true, rewound_s: 60, swapped: true })
     expect(fakeMpv.latest().url).toBe(WW_SHIM_URL)
-    expect(fakeMpv.latest().sent('seek')).toEqual([['seek', 5340, 'absolute']])
+    expect(fakeMpv.latest().arg('--start')).toBe('-60')
+    expect(fakeMpv.latest().sent('seek')).toEqual([])
   })
 
-  it('answers internal when the shim never reports a duration within 5 s, without seeking', async () => {
+  // Prod 2026-11-03 16:45 (turn 85cf05ec): the shim manifest was slow, mpv had
+  // not reported its duration inside the 5 s wait, the swap answered ok:false
+  // and left the unpositioned shim playing from its oldest point, 6 h back
+  // (Woman's Hour). The target is now carried on the spawn, so a slow
+  // duration report delays the start but never moves it.
+  it('still lands on the target when the shim reports no duration within 5 s: ok, requested rewound_s, positioned spawn', async () => {
     setup()
     await playing(LIVE_UK)
 
-    const res = await seek({ mode: 'relative_back_from_live', position_s: 600 })
+    const res = await seek({ mode: 'relative_back_from_live', position_s: 300 })
 
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ ok: false, error: { kind: 'internal', message: 'shim manifest duration not reported after spawn' } })
+    expect(res.json()).toEqual({ ok: true, rewound_s: 300, swapped: true })
     expect(fakeMpv.children).toHaveLength(2)
-    expect(fakeMpv.latest().url).toBe(SHIM_URL)
-    expect(fakeMpv.latest().sent('seek')).toEqual([])
+    const shim = fakeMpv.latest()
+    expect(shim.url).toBe(SHIM_URL)
+    expect(shim.arg('--start')).toBe('-300')
+    expect(shim.sent('seek')).toEqual([])
   })
 
   it('via relative_within_buffer with a negative delta: swaps onto the shim and reports status seeked', async () => {
@@ -219,7 +243,8 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
 
     expect(res.json()).toEqual({ ok: true, rewound_s: 300, status: 'seeked' })
     expect(fakeMpv.latest().url).toBe(SHIM_URL)
-    expect(fakeMpv.latest().sent('seek')).toEqual([['seek', 21_300, 'absolute']])
+    expect(fakeMpv.latest().arg('--start')).toBe('-300')
+    expect(fakeMpv.latest().sent('seek')).toEqual([])
   })
 })
 
@@ -238,7 +263,7 @@ describe('rewind while already on the shim', () => {
     expect(res.json()).toEqual({ ok: true, rewound_s: 1800 })
     expect(fakeMpv.children).toHaveLength(2)
     expect(shim.signals).toEqual([])
-    expect(shim.sent('seek').slice(1)).toEqual([['seek', -1800, 'relative']])
+    expect(shim.sent('seek')).toEqual([['seek', -1800, 'relative']])
   })
 
   it('refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking', async () => {
@@ -267,7 +292,7 @@ describe('rewind while already on the shim', () => {
     const res = await seek({ mode: 'relative_within_buffer', delta_s: -300 })
 
     expect(res.json()).toEqual({ ok: true, rewound_s: 300, status: 'seeked' })
-    expect(shim.sent('seek').slice(1)).toEqual([['seek', -300, 'relative']])
+    expect(shim.sent('seek')).toEqual([['seek', -300, 'relative']])
     expect(fakeMpv.children).toHaveLength(2)
   })
 })
@@ -374,7 +399,7 @@ describe('forward on live (relative_within_buffer, positive delta)', () => {
     const res = await seek({ mode: 'relative_within_buffer', delta_s: 60 })
 
     expect(res.json()).toEqual({ ok: true, status: 'seeked', position_s: 10_060 })
-    expect(shim.sent('seek').slice(1)).toEqual([['seek', 60, 'relative']])
+    expect(shim.sent('seek')).toEqual([['seek', 60, 'relative']])
     expect(fakeMpv.children).toHaveLength(2)
   })
 
@@ -542,6 +567,81 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
 })
 
 // ── EOF retry at the stale snapshot edge ─────────────────────────────────────
+
+// A short rewind lands inside the 45 s end zone: it used to swap straight back
+// to live on placement, so "rewind 30 seconds" never played the rewound audio.
+// The zone now shrinks with the placement: min(45, max(5, floor(position_s / 4)))
+// (live-rewind-lands-on-target, .scratch/live-rewind-position-loss/02).
+describe('a short rewind plays before the end-zone swap (late swap)', () => {
+  it('rewind 30 s from live: no swap on placement; it fires once playback is inside the 7 s zone', async () => {
+    setup()
+    shimDuration(5400)
+    const shim = await onShim(LIVE_UK, 30)
+
+    shim.emitProperty('playback-time', 5400 - 30)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+    expect(fakeMpv.children).toHaveLength(2)
+    expect(getState().state).toBe('playing')
+
+    shim.emitProperty('playback-time', 5400 - 8)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+    expect(fakeMpv.children).toHaveLength(2)
+
+    // floor(30 / 4) = 7: exactly 7 s left is not yet inside the zone.
+    shim.emitProperty('playback-time', 5400 - 7)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+
+    shim.emitProperty('playback-time', 5400 - 6.9)
+    await advance(2000)
+    expect(probeCalls).toEqual([{ url: UK_MASTER_URL, method: 'HEAD' }])
+    expect(fakeMpv.latest().url).toBe(UK_MASTER_URL)
+  })
+
+  it('rewind 100 s: the zone is 25 s', async () => {
+    setup()
+    shimDuration(5400)
+    const shim = await onShim(LIVE_UK, 100)
+
+    shim.emitProperty('playback-time', 5400 - 30)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+
+    shim.emitProperty('playback-time', 5400 - 24)
+    await advance(2000)
+    expect(fakeMpv.latest().url).toBe(UK_MASTER_URL)
+  })
+
+  it('a very short rewind (8 s) gets the 5 s minimum zone', async () => {
+    setup()
+    shimDuration(5400)
+    const shim = await onShim(LIVE_UK, 8)
+
+    shim.emitProperty('playback-time', 5400 - 5)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+
+    shim.emitProperty('playback-time', 5400 - 4.9)
+    await advance(2000)
+    expect(fakeMpv.latest().url).toBe(UK_MASTER_URL)
+  })
+
+  it('a rewind of 3 min or more keeps the 45 s zone', async () => {
+    setup()
+    shimDuration(5400)
+    const shim = await onShim(LIVE_UK, 180)
+
+    shim.emitProperty('playback-time', 5400 - 46)
+    await advance(2000)
+    expect(probeCalls).toEqual([])
+
+    shim.emitProperty('playback-time', 5400 - 44)
+    await advance(2000)
+    expect(fakeMpv.latest().url).toBe(UK_MASTER_URL)
+  })
+})
 
 describe('EOF on the shim near its edge (the retry after a failed auto-swap)', () => {
   it('swaps to the master unconditionally, without probing again', async () => {

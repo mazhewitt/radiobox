@@ -150,7 +150,7 @@ pub(super) async fn dispatch_back_to_live(
                 "nothing's playing",
             ))
         }
-        Ok(BackToLiveSeekOutcome::OutOfBuffer) => {
+        Ok(BackToLiveSeekOutcome::SeekFailed) => {
             // live_edge mode doesn't run the seek pre-check, so the resolver
             // never returns OutOfBuffer for this mode. Defensive arm.
             Ok(back_to_live_refusal(

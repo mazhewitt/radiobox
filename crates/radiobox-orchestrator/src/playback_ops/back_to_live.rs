@@ -43,10 +43,10 @@ pub enum BackToLiveSeekOutcome {
     /// Race: resolver reported playing on `/state` but live_edge says no
     /// active live session (or the playing item changed mid-call).
     NothingPlaying,
-    /// Defensive arm — live_edge mode doesn't pre-check seekable ranges,
-    /// so this should not fire in practice; preserved in case the resolver
-    /// contract drifts.
-    OutOfBuffer,
+    /// The resolver could not get back to live: its shim→master swap failed
+    /// (`ok:false`, e.g. `internal`), or — defensively, as live_edge runs no
+    /// buffer pre-check — it answered `seek_out_of_buffer`.
+    SeekFailed,
 }
 
 /// Classify whether a back-to-live seek is appropriate for the current state.
@@ -104,7 +104,14 @@ pub async fn back_to_live_seek(
         Ok(SeekOutcome::NoActiveLivePlayback) | Ok(SeekOutcome::NoActivePlayback) => {
             Ok(BackToLiveSeekOutcome::NothingPlaying)
         }
-        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(BackToLiveSeekOutcome::OutOfBuffer),
+        // live_edge runs no buffer pre-check, so out-of-buffer is defensive.
+        Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(BackToLiveSeekOutcome::SeekFailed),
+        // A failed shim→master swap keeps the skill's "couldn't get back to
+        // live" refusal; log the resolver's reason (live-rewind-lands-on-target).
+        Ok(SeekOutcome::Failed { message }) => {
+            tracing::warn!(target: "playback_control", error = %message, "resolver live_edge swap failed");
+            Ok(BackToLiveSeekOutcome::SeekFailed)
+        }
         Err(err) => Err(PlaybackOpsError::ResolverSeekFailed(format!("{err}"))),
     }
 }
@@ -320,7 +327,7 @@ mod tests {
         assert_eq!(result, BackToLiveSeekOutcome::NothingPlaying);
     }
 
-    /// Seek test 4: resolver returns out-of-buffer (ok:false) → OutOfBuffer.
+    /// Seek test 4: resolver returns out-of-buffer (ok:false) → SeekFailed.
     #[tokio::test]
     async fn seek_out_of_buffer_returns_out_of_buffer() {
         let resolver = MockServer::start().await;
@@ -337,8 +344,8 @@ mod tests {
         let state = state_with_resolver(resolver.uri());
         let result = back_to_live_seek(&state)
             .await
-            .expect("seek should return OutOfBuffer not Err");
-        assert_eq!(result, BackToLiveSeekOutcome::OutOfBuffer);
+            .expect("seek should return SeekFailed not Err");
+        assert_eq!(result, BackToLiveSeekOutcome::SeekFailed);
     }
 
     /// Seek test 5: resolver returns 5xx → Err(ResolverSeekFailed).

@@ -270,6 +270,10 @@ async fn seek_bbc_on_demand(
         Ok(RelativeSeekOutcome::OutOfBuffer) => {
             Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s })
         }
+        // Not out of buffer: the resolver failed (live-rewind-lands-on-target).
+        Ok(RelativeSeekOutcome::Failed { message }) => {
+            Err(PlaybackOpsError::ResolverSeekFailed(message))
+        }
         Err(err) => Err(PlaybackOpsError::ResolverSeekFailed(format!("{err}"))),
     }
 }
@@ -292,6 +296,9 @@ async fn seek_bbc_live_rewind(
         Ok(SeekOutcome::OutOfBuffer { .. }) => {
             Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s })
         }
+        // Not out of buffer: e.g. the master→shim swap failed (prod
+        // 2026-11-03, live-rewind-lands-on-target).
+        Ok(SeekOutcome::Failed { message }) => Err(PlaybackOpsError::ResolverSeekFailed(message)),
         Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
             Ok(SeekRelativeOutcome::NothingPlaying)
         }
@@ -321,6 +328,10 @@ async fn seek_bbc_live_forward(
         }
         Ok(RelativeSeekOutcome::OutOfBuffer) => {
             Ok(SeekRelativeOutcome::RewindOutOfBuffer { delta_s })
+        }
+        // Not out of buffer: the resolver failed (live-rewind-lands-on-target).
+        Ok(RelativeSeekOutcome::Failed { message }) => {
+            Err(PlaybackOpsError::ResolverSeekFailed(message))
         }
         Ok(RelativeSeekOutcome::NothingPlaying) => Ok(SeekRelativeOutcome::NothingPlaying),
         Ok(RelativeSeekOutcome::WrongKind) => Ok(SeekRelativeOutcome::NothingPlaying),

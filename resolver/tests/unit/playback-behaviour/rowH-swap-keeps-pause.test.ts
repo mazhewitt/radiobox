@@ -185,7 +185,10 @@ describe('a swap /seek on a paused session keeps it paused', () => {
     const shim = fakeMpv.latest()
     await subscribed(shim)
     await advance(1_000)
-    expect(shim.sent('seek')).toEqual([['seek', SHIM_DURATION_S - 600, 'absolute']])
+    // Spawned paused AND positioned at the target: mpv applies --start on load.
+    expect(shim.hasArg('--pause')).toBe(true)
+    expect(shim.arg('--start')).toBe('-600')
+    expect(shim.sent('seek')).toEqual([])
     // Not answered while the replacement is still loading.
     expect(answered).toBe(false)
     expect(getState().state).toBe('loading')
@@ -204,7 +207,7 @@ describe('a swap /seek on a paused session keeps it paused', () => {
     expect(getState().state).toBe('paused')
 
     await unpauseInPlace(shim)
-    expect(shim.sent('seek')).toEqual([['seek', SHIM_DURATION_S - 600, 'absolute']])
+    expect(shim.sent('seek')).toEqual([])
   })
 
   it('live_edge from the shim: the master is spawned paused, the seek answers once it has loaded paused, and /unpause resumes it at the live edge in place', async () => {

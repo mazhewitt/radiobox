@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "kind": "internal",
+    "message": "mpv replacement failed: spawn ENOENT"
+  }
+}

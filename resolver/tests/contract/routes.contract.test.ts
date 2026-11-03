@@ -469,6 +469,20 @@ describe('contract: seek', () => {
     )
   })
 
+  it('relative_back_from_live whose swap failed (internal, HTTP 200)', async () => {
+    // liveShimReopen.ts swapMasterToShimAndSeekBody / shimToMasterInlineBody
+    // catch: `{ ok: false, error: { kind: 'internal', message } }`. Not an
+    // out-of-buffer refusal (live-rewind-lands-on-target).
+    vi.mocked(seekPlayback).mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'internal', message: 'mpv replacement failed: spawn ENOENT' },
+    })
+    await snapshot(
+      'seek/internal-error',
+      await seekBody({ position_s: 300, mode: 'relative_back_from_live' }),
+    )
+  })
+
   it('live_edge (shim → master swap)', async () => {
     // liveShimReopen.ts shimToMasterInlineBody: `{ ok: true, swapped: true }`.
     vi.mocked(seekPlayback).mockResolvedValueOnce({ ok: true, swapped: true })

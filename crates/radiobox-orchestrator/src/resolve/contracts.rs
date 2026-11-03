@@ -80,6 +80,10 @@ const CONTRACTS: &[(&str, &str)] = &[
         include_str!("../../../../contracts/resolver/seek/absolute.json"),
     ),
     (
+        "seek/internal-error",
+        include_str!("../../../../contracts/resolver/seek/internal-error.json"),
+    ),
+    (
         "seek/live-edge",
         include_str!("../../../../contracts/resolver/seek/live-edge.json"),
     ),

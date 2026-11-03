@@ -33,11 +33,33 @@ pub enum SeekOutcome {
     OutOfBuffer {
         buffered_s: Option<u32>,
     },
+    /// HTTP 200 `ok:false` with any `error.kind` other than
+    /// `seek_out_of_buffer` (e.g. `internal`: a shim swap that failed). A
+    /// failure, never an out-of-buffer refusal (live-rewind-lands-on-target).
+    Failed {
+        message: String,
+    },
     NoActivePlayback,
     /// `mode: "live_edge"` issued while no live radio is playing (state
     /// idle/stopped or current content not live-radio). The resolver returns
     /// HTTP 409 with `no_active_live_playback`.
     NoActiveLivePlayback,
+}
+
+/// The `ok:false` body of a `/seek` 200 is out-of-buffer only when the
+/// resolver says so; anything else is a failure, carried with its kind and
+/// message for the logs.
+fn seek_failure_message(parsed: &Value) -> Option<String> {
+    let error = parsed.get("error");
+    let kind = error.and_then(|e| e.get("kind")).and_then(|v| v.as_str());
+    if kind == Some("seek_out_of_buffer") {
+        return None;
+    }
+    let message = error
+        .and_then(|e| e.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    Some(format!("{}: {message}", kind.unwrap_or("unknown")))
 }
 
 /// POST /seek — seek playback position. Absolute mode is used for restart on
@@ -111,6 +133,8 @@ pub async fn seek(
                 .map(|n| n as u32),
             swapped: parsed.get("swapped").and_then(|v| v.as_bool()),
         })
+    } else if let Some(message) = seek_failure_message(&parsed) {
+        Ok(SeekOutcome::Failed { message })
     } else {
         let buffered_s = parsed
             .get("error")
@@ -150,6 +174,9 @@ pub enum RelativeSeekOutcome {
     /// Seek exceeded the seekable buffer (rewind past oldest, or forward
     /// past available buffer on the shim before a swap could happen).
     OutOfBuffer,
+    /// HTTP 200 `ok:false` with any other `error.kind` — see
+    /// [`SeekOutcome::Failed`].
+    Failed { message: String },
 }
 
 /// POST /seek with `mode: "relative_on_demand"` or
@@ -205,13 +232,9 @@ pub async fn seek_relative(
     })?;
     let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if !ok {
-        let err_kind = parsed
-            .get("error")
-            .and_then(|e| e.get("kind"))
-            .and_then(|v| v.as_str());
-        return Ok(match err_kind {
-            Some("seek_out_of_buffer") => RelativeSeekOutcome::OutOfBuffer,
-            _ => RelativeSeekOutcome::OutOfBuffer,
+        return Ok(match seek_failure_message(&parsed) {
+            None => RelativeSeekOutcome::OutOfBuffer,
+            Some(message) => RelativeSeekOutcome::Failed { message },
         });
     }
 

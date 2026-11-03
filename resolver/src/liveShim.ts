@@ -177,6 +177,22 @@ export const REOPEN_THRESHOLD_S: number = (() => {
   return Number.isFinite(n) && n > 0 ? n : 45
 })()
 
+/** Smallest end zone a short rewind's shim gets (see {@link liveShimEndZoneS}). */
+export const SHORT_REWIND_MIN_END_ZONE_S = 5
+
+/**
+ * The end zone of a shim placed `placedS` seconds before its snapshot's end:
+ * the auto-swap fires once `(duration - time-pos)` is under it. A placement of
+ * 4 × {@link REOPEN_THRESHOLD_S} or more keeps the full threshold; a shorter one
+ * shrinks it to a quarter of the placement (at least 5 s), so a short rewind
+ * plays its rewound audio instead of swapping straight back to live on
+ * placement (live-rewind-lands-on-target). Unknown placement → the threshold.
+ */
+export function liveShimEndZoneS(placedS: number | null): number {
+  if (placedS === null) return REOPEN_THRESHOLD_S
+  return Math.min(REOPEN_THRESHOLD_S, Math.max(SHORT_REWIND_MIN_END_ZONE_S, Math.floor(placedS / 4)))
+}
+
 // ── Shim → master URL auto-swap (D9: two-mode shim) ───────────────────────────
 //
 // When mpv plays the shim URL after a rewind and the user listens forward to

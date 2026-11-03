@@ -734,6 +734,47 @@ describe('after the watchdog tick gives up (ADR 0001, Playout lifetime)', () => 
     expect(getState().error?.message).toContain('playback_stalled_repeatedly')
   })
 
+  // A respawned shim opens a NEW snapshot whose end is about now; without a
+  // --start it opens at its oldest point, ~6 h back (the 2026-11-03 Woman's
+  // Hour symptom via a stall). It keeps the listener's lag behind live:
+  // (duration - time-pos) + seconds since that shim was spawned
+  // (live-rewind-lands-on-target, .scratch/live-rewind-position-loss/01).
+  it('a stall on a rewound shim respawns the shim at the same lag behind live, not at its oldest point', async () => {
+    useFakeClock()
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    const shimSpawnedAt: number[] = []
+    fakeMpv.onSpawn((c) => {
+      if (typeof c.url === 'string' && c.url.includes('/live-shim/')) {
+        // As real mpv reports it after --start=-600 on a 3600 s snapshot.
+        c.setProperty('duration', 3_600)
+        c.setProperty('playback-time', 3_000)
+        shimSpawnedAt.push(Date.now())
+      }
+    })
+    await playPlaying(LIVE)
+    await expect(drive(seekPlayback(600, 'relative_back_from_live'))).resolves.toEqual({ ok: true, rewoundS: 600, swapped: true })
+    const shim = fakeMpv.latest()
+    expect(shim.arg('--start')).toBe('-600')
+    await flushIo()
+    const before = respawns().length
+
+    await healthyFor(shim, 3)
+    await advanceUntil(() => respawns().length === before + 1, { stepMs: 100, maxMs: 10_000 })
+    await flushIo()
+
+    const respawned = fakeMpv.latest()
+    expect(respawned).not.toBe(shim)
+    expect(respawned.url).toBe(shim.url)
+    // Played 3 s at 1x (lag unchanged), then stalled: the lag grew by every
+    // second nobody heard, up to the replacement's spawn.
+    expect(shimSpawnedAt).toHaveLength(2)
+    const expectedLag = (3_600 - 3_003) + (shimSpawnedAt[1] - shimSpawnedAt[0]) / 1000
+    const start = Number(respawned.arg('--start'))
+    expect(start).toBeLessThan(0)
+    expect(Math.abs(-start - expectedLag)).toBeLessThanOrEqual(1)
+    expect(-start).toBeGreaterThan(600)
+  })
+
   it('a rewind from error swaps onto the live shim, plays, and a stall there starts a fresh ledger (row I)', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -747,7 +788,8 @@ describe('after the watchdog tick gives up (ADR 0001, Playout lifetime)', () => 
     expect(fakeMpv.children).toHaveLength(children + 1)
     const shim = fakeMpv.latest()
     expect(shim.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/live-shim\/bbc_radio_fourfm\.m3u8$/)
-    expect(shim.sent('seek')).toEqual([['seek', 3_540, 'absolute']])
+    expect(shim.arg('--start')).toBe('-60')
+    expect(shim.sent('seek')).toEqual([])
     await flushIo()
     expect(getState().state).toBe('playing')
 

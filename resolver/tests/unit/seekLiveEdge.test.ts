@@ -21,6 +21,7 @@ import {
   type ContentRef,
 } from '../../src/playback.js'
 import { __setKillMpvForTests } from '../../src/mpvProcess.js'
+import { __lastSpawnOptsForTests } from '../../src/spawnPlayback.js'
 import { __seekPlaybackBodyForTests } from '../../src/seek.js'
 import {
   __setSendIpcCommandForTests,
@@ -190,7 +191,7 @@ describe('seekPlaybackBody — live_edge on non-live content returns no_active_l
 // ── relative_back_from_live on master URL: master→shim swap + absolute seek ──
 
 describe('seekPlaybackBody — relative_back_from_live on master URL swaps to shim and seeks', () => {
-  it('kills mpv, restarts on shim URL, and seeks to (duration - position_s) absolute', { timeout: 10_000 }, async () => {
+  it('kills mpv, restarts on shim URL positioned position_s before its end, with no seek IPC', { timeout: 10_000 }, async () => {
     const killCalls: Array<'SIGTERM' | 'SIGKILL'> = []
     __setKillMpvForTests(async (sig) => { killCalls.push(sig) })
     const ipc: any[] = []
@@ -207,15 +208,14 @@ describe('seekPlaybackBody — relative_back_from_live on master URL swaps to sh
 
     const r = await __seekPlaybackBodyForTests(1800, 'relative_back_from_live')
 
-    // Success envelope reports the swap and rewound_s = (21600 - target) where
-    // target = max(0, duration - positionS) = 21600 - 1800 = 19800; rewoundS =
-    // duration - target = 1800.
+    // Success envelope reports the swap and rewoundS = min(positionS, duration).
+    // The target rides on the spawn (--start=-1800), so no seek IPC is sent.
     expect(r.ok).toBe(true)
     expect(r.swapped).toBe(true)
     expect(r.rewoundS).toBe(1800)
     expect(killCalls).toContain('SIGTERM')
+    expect(__lastSpawnOptsForTests()).toMatchObject({ startFromEndSeconds: 1800 })
     const seekCmd = ipc.find(c => Array.isArray(c.command) && c.command[0] === 'seek')
-    expect(seekCmd).toBeDefined()
-    expect(seekCmd.command).toEqual(['seek', 19800, 'absolute'])
+    expect(seekCmd).toBeUndefined()
   })
 })

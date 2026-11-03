@@ -400,6 +400,66 @@ describe('an explicit zone switch while paused', () => {
     expect((await state()).state).toBe('playing')
   })
 
+  // A respawned shim keeps the listener's lag behind live, not its oldest
+  // point ~6 h back (live-rewind-lands-on-target, .scratch/live-rewind-position-loss/01).
+  it('a switch while rewound respawns the shim at the same lag behind live, not at its oldest point', async () => {
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    fakeMpv.onSpawn((c) => {
+      if (isShim(c)) {
+        c.setProperty('duration', 21_600)
+        c.setProperty('playback-time', 21_000)
+      }
+    })
+    await startPlayback(LIVE_UK)
+    await flushIo()
+    const res = await app.inject({ method: 'POST', url: '/seek', payload: { mode: 'relative_back_from_live', position_s: 600 } })
+    expect(res.json()).toEqual({ ok: true, rewound_s: 600, swapped: true })
+    const shim = fakeMpv.latest()
+    await flushIo()
+    expect(getState().state).toBe('playing')
+
+    await post('/output/zone', { zone: 'living_room' })
+    await waitUntil(() => fakeMpv.latest() !== shim)
+    const moved = fakeMpv.latest()
+    expect(isShim(moved)).toBe(true)
+    expect(device(moved)).toBe('pipewire/living_room')
+    // Real clock: a few hundred ms since the shim spawned, so the lag is ~600.
+    const start = Number(moved.arg('--start'))
+    expect(start).toBeLessThanOrEqual(-600)
+    expect(start).toBeGreaterThanOrEqual(-605)
+  })
+
+  it('a paused switch while rewound respawns the shim paused at its lag, grown by the time paused', async () => {
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    fakeMpv.onSpawn((c) => {
+      if (isShim(c)) {
+        c.setProperty('duration', 21_600)
+        c.setProperty('playback-time', 21_000)
+      }
+    })
+    await startPlayback(LIVE_UK)
+    await flushIo()
+    await app.inject({ method: 'POST', url: '/seek', payload: { mode: 'relative_back_from_live', position_s: 600 } })
+    const shim = fakeMpv.latest()
+    await flushIo()
+    await pause(shim)
+    // Paused for 2 minutes: nobody heard them, so the lag grew by 120 s. Only
+    // Date is faked, so I/O and timers keep flowing.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 120_000)
+
+      await post('/output/zone', { zone: 'living_room' })
+      const moved = respawnedPaused(shim, 'living_room')
+      expect(isShim(moved)).toBe(true)
+      const start = Number(moved.arg('--start'))
+      expect(start).toBeLessThanOrEqual(-720)
+      expect(start).toBeGreaterThanOrEqual(-725)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('after a paused swap /seek (row H keeps the pause) a switch respawns it paused, and /unpause resumes it in place', async () => {
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
     fakeMpv.onSpawn((c) => {

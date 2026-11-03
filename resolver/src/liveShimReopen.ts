@@ -10,7 +10,7 @@ import { playbackSerial } from './serial.js'
 import { stopWatchdogTimer, resetWatchdogLedger } from './watchdog.js'
 import { WATCHDOG_RESPAWN_SETTLE_MS } from './watchdogRespawn.js'
 import {
-  REOPEN_THRESHOLD_S,
+  liveShimEndZoneS,
   isLiveShimUrl,
   masterUrlContentRef,
   type LiveShimReopenReason,
@@ -24,10 +24,9 @@ import {
   type ContentRef,
 } from './playback.js'
 import { liveFeedOfUrl } from './tiers/tier2MediaSelector.js'
-import { sendIpcCommand } from './mpvIpc.js'
 import { liveShimUrl } from './urls.js'
 import { killMpvInternal } from './mpvProcess.js'
-import { startPlaybackBody, settleFailedReplacement, isSessionPaused } from './spawnPlayback.js'
+import { startPlaybackBody, settleFailedReplacement, isSessionPaused, lastSpawnStartFromEndSeconds } from './spawnPlayback.js'
 import type { SeekResult } from './seek.js'
 import { errorMessage, fetchWithTimeout } from './fetchUtil.js'
 
@@ -42,8 +41,9 @@ export function maybeTriggerLiveShimReopen(): void {
   if (typeof d !== 'number' || typeof t !== 'number') return
   // The "user is rewound mid-snapshot" case is implicit: when the playhead is
   // meaningfully behind the snapshot's live edge, (d - t) is large and the
-  // trigger doesn't fire.
-  if ((d - t) >= REOPEN_THRESHOLD_S) return
+  // trigger doesn't fire. The zone shrinks for a short rewind, so it plays
+  // before the swap instead of swapping on placement (liveShimEndZoneS).
+  if ((d - t) >= liveShimEndZoneS(lastSpawnStartFromEndSeconds())) return
   void performLiveShimReopen('auto_swap')
 }
 
@@ -162,26 +162,29 @@ export async function swapMasterToShimAndSeekBody(masterRef: ContentRef, positio
       await delay(WATCHDOG_RESPAWN_SETTLE_MS)
       // The master's exit was a requested kill (row D): a shim that fails to
       // spawn must settle /state here, as this catch writes none.
-      await startPlaybackBody(shimRef, getAudioOut(), pausedSpawnOpts(paused)).catch((err) => {
+      //
+      // The target rides on the spawn (`--start=-positionS`): mpv applies it
+      // whenever the manifest loads, so a slow shim delays the start but never
+      // moves it. Seeking after a duration wait instead stranded the shim at
+      // its oldest point, 6 h back, when the duration came late (prod
+      // 2026-11-03, live-rewind-lands-on-target).
+      await startPlaybackBody(shimRef, getAudioOut(), {
+        startFromEndSeconds: positionS,
+        ...(paused ? { paused: true } : {}),
+      }).catch((err) => {
         settleFailedReplacement(err)
         throw err
       })
-      // Wait briefly for mpv to report duration of the shim manifest (it parses
-      // the playlist on open). Then issue an absolute seek to (duration - positionS).
+      // The duration only sets the reported rewind: mpv lands on the oldest
+      // point when positionS exceeds the snapshot, so report the real
+      // distance once known. Not known within the bound → report the request.
       const waitStart = Date.now()
       while (Date.now() - waitStart < 5000) {
         if (typeof currentState.duration === 'number' && currentState.duration > 0) break
         await delay(100)
       }
       const d = currentState.duration
-      if (typeof d !== 'number' || d <= 0) {
-        throw new Error('shim manifest duration not reported after spawn')
-      }
-      const target = Math.max(0, d - positionS)
-      // If positionS is beyond the snapshot extent, target clamps to 0 and we
-      // report the actual rewound distance.
-      rewoundS = d - target
-      await sendIpcCommand({ command: ['seek', target, 'absolute'] })
+      if (typeof d === 'number' && d > 0) rewoundS = Math.min(positionS, d)
       if (paused) await awaitPausedReplacementLoaded()
     })
     return { ok: true, rewoundS, swapped: true }

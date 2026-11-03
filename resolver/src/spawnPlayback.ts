@@ -46,6 +46,7 @@ import {
   type PlaybackState,
 } from './playback.js'
 import { errorMessage } from './fetchUtil.js'
+import { isLiveShimUrl } from './liveShim.js'
 
 const SPAWN_TO_PLAYING_TIMEOUT_MS = 15_000  // 15s
 // Brief settle window after killing the prior mpv before spawning a new one,
@@ -175,14 +176,53 @@ export function spawnedPausedHeld(): boolean {
 export function resumeStartOpts(
   ref: ContentRef,
   positionS: number | null | undefined,
-): { startAtSeconds?: number } {
+): { startAtSeconds?: number; startFromEndSeconds?: number } {
+  // A rewound shim keeps its lag behind live (see liveShimLagS). Checked before
+  // isLiveRadioHls, which a shim ref also satisfies (tier2, `.m3u8`).
+  if (isLiveShimUrl(ref)) {
+    const lag = liveShimLagS()
+    return lag === null ? {} : { startFromEndSeconds: lag }
+  }
   if (isLiveRadioHls(ref)) return {}
   if (typeof positionS !== 'number' || !Number.isFinite(positionS) || positionS <= 0) return {}
   return { startAtSeconds: Math.floor(positionS) }
 }
 
+/** Options for a spawn: where mpv starts (`startAtPercent`, `startAtSeconds`, or `startFromEndSeconds` back from the end) and whether it starts paused. */
+export type SpawnOpts = { startAtPercent?: number; startAtSeconds?: number; startFromEndSeconds?: number; paused?: boolean }
+
+// When the current mpv was spawned positioned from the end (a live shim), for
+// liveShimLagS. Null for any other spawn.
+let shimSpawnedAtMs: number | null = null
+// That shim's `--start=-N` placement, stamped with it (not with lastSpawnOpts,
+// which a spawn that fails early would already have overwritten).
+let shimPlacementS: number | null = null
+
+/** The `--start=-N` the current mpv was spawned with (a live shim), if any. */
+export const lastSpawnStartFromEndSeconds = (): number | null => shimPlacementS
+
+/**
+ * How far behind live the listener on the current shim is, in seconds: how far
+ * behind its snapshot's end it is (`duration - time-pos`, or its placement
+ * while it has not reported them yet) plus the seconds since that shim was
+ * spawned, since its snapshot ended at about the spawn. Stays constant while
+ * playing at 1×; grows while paused, stalled or loading. A respawn reopens a
+ * NEW snapshot ending about now, so `--start=-<lag>` puts the listener back
+ * where they were; without it the shim opens at its oldest point, ~6 h back
+ * (live-rewind-lands-on-target). Null when the current mpv is not a
+ * positioned shim.
+ */
+export function liveShimLagS(): number | null {
+  const placed = shimPlacementS
+  if (placed === null || shimSpawnedAtMs === null) return null
+  const d = currentState.duration
+  const t = currentState.mediaTime
+  const behindEnd = typeof d === 'number' && d > 0 && typeof t === 'number' ? Math.max(0, d - t) : placed
+  return Math.round(behindEnd + (Date.now() - shimSpawnedAtMs) / 1000)
+}
+
 /** Test seam: the `opts` the most recent `startPlaybackBody` call was given. */
-let lastSpawnOpts: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean } | undefined
+let lastSpawnOpts: SpawnOpts | undefined
 export const __lastSpawnOptsForTests = () => lastSpawnOpts
 /** The `--start` seconds the current mpv was spawned with, if any. */
 export const lastSpawnStartSeconds = (): number | null => lastSpawnOpts?.startAtSeconds ?? null
@@ -225,7 +265,7 @@ export function settleFailedReplacement(err: unknown): void {
 export async function startPlaybackBody(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean },
+  opts?: SpawnOpts,
 ): Promise<PlaybackState> {
   // This call kills a running mpv itself (a /play over playing content, a zone
   // reroute): if it then fails before spawning, it settles /state (row D).
@@ -241,7 +281,7 @@ export async function startPlaybackBody(
 async function spawnContent(
   contentRef: ContentRef,
   audioOut?: string,
-  opts?: { startAtPercent?: number; startAtSeconds?: number; paused?: boolean },
+  opts?: SpawnOpts,
 ): Promise<PlaybackState> {
   lastSpawnOpts = opts
   spawnedPaused = opts?.paused === true
@@ -271,6 +311,8 @@ async function spawnContent(
   if (effectiveAudioOut === 'null') {
     // vz/CI guests validate the voice pipeline without an audio device or sink.
     setNullAudioPlaybackActive(true)
+    shimSpawnedAtMs = null
+    shimPlacementS = null
     setCurrentStateInternal({
       state: 'playing',
       title: contentRef.title,
@@ -305,7 +347,12 @@ async function spawnContent(
     ...(volumePercent !== null ? { volumePercent } : {}),
   })
 
-  // Transition to loading
+  // Transition to loading. The shim's spawn time is stamped together with the
+  // state replace: a spawn that fails before here keeps the previous mpv's
+  // duration/time-pos in /state, and liveShimLagS must keep pairing them
+  // with THAT shim's spawn time, not this failed one's.
+  shimSpawnedAtMs = opts?.startFromEndSeconds !== undefined ? Date.now() : null
+  shimPlacementS = opts?.startFromEndSeconds ?? null
   setCurrentStateInternal({
     state: 'loading',
     title: contentRef.title,

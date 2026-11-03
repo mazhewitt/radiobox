@@ -268,7 +268,7 @@ async fn dispatch_back_to_live_mcp(state: &Arc<ServerState>) -> Result<Value, Ap
         Ok(BackToLiveSeekOutcome::NothingPlaying) => {
             Ok(json!({ "action": "back_to_live", "status": "nothing_playing" }))
         }
-        Ok(BackToLiveSeekOutcome::OutOfBuffer) => {
+        Ok(BackToLiveSeekOutcome::SeekFailed) => {
             Ok(json!({ "action": "back_to_live", "status": "seek_failed" }))
         }
         Err(err) => Err(AppError::PlaybackFailed {

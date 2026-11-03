@@ -89,6 +89,12 @@ pub async fn restart(state: &Arc<ServerState>) -> Result<RestartOutcome, Playbac
                 Ok(RestartOutcome::NothingPlaying)
             }
             Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(RestartOutcome::OnDemandSeekFailed),
+            // Keeps the on-demand "couldn't restart" refusal; log the reason
+            // (live-rewind-lands-on-target).
+            Ok(SeekOutcome::Failed { message }) => {
+                tracing::warn!(target: "playback_control", error = %message, "resolver on-demand restart seek failed");
+                Ok(RestartOutcome::OnDemandSeekFailed)
+            }
             Err(err) => Err(PlaybackOpsError::ResolverSeekFailed(format!("{err}"))),
         };
     }
@@ -185,6 +191,9 @@ async fn restart_bbc_live(
             programme_title,
         }),
         Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(RestartOutcome::RewindOutOfBuffer),
+        // A failed shim swap is a failure, not "can't rewind that far"
+        // (live-rewind-lands-on-target).
+        Ok(SeekOutcome::Failed { message }) => Err(PlaybackOpsError::ResolverSeekFailed(message)),
         Ok(SeekOutcome::NoActivePlayback) | Ok(SeekOutcome::NoActiveLivePlayback) => {
             Ok(RestartOutcome::NothingPlaying)
         }

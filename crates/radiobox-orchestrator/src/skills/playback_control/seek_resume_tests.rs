@@ -15,7 +15,7 @@ use radiobox_voice::skill::IntentVia;
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use wiremock::matchers::{method, path, path_regex};
+use wiremock::matchers::{body_partial_json, method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::dispatch_playback;
@@ -457,6 +457,134 @@ async fn a_live_restart_past_the_buffer_does_not_resume() {
     .expect("refusal envelope");
     assert_eq!(out.result["status"], "rewind_out_of_buffer");
     assert_nothing_resumed(&resolver, &ctx, before).await;
+}
+
+// ── BBC: a failed live seek is a failure, not "out of buffer" ────────────────
+//
+// Prod 2026-11-03 16:45 (turn 85cf05ec): "rewind 5 minutes" on live Radio 4,
+// the resolver's master→shim swap failed (`ok:false kind:internal`), and the
+// box said "can't rewind that far on live radio" — every `ok:false` was read
+// as out-of-buffer. Spec: playback "A failed live seek is reported as a
+// failure, not as out of buffer" (live-rewind-lands-on-target).
+
+fn assert_resolver_seek_failed(failure: &radiobox_voice::skill::SkillFailure) {
+    assert!(
+        failure.message.starts_with("resolver_seek_failed:"),
+        "expected a resolver_seek_failed failure, got: {}",
+        failure.message
+    );
+}
+
+#[tokio::test]
+async fn a_live_rewind_whose_swap_failed_is_a_seek_failure_not_out_of_buffer() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+
+    let failure = dispatch_playback(&ctx, &seek_cmd(-300), IntentVia::Regex)
+        .await
+        .expect_err("a failed swap fails the turn, it is not a refusal");
+    assert_resolver_seek_failed(&failure);
+}
+
+#[tokio::test]
+async fn a_live_forward_whose_swap_failed_is_a_seek_failure_not_out_of_buffer() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+
+    let failure = dispatch_playback(&ctx, &seek_cmd(600), IntentVia::Regex)
+        .await
+        .expect_err("a failed swap fails the turn, it is not a refusal");
+    assert_resolver_seek_failed(&failure);
+}
+
+#[tokio::test]
+async fn a_live_restart_whose_swap_failed_is_a_seek_failure_not_out_of_buffer() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+    seed_airing_programme(&ctx, "bbc_radio_fourfm").await;
+
+    let failure = dispatch_playback(
+        &ctx,
+        &cmd(PlaybackAction::Restart, "restart"),
+        IntentVia::Regex,
+    )
+    .await
+    .expect_err("a failed swap fails the turn, it is not a refusal");
+    assert_resolver_seek_failed(&failure);
+}
+
+/// A context on `resolver` whose TTS goes to a wiremock `/speak` that expects
+/// `said` exactly once and "can't rewind that far" never — the only way to
+/// observe what the box SAID (cf. bbc_tests `ctx_with_tts`).
+async fn ctx_speaking(resolver: &MockServer, said: &str) -> (MockServer, OrchestratorContext) {
+    let tts = MockServer::start().await;
+    let spoke = json!({ "audio_out": "speaker", "duration_ms": 1, "chars": 30 });
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .and(body_partial_json(json!({ "text": said })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(spoke.clone()))
+        .expect(1)
+        .mount(&tts)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .and(body_partial_json(
+            json!({ "text": "can't rewind that far on live radio" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(spoke))
+        .expect(0)
+        .mount(&tts)
+        .await;
+    let mut cfg = config_with_resolver(resolver.uri());
+    cfg.tts_enabled = true;
+    cfg.tts_url = tts.uri();
+    let ctx = OrchestratorContext::new(ServerState::new(cfg).expect("state"));
+    (tts, ctx)
+}
+
+#[tokio::test]
+async fn a_live_rewind_whose_swap_failed_says_it_couldnt_seek() {
+    let (resolver, _) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+    let (tts, ctx) = ctx_speaking(&resolver, "Sorry, I couldn't seek right now.").await;
+
+    dispatch_playback(&ctx, &seek_cmd(-300), IntentVia::Regex)
+        .await
+        .expect_err("a failed swap fails the turn");
+    // The mocks' `.expect` counts are checked on drop.
+    drop(tts);
+}
+
+#[tokio::test]
+async fn a_live_restart_whose_swap_failed_says_it_couldnt_restart() {
+    let (resolver, _) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+    let (tts, ctx) = ctx_speaking(&resolver, "Sorry, I couldn't restart that.").await;
+    seed_airing_programme(&ctx, "bbc_radio_fourfm").await;
+
+    dispatch_playback(
+        &ctx,
+        &cmd(PlaybackAction::Restart, "restart"),
+        IntentVia::Regex,
+    )
+    .await
+    .expect_err("a failed swap fails the turn");
+    drop(tts);
+}
+
+#[tokio::test]
+async fn a_back_to_live_whose_swap_failed_keeps_its_seek_failed_refusal() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek(&resolver, 200, contract("seek/internal-error")).await;
+
+    let out = dispatch_playback(
+        &ctx,
+        &cmd(PlaybackAction::BackToLive, "back to live"),
+        IntentVia::Regex,
+    )
+    .await
+    .expect("refusal envelope");
+    assert_eq!(out.result["status"], "seek_failed");
 }
 
 // ── BBC: the listen window ───────────────────────────────────────────────────
