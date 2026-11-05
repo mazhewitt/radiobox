@@ -217,3 +217,10 @@ a change of its own. It needs (2) before (1) is implementable.
   - Critic round: 4 findings, all valid, all fixed test-first (give-up clears provider;
     listen-window deferral after device wait; CAS give-up; failed voice stop blocks resume).
     20 mutations all observed. `make test-local` and `make test-all` (deploy-vm) exit 0.
+
+- 2026-11-04 (Claude, live diagnosis): **resume leg observed twice. The close criterion is NOT met.**
+  2026-10-10 14:48:45Z `spotify.autoresume=ok` and the music resumed (tracks advanced).
+  2026-11-04 16:23:25Z `spotify.autoresume=ok` but librespot loaded the track and reported
+  `paused`, and stayed silent. `ok` only means the transfer request was accepted (or hit the
+  403-benign path). It never confirms playback. Filed as `02-autoresume-ok-but-silent.md`,
+  which carries the close criterion from here on.
