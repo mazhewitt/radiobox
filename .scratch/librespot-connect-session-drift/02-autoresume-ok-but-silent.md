@@ -1,6 +1,6 @@
 # Auto-resume logs `ok` but the music never comes back (librespot sits paused)
 
-Status: needs-triage
+Status: ready-for-human
 Reported: 2026-11-04
 Reporter: mazda ("what happened to Spotify on the pi, it just stopped")
 Epic: [[self-healing-unattended-operation]]
@@ -150,3 +150,15 @@ Close criterion (replaces 01's): an `ok` on the Pi followed within seconds by a
   directly: the access token lives only in orchestrator memory, and a manual
   refresh would rotate the refresh-token family (replay hazard, see
   [[spotify-refresh-token-revoked]]).
+- 2026-11-05: Implemented as proposed in c807a258 (`fix(orchestrator): confirm Spotify
+  auto-resume actually plays before logging ok`), main spec updated. Two adversarial
+  critic rounds:
+  - Round 1 found a confirm-baseline race: a `playing` during the transfer PUT was
+    missed, giving a false `not_playing`. It also found an untested echo gate, a
+    retry that wasn't re-guarded after a wake, a confirm-window flag shared across
+    attempts, a stale spec, and lost logging. All fixed.
+  - Round 2 found the retry re-guard untested and transfer-failure status at DEBUG.
+    Both fixed.
+  - Every new test was mutation-checked. `make test-local` is green.
+  - Owed (human): `make test-all` on the Studio, deploy to the Pi from a clean
+    workspace, then the live close criterion above.
