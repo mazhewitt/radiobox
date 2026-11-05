@@ -43,6 +43,15 @@ struct Activity {
     own_pause_at: Option<Instant>,
     left_playing_at: Option<Instant>,
     user_paused: bool,
+    /// Last time a librespot `playing` event arrived (set on every `playing`).
+    /// The auto-resume confirm wait reads it to confirm playback (re)started
+    /// after a transfer — a 2xx/403 transfer only means Spotify *accepted* it.
+    last_playing_at: Option<Instant>,
+    /// Number of auto-resume confirm waits in progress (a count, not a flag, so
+    /// overlapping attempts cannot end each other's window). While non-zero, a
+    /// `paused`/`stopped` is the resume's own echo, not a user pause (which
+    /// would otherwise block the retry). See `librespot-connect-session-drift/02`.
+    confirming: u32,
 }
 
 /// Own-pause and librespot player-event bookkeeping. Times are passed in so
@@ -57,26 +66,52 @@ impl PlayerActivity {
     }
 
     /// A librespot `--onevent` player event. `paused`/`stopped` stamp the
-    /// left-playing time and, when not caused by an own pause, mark a user
-    /// pause; `playing` clears both. Other events are ignored.
+    /// left-playing time and, when not caused by an own pause and not inside an
+    /// auto-resume confirm window, mark a user pause; `playing` records the
+    /// confirmation time and clears both. Other events are ignored.
     pub fn note_event(&self, event: &str, now: Instant) {
         let mut a = self.0.lock().unwrap();
         match event {
             "paused" | "stopped" => {
                 a.left_playing_at = Some(now);
-                let own = a
-                    .own_pause_at
-                    .is_some_and(|t| now.saturating_duration_since(t) <= OWN_PAUSE_CORRELATION);
-                if !own {
-                    a.user_paused = true;
+                // Inside a confirm window a `paused`/`stopped` is the resume's
+                // own echo (the transfer's `play:true` did not land, or the
+                // device is paused) — not a user pause, so it must not set
+                // `user_paused` (which would block a later resume).
+                if a.confirming == 0 {
+                    let own = a
+                        .own_pause_at
+                        .is_some_and(|t| now.saturating_duration_since(t) <= OWN_PAUSE_CORRELATION);
+                    if !own {
+                        a.user_paused = true;
+                    }
                 }
             }
             "playing" => {
+                a.last_playing_at = Some(now);
                 a.left_playing_at = None;
                 a.user_paused = false;
             }
             _ => {}
         }
+    }
+
+    /// Open an auto-resume confirm window: until the returned guard drops, a
+    /// `paused`/`stopped` player event is treated as the resume's own echo, not
+    /// a user pause. Drop-based, so a cancelled attempt cannot leave it open.
+    pub fn confirmation(&self) -> ConfirmationGuard<'_> {
+        self.0.lock().unwrap().confirming += 1;
+        ConfirmationGuard(self)
+    }
+
+    /// Whether a librespot `playing` event arrived at or after `at` — i.e.
+    /// playback is confirmed to have (re)started since the resume transferred.
+    pub fn playing_since(&self, at: Instant) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .last_playing_at
+            .is_some_and(|t| t >= at)
     }
 
     /// A voice pause/stop whose Web API call FAILED (e.g. 404 against a
@@ -103,6 +138,16 @@ impl PlayerActivity {
     }
 }
 
+/// An open auto-resume confirm window; see [`PlayerActivity::confirmation`].
+pub struct ConfirmationGuard<'a>(&'a PlayerActivity);
+
+impl Drop for ConfirmationGuard<'_> {
+    fn drop(&mut self) {
+        let mut a = self.0 .0.lock().unwrap();
+        a.confirming = a.confirming.saturating_sub(1);
+    }
+}
+
 /// Result of one auto-resume attempt; `marker()` is the logged
 /// `spotify.autoresume` value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +156,11 @@ pub enum AutoresumeOutcome {
     SkippedGuard(&'static str),
     DeviceTimeout,
     TransferFailed,
+    /// The transfer was accepted (2xx or a benign 403) and one resume retry was
+    /// issued, but no librespot `playing` event arrived after either — playback did not
+    /// actually start (the 2026-11-04 silent `paused` restore, logged `ok`
+    /// before this). State is cleared like a device timeout.
+    NotPlaying,
 }
 
 impl AutoresumeOutcome {
@@ -120,6 +170,7 @@ impl AutoresumeOutcome {
             Self::SkippedGuard(_) => "skipped_guard",
             Self::DeviceTimeout => "device_timeout",
             Self::TransferFailed => "transfer_failed",
+            Self::NotPlaying => "not_playing",
         }
     }
 }
@@ -180,8 +231,9 @@ async fn wait_for_device(state: &Arc<ServerState>) -> Option<DeviceInfo> {
 
 /// Handle a `restarted` signal received at `signal_at`. Defers while a
 /// listen window is open, applies the guard, waits for the device, then
-/// transfers with `play:true`. On device timeout or transfer failure the
-/// playback state is cleared to stopped (compare-and-set: only if nothing
+/// transfers with `play:true` and confirms a librespot `playing` (one resume
+/// retry if it does not come). On device timeout, transfer failure or
+/// `not_playing` the playback state is cleared to stopped (compare-and-set: only if nothing
 /// changed it since the guard) with one WARN. Every outcome is logged with a
 /// `spotify.autoresume` marker.
 pub async fn run_autoresume(state: &Arc<ServerState>, signal_at: Instant) -> AutoresumeOutcome {
@@ -196,7 +248,9 @@ pub async fn run_autoresume(state: &Arc<ServerState>, signal_at: Instant) -> Aut
             reason,
             "not resuming Spotify after driftwatch restart"
         ),
-        AutoresumeOutcome::DeviceTimeout | AutoresumeOutcome::TransferFailed => {
+        AutoresumeOutcome::DeviceTimeout
+        | AutoresumeOutcome::TransferFailed
+        | AutoresumeOutcome::NotPlaying => {
             let cleared = match judged {
                 Some(intent) => state.conversation.note_playback_lost(state, intent).await,
                 None => false,
@@ -244,12 +298,101 @@ async fn attempt(
         Ok(intent) => intent,
         Err(reason) => return (AutoresumeOutcome::SkippedGuard(reason), None),
     };
-    match state.spotify_client.transfer_and_play(&device).await {
-        Ok(()) => (AutoresumeOutcome::Ok, None),
-        Err(err) => {
-            tracing::debug!(target: "spotify", error = %err, "autoresume transfer failed");
-            (AutoresumeOutcome::TransferFailed, Some(judged))
+    // Transfer back with play:true. A 2xx (or a benign 403) only means Spotify
+    // *accepted* the transfer; playback is confirmed by the `playing` event the
+    // device emits — that silent `paused` restore was the 2026-11-04 false-`ok`.
+    //
+    // The confirm baseline and the echo window open BEFORE the transfer: a
+    // `playing` (or a `paused` echo) can land while the PUT's response is still
+    // in flight.
+    let activity = &state.spotify_client.activity;
+    let since = Instant::now();
+    let mut echo_window = Some(activity.confirmation());
+    if let Err(err) = state.spotify_client.transfer_and_play(&device).await {
+        // INFO, not DEBUG: prod runs at RUST_LOG=info and the status is the
+        // diagnostic (the give-up WARN below carries only the marker). Not WARN,
+        // so a give-up stays exactly one WARN.
+        tracing::info!(target: "spotify", error = %err, "autoresume transfer failed");
+        return (AutoresumeOutcome::TransferFailed, Some(judged));
+    }
+    let mut judged = judged;
+    let mut retried = false;
+    loop {
+        match confirm_playback(state, since).await {
+            Confirm::Playing => return (AutoresumeOutcome::Ok, None),
+            Confirm::ListenWindow => {
+                // A wake owns the turn: its duck/unduck and anything the user
+                // does in it are not the resume's echo. Let it finish, judge the
+                // state it left, then confirm afresh — an unduck's `playing`
+                // counts as confirmation.
+                echo_window.take();
+                if let Err(reason) = defer_for_listen_window(state).await {
+                    return (AutoresumeOutcome::SkippedGuard(reason), None);
+                }
+                judged = match guard(state, signal_at).await {
+                    Ok(intent) => intent,
+                    Err(reason) => return (AutoresumeOutcome::SkippedGuard(reason), None),
+                };
+                echo_window.get_or_insert_with(|| activity.confirmation());
+            }
+            Confirm::TimedOut if retried => return (AutoresumeOutcome::NotPlaying, Some(judged)),
+            Confirm::TimedOut => {
+                // Re-judge before acting again (a `paused` echo inside the
+                // window is not a user pause, so it does not block this).
+                judged = match guard(state, signal_at).await {
+                    Ok(intent) => intent,
+                    Err(reason) => return (AutoresumeOutcome::SkippedGuard(reason), None),
+                };
+                // A wake that opened after the confirm poll's last look owns the
+                // turn: never retry into it. Go round again; the next confirm
+                // pass sees the window and defers.
+                if state.conversation.current().await.is_some() {
+                    continue;
+                }
+                // One resume retry: a body-less play on the device keeps
+                // Spotify's context and position. It stamps no own-pause. Its
+                // HTTP result does not decide the outcome (a 403 can mean
+                // "already playing"); the `playing` event does.
+                retried = true;
+                match state.spotify_client.resume_on_device(&device).await {
+                    Ok(()) => tracing::info!(target: "spotify", "autoresume resume retry accepted"),
+                    Err(err) => tracing::info!(
+                        target: "spotify",
+                        error = %err,
+                        "autoresume resume retry rejected; still waiting for playing"
+                    ),
+                }
+            }
         }
+    }
+}
+
+enum Confirm {
+    Playing,
+    ListenWindow,
+    TimedOut,
+}
+
+/// Wait up to `autoresume_confirm_timeout_ms` for a librespot `playing` event
+/// at or after `since` (taken before the transfer, so a `playing` that beat the
+/// transfer's response counts, and one from before the transfer cannot).
+/// Returns early with `ListenWindow` when a wake opens one: the turn owns the
+/// device until it closes.
+async fn confirm_playback(state: &Arc<ServerState>, since: Instant) -> Confirm {
+    let deadline =
+        Instant::now() + Duration::from_millis(state.config.autoresume_confirm_timeout_ms);
+    let poll = Duration::from_millis(state.config.reclaim_poll_interval_ms);
+    loop {
+        if state.spotify_client.activity.playing_since(since) {
+            return Confirm::Playing;
+        }
+        if state.conversation.current().await.is_some() {
+            return Confirm::ListenWindow;
+        }
+        if Instant::now() >= deadline {
+            return Confirm::TimedOut;
+        }
+        tokio::time::sleep(poll).await;
     }
 }
 

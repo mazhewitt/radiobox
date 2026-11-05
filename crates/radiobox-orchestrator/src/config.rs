@@ -177,6 +177,13 @@ pub struct Config {
     /// trigger. The host oneshot keeps its own cooldown backstop. Override via
     /// `RADIOBOX_RECLAIM_COOLDOWN_MS`. Default 30000.
     pub reclaim_cooldown_ms: u64,
+    /// Upper bound (ms) on the wait for a librespot `playing` event after an
+    /// auto-resume transfer, before one resume retry is issued. A 2xx/403
+    /// transfer only means Spotify *accepted* it; playback is confirmed by the
+    /// `playing` event the device emits (a silent `paused` restore was the
+    /// 2026-11-04 false-`ok`, `librespot-connect-session-drift/02`). Override
+    /// via `RADIOBOX_AUTORESUME_CONFIRM_TIMEOUT_MS`. Default 5000.
+    pub autoresume_confirm_timeout_ms: u64,
     /// Master kill-switch for the degraded force-stop fallback. When false, a
     /// user-initiated Spotify stop/pause that finds the Spotify Web API client
     /// `Degraded` falls through to the existing spoken authorisation error
@@ -532,6 +539,16 @@ impl Config {
                 _ => bail!("RADIOBOX_RECLAIM_COOLDOWN_MS='{raw}' is not a positive integer"),
             },
         };
+        let autoresume_confirm_timeout_ms =
+            match std::env::var("RADIOBOX_AUTORESUME_CONFIRM_TIMEOUT_MS") {
+                Err(_) => 5_000,
+                Ok(raw) => match raw.trim().parse::<u64>() {
+                    Ok(n) if n > 0 => n,
+                    _ => bail!(
+                        "RADIOBOX_AUTORESUME_CONFIRM_TIMEOUT_MS='{raw}' is not a positive integer"
+                    ),
+                },
+            };
 
         // Degraded force-stop fallback (stop-speaker-when-spotify-degraded).
         let forcestop_enabled = std::env::var("RADIOBOX_FORCESTOP_ENABLED")
@@ -607,6 +624,7 @@ impl Config {
             reclaim_timeout_ms,
             reclaim_poll_interval_ms,
             reclaim_cooldown_ms,
+            autoresume_confirm_timeout_ms,
             forcestop_enabled,
             forcestop_sentinel_path,
             forcestop_cooldown_ms,

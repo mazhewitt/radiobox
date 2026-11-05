@@ -1,6 +1,6 @@
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::http_client::urlencode;
 use super::types::{ContextKind, DeviceInfo, NowPlaying, SpotifyError};
@@ -165,6 +165,10 @@ impl SpotifyClient {
             .await?;
         let status = resp.status();
         if status.is_success() {
+            // A 2xx only means Spotify *accepted* the transfer; playback is
+            // confirmed separately by the `playing` event. Log the status so the
+            // accept/403-benign split is visible (librespot-connect-session-drift/02).
+            info!(target: "spotify", status = status.as_u16(), "autoresume transfer accepted");
             return Ok(());
         }
         let text = resp.text().await.unwrap_or_default();
@@ -180,12 +184,33 @@ impl SpotifyClient {
             });
         }
         if is_benign_restriction(status, &text) {
+            // A 403 "Restriction violated" on a resume usually means Spotify
+            // thinks it is already playing on that session — exactly the state
+            // where the device may in fact be paused. Worth a WARN so the next
+            // incident doesn't depend on inferring it from response latency.
+            warn!(
+                target: "spotify",
+                status = status.as_u16(),
+                "autoresume transfer 403 Restriction violated (benign); playback may proceed on device"
+            );
             return Ok(());
         }
         Err(SpotifyError::Rejected {
             status: status.as_u16(),
             body: text,
         })
+    }
+
+    /// `PUT /v1/me/player/play?device_id=<id>` with no body — resume Spotify's
+    /// current context on `device`, keeping its position. Used as the one retry
+    /// when an auto-resume transfer's `playing` event never arrives (the
+    /// transfer was accepted but playback did not start; see
+    /// `librespot-connect-session-drift/02`). It is a play, not a pause, so it
+    /// stamps no own-pause.
+    pub async fn resume_on_device(&self, device: &DeviceInfo) -> Result<(), SpotifyError> {
+        let path = format!("/v1/me/player/play?device_id={}", urlencode(&device.id));
+        self.player_action_no_active_session(&path, Method::PUT)
+            .await
     }
 
     /// Cold-replay a stored context on the configured device. Used by

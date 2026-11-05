@@ -170,6 +170,11 @@ pub(super) async fn post_spotify_event(
         .and_then(|Json(body)| body.event)
         .unwrap_or_default();
     let now = std::time::Instant::now();
+    // Log the event name so an incident (e.g. a silent `paused` restore after an
+    // auto-resume) doesn't depend on inferring it from response latency — the
+    // 2026-11-04 false-`ok` in librespot-connect-session-drift/02. Prod runs at
+    // RUST_LOG=info, so INFO is the level that reaches Loki.
+    tracing::info!(target: "spotify", event = %event, "librespot player event");
     state.spotify_client.activity.note_event(&event, now);
     if event == "restarted" {
         let state = state.clone();

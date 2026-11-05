@@ -47,6 +47,10 @@ export function registerZoneRoutes(app: FastifyInstance): void {
     if (event !== 'playing' && event !== 'paused' && event !== 'stopped') {
       return reply.status(204).send()
     }
+    // Log the event name so an incident (e.g. a silent `paused` restore after an
+    // auto-resume) doesn't depend on inferring it from response latency — the
+    // 2026-11-04 false-`ok` in librespot-connect-session-drift/02.
+    req.log.info({ event }, 'librespot player event')
     await handleSpotifyPlayerEvent(event)
     return reply.status(200).send({ ok: true })
   })

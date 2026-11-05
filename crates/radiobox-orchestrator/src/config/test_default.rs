@@ -71,6 +71,10 @@ impl Config {
             reclaim_timeout_ms: 12_000,
             reclaim_poll_interval_ms: 750,
             reclaim_cooldown_ms: 30_000,
+            // Short confirm window so the auto-resume confirm/retry tests
+            // (which time out on a missing `playing` event) run in ~ms, not
+            // 5 s. A test that needs a specific value overrides this.
+            autoresume_confirm_timeout_ms: 300,
             forcestop_enabled: false,
             forcestop_sentinel_path: std::path::PathBuf::from(
                 "/tmp/radiobox-test-forcestop.request",

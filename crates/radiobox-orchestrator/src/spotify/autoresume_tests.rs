@@ -24,7 +24,9 @@ use crate::spotify::{Provider, SpotifyClient};
 
 struct Rig {
     state: Arc<ServerState>,
-    api: MockServer,
+    // `Arc` so the background simulators can clone it and read `received_requests`
+    // (wiremock's `MockServer` is not `Clone`).
+    api: Arc<MockServer>,
     _accounts: MockServer,
     _dir: TempDir,
 }
@@ -36,9 +38,19 @@ enum Devices {
 }
 
 async fn rig(devices: Devices) -> Rig {
+    rig_with_confirm_ms(
+        devices,
+        Config::test_default().autoresume_confirm_timeout_ms,
+    )
+    .await
+}
+
+/// A rig whose auto-resume confirm wait is `confirm_ms` long — for tests that
+/// act *during* the wait and must not race its timeout.
+async fn rig_with_confirm_ms(devices: Devices, confirm_ms: u64) -> Rig {
     let dir = TempDir::new().unwrap();
     let accounts = MockServer::start().await;
-    let api = MockServer::start().await;
+    let api = Arc::new(MockServer::start().await);
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -70,21 +82,21 @@ async fn rig(devices: Devices) -> Rig {
                     .respond_with(empty)
                     .up_to_n_times(n)
                     .with_priority(1)
-                    .mount(&api)
+                    .mount(&*api)
                     .await;
             }
             Mock::given(method("GET"))
                 .and(path("/v1/me/player/devices"))
                 .respond_with(listed)
                 .with_priority(2)
-                .mount(&api)
+                .mount(&*api)
                 .await;
         }
         Devices::Never => {
             Mock::given(method("GET"))
                 .and(path("/v1/me/player/devices"))
                 .respond_with(empty)
-                .mount(&api)
+                .mount(&*api)
                 .await;
         }
     }
@@ -92,7 +104,7 @@ async fn rig(devices: Devices) -> Rig {
         Mock::given(method("PUT"))
             .and(path(p))
             .respond_with(ResponseTemplate::new(204))
-            .mount(&api)
+            .mount(&*api)
             .await;
     }
 
@@ -103,6 +115,7 @@ async fn rig(devices: Devices) -> Rig {
         reclaim_poll_interval_ms: 20,
         // Long enough that no test's listen window is reaped by the watchdog.
         listen_watchdog_ms: 30_000,
+        autoresume_confirm_timeout_ms: confirm_ms,
         ..Config::test_default()
     };
     let base = ServerState::new(cfg).expect("state");
@@ -156,6 +169,70 @@ impl Rig {
     async fn transfers(&self) -> Vec<serde_json::Value> {
         self.calls("PUT", "/v1/me/player").await
     }
+
+    /// The resume retry: `PUT /v1/me/player/play?device_id=<id>` (no body).
+    async fn retries(&self) -> Vec<serde_json::Value> {
+        self.calls("PUT", "/v1/me/player/play").await
+    }
+
+    /// Emulate librespot reacting to the auto-resume transfer with `playing`.
+    fn librespot_responds_playing(&self) -> tokio::task::JoinHandle<()> {
+        self.librespot_on("/v1/me/player", &["playing"])
+    }
+
+    /// Emulate librespot only starting playback once a `PUT /v1/me/player/play`
+    /// lands (the resume retry, or an end-of-listen unduck).
+    fn librespot_plays_after_retry(&self) -> tokio::task::JoinHandle<()> {
+        self.librespot_on("/v1/me/player/play", &["playing"])
+    }
+
+    /// Emulate librespot: as soon as a `PUT <trigger>` is seen on the wire, POST
+    /// each of `events` through the real `/spotify/event` route, in order. No
+    /// head-start delay: the event may land before the PUT's response returns,
+    /// as it can on the Pi, and the confirm wait must still count it.
+    fn librespot_on(
+        &self,
+        trigger: &'static str,
+        events: &'static [&'static str],
+    ) -> tokio::task::JoinHandle<()> {
+        let state = self.state.clone();
+        let api = self.api.clone();
+        tokio::spawn(async move {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                let saw = api
+                    .received_requests()
+                    .await
+                    .map(|reqs| {
+                        reqs.iter()
+                            .any(|r| r.method.as_str() == "PUT" && r.url.path() == trigger)
+                    })
+                    .unwrap_or(false);
+                if saw {
+                    for event in events {
+                        let req = Request::builder()
+                            .method("POST")
+                            .uri("/spotify/event")
+                            .header("content-type", "application/json")
+                            .body(Body::from(json!({ "event": event }).to_string()))
+                            .unwrap();
+                        let _ = crate::http::router(state.clone()).oneshot(req).await;
+                    }
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+    }
+
+    /// Wait until the auto-resume transfer is on the wire.
+    async fn await_transfer(&self) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while self.transfers().await.is_empty() {
+            assert!(Instant::now() < deadline, "no transfer within 3 s");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
 }
 
 fn ago(d: Duration) -> Instant {
@@ -178,6 +255,8 @@ async fn restarted_event_while_playing_transfers_once_device_is_listed() {
     // Device missing for the first two probes: the transfer must wait for it.
     let rig = rig(Devices::ListedAfter(2)).await;
     rig.event("playing").await;
+    // librespot reacts to the transfer with a `playing` event, confirming it.
+    let _sim = rig.librespot_responds_playing();
 
     let status = rig
         .post(
@@ -227,6 +306,8 @@ async fn own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_res
     ));
 
     // librespot then dies before reporting `playing`; the driftwatch restarts it.
+    // The restart's transfer is confirmed by a `playing` event from the device.
+    let _sim = rig.librespot_responds_playing();
     let outcome = run_autoresume(&rig.state, Instant::now()).await;
     assert_eq!(outcome, AutoresumeOutcome::Ok);
     assert_transfer_play_true(&rig.transfers().await);
@@ -314,6 +395,7 @@ async fn left_playing_within_two_minutes_by_own_pause_resumes() {
     activity.note_own_pause(t0);
     activity.note_event("paused", t0 + Duration::from_secs(1));
 
+    let _sim = rig.librespot_responds_playing();
     assert_eq!(
         run_autoresume(&rig.state, Instant::now()).await,
         AutoresumeOutcome::Ok
@@ -332,6 +414,7 @@ async fn sigkilled_librespot_with_no_event_resumes() {
         .note_provider_playing(Provider::Spotify)
         .await;
 
+    let _sim = rig.librespot_responds_playing();
     assert_eq!(
         run_autoresume(&rig.state, Instant::now()).await,
         AutoresumeOutcome::Ok
@@ -380,6 +463,7 @@ async fn later_playing_event_clears_a_user_pause() {
     rig.event("paused").await;
     rig.event("playing").await;
 
+    let _sim = rig.librespot_responds_playing();
     assert_eq!(
         run_autoresume(&rig.state, Instant::now()).await,
         AutoresumeOutcome::Ok
@@ -391,6 +475,8 @@ async fn later_playing_event_clears_a_user_pause() {
 async fn restart_during_open_listen_window_waits_for_the_window_to_close() {
     let rig = rig(Devices::ListedAfter(0)).await;
     rig.event("playing").await;
+    // The transfer (after the window closes) is confirmed by a `playing` event.
+    let _sim = rig.librespot_responds_playing();
     assert_eq!(
         rig.post("/listening/start", json!({})).await,
         StatusCode::OK
@@ -512,6 +598,8 @@ async fn listen_window_opened_during_device_wait_defers_the_transfer() {
     // The device is missing for the first probes; a wake lands meanwhile.
     let rig = rig(Devices::ListedAfter(8)).await;
     rig.event("playing").await;
+    // The transfer (after the window closes) is confirmed by a `playing` event.
+    let _sim = rig.librespot_responds_playing();
 
     let state = rig.state.clone();
     let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
@@ -609,7 +697,7 @@ async fn voice_stop_that_fails_against_the_drifted_device_blocks_the_resume() {
         .and(path("/v1/me/player/pause"))
         .respond_with(ResponseTemplate::new(404))
         .with_priority(1)
-        .mount(&rig.api)
+        .mount(&*rig.api)
         .await;
     let ctx = crate::skills::OrchestratorContext::new(rig.state.clone());
     let stop = ResolvedCommand {
@@ -630,4 +718,330 @@ async fn voice_stop_that_fails_against_the_drifted_device_blocks_the_resume() {
         "{outcome:?}"
     );
     assert!(rig.transfers().await.is_empty());
+}
+
+// ── Confirm-playback (librespot-connect-session-drift/02) ────────────────────
+//
+// A 2xx/403 transfer only means Spotify *accepted* it; playback is confirmed by
+// the `playing` event the device emits. These cover the four cases the issue
+// calls for: a confirmed transfer needs no retry, an unconfirmed transfer
+// retries once (and succeeds / fails), and a benign 403 still triggers the
+// confirm + retry.
+
+/// transfer 2xx + a `playing` event → `ok`, with no resume retry issued.
+#[tokio::test]
+async fn transfer_confirmed_by_playing_event_needs_no_retry() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    let _sim = rig.librespot_responds_playing();
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::Ok
+    );
+    assert_transfer_play_true(&rig.transfers().await);
+    assert!(
+        rig.retries().await.is_empty(),
+        "a confirmed transfer must not issue a resume retry: {:?}",
+        rig.retries().await
+    );
+}
+
+/// transfer 2xx, no `playing` in the first window → one `/play` retry, then a
+/// `playing` event confirms it → `ok`.
+#[tokio::test]
+async fn unconfirmed_transfer_retries_once_then_confirms() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    // No `playing` after the transfer; the retry is what actually plays.
+    let _sim = rig.librespot_plays_after_retry();
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::Ok
+    );
+    assert_transfer_play_true(&rig.transfers().await);
+    let retries = rig.retries().await;
+    assert_eq!(retries.len(), 1, "exactly one resume retry: {retries:?}");
+    assert_eq!(
+        retries[0],
+        serde_json::Value::Null,
+        "the retry is a body-less resume (Spotify keeps context + position)"
+    );
+}
+
+/// transfer 2xx, silence, retry, silence → `not_playing` and playback state is
+/// cleared to stopped (compare-and-set, like a device timeout).
+#[tokio::test]
+async fn unconfirmed_transfer_retries_once_then_stays_not_playing() {
+    // Serialised via GIVE_UP_WARN: this reaches the same give-up `warn!`
+    // callsite as the device-timeout tests (see the comment on GIVE_UP_WARN).
+    let _serial = GIVE_UP_WARN.lock().await;
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    // No `playing` event ever arrives — the 2026-11-04 silent `paused` restore.
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::NotPlaying
+    );
+    assert_transfer_play_true(&rig.transfers().await);
+    assert_eq!(
+        rig.retries().await.len(),
+        1,
+        "exactly one resume retry is issued, then it gives up"
+    );
+    assert!(
+        matches!(rig.state.conversation.intent().await, PlaybackIntent::Idle),
+        "playback state cleared to stopped"
+    );
+}
+
+/// H1: a benign 403 "Restriction violated" on the transfer is treated as
+/// accepted, but with no `playing` event the confirm must still fire the retry.
+///
+/// Serialised via `GIVE_UP_WARN` like the device-timeout give-up tests: this
+/// reaches the same give-up `warn!` callsite, and a concurrent capture
+/// subscriber would race its `Interest` (see the comment on `GIVE_UP_WARN`).
+/// The `not_playing` marker is the same callsite as `device_never_relists`,
+/// which already asserts the give-up WARN; here we assert the outcome + the
+/// retry, which is the H1-specific behaviour.
+#[tokio::test]
+async fn benign_403_transfer_without_playing_retries() {
+    let _serial = GIVE_UP_WARN.lock().await;
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    // Spotify rejects the transfer as a benign 403 (it thinks playback is
+    // already active on the session — exactly when the device may be paused).
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_string(r#"{"error":{"message":"Restriction violated"}}"#),
+        )
+        .with_priority(1)
+        .mount(&*rig.api)
+        .await;
+    // No `playing` event ever arrives → the retry is issued and it gives up.
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::NotPlaying
+    );
+    assert_eq!(
+        rig.transfers().await.len(),
+        1,
+        "the 403-benign transfer counts as accepted"
+    );
+    assert_eq!(
+        rig.retries().await.len(),
+        1,
+        "a retry is issued when no playing confirms the 403-benign transfer"
+    );
+}
+
+/// A `playing` that lands while the transfer's HTTP response is still in
+/// flight (Spotify slow to acknowledge, librespot quick to load) confirms the
+/// resume. The confirm baseline is taken before the transfer is issued, so the
+/// event is not missed — missing it sent a retry at an already-playing device
+/// and a false `not_playing` cleared the state while music played.
+#[tokio::test]
+async fn playing_before_the_transfer_response_returns_confirms_without_retry() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204).set_delay(Duration::from_millis(300)))
+        .with_priority(1)
+        .mount(&*rig.api)
+        .await;
+    let _sim = rig.librespot_responds_playing();
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::Ok
+    );
+    assert!(
+        rig.retries().await.is_empty(),
+        "no retry once playing was seen"
+    );
+}
+
+/// transfer 2xx → librespot restores the track `paused` (the 2026-11-04 shape)
+/// → one `/play` retry → `playing` → `ok`. The `paused` is the resume's own
+/// echo, not a user pause: it must not block the retry.
+#[tokio::test]
+async fn paused_echo_after_transfer_is_not_a_user_pause_and_the_retry_plays() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    let _paused = rig.librespot_on("/v1/me/player", &["paused"]);
+    let _plays = rig.librespot_plays_after_retry();
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::Ok
+    );
+    assert_eq!(rig.retries().await.len(), 1, "exactly one resume retry");
+}
+
+/// The retry's own HTTP result does not decide the outcome: a benign 403 on the
+/// retry (Spotify thinks it is already playing) followed by `playing` is `ok`.
+#[tokio::test]
+async fn retry_rejected_403_but_playing_arrives_is_ok() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_string(r#"{"error":{"message":"Restriction violated"}}"#),
+        )
+        .with_priority(1)
+        .mount(&*rig.api)
+        .await;
+    let _sim = rig.librespot_plays_after_retry();
+
+    assert_eq!(
+        run_autoresume(&rig.state, Instant::now()).await,
+        AutoresumeOutcome::Ok
+    );
+    assert_eq!(rig.retries().await.len(), 1);
+}
+
+/// A wake during the confirm wait owns the turn. The user says "stop": when the
+/// window closes the guard is re-run, so no retry restarts Spotify over the stop.
+#[tokio::test]
+async fn wake_and_voice_stop_during_confirm_wait_issues_no_retry() {
+    use radiobox_voice::skill::IntentVia;
+    use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
+
+    let rig = rig_with_confirm_ms(Devices::ListedAfter(0), 3_000).await;
+    rig.event("playing").await;
+    // librespot never reports `playing` after the transfer.
+    let state = rig.state.clone();
+    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    rig.await_transfer().await;
+
+    assert_eq!(
+        rig.post("/listening/start", json!({})).await,
+        StatusCode::OK
+    );
+    // A real turn lasts seconds; hold the window across several confirm polls.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let ctx = crate::skills::OrchestratorContext::new(rig.state.clone());
+    let stop = ResolvedCommand {
+        playable: ResolvedPlayable::Playback(PlaybackAction::Stop),
+        heard_text: "stop".to_string(),
+    };
+    crate::skills::playback_control::dispatch_playback(&ctx, &stop, IntentVia::Regex)
+        .await
+        .expect("voice stop");
+    rig.post("/listening/cancel", json!({})).await;
+    let closed_at = Instant::now();
+
+    assert_eq!(
+        task.await.unwrap(),
+        AutoresumeOutcome::SkippedGuard("user_stopped")
+    );
+    assert!(
+        closed_at.elapsed() < Duration::from_millis(1_500),
+        "judged as soon as the window closed, not after waiting out the 3 s confirm"
+    );
+    assert!(
+        rig.retries().await.is_empty(),
+        "no resume over the user's stop: {:?}",
+        rig.retries().await
+    );
+}
+
+/// A wake during the confirm wait that ends normally: the end-of-listen unduck
+/// is the `/play` that makes librespot report `playing`, which confirms the
+/// resume — no extra retry on top of it.
+#[tokio::test]
+async fn wake_during_confirm_wait_unduck_playing_confirms() {
+    let rig = rig_with_confirm_ms(Devices::ListedAfter(0), 3_000).await;
+    rig.event("playing").await;
+    let _sim = rig.librespot_plays_after_retry();
+    let state = rig.state.clone();
+    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    rig.await_transfer().await;
+
+    assert_eq!(
+        rig.post("/listening/start", json!({})).await,
+        StatusCode::OK
+    );
+    // Hold the window across several confirm polls so the wait sees it.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    rig.post("/listening/cancel", json!({})).await;
+
+    assert_eq!(task.await.unwrap(), AutoresumeOutcome::Ok);
+    assert_eq!(
+        rig.retries().await.len(),
+        1,
+        "only the unduck's /play, no retry on top"
+    );
+}
+
+/// Two overlapping confirm waits (two `restarted` signals): the first to end
+/// must not end the other's window, or the other's `paused` echo becomes a user
+/// pause that blocks the next resume.
+#[test]
+fn overlapping_confirmations_keep_the_echo_gate_until_the_last_ends() {
+    let activity = super::PlayerActivity::default();
+    let a = activity.confirmation();
+    let b = activity.confirmation();
+    drop(a);
+    let now = Instant::now();
+    activity.note_event("paused", now);
+    assert_eq!(activity.blocked(now), None, "echo inside B's window");
+    drop(b);
+    activity.note_event("paused", now);
+    assert_eq!(
+        activity.blocked(now),
+        Some("user_paused"),
+        "after the last window a paused is a user pause again"
+    );
+}
+
+/// A voice turn that outlasts the confirm wait: the retry must not be sent
+/// while the window is open (it would start music over the turn). Once the
+/// window closes, the unduck's `playing` confirms the resume.
+#[tokio::test]
+async fn no_retry_while_a_wake_window_outlasts_the_confirm_wait() {
+    let rig = rig(Devices::ListedAfter(0)).await; // 300 ms confirm
+    rig.event("playing").await;
+    let state = rig.state.clone();
+    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    rig.await_transfer().await;
+
+    assert_eq!(rig.post("/listening/start", json!({})).await, StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(
+        rig.retries().await.is_empty(),
+        "no /play while the voice turn holds the window"
+    );
+
+    let _sim = rig.librespot_plays_after_retry();
+    rig.post("/listening/cancel", json!({})).await;
+    assert_eq!(task.await.unwrap(), AutoresumeOutcome::Ok);
+    assert_eq!(rig.retries().await.len(), 1, "only the unduck's /play");
+}
+
+/// The conditions are re-applied before the retry even with no listen window:
+/// BBC started (by a non-voice path) during the first confirm wait, so the
+/// retry must not start Spotify over it.
+#[tokio::test]
+async fn provider_change_during_confirm_wait_skips_the_retry() {
+    let rig = rig(Devices::ListedAfter(0)).await;
+    rig.event("playing").await;
+    let state = rig.state.clone();
+    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    rig.await_transfer().await;
+    rig.state.playback.switch_provider(Provider::Bbc).await;
+
+    assert_eq!(
+        task.await.unwrap(),
+        AutoresumeOutcome::SkippedGuard("provider_not_spotify")
+    );
+    assert!(rig.retries().await.is_empty(), "no retry over BBC");
 }

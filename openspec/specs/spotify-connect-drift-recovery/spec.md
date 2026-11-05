@@ -105,7 +105,7 @@ Every host-side unit that restarts `radiobox-librespot` on the orchestrator's be
 
 After the host watcher successfully restarts `radiobox-librespot`, it SHALL notify the orchestrator by POSTing `{"event":"restarted","cause":"driftwatch"}` to the orchestrator's loopback `POST /spotify/event`, fire-and-forget with a 5 s client timeout. It SHALL NOT notify after a failed restart.
 
-The orchestrator SHALL record every Spotify pause it issues itself (the listen-window pause, voice pause/stop). A librespot `paused` or `stopped` event that does not arrive within a short correlation window after one of the orchestrator's own pauses SHALL count as a user pause. Every `paused`/`stopped` event SHALL record the time playback left `playing`. A later `playing` event SHALL clear that time and any user pause. These events SHALL NOT change the end-of-listen resume: the orchestrator's own wake-window pause never counts as a user pause.
+The orchestrator SHALL record every Spotify pause it issues itself (the listen-window pause, voice pause/stop). A librespot `paused` or `stopped` event that does not arrive within a short correlation window after one of the orchestrator's own pauses, and does not arrive inside an auto-resume confirmation window (below), SHALL count as a user pause. Every `paused`/`stopped` event SHALL record the time playback left `playing`. A later `playing` event SHALL clear that time and any user pause. These events SHALL NOT change the end-of-listen resume: the orchestrator's own wake-window pause never counts as a user pause.
 
 On a `restarted` event the orchestrator SHALL resume only when all of these hold:
 - Spotify was the current provider;
@@ -114,7 +114,11 @@ On a `restarted` event the orchestrator SHALL resume only when all of these hold
 
 A librespot that was killed without emitting any event still counts as playing. There is no time-of-day restriction.
 
-To resume, the orchestrator SHALL wait (within the reclaim poll budget) for `Radiobox` to be listed in the kitchen account's device list, then transfer playback with `PUT /v1/me/player {device_ids:[<id>], play:true}`, relying on Spotify's server-side context and position. If a listen window is open when the event arrives, or opens while the orchestrator waits for the device, the orchestrator SHALL NOT transfer while it is open; it SHALL wait for it to close and apply the conditions to the state the turn left. If the device does not relist in time or the transfer fails, the orchestrator SHALL give up and log one WARN. Giving up SHALL clear its playback state to stopped (no current provider to pause or resume) only if Spotify is still the current provider and the playback state is unchanged since the conditions were checked; a user action in the meantime SHALL be left in place. Every outcome SHALL be logged with a `spotify.autoresume` marker (`ok`, `skipped_guard`, `device_timeout`, `transfer_failed`).
+To resume, the orchestrator SHALL wait (within the reclaim poll budget) for `Radiobox` to be listed in the kitchen account's device list, then transfer playback with `PUT /v1/me/player {device_ids:[<id>], play:true}`, relying on Spotify's server-side context and position.
+
+An accepted transfer (2xx, or a 403 "Restriction violated") only means Spotify took the request; the resume SHALL count as `ok` only once librespot reports `playing`. The orchestrator SHALL wait a bounded confirmation window (default 5 s) for a `playing` event that arrived at or after the moment the transfer was issued. If none arrives, it SHALL re-apply the conditions and, if they still hold, issue exactly one resume retry (`PUT /v1/me/player/play?device_id=<id>`, no body, keeping Spotify's context and position) and wait again; the retry's HTTP result SHALL NOT decide the outcome, only a `playing` event does. A `paused`/`stopped` event between the transfer and the end of confirmation is the resume's own echo (for example librespot restoring the track paused) and SHALL NOT count as a user pause; a genuine app pause inside that window is attributed to the resume as well, and the retry may play over it. If a listen window opens during confirmation, the orchestrator SHALL stop attributing events to the resume, wait for the window to close, re-apply the conditions to the state the turn left, and confirm afresh; it SHALL NOT issue the retry while the window is open, and a `playing` from the end-of-listen resume confirms the auto-resume. The orchestrator SHALL log the transfer's HTTP status, the retry's result, and the name of every librespot player event it receives.
+
+If a listen window is open when the event arrives, or opens while the orchestrator waits for the device, the orchestrator SHALL NOT transfer while it is open; it SHALL wait for it to close and apply the conditions to the state the turn left. If the device does not relist in time, the transfer fails, or no `playing` arrives after the retry, the orchestrator SHALL give up and log one WARN. Giving up SHALL clear its playback state to stopped (no current provider to pause or resume) only if Spotify is still the current provider and the playback state is unchanged since the conditions were checked; a user action in the meantime SHALL be left in place. Every outcome SHALL be logged with a `spotify.autoresume` marker (`ok`, `skipped_guard`, `device_timeout`, `transfer_failed`, `not_playing`).
 
 #### Scenario: Restart while playing resumes once the device is listed
 
@@ -122,7 +126,38 @@ To resume, the orchestrator SHALL wait (within the reclaim poll budget) for `Rad
 - **WHEN** the orchestrator receives `restarted`
 - **AND** `Radiobox` is listed in the device list
 - **THEN** the orchestrator issues `PUT /v1/me/player` with `{"device_ids":["<id>"],"play":true}`
-- **AND** logs `spotify.autoresume=ok`
+- **AND** once librespot reports `playing`, logs `spotify.autoresume=ok` with no resume retry
+
+#### Scenario: A `playing` that beats the transfer's response confirms the resume
+
+- **GIVEN** the orchestrator has issued the transfer
+- **WHEN** librespot reports `playing` before Spotify's response to the transfer returns
+- **THEN** the resume is confirmed and logged `spotify.autoresume=ok`
+- **AND** no resume retry is issued
+
+#### Scenario: A transfer restored paused is retried once and confirmed
+
+- **GIVEN** the transfer is accepted
+- **AND** librespot reports `paused` instead of `playing`
+- **WHEN** the confirmation window passes without `playing`
+- **THEN** that `paused` does not count as a user pause
+- **AND** exactly one `PUT /v1/me/player/play?device_id=<id>` is issued
+- **AND** when librespot then reports `playing`, it logs `spotify.autoresume=ok`
+
+#### Scenario: An accepted transfer that never plays gives up
+
+- **GIVEN** the transfer is accepted (2xx or a 403 "Restriction violated")
+- **WHEN** no `playing` arrives after the transfer or after the one retry
+- **THEN** the playback state is cleared to stopped (compare-and-set as for `device_timeout`)
+- **AND** exactly one WARN is logged with `spotify.autoresume=not_playing`
+
+#### Scenario: A voice turn during confirmation owns the device
+
+- **GIVEN** the transfer is accepted and the orchestrator is waiting for `playing`
+- **AND** a wake opens a listen window
+- **THEN** no resume retry is issued while the window is open
+- **AND** if the user says "stop" in that turn, the resume is skipped as soon as the window closes and no retry is issued
+- **AND** if the turn ends with the end-of-listen resume, librespot's `playing` confirms the auto-resume with no retry on top
 
 #### Scenario: The orchestrator's own wake-window pause does not block the resume
 
