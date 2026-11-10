@@ -1,6 +1,6 @@
 # The box understands Maz better than the rest of the family
 
-Status: ready-for-agent (build the tooling); recording sessions are ready-for-human
+Status: ready-for-agent (build the tooling); recording sessions are ready-for-human; A.3 near-miss logging landed 2026-11-10 (Pi deploy + first wake.near_miss line in Loki outstanding)
 Reported: 2026-11-01
 Reporter: mazda (from the family)
 
@@ -221,3 +221,15 @@ after "jarvis".
   separate from the tail threshold.
 - Next: TDD the separate window-1 onset knobs, then check on the VM, then
   ask her.
+
+## Comments
+
+### 2026-11-10 (scratch-loop, opus-implementer + adversarial-critic)
+
+Near-miss logging (Plan A item 3) is built. The satellite finds near-miss episodes: a run of detector scores at or above the floor that never reaches the fire threshold. Each emits one `wake.near_miss` radiobox.span/v1 span with `wake_confidence` (episode peak, 4 dp) and `fire_threshold`, turn_id "", from `_NearMissTracker` in detect_loop.run_loop. Rate limit counts detector frames (default 30 s). No clip, verifier call, cue, capture or dispatch, so the fire path is unchanged. Knobs: RADIOBOX_WAKE_NEAR_MISS_FLOOR (0.2, 0 = off) and RADIOBOX_WAKE_NEAR_MISS_INTERVAL_S (30), wired via config.py, group_vars/all.yml, wakeword.env.j2, with a deploy test matching code defaults.
+
+Retry fixed two critic findings: removed the unobservable floor<=0 branch and rewrote test_floor_zero_disables (three runs, interval 0, control at floor 0.01; fails under >= to > mutation); added openspec change `wake-near-miss-logging` (ADDED wake-word-loop requirement, MODIFIED latency-observability Span schema v1 allowing turn_id "" on named turn-less spans), passes `openspec validate --strict`.
+
+Tests: satellite/tests/test_wakeword_near_miss.py (9), deploy/_lib/tests/test_satellite_defaults.py::WakeNearMissDeployTests (2), tools/turn_audit/tests/test_turns.py::test_turnless_near_miss_span_is_neither_a_turn_nor_an_orphan. Mutation: 11 mutations in the diff, all red. Gate: make test-local exit 0.
+
+Not done (human): make test-all, Pi deploy, live check in Loki (tasks 2.1-2.4 in the change).

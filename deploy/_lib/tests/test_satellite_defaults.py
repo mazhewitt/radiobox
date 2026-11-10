@@ -245,5 +245,25 @@ class A10GateNudgeDeployTests(unittest.TestCase):
             if vm.exists():
                 self.assertNotIn("a10_gate_nudge_enabled", _top_level_scalars(vm), vm)
 
+class WakeNearMissDeployTests(unittest.TestCase):
+    """.scratch/family-voice-recognition-gap/01 A.3: near-miss knobs are
+    rendered into wakeword.env and group_vars match the code defaults."""
+
+    def test_template_renders_the_near_miss_env_lines(self):
+        text = TEMPLATE.read_text()
+        self.assertIn("RADIOBOX_WAKE_NEAR_MISS_FLOOR={{ wake_near_miss_floor }}\n", text)
+        self.assertIn(
+            "RADIOBOX_WAKE_NEAR_MISS_INTERVAL_S={{ wake_near_miss_interval_s }}\n", text
+        )
+
+    def test_code_defaults_match_group_vars(self):
+        cfg = WakeKnobCodeDefaultsPinTests()._config()
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(float(group["wake_near_miss_floor"]), cfg.DEFAULT_WAKE_NEAR_MISS_FLOOR)
+        self.assertEqual(
+            float(group["wake_near_miss_interval_s"]), cfg.DEFAULT_WAKE_NEAR_MISS_INTERVAL_S
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

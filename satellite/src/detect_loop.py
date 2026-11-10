@@ -27,9 +27,9 @@ import wake_verifier
 import windows
 
 try:
-    from span import new_turn_id, set_turn_id, span as trace_span
+    from span import new_turn_id, set_turn_id, span as trace_span, with_turn_id
 except ImportError:
-    from src.span import new_turn_id, set_turn_id, span as trace_span
+    from src.span import new_turn_id, set_turn_id, span as trace_span, with_turn_id
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -94,6 +94,61 @@ def _reject_wake(
             turn_id=turn_id,
             confidence=best_score,
         )
+
+
+class _NearMissTracker:
+    """Detector near-misses (.scratch/family-voice-recognition-gap/01, A.3).
+
+    An episode is a contiguous run of frames scoring >= floor. If it never
+    reaches the fire threshold, its end emits one `wake.near_miss` span with
+    the peak -- at most one per interval, counted in frames (deterministic,
+    no wall clock). Log-only: no turn_id, clip, verifier call or dispatch."""
+
+    def __init__(self, cfg: config.Config) -> None:
+        self._floor = cfg.wake_near_miss_floor
+        self._threshold = cfg.confidence
+        self._interval_frames = int(
+            cfg.wake_near_miss_interval_s * 1000 / capture.FRAME_MS
+        )
+        self._frame = 0
+        self._last_emit_frame: int | None = None
+        self._peak = 0.0
+        self._fired = False
+
+    def observe(self, score: float) -> None:
+        self._frame += 1
+        # No separate "off" branch: with floor 0 every score is >= floor, so
+        # an episode never ends and nothing is ever emitted.
+        if score >= self._floor:
+            self._peak = max(self._peak, score)
+            if score >= self._threshold:
+                self._fired = True
+            return
+        if self._peak > 0 and not self._fired:
+            self._emit()
+        self._peak = 0.0
+        self._fired = False
+
+    def _emit(self) -> None:
+        if (
+            self._last_emit_frame is not None
+            and self._frame - self._last_emit_frame < self._interval_frames
+        ):
+            return
+        self._last_emit_frame = self._frame
+        LOG.info(
+            "wake near-miss peak=%.3f threshold=%.2f", self._peak, self._threshold
+        )
+        # Explicitly turn-less: the context still holds the last turn's id,
+        # and turn-audit must not join a near-miss to that turn.
+        with with_turn_id(""), trace_span(
+            "wake.near_miss",
+            {
+                "wake_confidence": round(float(self._peak), 4),
+                "fire_threshold": float(self._threshold),
+            },
+        ):
+            pass
 
 
 def run_loop(cfg: config.Config) -> None:
@@ -175,6 +230,7 @@ def run_loop(cfg: config.Config) -> None:
     # or above cfg.confidence, tracked in-loop (see the predict() call below
     # for why this is NOT delegated to openwakeword's own patience kwarg).
     _wake_patience_streak = 0
+    near_miss = _NearMissTracker(cfg)
 
     # Arm the liveness clock before the first frame. If the capture device is
     # absent at startup, alsa_frames blocks in its reopen loop and no frame
@@ -285,6 +341,7 @@ def run_loop(cfg: config.Config) -> None:
         # exactly as before.
         scores = model.predict(frame)
         best_score = max(scores.values()) if scores else 0.0
+        near_miss.observe(best_score)
         if best_score < cfg.confidence:
             _wake_patience_streak = 0
             continue

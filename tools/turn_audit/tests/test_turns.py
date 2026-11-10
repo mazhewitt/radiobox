@@ -126,3 +126,19 @@ def test_orphan_span_turn_ids_lists_dropped_phantoms():
         _span("", "orch.recv"),
     ]
     assert orphan_span_turn_ids(clips=[_clip("clipped")], spans=spans) == {"phantom"}
+
+
+def test_turnless_near_miss_span_is_neither_a_turn_nor_an_orphan():
+    # wake.near_miss is turn-less (turn_id "") by spec (wake-near-miss-logging).
+    from turns import orphan_span_turn_ids
+
+    spans = [
+        _span("real", "wake.capture", component="satellite"),
+        _span("", "wake.near_miss", component="satellite",
+              attrs={"wake_confidence": 0.41, "fire_threshold": 0.72}),
+    ]
+    records = build_turn_records(
+        clips=[], ground_truth={}, spans=spans, post_asr_lines=[], router_lines=[],
+    )
+    assert set(records) == {"real"}
+    assert orphan_span_turn_ids(clips=[], spans=spans) == set()

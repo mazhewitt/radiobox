@@ -118,6 +118,9 @@ DEFAULT_VAD_ONSET_MIN_SPEECH_MS = 128
 DEFAULT_VAD_PREROLL_BOUNDARY_MS = 96
 
 DEFAULT_WAKE_VERIFIER_THRESHOLD = 0.62
+# Near-miss logging (.scratch/family-voice-recognition-gap/01, Plan A item 3).
+DEFAULT_WAKE_NEAR_MISS_FLOOR = 0.2
+DEFAULT_WAKE_NEAR_MISS_INTERVAL_S = 30.0
 DEFAULT_WAKE_VERIFIER_MODE = "enforce"
 WAKE_VERIFIER_MODES = ("enforce", "shadow")
 
@@ -208,6 +211,12 @@ class Config:
     wake_verifier_path: str = ""
     wake_verifier_threshold: float = DEFAULT_WAKE_VERIFIER_THRESHOLD
     wake_verifier_mode: str = DEFAULT_WAKE_VERIFIER_MODE
+    # Near-miss logging: a contiguous run of detector scores >= floor that
+    # never reaches `confidence` emits one `wake.near_miss` span (peak +
+    # threshold), at most one per interval. Log-only: no clip, no verifier,
+    # no turn. Floor 0 = off.
+    wake_near_miss_floor: float = DEFAULT_WAKE_NEAR_MISS_FLOOR
+    wake_near_miss_interval_s: float = DEFAULT_WAKE_NEAR_MISS_INTERVAL_S
 
 
 
@@ -339,6 +348,19 @@ def load_config() -> Config:
             os.environ.get(
                 "RADIOBOX_WAKE_VERIFIER_THRESHOLD", str(DEFAULT_WAKE_VERIFIER_THRESHOLD)
             )
+        ),
+        wake_near_miss_floor=_non_negative_float(
+            "RADIOBOX_WAKE_NEAR_MISS_FLOOR",
+            float(os.environ.get(
+                "RADIOBOX_WAKE_NEAR_MISS_FLOOR", str(DEFAULT_WAKE_NEAR_MISS_FLOOR)
+            )),
+        ),
+        wake_near_miss_interval_s=_non_negative_float(
+            "RADIOBOX_WAKE_NEAR_MISS_INTERVAL_S",
+            float(os.environ.get(
+                "RADIOBOX_WAKE_NEAR_MISS_INTERVAL_S",
+                str(DEFAULT_WAKE_NEAR_MISS_INTERVAL_S),
+            )),
         ),
         wake_verifier_mode=_verifier_mode(
             os.environ.get("RADIOBOX_WAKE_VERIFIER_MODE", DEFAULT_WAKE_VERIFIER_MODE)

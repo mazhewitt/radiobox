@@ -159,6 +159,11 @@ wake_speex_ns: "false"
 wake_verifier_path: ""
 wake_verifier_threshold: "0.62"
 wake_verifier_mode: "enforce"
+# Near-miss logging (.scratch/family-voice-recognition-gap/01 A.3): log-only
+# wake.near_miss spans for detector runs peaking in [floor, wake_confidence).
+# "0" floor = off. Pinned to the satellite code defaults.
+wake_near_miss_floor: "0.2"
+wake_near_miss_interval_s: "30"
 # Patience of the SECOND capture window — the one opened after the late-boop
 # "go ahead" cue, and after an orchestrator re-prompt. Far more generous than
 # the first window's 500 ms because the user is explicitly waiting for the cue
