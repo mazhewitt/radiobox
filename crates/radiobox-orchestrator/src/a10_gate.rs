@@ -303,41 +303,7 @@ mod tests {
         assert_eq!(handle.await.unwrap(), NudgeResult::Sent);
     }
 
-    /// Captures formatted log lines so the turn_id field can be asserted.
-    #[derive(Clone, Default)]
-    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Captured {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(b);
-            Ok(b.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn spawned_nudge_logs_the_callers_turn_id() {
-        let server = MockServer::start().await;
-        mount_status(&server, r#"{"status":"play","mode":"60"}"#).await;
-        let cfg = cfg_for(host_of(&server.uri()));
-        let buf = Captured::default();
-        let writer = buf.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .finish();
-        let _g = tracing::subscriber::set_default(subscriber);
-        let id = Uuid::new_v4();
-        let handle = radiobox_common::span::run_with_turn_id(id, async {
-            spawn_a10_gate_nudge(&cfg).expect("active")
-        })
-        .await;
-        // The spawned task runs on this (current-thread) runtime, so the
-        // thread-local default subscriber above sees its log line.
-        assert_eq!(handle.await.unwrap(), NudgeResult::Skipped);
-        let out = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
-        assert!(out.contains("warmup.a10_nudge result=skipped"), "{out}");
-        assert!(out.contains(&format!("turn_id={id}")), "{out}");
-    }
+    // That the spawned nudge logs the caller's turn_id is asserted in
+    // `tests/a10_gate_nudge_turn_id.rs`: capturing a log line needs a process
+    // of its own (see the note there).
 }
