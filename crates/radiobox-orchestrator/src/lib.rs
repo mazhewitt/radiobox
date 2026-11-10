@@ -1,3 +1,4 @@
+pub mod a10_gate;
 pub mod activations;
 pub mod canned_lookup;
 pub mod chime;

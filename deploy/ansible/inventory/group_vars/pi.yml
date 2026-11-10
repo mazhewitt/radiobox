@@ -123,7 +123,8 @@ warmup_skip_secs: "90"
 # its gate (~45 % of probes, 2026-10). `setPlayerCmd:resume` over the LinkPlay
 # API opens it silently in < ~1 s even then (ear-confirmed 3/3, 2026-10-18), so
 # the satellite sends it at wake and before the timer chime, only when the A10
-# is stopped on line-in. Rollback: a10_gate_nudge_enabled "false". See
-# .scratch/wake-warmup-boop-race/02.
+# is stopped on line-in; the orchestrator sends it before WhatsApp / `/say`
+# speech (wake-warmup-boop-race/04). Rollback (both): a10_gate_nudge_enabled
+# "false". See .scratch/wake-warmup-boop-race/02.
 a10_gate_nudge_enabled: "true"
 a10_host: "{{ radiobox_a10_eq_host }}"

@@ -132,6 +132,7 @@ mod tests {
             ("RADIOBOX_A10_EQ_VOICE_PRESET", "Speech"),
             ("RADIOBOX_A10_EQ_TIMEOUT_MS", "750"),
             ("RADIOBOX_A10_UNREACHABLE_PLAYS", "5"),
+            ("RADIOBOX_A10_GATE_NUDGE_ENABLED", "on"),
             ("RADIOBOX_RANK_HIGH_CONFIDENCE", "0.99"),
             ("RADIOBOX_RANK_MIN_PLAUSIBLE", "0.2"),
             ("RADIOBOX_RANK_MARGIN", "0.1"),
@@ -153,6 +154,7 @@ mod tests {
         assert_eq!(c.eq.voice_preset, "Speech");
         assert_eq!(c.eq.timeout, Duration::from_millis(750));
         assert_eq!(c.eq.unreachable_plays, 5);
+        assert!(c.eq.gate_nudge_enabled);
         assert_eq!(c.rank_thresholds.high_confidence, 0.99);
         assert_eq!(c.rank_thresholds.min_plausible, 0.2);
         assert_eq!(c.rank_thresholds.margin, 0.1);
@@ -179,6 +181,7 @@ mod tests {
         assert_eq!(c.eq.voice_preset, "Spoken Word");
         assert_eq!(c.eq.timeout, Duration::from_millis(2000));
         assert_eq!(c.eq.unreachable_plays, 3);
+        assert!(!c.eq.gate_nudge_enabled);
         assert_eq!(c.rank_thresholds.high_confidence, 0.9);
         assert_eq!(c.rank_thresholds.min_plausible, 0.4);
         assert_eq!(c.rank_thresholds.margin, 0.3);

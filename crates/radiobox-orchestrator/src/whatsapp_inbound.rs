@@ -258,6 +258,10 @@ async fn dispatch_and_fanout(
     // never warmed the amp. Mark the whole route+speak scope eligible for a
     // Piper lead-in — skills that speak from within the router inherit it via
     // the `warmup_eligible` task-local.
+    //
+    // wake-warmup-boop-race/04: also nudge the A10's line-in gate (detached,
+    // best-effort) — in a deaf spell the lead-in alone won't open it.
+    let _ = crate::a10_gate::spawn_a10_gate_nudge(&state.eq_config);
     let dispatch_result = crate::conversation::with_warmup_eligible(async {
         let route_result = state.skill_router.route(&ctx, utterance).await;
         match route_result.result {

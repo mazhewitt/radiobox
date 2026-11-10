@@ -221,6 +221,55 @@ async fn allowlisted_dispatch_emits_play_reaction() {
     assert_count_stays_at(&calls.send, 0, QUIESCE_BUDGET).await;
 }
 
+/// wake-warmup-boop-race/04: a WhatsApp turn is unprompted kitchen speech,
+/// so it nudges the A10's line-in gate (stopped on line-in → one resume).
+#[tokio::test]
+async fn allowlisted_dispatch_nudges_a10_line_in_gate() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let a10 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/httpapi.asp"))
+        .and(query_param("command", "getPlayerStatus"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(r#"{"status":"stop","mode":"60"}"#),
+        )
+        .mount(&a10)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/httpapi.asp"))
+        .and(query_param("command", "setPlayerCmd:resume"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("OK"))
+        .mount(&a10)
+        .await;
+    let (bridge_url, _task, _calls) = spawn_bridge_stub().await;
+    let mut cfg = test_config(bridge_url, "allowed@g.us", 256);
+    cfg.subsystems.eq.gate_nudge_enabled = true;
+    cfg.subsystems.eq.host = a10.uri().trim_start_matches("http://").to_string();
+    let state = ServerState::new(cfg).expect("ServerState");
+
+    let resp = call_handler(state, payload("allowed@g.us", "MN", "stop")).await;
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+    let resumes = || async {
+        a10.received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.query().unwrap_or("").contains("setPlayerCmd:resume"))
+            .count()
+    };
+    let deadline = std::time::Instant::now() + POLL_BUDGET;
+    while resumes().await == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no resume reached the A10"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(resumes().await, 1);
+}
+
 #[tokio::test]
 async fn dispatch_failure_emits_cross_reaction() {
     // ShoppingListSkill's regex claim fires on "add X to the shopping

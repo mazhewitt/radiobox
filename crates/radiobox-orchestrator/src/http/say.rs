@@ -41,6 +41,10 @@ pub(super) async fn post_say(
             }
         };
 
+        // wake-warmup-boop-race/04: /say is unprompted speech — nudge the
+        // A10's line-in gate now, detached, so it opens in parallel with
+        // routing. Best-effort; never awaited. The piper lead-in stays.
+        let _ = crate::a10_gate::spawn_a10_gate_nudge(&state.eq_config);
         let utterance = radiobox_voice::Utterance::text(request.text);
         let ctx = crate::skills::OrchestratorContext::with_channel(
             state.clone(),

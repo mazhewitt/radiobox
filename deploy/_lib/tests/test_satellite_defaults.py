@@ -223,6 +223,15 @@ class A10GateNudgeDeployTests(unittest.TestCase):
         self.assertIn("RADIOBOX_A10_GATE_NUDGE_ENABLED={{ a10_gate_nudge_enabled }}\n", text)
         self.assertIn("RADIOBOX_A10_HOST={{ a10_host }}", text)
 
+    def test_orchestrator_renders_the_same_nudge_flag(self):
+        # wake-warmup-boop-race/04: the orchestrator's unprompted-speech nudge
+        # reads the SAME inventory flag, so the pi.yml rollback stops both.
+        text = (TEMPLATE.parent / "orchestrator.env.j2").read_text()
+        self.assertIn(
+            "RADIOBOX_A10_GATE_NUDGE_ENABLED={{ a10_gate_nudge_enabled | default('false') }}\n",
+            text,
+        )
+
     def test_all_yml_defaults_leave_the_nudge_off(self):
         group = _top_level_scalars(ALL_YML)
         self.assertEqual(group["a10_gate_nudge_enabled"], "false")

@@ -48,6 +48,11 @@ pub struct EqConfig {
     /// At this count the orchestrator emits ONE throttled WARN and flips
     /// `/health`'s `a10.reachable` to false; see [`A10State`].
     pub unreachable_plays: u32,
+    /// Nudge the A10's line-in gate before unprompted speech
+    /// ([`crate::a10_gate`]). Its own switch, rendered from the same
+    /// `a10_gate_nudge_enabled` inventory var as the satellite's wake-path
+    /// nudge, so one rollback flag covers both. Shares `host` with the EQ.
+    pub gate_nudge_enabled: bool,
 }
 
 impl Default for EqConfig {
@@ -59,6 +64,7 @@ impl Default for EqConfig {
             voice_preset: "Spoken Word".to_string(),
             timeout: Duration::from_millis(2000),
             unreachable_plays: 3,
+            gate_nudge_enabled: false,
         }
     }
 }
@@ -68,14 +74,18 @@ impl EqConfig {
     /// [`crate::config::SubsystemConfig`].
     pub fn from_lookup(get: crate::config::subsystems::EnvLookup<'_>) -> Self {
         let d = Self::default();
-        let enabled = get("RADIOBOX_A10_EQ_ENABLED")
-            .map(|v| {
-                matches!(
-                    v.trim().to_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(d.enabled);
+        let flag = |name: &str, default: bool| {
+            get(name)
+                .map(|v| {
+                    matches!(
+                        v.trim().to_lowercase().as_str(),
+                        "1" | "true" | "yes" | "on"
+                    )
+                })
+                .unwrap_or(default)
+        };
+        let enabled = flag("RADIOBOX_A10_EQ_ENABLED", d.enabled);
+        let gate_nudge_enabled = flag("RADIOBOX_A10_GATE_NUDGE_ENABLED", d.gate_nudge_enabled);
         let host = get("RADIOBOX_A10_EQ_HOST").unwrap_or(d.host);
         let music_preset = get("RADIOBOX_A10_EQ_MUSIC_PRESET")
             .filter(|s| !s.trim().is_empty())
@@ -99,6 +109,7 @@ impl EqConfig {
             voice_preset,
             timeout,
             unreachable_plays,
+            gate_nudge_enabled,
         }
     }
 
@@ -106,6 +117,12 @@ impl EqConfig {
     /// "enabled" config is treated as off so callers can skip the spawn.
     pub fn active(&self) -> bool {
         self.enabled && !self.host.trim().is_empty()
+    }
+
+    /// True when the gate nudge is on AND a host is configured —
+    /// independent of the EQ switch ([`Self::active`]).
+    pub fn gate_nudge_active(&self) -> bool {
+        self.gate_nudge_enabled && !self.host.trim().is_empty()
     }
 
     pub fn preset_for(&self, profile: EqProfile) -> &str {
@@ -147,7 +164,7 @@ pub fn classify_spotify(kind: &ContextKind) -> EqProfile {
 /// plain HTTP :80 is only intermittently up. We try HTTPS first and fall back
 /// to HTTP so either firmware/state works. The first scheme whose `EQOn` lands
 /// is reused for the `EQLoad`.
-const EQ_SCHEMES: [&str; 2] = ["https", "http"];
+pub(crate) const EQ_SCHEMES: [&str; 2] = ["https", "http"];
 
 /// Send `EQOn` then `EQLoad:<preset>` to the A10. Best-effort: returns `true`
 /// only when both succeed, `false` on any failure (logged, never propagated).
