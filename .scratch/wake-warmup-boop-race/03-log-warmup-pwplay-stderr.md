@@ -1,6 +1,6 @@
 # Warm-up poke failures are invisible: `start_warmup` pipes pw-play's stderr and never reads or logs it
 
-Status: code landed 2026-10-01, Pi journal check after next routine deploy outstanding — was: ready-for-agent
+Status: ready-for-human (measured 2026-11-10: acceptance met in prod, 0 starts without an end line; archive 03 together with 02) — was: code landed 2026-10-01, Pi journal check after next routine deploy outstanding — was: ready-for-agent
 Reported: 2026-10-01
 Reporter: Claude (split from 02, "Next" step 3)
 Severity: low. Observability only, but it decides one row of 02's decision table in prod.
@@ -75,3 +75,28 @@ removing the 300-char tail limit each turned tests red. Gate:
 Deferred (human): after the next routine Pi deploy, confirm every
 `warmup.started` in the wakeword journal is followed by `warmup.ended`,
 `warmup.failed` or `warmup.superseded`.
+
+
+## Comments
+
+### 2026-11-10 (scratch-loop measurement, from 02)
+
+Method (read-only, Pi journal):
+
+4. **Issue 03.** Read from the Pi journal: `journalctl -u radiobox-wakeword -g 'warmup\.(started|ended|failed|superseded)|starting detector|Started|Stopped|Main process exited'`. Each `warmup.started` was paired with its end line by matching `dur_ms` to the elapsed time.
+
+## (3) Issue 03: does every warmup.started get an end line? (Pi journal, radiobox-wakeword)
+
+| window | warmup.started | ended rc=0 | superseded rc=-9 | failed | starts with no end line |
+|---|---|---|---|---|---|
+| 2026-10-18 16:48Z deploy → 11-10 | 165 | 54 | 111 | 0 | **0** |
+| 2026-10-12 10:00Z (journal start) → 11-10 18:04Z | 240 | 81 | 159 | 0 | **0** |
+
+The wider window covers four container lifetimes: PIDs 2675909, 911626 (10-18 deploy), 3747232 (10-22 22:15Z) and 2043409 (11-01 21:57Z). Each start has exactly one end line whose dur_ms matches the elapsed time.
+- Seven start/end pairs overlap: a superseding wake's `started` logs a few ms before the reaped process's `superseded` line.
+- The unit restarts on 10-23 00:13 and 11-01 22:56/22:57 left no orphan start.
+- Loki's daily counts agree: started = ended + superseded on every day.
+
+**Issue 03's acceptance is met in prod.**
+
+- **Journal coverage:** the Pi journal for this unit starts 2026-10-11 because of rotation. The 10-02 deploy that first shipped 03's code isn't covered, but three later deploys are.
