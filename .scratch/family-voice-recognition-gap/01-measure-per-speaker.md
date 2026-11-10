@@ -248,3 +248,17 @@ Attempt 1 failed the critic with these confirmed major findings:
 
 Attempt 2 failed the gate: make test-local was RED (exit 2), cause in code outside this item's files:
 `a10_gate::tests::spawned_nudge_logs_the_callers_turn_id` panicked at crates/radiobox-orchestrator/src/a10_gate.rs:340:9 (1630 passed; 1 failed). This is from the 08a70f1c A10 nudge commit and is likely a flaky or order-dependent test; investigate separately before retrying.
+
+### 2026-11-10 (scratch-loop escalation: voice_session_replay.py, two attempts failed)
+
+The replay tool (tools/turn_audit/src/voice_session_replay.py, its test, and the pyproject.toml entry) was reverted; script-card.md also dropped from the working copy (untracked-added by the loop).
+
+Attempt 1 failed the critic with these confirmed major findings:
+- The reason for omitting the window-1 onset gate was factually wrong. vad_capture.vad_endpointed_capture(frames_iter, vad, ...) takes any iterator, and preroll_tail_has_speech, prime_vad_with_preroll and window1_min_speech_ms (wake_turn.py:161-190) are public, so window 1 can be replayed offline (3f56a53d did exactly that on 1,036 clips). Fix: Option A, import them, add a per-speaker "window 1 survived" column between "verifier accepted" and "command right", and end the ASR slice at window 1's capture. Option B, state the true reason (parameter selection in wake_turn.handle_wake_turn is not reusable without copying).
+- An ASR timeout or gRPC error became an empty transcript and was counted as a "command right" miss: eval_asr writes failures as actual='' with the message in the `error` column and rc stays 0/1. Fix: raise (or count a separate asr_error) when rows[0]['error'] is non-empty; add a stub-transcriber test.
+- The eval-asr subprocess.run had no timeout= (Hard rule). Fix: timeout derived from timeout_ms plus margin for warm-up; on TimeoutExpired raise RuntimeError with the stderr tail.
+- The render test ran with no sweep, so the sweep table branch was unobserved. Fix: build the report with detector_sweep and verifier_sweep and assert a specific row such as '| 0.5 | 0.6 | 2/1 | 1/0 |'.
+
+Attempt 1 also hit make test-local RED (exit 2): a10_gate::tests::spawned_nudge_logs_the_callers_turn_id panicked at crates/radiobox-orchestrator/src/a10_gate.rs:340:9 (assert out.contains("warmup.a10_nudge result=skipped"); 1630 passed, 1 failed).
+
+Attempt 2 fixed nothing the gate cared about: make test-local RED again (exit 2) with the same test failing at a10_gate.rs:340:9 (1630 passed; 1 failed; 7 ignored). The cause is in code outside this item's files, from the 08a70f1c A10 nudge commit, likely flaky or order-dependent. Investigate and fix that test separately before retrying this item.
