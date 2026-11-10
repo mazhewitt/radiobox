@@ -1,6 +1,6 @@
 # The box understands Maz better than the rest of the family
 
-Status: ready-for-agent (build the tooling); recording sessions are ready-for-human; A.3 near-miss logging landed 2026-11-10 (Pi deploy + first wake.near_miss line in Loki outstanding)
+Status: ready-for-human (escalated 2026-11-10, scratch-loop: two attempts failed) — was: ready-for-agent (build the tooling); recording sessions are ready-for-human; A.3 near-miss logging landed 2026-11-10 (Pi deploy + first wake.near_miss line in Loki outstanding)
 Reported: 2026-11-01
 Reporter: mazda (from the family)
 
@@ -233,3 +233,18 @@ Retry fixed two critic findings: removed the unobservable floor<=0 branch and re
 Tests: satellite/tests/test_wakeword_near_miss.py (9), deploy/_lib/tests/test_satellite_defaults.py::WakeNearMissDeployTests (2), tools/turn_audit/tests/test_turns.py::test_turnless_near_miss_span_is_neither_a_turn_nor_an_orphan. Mutation: 11 mutations in the diff, all red. Gate: make test-local exit 0.
 
 Not done (human): make test-all, Pi deploy, live check in Loki (tasks 2.1-2.4 in the change).
+
+### 2026-11-10 (scratch-loop escalation: record_voice_session.sh, two attempts failed)
+
+Plan A item 1 (deploy/scripts/record_voice_session.sh + test + Makefile target + test-all.sh hook) was reverted. The script-card.md was left in place (docs only).
+
+Attempt 1 failed the critic with these confirmed major findings:
+- Second Ctrl-C during restart leaves the box deaf: restart_wakeword did `trap - EXIT INT TERM` (SIGINT back to default) before the foreground ssh, so a repeated Ctrl-C killed the ssh and bash, and the WARNING never printed. Fix: `trap '' INT TERM` (ignored signals survive exec); test with a second INT sent from inside the `systemctl start` stub.
+- Exit 124 treated as success with no check that audio was captured; the scp stub wrote a 0-byte WAV and the test passed on it. Fix: refuse a WAV under ~1 s of 16 kHz stereo s16 (64 KB + 44 B) with "no audio captured - is kitchen_mic present?"; stub writes a realistic size by default, plus a header-only failure case.
+- `set -uo pipefail` without -e breaks the shell strict-mode Hard rule. Fix: `set -euo pipefail`, with `rc=0; ssh ... || rc=$?`.
+- ssh/scp after the probe had no timeout (stop, record, podman cp, scp, and both trap calls). Fix: one `SSH_OPTS=(-o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o BatchMode=yes)` on every ssh/scp.
+- Default root /usr/local/var/radiobox/voice-sessions is root-owned on the Studio, so `make record-voice-session` could never succeed with defaults. Fix: default to /usr/local/var/radiobox/turn-audit/voice-sessions (existing, user-writable precedent), and prove the default path with an empty RADIOBOX_VOICE_SESSIONS_DIR.
+- Exit 0 even when wakeword fails to restart (trap never calls exit). Fix: `exit 1` in the trap when `systemctl start` fails; add a stub mode where start fails and assert rc != 0.
+
+Attempt 2 failed the gate: make test-local was RED (exit 2), cause in code outside this item's files:
+`a10_gate::tests::spawned_nudge_logs_the_callers_turn_id` panicked at crates/radiobox-orchestrator/src/a10_gate.rs:340:9 (1630 passed; 1 failed). This is from the 08a70f1c A10 nudge commit and is likely a flaky or order-dependent test; investigate separately before retrying.
