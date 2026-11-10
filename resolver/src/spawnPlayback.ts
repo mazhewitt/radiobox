@@ -12,7 +12,7 @@ import { getCookieHeader } from './cookieJar.js'
 import { playbackSerial } from './serial.js'
 import { activePlaybackSink } from './zone.js'
 import { duckedVolumePercent } from './volume.js'
-import { isPauseIntended } from './pauseResume.js'
+import { isPauseIntended, resetBehindLive } from './pauseResume.js'
 import {
   connectIpc,
   subscribeToProperties,
@@ -307,6 +307,9 @@ async function spawnContent(
   // swallow its exit as a duplicate of the booked attempt.
   supersedePendingBackoffRespawn()
   setCurrentContentRefInternal(contentRef)
+  // The new player opens at the live edge (or its own position): the pauses
+  // the replaced one sat through no longer hold the listener back.
+  resetBehindLive(opts?.paused === true)
 
   if (effectiveAudioOut === 'null') {
     // vz/CI guests validate the voice pipeline without an audio device or sink.

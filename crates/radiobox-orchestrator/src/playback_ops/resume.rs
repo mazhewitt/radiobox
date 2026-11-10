@@ -21,8 +21,9 @@ use crate::skills::episode_play::RESUME_FLOOR_S;
 /// layer needs to speak the right phrase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResumeProviderOutcome {
-    /// BBC live radio resumed by rejoining the live edge (a fresh resolve;
-    /// see `resume_bbc`). Confirmation is station-only ("Resuming Radio 4").
+    /// BBC live radio resumed: where it was paused, or at the live edge after
+    /// a stop (see `resume_bbc`). Confirmation is station-only ("Resuming
+    /// Radio 4").
     BbcLive { station_id: String },
     /// BBC on-demand programme resumed.
     BbcOnDemand { title: String },
@@ -55,6 +56,8 @@ pub async fn resume_provider(
     if !resumable {
         return Ok(ResumeProviderOutcome::NothingPlaying { target });
     }
+    // Read before the switch below: has the BBC been the provider all along?
+    let bbc_is_current = state.playback.current_provider().await == Provider::Bbc;
 
     // Pause the outgoing provider. On the voice path the listen-window duck
     // already did this (harmless no-op here); the /say text and MCP paths
@@ -63,7 +66,9 @@ pub async fn resume_provider(
     pause_other_provider(state, target).await;
 
     let outcome = match target {
-        ResumeTarget::Bbc => resume_bbc(state, last_bbc.expect("checked above")).await?,
+        ResumeTarget::Bbc => {
+            resume_bbc(state, last_bbc.expect("checked above"), bbc_is_current).await?
+        }
         ResumeTarget::Spotify => {
             resume_spotify(state, last_spotify.expect("checked above")).await?
         }
@@ -109,33 +114,51 @@ pub(crate) async fn resume_bbc_bare(
     state: &Arc<ServerState>,
     last: crate::server::LastBbc,
 ) -> Result<serde_json::Value, PlaybackOpsError> {
-    resume_bbc(state, last).await?;
+    // Bare resume is routed here only while the BBC is the current provider.
+    resume_bbc(state, last, true).await?;
     crate::resolve::playback_state(&state.config)
         .await
         .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))
 }
 
+/// `bbc_is_current`: the BBC is still the current provider, so a paused live
+/// station was paused on the BBC's own watch (the user's "pause", or this
+/// turn's wake). False when Spotify has played since: the radio was then left
+/// paused by the wake that switched provider, and has been buffering ever
+/// since.
 async fn resume_bbc(
     state: &Arc<ServerState>,
     last: crate::server::LastBbc,
+    bbc_is_current: bool,
 ) -> Result<ResumeProviderOutcome, PlaybackOpsError> {
     match last.kind {
         BbcContentKind::Live => {
-            // Live radio: ALWAYS rejoin the live edge with a fresh resolve —
-            // never warm-unpause. A paused live HLS stream sits behind the
-            // live edge on the sliding-window master URL; unpausing resumes a
-            // position that falls out of the window, so it plays briefly then
-            // EOFs to silence (and a subsequent "back to live" can't recover
-            // it). Re-resolving starts a fresh, sustainable stream at the live
-            // edge. (Resuming *behind* live with the broadcast clock-time would
-            // need DVR/shim support — tracked as a follow-up.)
-            crate::resolve::play(
-                &state.config,
-                ContentType::LiveRadio,
-                &last.station_or_title,
-            )
-            .await
-            .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
+            // Live radio resumes where it was paused, and at the live edge
+            // after a stop (Maz, 2026-11-10).
+            //
+            // Paused: unpause in place. A paused mpv keeps buffering the live
+            // stream, so it continues from the paused position and stays that
+            // far behind live (measured on mpv 0.40 against the real master
+            // URL, 2026-11-10; "back to live" catches up). A fresh /play here
+            // skipped whatever was broadcast during the pause.
+            //
+            // Anything else (stopped, idle, error), or an unpause that did not
+            // leave a stream that plays (a stall episode's held respawn answers
+            // `loading`, a dead mpv `idle`): rejoin the live edge with a fresh
+            // resolve, which also resets the resolver's stall ledger.
+            //
+            // Also live when Spotify has played since: switching provider is
+            // not a pause, and an unpause there would replay the radio from
+            // the moment Spotify started.
+            if !(bbc_is_current && unpause_paused_live(state).await) {
+                crate::resolve::play(
+                    &state.config,
+                    ContentType::LiveRadio,
+                    &last.station_or_title,
+                )
+                .await
+                .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
+            }
             Ok(ResumeProviderOutcome::BbcLive {
                 station_id: last.station_or_title,
             })
@@ -209,6 +232,50 @@ async fn resume_bbc(
             Ok(ResumeProviderOutcome::BbcOnDemand {
                 title: programme_label,
             })
+        }
+    }
+}
+
+/// Unpause a paused resolver session in place. True when the resolver was
+/// `paused` and the unpause left it `playing` (or still reporting `paused`:
+/// mpv's own state event can trail the reply). False when there was nothing
+/// paused or the unpause did not produce a playing stream; the caller then
+/// starts the station afresh. Fails closed to that fresh start: any resolver
+/// error here is logged, not propagated.
+async fn unpause_paused_live(state: &Arc<ServerState>) -> bool {
+    let state_of = |v: &serde_json::Value| {
+        v.get("state")
+            .and_then(|s| s.as_str())
+            .unwrap_or("idle")
+            .to_string()
+    };
+    let before = match crate::resolve::playback_state(&state.config).await {
+        Ok(v) => state_of(&v),
+        Err(_) => return false,
+    };
+    if before != "paused" {
+        return false;
+    }
+    match crate::resolve::unpause(&state.config).await {
+        Ok(v) => {
+            let after = state_of(&v);
+            let resumed = matches!(after.as_str(), "playing" | "paused");
+            if !resumed {
+                tracing::info!(
+                    target: "playback_control",
+                    after,
+                    "live unpause did not resume a stream; rejoining the live edge"
+                );
+            }
+            resumed
+        }
+        Err(err) => {
+            tracing::warn!(
+                target: "playback_control",
+                error = %err,
+                "live unpause failed; rejoining the live edge"
+            );
+            false
         }
     }
 }

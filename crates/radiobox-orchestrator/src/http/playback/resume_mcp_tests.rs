@@ -80,6 +80,48 @@ async fn warm_on_demand_bare_resume_unpauses_without_re_resolving() {
     assert_eq!(state.playback.now_playing().await.state, "playing");
 }
 
+/// Bare "resume" on a paused live station unpauses it in place: it resumes
+/// where it was paused (prod 2026-11-10: a fresh /play skipped the 47 s the
+/// pause had lasted). No /play.
+#[tokio::test]
+async fn live_bare_resume_after_pause_unpauses_in_place() {
+    let resolver = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/play"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("play/live-radio")))
+        .expect(0)
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/unpause"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("unpause/playing")))
+        .expect(1)
+        .mount(&resolver)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/paused")))
+        .mount(&resolver)
+        .await;
+
+    let state = state_for(resolver.uri());
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::Live,
+            station_or_title: "bbc_radio_four".to_string(),
+            programme_id: None,
+            episode_pid: None,
+            programme_title: None,
+        })
+        .await;
+
+    execute_playback_control(&state, PlaybackControlRequestAction::Resume)
+        .await
+        .expect("resume ok");
+    resolver.verify().await;
+}
+
 #[tokio::test]
 async fn live_bare_resume_rejoins_live_edge_by_station() {
     let resolver = MockServer::start().await;

@@ -29,6 +29,7 @@ import { killMpvInternal } from './mpvProcess.js'
 import { startPlaybackBody, settleFailedReplacement, isSessionPaused, lastSpawnStartFromEndSeconds } from './spawnPlayback.js'
 import type { SeekResult } from './seek.js'
 import { errorMessage, fetchWithTimeout } from './fetchUtil.js'
+import { behindLiveS, BEHIND_LIVE_MIN_S } from './pauseResume.js'
 
 export let liveShimReopenInFlight: boolean = false
 
@@ -81,11 +82,15 @@ export async function seekLiveEdgeBody(): Promise<SeekResult> {
     return { ok: false, error: { kind: 'no_active_live_playback' } }
   }
   if (!isLiveShimUrl(currentContentRef)) {
-    // Already on the master live URL — no-op success.
-    return { ok: true, swapped: false }
+    // On the master live URL. At the live edge that is a no-op success; but a
+    // session resumed after a pause plays from mpv's buffer, the length of the
+    // pause behind live, and has to be respawned to get back to the edge
+    // (live-resume-where-paused).
+    if (behindLiveS() < BEHIND_LIVE_MIN_S) return { ok: true, swapped: false }
   }
-  // On the shim — do the inline swap to master (we are already inside the
-  // playbackSerial queue body via seekPlayback, so call internals directly).
+  // On the shim, or behind live on the master: respawn on the master (we are
+  // already inside the playbackSerial queue body via seekPlayback, so call
+  // internals directly).
   return shimToMasterInlineBody('live_edge')
 }
 
@@ -96,8 +101,12 @@ export async function shimToMasterInlineBody(reason: LiveShimReopenReason): Prom
   if (!currentContentRef) {
     return { ok: false, error: { kind: 'no_active_live_playback' } }
   }
-  const masterRef = masterUrlContentRef(currentContentRef)
-  if (!masterRef) {
+  // A session already on the master (behind live after a pause) is respawned
+  // on the URL it has: that carries its feed, where a shim URL carries it as
+  // `?feed=` for masterUrlContentRef to read back.
+  const onShim = isLiveShimUrl(currentContentRef)
+  const masterRef = onShim ? masterUrlContentRef(currentContentRef) : currentContentRef
+  if (!masterRef || !masterRef.stationId) {
     return { ok: false, error: { kind: 'validation', message: 'no stationId on contentRef' } }
   }
   liveShimReopenInFlight = true
@@ -106,6 +115,10 @@ export async function shimToMasterInlineBody(reason: LiveShimReopenReason): Prom
     url_tier: currentContentRef.tier ?? currentContentRef.source,
   }
   if (currentContentRef.stationId) attrs.station_id = currentContentRef.stationId
+  if (!onShim) {
+    attrs.from = 'master_behind_live'
+    attrs.behind_live_s = behindLiveS()
+  }
   const paused = isSessionPaused()
   try {
     await withSpan('resolver.mpv.shim_to_live_swap', attrs, async () => {
@@ -119,7 +132,7 @@ export async function shimToMasterInlineBody(reason: LiveShimReopenReason): Prom
   } catch (err) {
     transitionTo('error', {
       reason: 'playback_stalled_repeatedly',
-      message: `shim→live swap failed: ${errorMessage(err)}`,
+      message: `${onShim ? 'shim→live swap' : 'behind-live master respawn'} failed: ${errorMessage(err)}`,
     })
     return { ok: false, error: { kind: 'internal', message: errorMessage(err) } }
   } finally {

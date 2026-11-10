@@ -48,6 +48,39 @@ export function clearPauseIntent(): void {
   pauseIntent = false
 }
 
+// ── Behind live ──────────────────────────────────────────────────────────────
+// openspec/changes/live-resume-where-paused. A paused mpv keeps buffering a
+// live stream, so /unpause continues from the paused position and the listener
+// then sits the length of the pause behind live, on BBC's master live URL
+// (measured on mpv 0.40, 2026-11-10: a 75 s pause resumed in place and held a
+// ~90 s buffer from then on). This counts the pauses the current mpv has sat
+// through, so "back to live" knows there is a live edge to rejoin.
+// - reset: every spawn (spawnContent); a paused spawn starts counting at once,
+//   as it buffers from the moment it loads.
+// - only read for a live session on the master URL. A rewound shim has its own
+//   lag (liveShimLagS), and on-demand content has no live edge.
+let pausedSinceMs: number | null = null
+let behindLiveMs = 0
+
+/**
+ * A master session this many seconds behind live has a live edge worth
+ * rejoining. Under it the pauses were wake listen windows, and a kill+respawn
+ * would cost more audio than it recovers.
+ */
+export const BEHIND_LIVE_MIN_S = 20
+
+/** A new mpv starts at the live edge (called from spawnContent). */
+export function resetBehindLive(spawnedPaused: boolean): void {
+  behindLiveMs = 0
+  pausedSinceMs = spawnedPaused ? Date.now() : null
+}
+
+/** Seconds the current mpv has spent paused, including a pause still open. */
+export function behindLiveS(): number {
+  const open = pausedSinceMs === null ? 0 : Date.now() - pausedSinceMs
+  return Math.round((behindLiveMs + open) / 1000)
+}
+
 export async function pausePlaybackBody(): Promise<PlaybackState> {
   if (nullAudioPlaybackActive) {
     pauseIntent = true
@@ -73,6 +106,7 @@ export async function pausePlaybackBody(): Promise<PlaybackState> {
     const audioOut = getAudioOut()
     const [pauseCommand, releaseCommand] = buildPauseIpcCommands(audioOut)
     await sendIpcCommand({ command: pauseCommand })
+    pausedSinceMs ??= Date.now()
     if (releaseCommand) {
       try {
         await sendIpcCommand({ command: releaseCommand })
@@ -120,6 +154,10 @@ export async function unpausePlaybackBody(): Promise<PlaybackState> {
       }
     }
     await sendIpcCommand({ command: unpauseCommand })
+    if (pausedSinceMs !== null) {
+      behindLiveMs += Date.now() - pausedSinceMs
+      pausedSinceMs = null
+    }
     // State will be updated via property change event
     // Brief wait for the event to arrive
     await new Promise((resolve) => setTimeout(resolve, 200))

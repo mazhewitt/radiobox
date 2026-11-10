@@ -151,48 +151,167 @@ async fn warm_bbc_unpause_keeps_position_and_switches() {
     assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }
 
-/// Live: ALWAYS rejoin the live edge via a fresh /play — never warm-unpause
-/// (a paused live HLS stream can't be unpaused → silence). No /unpause.
-#[tokio::test]
-async fn live_resume_rejoins_live_edge_never_unpauses() {
+fn live_memory() -> LastBbc {
+    LastBbc {
+        kind: BbcContentKind::Live,
+        station_or_title: "bbc_radio_fourfm".to_string(),
+        programme_id: None,
+        episode_pid: None,
+        programme_title: None,
+    }
+}
+
+fn ok(body: Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(body)
+}
+
+/// A resolver answering `/state` and `/unpause` with the given responses,
+/// whose `/unpause` is expected `unpauses` times and whose `/play` (the
+/// live-edge rejoin) `plays` times.
+async fn live_resolver(
+    state_resp: ResponseTemplate,
+    unpause_resp: ResponseTemplate,
+    unpauses: u64,
+    plays: u64,
+) -> MockServer {
     let resolver = MockServer::start().await;
-    // A warm probe / unpause here would be the old buggy behaviour.
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(state_resp)
+        .mount(&resolver)
+        .await;
     Mock::given(method("POST"))
         .and(path("/unpause"))
-        .respond_with(ResponseTemplate::new(500))
-        .expect(0)
+        .respond_with(unpause_resp)
+        .expect(unpauses)
         .mount(&resolver)
         .await;
     Mock::given(method("POST"))
         .and(path("/play"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(contract("play/live-radio")))
-        .expect(1)
+        .respond_with(ok(contract("play/live-radio")))
+        .expect(plays)
         .mount(&resolver)
         .await;
+    resolver
+}
 
+/// "Resume the BBC" with a live station remembered, while `current` is the
+/// current provider. The mock's call counts are verified when it drops.
+async fn resume_live(resolver: MockServer, current: Provider) {
     let state = state_with_resolver(resolver.uri());
-    state.playback.switch_provider(Provider::Spotify).await;
-    state
-        .playback
-        .remember_bbc(LastBbc {
-            kind: BbcContentKind::Live,
-            station_or_title: "bbc_radio_fourfm".to_string(),
-            programme_id: None,
-            episode_pid: None,
-            programme_title: None,
-        })
-        .await;
-
+    state.playback.switch_provider(current).await;
+    state.playback.remember_bbc(live_memory()).await;
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
         .expect("ok");
     assert_eq!(
         outcome,
         ResumeProviderOutcome::BbcLive {
-            station_id: "bbc_radio_fourfm".to_string()
+            station_id: "bbc_radio_fourfm".to_string(),
         }
     );
     assert_eq!(state.playback.current_provider().await, Provider::Bbc);
+    resolver.verify().await;
+}
+
+/// Live, paused, the BBC still the current provider: resume where it was
+/// paused. The paused mpv kept buffering the stream, so an unpause continues
+/// from the paused position; a fresh /play would jump to the live edge (prod
+/// 2026-11-10: "resume" 47 s after "pause" skipped those 47 s).
+#[tokio::test]
+async fn live_resume_after_pause_unpauses_in_place() {
+    let resolver = live_resolver(
+        ok(contract("state/paused")),
+        ok(contract("unpause/playing")),
+        1,
+        0,
+    )
+    .await;
+    resume_live(resolver, Provider::Bbc).await;
+}
+
+/// The unpause reply can still say `paused` (mpv's own state event trails the
+/// reply): that is a resumed stream, not a reason to replay.
+#[tokio::test]
+async fn live_resume_accepts_an_unpause_still_reporting_paused() {
+    let resolver = live_resolver(
+        ok(contract("state/paused")),
+        ok(contract("unpause/playing").with_field("state", json!("paused"))),
+        1,
+        0,
+    )
+    .await;
+    resume_live(resolver, Provider::Bbc).await;
+}
+
+/// Live, paused, but Spotify has played since: the radio was left paused by
+/// the wake that switched provider, not by the user. "Resume the BBC" then
+/// rejoins the live edge; an unpause would replay radio from the moment
+/// Spotify started.
+#[tokio::test]
+async fn live_resume_after_spotify_took_over_rejoins_live_edge() {
+    let resolver = live_resolver(
+        ok(contract("state/paused")),
+        ok(contract("unpause/playing")),
+        0,
+        1,
+    )
+    .await;
+    resume_live(resolver, Provider::Spotify).await;
+}
+
+/// Live, stopped (or never started this boot): nothing is paused, so resume
+/// rejoins the live edge with a fresh /play. Guard on the unchanged half of
+/// the rule (it also passed before live-resume-where-paused): an
+/// implementation that unpauses whatever the state would fail here.
+#[tokio::test]
+async fn live_resume_after_stop_rejoins_live_edge() {
+    for state_case in ["state/idle", "state/stopped"] {
+        let resolver =
+            live_resolver(ok(contract(state_case)), ok(contract("unpause/playing")), 0, 1).await;
+        resume_live(resolver, Provider::Bbc).await;
+    }
+}
+
+/// Live, paused, but the unpause did not leave a stream that plays: a stall
+/// episode's held respawn answers `loading`, a dead mpv `idle`. Resume then
+/// rejoins the live edge with a fresh /play (which also resets the stall
+/// ledger, as the live-radio spec requires of a voice "resume").
+#[tokio::test]
+async fn live_resume_falls_back_to_live_edge_when_unpause_does_not_play() {
+    for after_unpause in ["loading", "idle", "error"] {
+        let resolver = live_resolver(
+            ok(contract("state/paused")),
+            ok(contract("unpause/playing").with_field("state", json!(after_unpause))),
+            1,
+            1,
+        )
+        .await;
+        resume_live(resolver, Provider::Bbc).await;
+    }
+}
+
+/// A resolver that cannot answer `/state`, or whose `/unpause` fails, must not
+/// leave the radio silent: resume rejoins the live edge.
+#[tokio::test]
+async fn live_resume_falls_back_to_live_edge_when_state_or_unpause_fails() {
+    let state_fails = live_resolver(
+        ResponseTemplate::new(500),
+        ok(contract("unpause/playing")),
+        0,
+        1,
+    )
+    .await;
+    resume_live(state_fails, Provider::Bbc).await;
+
+    let unpause_fails = live_resolver(
+        ok(contract("state/paused")),
+        ResponseTemplate::new(500),
+        1,
+        1,
+    )
+    .await;
+    resume_live(unpause_fails, Provider::Bbc).await;
 }
 
 /// Cold: /state idle → fetch the episode listing for the stored programme,
