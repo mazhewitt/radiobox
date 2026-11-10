@@ -144,6 +144,13 @@ run_local() {
     bash deploy/scripts/tests/test_xvf_flash.sh
   )
   (
+    # Hardware-free proof of record_voice_session.sh: wakeword restarted on
+    # success / failure / interrupt, PipeWire-client capture only
+    # (.scratch/family-voice-recognition-gap/01, Plan A item 1).
+    cd "$REPO_ROOT"
+    bash deploy/scripts/tests/test_record_voice_session.sh
+  )
+  (
     # 800-line crossing tripwire: fails when a diff pushes a production source
     # file from under 800 lines to over 800, or grows a grandfathered file more
     # than +100 lines past its baseline anchor

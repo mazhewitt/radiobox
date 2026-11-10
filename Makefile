@@ -104,6 +104,9 @@ rotate-hue: ## Re-pair the Hue bridge and update the SOPS-encrypted app_key (HUE
 train-picker: ## Re-train the picker classifier from sounds/manifest.toml, writing crates/radiobox-orchestrator/data/picker_weights.json. Run when the corpus changes meaningfully.
 	@cargo run -p radiobox-orchestrator --example train_picker
 
+record-voice-session: ## Record a labelled raw voice session (LABEL=name MINUTES=10, or MINUTES=10s) from the XVF via PipeWire; box is DEAF meanwhile; WAV → /usr/local/var/radiobox/turn-audit/voice-sessions/<date>-<label>/ (RADIOBOX_VOICE_SESSIONS_DIR overrides). Host: RADIOBOX_PI_HOST (default radiobox-pi).
+	@bash deploy/scripts/record_voice_session.sh "$(LABEL)" "$(MINUTES)"
+
 # Bridge runs sudo because podman exec needs root in the rootful Quadlet setup.
 # Hosts: PI  uses RADIOBOX_PI_HOST (default radiobox-pi) + RADIOBOX_PI_SSH_USER (default mazhewitt).
 #        VM  uses VM_HOST (default radiobox-vm) + VM_USER (default mazhewitt).
