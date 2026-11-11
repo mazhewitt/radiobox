@@ -1,6 +1,6 @@
 # "Will do" ack, then silence: a weak-wake no-route drops the command after the satellite has already promised it
 
-Status: ready-for-agent (unit 1 landed 2026-11-11; remaining: unit 2 shopping-list pre-claim) — was: ready-for-agent (refined 2026-11-11, Maz — **(a) option 1: the satellite retracts its own ack; (b) shopping-list pre-claim, in this issue**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: code landed 2026-11-11, Pi deploy + live check outstanding (units 1 and 2 landed) — was: ready-for-agent (unit 1 landed 2026-11-11; remaining: unit 2 shopping-list pre-claim) — was: ready-for-agent (refined 2026-11-11, Maz — **(a) option 1: the satellite retracts its own ack; (b) shopping-list pre-claim, in this issue**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (user-facing broken promise. The user is told "will do", nothing happens, and nothing tells them so.)
 Reported: 2026-10-19
 Reporter: Claude (post-deploy check for wake-warmup-boop-race/02. Live turn by Maz.)
@@ -151,3 +151,16 @@ Unit 1 is implemented and all three critic findings are fixed. Unit 2 (shopping-
 - Rebutted: critic finding 1 (spoken-response/spec.md:141 needs MODIFIED delta). That line is a non-normative note with no exclusivity claim; the conflict at wake-word-loop spec.md:410 was resolved by gating to alsa mode. Avoids the openspec-archive wholesale-replace hazard. canned.py docstring updated.
 - Tests: test_turn_policy.py (7 new) and test_ack_retraction.py (11 new). 19 mutations all red. Focused suites 120 passed; `make test-local` EXIT=0.
 - Deferred: unit 2; live Pi validation after the next deploy.
+
+### 2026-11-11 (scratch-loop, opus-implementer + adversarial-critic) — Unit 2 landed
+
+Shopping-list pre-claim widened in `skills/shopping_list.rs`.
+
+- Step 1 finding: the old regex `(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$` cannot match "add milk to the shopping list." because of the trailing period, so the fast path most likely never fired on whisper-punctuated prod transcripts. Inferred from the `$` anchor; the old regex was not run.
+- Grammar: `add`/`put`, then `to`/`on`/`onto`, optional `the`/`my`, optional trailing punctuation, up to 2 leading noise tokens. Still `IntentVia::Regex`.
+- Critic major finding fixed: leading n't contractions ("i didn't", "i won't") were claimed as adds. `is_negation` now treats `never`, `not`, and any token ending in `n't` or `nt` as a negation. The apostrophe-less `nt` check also refuses words like "want"; that only sends the utterance to the scoped LLM, as before, so it errs safe.
+- Tests: `negations_are_not_claimed` (extended: didn't, won't, can't incl. curly apostrophe, shouldn't, dont), `whisper_trailing_period_is_claimed`, `incident_transcript_with_two_leading_tokens_is_claimed`, `truncated_incident_transcript_is_not_claimed`, `put_on_my_and_add_onto_variants_are_claimed`, `three_leading_tokens_are_not_claimed`, `multi_word_item_keeps_its_words`.
+- Mutation check: 7 mutations inside the diff, all red. Gate: `make test-local` exit 0.
+- Step 4: no picker/classifier corpus or router test asserts these phrasings reach the LLM, so none changed.
+- Critic findings rebutted: none. Deferred: none.
+- Outstanding human step: Pi deploy, then the live checks listed under "Human check after the Pi deploy".

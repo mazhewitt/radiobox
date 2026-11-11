@@ -43,8 +43,30 @@ Other rules:
 - Always populate `heard_text` with your verbatim transcription.
 - If the audio begins with the wake phrase 'hey jarvis' (or variants like 'hi jarvis', 'jarvis'), ignore the wake phrase and act on the command that follows it. The wake phrase is the trigger — never refuse or call a tool because of it.";
 
-static ADD_TO_LIST_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$").unwrap());
+/// Deterministic shopping-list grammar: up to two leading noise tokens
+/// (whisper preamble such as "i always" or a mis-heard "jarvis,"), verb
+/// `add`|`put`, preposition `to`|`on`|`onto`, optional `the`/`my`, and
+/// optional trailing punctuation (whisper ends transcripts with a full
+/// stop). Leading negations are refused in `match_regex`.
+static ADD_TO_LIST_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?P<lead>(?:\S+\s+){0,2}?)(?:add|put) (?P<item>.+?) (?:to|on|onto) (?:the |my )?shopping list[.!?,]*$",
+    )
+    .unwrap()
+});
+
+/// Leading tokens that turn the request into its opposite: `never`,
+/// `not` (which also catches "do not") and any `n't` contraction
+/// (didn't, won't, can't …), with or without the apostrophe. The
+/// apostrophe-less `…nt` test also refuses words such as "want"; that
+/// only sends the utterance to the scoped LLM, as before this grammar.
+fn is_negation(token: &str) -> bool {
+    let t = token
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’')
+        .to_lowercase()
+        .replace('’', "'");
+    matches!(t.as_str(), "never" | "not") || t.ends_with("n't") || t.ends_with("nt")
+}
 
 pub struct ShoppingListSkill;
 
@@ -56,6 +78,10 @@ impl ShoppingListSkill {
     fn match_regex(utt: &Utterance) -> Option<ResolvedCommand> {
         let text = utt.text.trim();
         let caps = ADD_TO_LIST_RE.captures(text)?;
+        let lead = caps.name("lead").map_or("", |m| m.as_str());
+        if lead.split_whitespace().any(is_negation) {
+            return None;
+        }
         let item = caps.name("item")?.as_str().trim().to_string();
         if item.is_empty() {
             return None;
@@ -247,6 +273,86 @@ mod tests {
         assert_eq!(
             matched_item("add bread to shopping list"),
             Some("bread".to_string())
+        );
+    }
+
+    /// Characterisation (deferred-ack-then-silence/01 Unit 2 step 1):
+    /// whisper transcripts end in a full stop. Goes through `claim()` too,
+    /// since that is what the router's regex-claim stage calls.
+    #[tokio::test]
+    async fn whisper_trailing_period_is_claimed() {
+        assert_eq!(
+            matched_item("add milk to the shopping list."),
+            Some("milk".to_string())
+        );
+        let cfg = crate::resolve::testutil::test_config("http://127.0.0.1:9".to_string());
+        let ctx = OrchestratorContext::new(crate::server::ServerState::new(cfg).expect("state"));
+        let claim = ShoppingListSkill::new()
+            .claim(&ctx, &Utterance::text("add milk to the shopping list."))
+            .await;
+        assert!(claim.is_some(), "router claim stage must see the punctuated transcript");
+    }
+
+    #[test]
+    fn incident_transcript_with_two_leading_tokens_is_claimed() {
+        assert_eq!(
+            matched_item("i always put bread on the shopping list."),
+            Some("bread".to_string())
+        );
+    }
+
+    #[test]
+    fn truncated_incident_transcript_is_not_claimed() {
+        assert!(matched_item("jarvis, put eggs on the...").is_none());
+    }
+
+    #[test]
+    fn put_on_my_and_add_onto_variants_are_claimed() {
+        assert_eq!(
+            matched_item("put cheese on my shopping list"),
+            Some("cheese".to_string())
+        );
+        assert_eq!(
+            matched_item("add apples onto the shopping list."),
+            Some("apples".to_string())
+        );
+        assert_eq!(
+            matched_item("jarvis, put eggs on the shopping list."),
+            Some("eggs".to_string())
+        );
+    }
+
+    #[test]
+    fn three_leading_tokens_are_not_claimed() {
+        assert!(matched_item("i really always put bread on the shopping list").is_none());
+    }
+
+    #[test]
+    fn negations_are_not_claimed() {
+        for phrase in [
+            "don't add milk to the shopping list",
+            "don’t add milk to the shopping list.",
+            "do not add milk to the shopping list",
+            "never put milk on the shopping list",
+            "not add milk to the shopping list",
+            "please don't add milk to the shopping list",
+            // Any n't contraction in the lead is a negation, not just "don't".
+            "i didn't put milk on the shopping list.",
+            "you didn't add bread to the shopping list.",
+            "i won't add eggs to the shopping list",
+            "i can’t put eggs on the shopping list",
+            "you shouldn't add milk to my shopping list",
+            "i dont add milk to the shopping list",
+        ] {
+            assert!(matched_item(phrase).is_none(), "`{phrase}` must not claim");
+        }
+    }
+
+    #[test]
+    fn multi_word_item_keeps_its_words() {
+        assert_eq!(
+            matched_item("add spaghetti and tomatoes to the shopping list."),
+            Some("spaghetti and tomatoes".to_string())
         );
     }
 
