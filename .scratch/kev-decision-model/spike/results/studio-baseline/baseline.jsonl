@@ -1,0 +1,88 @@
+{"case": 0, "order": 0, "q": "pm", "gemma": "PM", "gemma_wall_ms": 340.8, "right": true}
+{"case": 0, "order": 1, "q": "pm", "gemma": "PM", "gemma_wall_ms": 198.1, "right": true}
+{"case": 0, "order": 2, "q": "pm", "gemma": "PM", "gemma_wall_ms": 197.9, "right": true}
+{"case": 0, "order": 3, "q": "pm", "gemma": "PM", "gemma_wall_ms": 165.7, "right": true}
+{"case": 1, "order": 0, "q": "today", "gemma": "Today", "gemma_wall_ms": 198.1, "right": true}
+{"case": 1, "order": 1, "q": "today", "gemma": "Today in Parliament", "gemma_wall_ms": 309.4, "right": false}
+{"case": 1, "order": 2, "q": "today", "gemma": "Today", "gemma_wall_ms": 196.8, "right": true}
+{"case": 1, "order": 3, "q": "today", "gemma": "Today", "gemma_wall_ms": 196.5, "right": true}
+{"case": 2, "order": 0, "q": "the today programme", "gemma": "Today", "gemma_wall_ms": 198.7, "right": true}
+{"case": 2, "order": 1, "q": "the today programme", "gemma": "Today", "gemma_wall_ms": 198.2, "right": true}
+{"case": 2, "order": 2, "q": "the today programme", "gemma": "Today", "gemma_wall_ms": 238.8, "right": true}
+{"case": 2, "order": 3, "q": "the today programme", "gemma": "Today", "gemma_wall_ms": 193.6, "right": true}
+{"case": 3, "order": 0, "q": "miles david", "gemma": "Front Row", "gemma_wall_ms": 232.9, "right": false}
+{"case": 3, "order": 1, "q": "miles david", "gemma": "none", "gemma_wall_ms": 204.6, "right": true}
+{"case": 3, "order": 2, "q": "miles david", "gemma": "Front Row", "gemma_wall_ms": 224.1, "right": false}
+{"case": 3, "order": 3, "q": "miles david", "gemma": "none", "gemma_wall_ms": 158.7, "right": true}
+{"case": 4, "order": 0, "q": "the charge of his death", "gemma": "Poetry Extra \u2014 The Charge of the Light Brigade", "gemma_wall_ms": 237.5, "right": true}
+{"case": 4, "order": 1, "q": "the charge of his death", "gemma": "Poetry Extra \u2014 The Charge of the Light Brigade", "gemma_wall_ms": 232.6, "right": true}
+{"case": 4, "order": 2, "q": "the charge of his death", "gemma": "Poetry Extra \u2014 The Charge of the Light Brigade", "gemma_wall_ms": 232.2, "right": true}
+{"case": 4, "order": 3, "q": "the charge of his death", "gemma": "Poetry Extra \u2014 The Charge of the Light Brigade", "gemma_wall_ms": 233.0, "right": true}
+{"case": 5, "order": 0, "q": "food programme", "gemma": "The Food Programme", "gemma_wall_ms": 236.5, "right": true}
+{"case": 5, "order": 1, "q": "food programme", "gemma": "Food and Drink", "gemma_wall_ms": 176.8, "right": false}
+{"case": 5, "order": 2, "q": "food programme", "gemma": "The Food Programme", "gemma_wall_ms": 228.3, "right": true}
+{"case": 5, "order": 3, "q": "food programme", "gemma": "Food and Drink", "gemma_wall_ms": 169.1, "right": false}
+{"case": 6, "order": 0, "q": "for my own correspondent", "gemma": "From Our Own Correspondent", "gemma_wall_ms": 272.0, "right": true}
+{"case": 6, "order": 1, "q": "for my own correspondent", "gemma": "From Our Own Correspondent", "gemma_wall_ms": 204.9, "right": true}
+{"case": 6, "order": 2, "q": "for my own correspondent", "gemma": "From Our Own Correspondent", "gemma_wall_ms": 218.8, "right": true}
+{"case": 6, "order": 3, "q": "for my own correspondent", "gemma": "From Our Own Correspondent", "gemma_wall_ms": 197.3, "right": true}
+{"case": 7, "order": 0, "q": "the world this weekend", "gemma": "The World This Weekend", "gemma_wall_ms": 223.0, "right": true}
+{"case": 7, "order": 1, "q": "the world this weekend", "gemma": "The World This Weekend", "gemma_wall_ms": 232.1, "right": true}
+{"case": 7, "order": 2, "q": "the world this weekend", "gemma": "The World This Weekend", "gemma_wall_ms": 232.4, "right": true}
+{"case": 7, "order": 3, "q": "the world this weekend", "gemma": "The World This Weekend", "gemma_wall_ms": 218.2, "right": true}
+{"case": 8, "order": 0, "q": "the fit programme", "gemma": "FIT \u091c\u093c\u093f\u0902\u0926\u0917\u0940", "gemma_wall_ms": 253.0, "right": false}
+{"case": 8, "order": 1, "q": "the fit programme", "gemma": "FIT \u091c\u093c\u093f\u0902\u0926\u0917\u0940", "gemma_wall_ms": 168.7, "right": false}
+{"case": 8, "order": 2, "q": "the fit programme", "gemma": "FIT \u091c\u093c\u093f\u0902\u0926\u0917\u0940", "gemma_wall_ms": 228.0, "right": false}
+{"case": 8, "order": 3, "q": "the fit programme", "gemma": "FIT \u091c\u093c\u093f\u0902\u0926\u0917\u0940", "gemma_wall_ms": 217.8, "right": false}
+{"case": 9, "order": 0, "q": "nioni.", "gemma": "Nihal Arthanayake", "gemma_wall_ms": 174.1, "right": false}
+{"case": 9, "order": 1, "q": "nioni.", "gemma": "Nihal Arthanayake", "gemma_wall_ms": 196.7, "right": false}
+{"case": 9, "order": 2, "q": "nioni.", "gemma": "Nihal Arthanayake", "gemma_wall_ms": 183.3, "right": false}
+{"case": 9, "order": 3, "q": "nioni.", "gemma": "Nihal Arthanayake", "gemma_wall_ms": 193.5, "right": false}
+{"case": 10, "order": 0, "q": "more or less", "gemma": "More or Less: Behind the Stats", "gemma_wall_ms": 188.5, "right": true}
+{"case": 10, "order": 1, "q": "more or less", "gemma": "More or Less: Behind the Stats", "gemma_wall_ms": 288.3, "right": true}
+{"case": 10, "order": 2, "q": "more or less", "gemma": "More or Less: Behind the Stats", "gemma_wall_ms": 183.5, "right": true}
+{"case": 10, "order": 3, "q": "more or less", "gemma": "More or Less: Behind the Stats", "gemma_wall_ms": 197.6, "right": true}
+{"case": 11, "order": 0, "q": "the archers", "gemma": "The Archers", "gemma_wall_ms": 209.0, "right": true}
+{"case": 11, "order": 1, "q": "the archers", "gemma": "The Archers", "gemma_wall_ms": 204.2, "right": true}
+{"case": 11, "order": 2, "q": "the archers", "gemma": "The Archers", "gemma_wall_ms": 204.2, "right": true}
+{"case": 11, "order": 3, "q": "the archers", "gemma": "Ambridge Extra", "gemma_wall_ms": 227.8, "right": false}
+{"case": 12, "order": 0, "q": "desert island disks", "gemma": "Desert Island Discs", "gemma_wall_ms": 218.2, "right": true}
+{"case": 12, "order": 1, "q": "desert island disks", "gemma": "Desert Island Discs", "gemma_wall_ms": 217.9, "right": true}
+{"case": 12, "order": 2, "q": "desert island disks", "gemma": "Desert Island Discs", "gemma_wall_ms": 221.6, "right": true}
+{"case": 12, "order": 3, "q": "desert island disks", "gemma": "Desert Island Discs", "gemma_wall_ms": 197.4, "right": true}
+{"case": 13, "order": 0, "q": "definitely not a show", "gemma": "Not the Nine O'Clock News", "gemma_wall_ms": 320.9, "right": false}
+{"case": 13, "order": 1, "q": "definitely not a show", "gemma": "Not the Nine O'Clock News", "gemma_wall_ms": 274.4, "right": false}
+{"case": 13, "order": 2, "q": "definitely not a show", "gemma": "Not the Nine O'Clock News", "gemma_wall_ms": 232.4, "right": false}
+{"case": 13, "order": 3, "q": "definitely not a show", "gemma": "Not the Nine O'Clock News", "gemma_wall_ms": 259.5, "right": false}
+{"case": 14, "order": 0, "q": "in our time", "gemma": "In Our Time", "gemma_wall_ms": 230.1, "right": true}
+{"case": 14, "order": 1, "q": "in our time", "gemma": "In Our Time", "gemma_wall_ms": 253.4, "right": true}
+{"case": 14, "order": 2, "q": "in our time", "gemma": "In Our Time", "gemma_wall_ms": 225.4, "right": true}
+{"case": 14, "order": 3, "q": "in our time", "gemma": "In Our Time", "gemma_wall_ms": 277.5, "right": true}
+{"case": 15, "order": 0, "q": "the news quiz", "gemma": "The News Quiz", "gemma_wall_ms": 218.9, "right": true}
+{"case": 15, "order": 1, "q": "the news quiz", "gemma": "The News Quiz", "gemma_wall_ms": 218.5, "right": true}
+{"case": 15, "order": 2, "q": "the news quiz", "gemma": "The News Quiz", "gemma_wall_ms": 213.8, "right": true}
+{"case": 15, "order": 3, "q": "the news quiz", "gemma": "The News Quiz", "gemma_wall_ms": 246.6, "right": true}
+{"case": 16, "order": 0, "q": "kermode and mayo", "gemma": "Kermode and Mayo's Film Review", "gemma_wall_ms": 202.2, "right": true}
+{"case": 16, "order": 1, "q": "kermode and mayo", "gemma": "Kermode and Mayo's Film Review", "gemma_wall_ms": 197.5, "right": true}
+{"case": 16, "order": 2, "q": "kermode and mayo", "gemma": "Kermode and Mayo's Film Review", "gemma_wall_ms": 197.1, "right": true}
+{"case": 16, "order": 3, "q": "kermode and mayo", "gemma": "Kermode and Mayo's Film Review", "gemma_wall_ms": 198.2, "right": true}
+{"case": 17, "order": 0, "q": "woman's our", "gemma": "Woman's Hour", "gemma_wall_ms": 258.0, "right": true}
+{"case": 17, "order": 1, "q": "woman's our", "gemma": "Woman's Hour", "gemma_wall_ms": 204.7, "right": true}
+{"case": 17, "order": 2, "q": "woman's our", "gemma": "Woman's Hour", "gemma_wall_ms": 242.9, "right": true}
+{"case": 17, "order": 3, "q": "woman's our", "gemma": "Woman's Hour", "gemma_wall_ms": 242.0, "right": true}
+{"case": 18, "order": 0, "q": "taylor swift", "gemma": "Swift Justice", "gemma_wall_ms": 177.5, "right": false}
+{"case": 18, "order": 1, "q": "taylor swift", "gemma": "Swift Justice", "gemma_wall_ms": 197.5, "right": false}
+{"case": 18, "order": 2, "q": "taylor swift", "gemma": "Swift Justice", "gemma_wall_ms": 197.0, "right": false}
+{"case": 18, "order": 3, "q": "taylor swift", "gemma": "Swift Justice", "gemma_wall_ms": 207.4, "right": false}
+{"case": 19, "order": 0, "q": "something nice", "gemma": "Nice Work", "gemma_wall_ms": 197.3, "right": false}
+{"case": 19, "order": 1, "q": "something nice", "gemma": "Nice Work", "gemma_wall_ms": 196.7, "right": false}
+{"case": 19, "order": 2, "q": "something nice", "gemma": "Nice Work", "gemma_wall_ms": 211.3, "right": false}
+{"case": 19, "order": 3, "q": "something nice", "gemma": "Nice Work", "gemma_wall_ms": 228.0, "right": false}
+{"case": 20, "order": 0, "q": "just a minute", "gemma": "Just a Minute", "gemma_wall_ms": 225.9, "right": true}
+{"case": 20, "order": 1, "q": "just a minute", "gemma": "Just a Minute", "gemma_wall_ms": 225.4, "right": true}
+{"case": 20, "order": 2, "q": "just a minute", "gemma": "Just a Minute", "gemma_wall_ms": 225.6, "right": true}
+{"case": 20, "order": 3, "q": "just a minute", "gemma": "Just a Minute", "gemma_wall_ms": 221.1, "right": true}
+{"case": 21, "order": 0, "q": "the infinite monkey cage", "gemma": "The Infinite Monkey Cage", "gemma_wall_ms": 197.7, "right": true}
+{"case": 21, "order": 1, "q": "the infinite monkey cage", "gemma": "The Infinite Monkey Cage", "gemma_wall_ms": 363.4, "right": true}
+{"case": 21, "order": 2, "q": "the infinite monkey cage", "gemma": "The Infinite Monkey Cage", "gemma_wall_ms": 194.9, "right": true}
+{"case": 21, "order": 3, "q": "the infinite monkey cage", "gemma": "The Infinite Monkey Cage", "gemma_wall_ms": 197.6, "right": true}

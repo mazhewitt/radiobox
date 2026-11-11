@@ -1,6 +1,6 @@
 # Kev decision model for the classification-shaped LLM calls
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **measure on the prod Studio, go/no-go bar fixed; unit 1 is evidence only**, see "## Refined 2026-11-11" at the bottom) — was: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
+Status: ready-for-human (2026-11-11 Studio measurement DONE — **verdict: GO, Kev-4B, ranker only**; every bar passed by a wide margin, see "## Results (2026-11-11, Studio M5 Ultra)". Next: Maz asks for the integration refinement (the outline under "After a Go")) — was: ready-for-agent (refined 2026-11-11, Maz — **measure on the prod Studio, go/no-go bar fixed; unit 1 is evidence only**, see "## Refined 2026-11-11" at the bottom) — was: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
 Reported: 2026-09-30
 Reporter: mazda (spotted https://github.com/jaredpalmer/kev; write-up + spike by Claude)
 
@@ -338,5 +338,66 @@ turn arrives during the run, note it. Don't abort.
   - The band thresholds.
   - Whether it should be an OpenSpec change. It probably should: it adds a new service and a
     new capability-visible behaviour, "ask" on a mid-confidence match.
+
+## Results (2026-11-11, Studio M5 Ultra)
+
+Run by Claude on the prod Studio, 15:37–15:43 UTC (16:37 CET). No household turn happened in
+the 15 min before or during the run (Loki). The Kev checkout was `0fe8fc97`, as pinned, served
+loopback-only and stopped afterwards; the weights came from the HF cache under
+`/Volumes/Technical/.cache/huggingface`. Gemma was `gemma4:e4b-nvfp4` on prod Ollama 0.40.15,
+resident throughout. Raw rows are in `spike/results/studio-baseline/`, `studio-kev-4b/` and
+`studio-kev-0.8b/`. The new probe script is `spike/studio_probe.py` (Gemma-only baseline, and
+the overlap probe).
+
+### Against the bar
+
+| Bar | Result | |
+|---|---|---|
+| Kev-4B ranker p95 ≤ 500 ms, Gemma resident | **p50 33 ms / p95 52 ms** (max 144) | pass, 10× under |
+| Gemma not slower with Kev loaded (p50 +10 %, p95 +20 %) | baseline with no Kev: p50 218 / p95 284 ms → with Kev: **p50 204 / p95 261 ms** | pass (no slowdown) |
+| Overlap: Kev called while a Gemma request is in flight (20 calls) | Kev **p50 37 / p95 66 ms**; Gemma p50 208 / p95 268 ms | pass |
+| Memory headroom | Kev-4B process RSS **9.3 GB**. Swap-ins/outs **unchanged** across the whole run (16 835 300 / 25 299 177; swap used 442 MB, before and after). `ollama ps` showed Gemma loaded before, during and after. | pass |
+| Prod unaffected | after stopping Kev: Pi `/health` `ollama.reachable=true`, Gemma still resident | pass |
+
+**Verdict: GO, Kev-4B, ranker only.** Kev-0.8B isn't needed. It's the fallback if memory ever
+gets tight.
+
+### Accuracy cross-check (same weights, so it must match the laptop)
+
+| Ranker, 88 calls | Studio Kev-4B | Laptop Kev-4B | Studio Gemma |
+|---|---|---|---|
+| right, all orders | 84/88 (95 %) | 84/88 | 62/88 (70 %) |
+| must-refuse refused | 18/20 | 18/20 | 2/20 |
+| a wrong programme would play | **2/88** | 2/88 | **26/88** |
+
+Identical to the laptop, so there's no hardware-dependent drift. The decider (Kev 30/34
+canonical vs Gemma 28/34) and the picker (Kev 141/161 vs Gemma 143/161) also reproduce the
+laptop numbers. The recommendation to leave both on Gemma stands.
+
+### Other numbers worth keeping
+
+- **Gemma itself is about 3.5× faster on the Ultra than on the laptop:** ranker-replica p50
+  204–218 ms, vs 715 ms on the M5 Max. Gemma's speed was never the ranker's real problem; its
+  accuracy is (26/88 wrong plays).
+- **Kev-0.8B ranker on the Studio:**
+  - p50 12 / p95 18 ms;
+  - 72/88 right, 20/20 refusals, **0/88 wrong plays**;
+  - false refusals: kermode and mayo, more or less, the archers, the today programme, today,
+    woman's our.
+
+  The same pattern as the laptop.
+- Ollama's reported size for Gemma grew 12 → 15 → 22 GB during the run. That's its context/KV
+  allocation growing with use, not Kev. It's worth knowing for the memory budget, but swap
+  never moved.
+- Not captured: the 0.8B process's RSS. The probe read the `uv` wrapper's RSS by mistake. It
+  doesn't matter for the verdict.
+
+### Next
+
+Refine the integration from "After a Go: integration outline" above. Its open questions:
+- what happens when Kev is unreachable;
+- the play/ask/refuse probability bands;
+- the OpenSpec change;
+- running Kev as a launchd service on the Studio.
 
 ## Comments

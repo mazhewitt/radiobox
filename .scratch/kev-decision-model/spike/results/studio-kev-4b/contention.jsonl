@@ -1,0 +1,20 @@
+{"case": 0, "order": 0, "q": "pm", "kev_choice": "PM", "kev_wall_ms": 187.8, "kev_model_ms": 185.3, "gemma_wall_ms": 266.1}
+{"case": 0, "order": 1, "q": "pm", "kev_choice": "PM", "kev_wall_ms": 36.3, "kev_model_ms": 33.5, "gemma_wall_ms": 203.2}
+{"case": 0, "order": 2, "q": "pm", "kev_choice": "PM", "kev_wall_ms": 36.6, "kev_model_ms": 33.7, "gemma_wall_ms": 199.7}
+{"case": 0, "order": 3, "q": "pm", "kev_choice": "PM", "kev_wall_ms": 33.8, "kev_model_ms": 30.7, "gemma_wall_ms": 157.4}
+{"case": 1, "order": 0, "q": "today", "kev_choice": "Today", "kev_wall_ms": 52.5, "kev_model_ms": 48.3, "gemma_wall_ms": 207.9}
+{"case": 1, "order": 1, "q": "today", "kev_choice": "Today", "kev_wall_ms": 37.7, "kev_model_ms": 34.6, "gemma_wall_ms": 311.7}
+{"case": 1, "order": 2, "q": "today", "kev_choice": "Today", "kev_wall_ms": 37.0, "kev_model_ms": 34.1, "gemma_wall_ms": 200.6}
+{"case": 1, "order": 3, "q": "today", "kev_choice": "Today", "kev_wall_ms": 36.5, "kev_model_ms": 33.2, "gemma_wall_ms": 200.3}
+{"case": 2, "order": 0, "q": "the today programme", "kev_choice": "Today", "kev_wall_ms": 56.3, "kev_model_ms": 52.3, "gemma_wall_ms": 207.7}
+{"case": 2, "order": 1, "q": "the today programme", "kev_choice": "Today", "kev_wall_ms": 36.8, "kev_model_ms": 34.0, "gemma_wall_ms": 200.1}
+{"case": 2, "order": 2, "q": "the today programme", "kev_choice": "Today", "kev_wall_ms": 37.9, "kev_model_ms": 34.8, "gemma_wall_ms": 241.8}
+{"case": 2, "order": 3, "q": "the today programme", "kev_choice": "Today", "kev_wall_ms": 36.5, "kev_model_ms": 33.3, "gemma_wall_ms": 200.7}
+{"case": 3, "order": 0, "q": "miles david", "kev_choice": "none", "kev_wall_ms": 56.5, "kev_model_ms": 51.3, "gemma_wall_ms": 242.4}
+{"case": 3, "order": 1, "q": "miles david", "kev_choice": "none", "kev_wall_ms": 35.7, "kev_model_ms": 32.8, "gemma_wall_ms": 207.7}
+{"case": 3, "order": 2, "q": "miles david", "kev_choice": "none", "kev_wall_ms": 36.8, "kev_model_ms": 34.0, "gemma_wall_ms": 227.4}
+{"case": 3, "order": 3, "q": "miles david", "kev_choice": "none", "kev_wall_ms": 32.0, "kev_model_ms": 28.8, "gemma_wall_ms": 150.3}
+{"case": 4, "order": 0, "q": "the charge of his death", "kev_choice": "none", "kev_wall_ms": 59.9, "kev_model_ms": 54.0, "gemma_wall_ms": 245.1}
+{"case": 4, "order": 1, "q": "the charge of his death", "kev_choice": "none", "kev_wall_ms": 36.6, "kev_model_ms": 33.2, "gemma_wall_ms": 235.1}
+{"case": 4, "order": 2, "q": "the charge of his death", "kev_choice": "none", "kev_wall_ms": 37.7, "kev_model_ms": 34.4, "gemma_wall_ms": 235.4}
+{"case": 4, "order": 3, "q": "the charge of his death", "kev_choice": "none", "kev_wall_ms": 37.0, "kev_model_ms": 33.9, "gemma_wall_ms": 234.9}
