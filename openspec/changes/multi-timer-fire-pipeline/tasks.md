@@ -11,5 +11,5 @@
 - [x] 1.7b A ring the user silenced does not announce (no extra phrase over the turn's ack)
 - [x] 1.7c Ring + announcement run in supervised tasks; a panicking announcer cannot wedge `is_active()`
 - [x] 1.7d `run_server` boot-wiring test: two coexisting past-due timers ring and announce via `dispatch_confirmation`
-- [ ] 1.8 Gates: `make test-local`, `make test-all`
+- [x] 1.8 Gates: `make test-local`, `make test-all` (2026-11-11: test-local green at landing; `make deploy-vm` + `make test-all` EXIT=0 on the Studio as the scratch-loop final gate, on 6aed8625)
 - [ ] 1.9 Human check after Pi deploy (two "new" timers 1 and 2 minutes)
