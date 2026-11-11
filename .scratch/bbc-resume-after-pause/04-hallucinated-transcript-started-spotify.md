@@ -1,6 +1,6 @@
 # Bug: an invented transcript from a ~1.3 s capture started Spotify over a BBC programme
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **invented-transcript guard: repetition loop + words-per-second, both; a trip takes the existing non-speech short-circuit; the 'higher confidence while playing' question is parked**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: code landed 2026-11-11, Pi deploy + one-week Loki check of invented_transcript_discarded hits outstanding — was: ready-for-agent (refined 2026-11-11, Maz — **invented-transcript guard: repetition loop + words-per-second, both; a trip takes the existing non-speech short-circuit; the 'higher confidence while playing' question is parked**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium
 Reported: 2026-10-10
 Reporter: Claude (found while tracing the FOOC resume incident; see README)
@@ -98,3 +98,18 @@ wake?
 
 - Loki: count `invented_transcript_discarded` for a week; read every hit's `raw_transcript`. A
   real command among them means a threshold is wrong.
+
+## Comments
+
+### 2026-11-11 (scratch-loop, opus-implementer + adversarial-critic)
+
+Invented-transcript guard landed (loop + words-per-second; trip takes the non-speech short-circuit, marker `invented_transcript_discarded`).
+
+- The rate check measures the received WAV, not the `capture_ms` form field (the satellite fills that from config, always 4000, so it was unreachable below 24 words).
+- New pure `non_speech::wav_duration_ms(&[u8]) -> Option<u32>` (RIFF/WAVE, fmt byte rate, data chunk, word-aligned chunk skipping, placeholder data size clamped; None if not a WAV or data precedes fmt). Wired in `http/listen/mod.rs` and passed to `decide_non_speech`; `capture_ms` still logged.
+- The incident's 41,004-byte WAV measures 1280 ms; the rate check trips on its own as well as the loop.
+- Tests added: non_speech::tests::{wav_duration_from_header, wav_duration_clamps_placeholder_data_size, wav_duration_skips_extra_chunks, wav_duration_none_for_non_wav, incident_wav_also_trips_rate_on_its_own}; http_listen_follow_up::wakeword_too_fast_transcript_short_circuits_on_wav_duration (replaces ..._only_when_duration_known); wakeword_looping_transcript_short_circuits_without_reprompt (41,004-byte WAV, capture_ms=4000). Helpers `multipart_listen_request_bytes` and `pcm16k_wav` in tests/http_common/mod.rs.
+- Mutation check: 7 mutations inside the diff all red (incl. `audio_ms = None` wiring).
+- Corpus sanity: manifest corpus has zero trips. Gate: `make test-local` exit 0. `make test-all` not run.
+- Rebutted: critic finding 3 part that turn_decision_tests.rs must send WAVs; `decide_non_speech` takes real audio ms, so Some(1280)/Some(1000) are valid.
+- Outstanding (human): after the Pi deploy, count `invented_transcript_discarded` in Loki for a week and read each `raw_transcript`.

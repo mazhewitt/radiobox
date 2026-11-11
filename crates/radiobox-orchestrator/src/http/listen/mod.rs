@@ -42,7 +42,7 @@ use self::ingest::{parse_listen_multipart, ListenFields};
 use self::turn_decision::{
     decide_no_route_response, decide_non_speech, decide_ok_plan, decide_strip, is_no_route_message,
     should_reprompt, turn_ending, EndListen, NoRouteResponse, NonSpeechDecision, OkSpeech,
-    StripDecision, TurnEndingKind,
+    StripDecision, TurnEndingKind, INVENTED_TRANSCRIPT_DISCARDED,
 };
 
 /// Enact a [`turn_ending`]'s `end_listen`: `WithToken` / `Untokened`
@@ -280,6 +280,12 @@ pub(super) async fn post_listen(
             "[listen] processing audio payload"
         );
 
+        // Whole-capture duration for the invented-transcript rate check
+        // (`.scratch/bbc-resume-after-pause/04`), measured from the WAV
+        // itself: `capture_ms` is the satellite's configured window cap,
+        // not the captured length.
+        let audio_ms = crate::non_speech::wav_duration_ms(&bytes);
+
         // Cheap clone only when capture is on; avoids paying the alloc for hosts
         // that opted out. Bytes are typically ≤400 kB.
         let wav_for_record = state
@@ -389,8 +395,37 @@ pub(super) async fn post_listen(
                         fuzzy_removed = %fuzzy_removed.as_deref().unwrap_or("-"),
                         "[listen] post-ASR transcript ready"
                     );
-                    match decide_non_speech(&final_text) {
-                        NonSpeechDecision::ShortCircuit { marker } => {
+                    match decide_non_speech(&final_text, audio_ms) {
+                        NonSpeechDecision::ShortCircuit {
+                            marker: INVENTED_TRANSCRIPT_DISCARDED,
+                            reason,
+                        } => {
+                            // `.scratch/bbc-resume-after-pause/04`: Whisper
+                            // looped/invented a transcript from a near-silent
+                            // capture and it started Spotify over a BBC
+                            // programme. Same path as `(beep)`, own marker.
+                            let reason = reason.unwrap_or("-");
+                            tracing::info!(
+                                reason = %reason,
+                                raw_transcript = %raw_transcript,
+                                "asr.invented_transcript_discarded: invented transcript — short-circuiting to late-boop"
+                            );
+                            recv_span.set_attr("invented_reason", reason);
+                            info.transcript = final_text.clone();
+                            return short_circuit_empty_turn(
+                                &state,
+                                turn_id,
+                                wav_for_record,
+                                info,
+                                recv_span,
+                                started_at,
+                                wake_confidence_f32,
+                                &source,
+                                INVENTED_TRANSCRIPT_DISCARDED,
+                            )
+                            .await;
+                        }
+                        NonSpeechDecision::ShortCircuit { marker, .. } => {
                             // Prod incident 2026-07-08, turn 6ca378f0: Whisper
                             // transcribed the box's own listening boop as
                             // "(beep)"; nothing stopped that from being routed

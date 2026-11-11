@@ -13,6 +13,10 @@ use crate::wake_phrase::StripOutcome;
 pub(super) const STRIPPED_EMPTY: &str = "stripped_empty";
 /// `recv_span` attribute + log marker for a non-speech-only transcript.
 pub(super) const NON_SPEECH_DISCARDED: &str = "non_speech_discarded";
+/// `recv_span` attribute + log marker for an ASR-invented transcript
+/// (repetition loop / impossible speech rate,
+/// `.scratch/bbc-resume-after-pause/04`).
+pub(super) const INVENTED_TRANSCRIPT_DISCARDED: &str = "invented_transcript_discarded";
 
 /// What to do with the transcript after the wake-phrase strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,17 +59,33 @@ pub(super) fn decide_strip(
 pub(super) enum NonSpeechDecision {
     /// Only non-speech annotations ("(beep)") — usually the box hearing
     /// its own boop. Short-circuit under a distinct marker.
-    ShortCircuit { marker: &'static str },
+    /// An invented transcript also lands here, with `reason` = the
+    /// [`crate::non_speech::Reason`] label (`None` for non-speech).
+    ShortCircuit {
+        marker: &'static str,
+        reason: Option<&'static str>,
+    },
     /// Route this scrubbed text.
     Route(String),
 }
 
-pub(super) fn decide_non_speech(final_text: &str) -> NonSpeechDecision {
+/// `audio_ms` is the whole capture duration (`None` = unknown: the
+/// invented-transcript rate check is skipped, the loop check still runs).
+pub(super) fn decide_non_speech(final_text: &str, audio_ms: Option<u32>) -> NonSpeechDecision {
     match crate::non_speech::scrub(final_text) {
         crate::non_speech::Scrubbed::Empty => NonSpeechDecision::ShortCircuit {
             marker: NON_SPEECH_DISCARDED,
+            reason: None,
         },
-        crate::non_speech::Scrubbed::Kept(routed_text) => NonSpeechDecision::Route(routed_text),
+        crate::non_speech::Scrubbed::Kept(routed_text) => {
+            match crate::non_speech::looks_invented(&routed_text, audio_ms) {
+                Some(reason) => NonSpeechDecision::ShortCircuit {
+                    marker: INVENTED_TRANSCRIPT_DISCARDED,
+                    reason: Some(reason.label()),
+                },
+                None => NonSpeechDecision::Route(routed_text),
+            }
+        }
     }
 }
 
@@ -305,7 +325,10 @@ pub(super) enum TurnEndingKind {
     Coalesced,
     /// Routed Ok. `complete_listen` is seam 3's `OkPlan.complete_listen`;
     /// `activation` is `outcome_for_listen` of the result.
-    Ok { complete_listen: bool, activation: Outcome },
+    Ok {
+        complete_listen: bool,
+        activation: Outcome,
+    },
     /// The aggregator picked no tool (graceful non-event).
     NoRoute,
     /// A real routed failure.

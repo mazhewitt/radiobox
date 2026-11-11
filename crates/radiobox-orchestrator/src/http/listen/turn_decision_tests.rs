@@ -86,24 +86,46 @@ fn strip_decision_table() {
 #[test]
 fn non_speech_decision_table() {
     assert_eq!(
-        decide_non_speech("(beep)"),
+        decide_non_speech("(beep)", None),
         NonSpeechDecision::ShortCircuit {
-            marker: "non_speech_discarded"
+            marker: "non_speech_discarded",
+            reason: None,
         }
     );
     assert_eq!(
-        decide_non_speech("[music] (beep)"),
+        decide_non_speech("[music] (beep)", None),
         NonSpeechDecision::ShortCircuit {
-            marker: "non_speech_discarded"
+            marker: "non_speech_discarded",
+            reason: None,
         }
     );
     assert_eq!(
-        decide_non_speech("(beep) play radio 4"),
+        decide_non_speech("(beep) play radio 4", None),
         NonSpeechDecision::Route("play radio 4".into())
     );
     assert_eq!(
-        decide_non_speech("play radio 4"),
+        decide_non_speech("play radio 4", None),
         NonSpeechDecision::Route("play radio 4".into())
+    );
+    // `.scratch/bbc-resume-after-pause/04`: invented transcripts.
+    const INCIDENT: &str = "the weeknd, placebo, blur, daily mix, the weeknd, placebo, blur, daily mix, the weeknd,";
+    assert_eq!(
+        decide_non_speech(INCIDENT, Some(1280)),
+        NonSpeechDecision::ShortCircuit {
+            marker: "invented_transcript_discarded",
+            reason: Some("loop"),
+        }
+    );
+    assert_eq!(
+        decide_non_speech("one two three four five six seven", Some(1000)),
+        NonSpeechDecision::ShortCircuit {
+            marker: "invented_transcript_discarded",
+            reason: Some("rate"),
+        }
+    );
+    assert_eq!(
+        decide_non_speech("one two three four five six seven", None),
+        NonSpeechDecision::Route("one two three four five six seven".into())
     );
 }
 
@@ -113,6 +135,8 @@ fn reprompt_table() {
     assert!(!should_reprompt("follow_up", "stripped_empty"));
     assert!(!should_reprompt("wakeword", "non_speech_discarded"));
     assert!(!should_reprompt("follow_up", "non_speech_discarded"));
+    assert!(!should_reprompt("wakeword", "invented_transcript_discarded"));
+    assert!(!should_reprompt("follow_up", "invented_transcript_discarded"));
 }
 
 // ---- Seam 2: follow-up resolution (architecture-debt-survey/05) ----

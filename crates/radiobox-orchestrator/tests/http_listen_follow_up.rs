@@ -503,6 +503,88 @@ async fn wakeword_non_speech_only_transcript_short_circuits_to_stripped_empty() 
     );
 }
 
+/// `.scratch/bbc-resume-after-pause/04`, prod 2026-11-11 16:31:53: a ~1.3 s
+/// near-silent capture (41 004-byte WAV) came back as a looping tile list
+/// and started Spotify over a BBC programme. An invented transcript takes
+/// the `(beep)` path: boop, no routing, listen window ENDED (no re-prompt)
+/// so ducked playback resumes.
+///
+/// Requests carry `capture_ms=4000` exactly as the satellite sends it (its
+/// CONFIGURED window-1 cap, `satellite/src/dispatch.py`), so the guard's
+/// duration must come from the WAV itself.
+const SATELLITE_CAPTURE_MS: &str = "4000";
+/// 16 kHz mono s16: 32 000 bytes per second plus the 44-byte header.
+const WAV_1S: usize = 44 + 32_000;
+const WAV_INCIDENT: usize = 41_004;
+const WAV_4S: usize = 44 + 4 * 32_000;
+
+async fn invented_turn(transcript: &'static str, wav: &[u8]) -> (serde_json::Value, bool) {
+    let asr_url = spawn_asr_stub(transcript).await;
+    let mut config = test_config();
+    config.asr_url = asr_url;
+    let state = ServerState::new(config).expect("server state");
+    let token = state.conversation.start(&state).await;
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request_bytes(
+            "rb-invented",
+            wav,
+            Some("wakeword"),
+            Some(SATELLITE_CAPTURE_MS),
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    let held = state.conversation.current().await == Some(token);
+    (body, held)
+}
+
+#[tokio::test]
+async fn wakeword_looping_transcript_short_circuits_without_reprompt() {
+    let _guard = env_guard();
+    let (body, held) = invented_turn(
+        "the weeknd, placebo, blur, daily mix, the weeknd, placebo, blur, daily mix, the weeknd,",
+        &pcm16k_wav(WAV_INCIDENT),
+    )
+    .await;
+    assert_eq!(body["result"], json!({ "stripped_empty": true }));
+    assert!(
+        !held,
+        "an invented transcript must end the listen window (resume), not re-prompt"
+    );
+}
+
+#[tokio::test]
+async fn wakeword_too_fast_transcript_short_circuits_on_wav_duration() {
+    let _guard = env_guard();
+    // 12 words, no repeated run.
+    const FAST: &str = "play one two three four five six seven eight nine ten eleven";
+
+    // 1.0 s of audio: 12 w/s trips the rate arm even though the satellite's
+    // capture_ms says 4000 (which would be 3 w/s).
+    let (body, held) = invented_turn(FAST, &pcm16k_wav(WAV_1S)).await;
+    assert_eq!(body["result"], json!({ "stripped_empty": true }));
+    assert!(!held);
+
+    // 4.0 s of audio: 3 w/s, routed.
+    let (body, _) = invented_turn(FAST, &pcm16k_wav(WAV_4S)).await;
+    assert_ne!(
+        body["result"],
+        json!({ "stripped_empty": true }),
+        "a plausible rate for the WAV's real length must route"
+    );
+
+    // Body that is not a parseable WAV: duration unknown, rate arm skipped.
+    let (body, _) = invented_turn(FAST, b"RIFFfakeWAVE").await;
+    assert_ne!(
+        body["result"],
+        json!({ "stripped_empty": true }),
+        "an unparseable WAV must skip the rate check"
+    );
+}
+
 /// `.scratch/archive/boop-then-nothing-listens/01`, prod turn `b4e891f9`: window 1
 /// dispatched the bare wake phrase, so the transcript strips to empty and the
 /// turn short-circuits to the late-boop. That boop means "go ahead, I'm

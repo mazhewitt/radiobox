@@ -176,9 +176,52 @@ pub fn multipart_listen_request(
     wake_confidence: Option<&str>,
     wake_model: Option<&str>,
 ) -> Request<Body> {
-    let mut body = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\n{wav}\r\n"
-    );
+    multipart_listen_request_bytes(
+        boundary,
+        wav.as_bytes(),
+        source,
+        capture_ms,
+        wake_confidence,
+        wake_model,
+    )
+}
+
+/// 16 kHz mono s16 PCM WAV (44-byte header, silent samples) of exactly
+/// `total_bytes` — the shape the satellite dispatches, so the orchestrator
+/// can derive the audio duration from it.
+pub fn pcm16k_wav(total_bytes: usize) -> Vec<u8> {
+    let data_len = (total_bytes - 44) as u32;
+    let mut w = Vec::with_capacity(total_bytes);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data_len).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&16_000u32.to_le_bytes());
+    w.extend_from_slice(&32_000u32.to_le_bytes()); // byte rate
+    w.extend_from_slice(&2u16.to_le_bytes()); // block align
+    w.extend_from_slice(&16u16.to_le_bytes()); // bits
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data_len.to_le_bytes());
+    w.resize(total_bytes, 0);
+    w
+}
+
+pub fn multipart_listen_request_bytes(
+    boundary: &str,
+    wav: &[u8],
+    source: Option<&str>,
+    capture_ms: Option<&str>,
+    wake_confidence: Option<&str>,
+    wake_model: Option<&str>,
+) -> Request<Body> {
+    let mut body = Fields(Vec::new());
+    body.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+    ));
+    body.0.extend_from_slice(wav);
+    body.push_str("\r\n");
     if let Some(source) = source {
         body.push_str(&format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\n{source}\r\n"
@@ -208,8 +251,18 @@ pub fn multipart_listen_request(
             "content-type",
             format!("multipart/form-data; boundary={boundary}"),
         )
-        .body(Body::from(body))
+        .body(Body::from(body.0))
         .expect("listen request")
+}
+
+/// Byte buffer with a `push_str` so the text form fields read the same as
+/// before the WAV part became binary-safe.
+struct Fields(Vec<u8>);
+
+impl Fields {
+    fn push_str(&mut self, s: &str) {
+        self.0.extend_from_slice(s.as_bytes());
+    }
 }
 
 #[derive(Clone, Copy)]
