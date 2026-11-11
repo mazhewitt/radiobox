@@ -1,6 +1,6 @@
 # The box understands Maz better than the rest of the family
 
-Status: ready-for-human (escalated 2026-11-10, scratch-loop: two attempts failed) — was: ready-for-agent (build the tooling); recording sessions are ready-for-human; A.3 near-miss logging landed 2026-11-10 (Pi deploy + first wake.near_miss line in Loki outstanding)
+Status: ready-for-human — all of Plan A (tooling) is on main as of 2026-11-11: A.1 recorder + A.4 script card, A.2 replay harness, A.3 near-miss logging. What remains is yours: the Pi deploy for A.3 (then a first `wake.near_miss` line in Loki) and the recording sessions in section B. The two "escalated" entries below were a flaky test, not the work (see the 2026-11-11 comment) — was: ready-for-agent (build the tooling); recording sessions are ready-for-human
 Reported: 2026-11-01
 Reporter: mazda (from the family)
 
@@ -262,3 +262,48 @@ Attempt 1 failed the critic with these confirmed major findings:
 Attempt 1 also hit make test-local RED (exit 2): a10_gate::tests::spawned_nudge_logs_the_callers_turn_id panicked at crates/radiobox-orchestrator/src/a10_gate.rs:340:9 (assert out.contains("warmup.a10_nudge result=skipped"); 1630 passed, 1 failed).
 
 Attempt 2 fixed nothing the gate cared about: make test-local RED again (exit 2) with the same test failing at a10_gate.rs:340:9 (1630 passed; 1 failed; 7 ignored). The cause is in code outside this item's files, from the 08a70f1c A10 nudge commit, likely flaky or order-dependent. Investigate and fix that test separately before retrying this item.
+
+### 2026-11-11 (main session: the two escalations above were recovered and landed)
+
+Both escalations were caused by one flaky test, not by the work. `a10_gate::tests::spawned_nudge_logs_the_callers_turn_id`
+(landed by the loop's own `wake-warmup-boop-race/04` commit) failed 2 of 6 full orchestrator lib runs, so every later
+gate could go red. It now runs in its own test binary (`tests/a10_gate_nudge_turn_id.rs`): 12 of 12 green.
+
+In both items the second attempt had already fixed every confirmed finding; the critic's resolution check marked all six
+(recorder) and all four (replay harness) as fixed. The reverted files were restored from the jj snapshots taken just
+before the revert (`2213f157` and `acffb303`) and re-verified on 2026-11-11:
+- `make test-local` exit 0 with both in the tree (recorder tests 19/19, turn_audit 196 passed).
+- Recorder mutation checks, each red then restored byte-identical: scp without the ssh options, default root changed,
+  no stop before recording, EXIT trap removed. The critic had already checked the second-Ctrl-C, failed-restart and
+  empty-WAV cases the same way.
+- Replay harness: the implementer's six mutants (onset threshold off, onset min speech 200 ms, ASR error column
+  ignored, ASR slice back to the cue end, sweep cells swapped, timeout removed) each killed by its test.
+- The recorder was run against the dev VM only (10 s, default output root): 2 ch, 16 kHz, s16, 640,272 bytes, and
+  `radiobox-wakeword.service` active again afterwards. It has never been run against the Pi.
+
+**Plan A.1's output path changed.** The plan says `/usr/local/var/radiobox/voice-sessions/`; that directory's parent is
+root-owned on the Studio, so the default is now `/usr/local/var/radiobox/turn-audit/voice-sessions/<date>-<label>/`,
+beside the 2026-11-01 clips. `RADIOBOX_VOICE_SESSIONS_DIR` overrides it.
+
+How to run a session (Round 1, from the Studio):
+
+    make record-voice-session LABEL=<name> MINUTES=10
+
+- It stops `radiobox-wakeword.service` on the Pi, so the box is deaf for the whole recording, and restarts it on
+  success, on failure and on Ctrl-C. If the restart itself fails it says so and exits non-zero.
+- It records `kitchen_mic` through the existing PipeWire container (16 kHz, 2 channels; channel L is what the detector
+  scores) and refuses a recording with under about 1 s of audio.
+- Known limit: Ctrl-C during the recording restarts wakeword at once, but the recorder on the Pi keeps running until
+  its time is up (harmless; its file is already removed).
+- The printable card is `script-card.md` in this folder.
+
+How to replay a session (needs an ASR server with large-v3 and the prod prompt, and a cue sheet
+`start_s,end_s,speaker,expected`):
+
+    cd tools/turn_audit && uv run radiobox-voice-replay --wav <session.wav> --cues <cues.csv> \
+        --server <asr-server-url> --verifier <weights.npz> \
+        --detector-sweep 0.5,0.6,0.72 --verifier-sweep 0.4,0.5,0.62
+
+It reports per speaker: utterances, detector fired, verifier accepted, window 1 survived, command right, plus ASR
+errors as their own column. Not replayed: prod's late-boop second window, and the detector is not reset after a fire.
+The harness has not yet been run on real session audio, because no session exists.
