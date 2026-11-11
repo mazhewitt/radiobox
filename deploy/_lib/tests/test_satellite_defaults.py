@@ -265,5 +265,26 @@ class WakeNearMissDeployTests(unittest.TestCase):
         )
 
 
+class WakeVadNoSpeechDeployTests(unittest.TestCase):
+    """.scratch/satellite-post-wake-endpointing/01: the window-1 no-speech grace
+    is inventory (800 ms), rendered into wakeword.env, and the code default
+    matches it. Rollback = set the inventory value back to "500"."""
+
+    def test_template_renders_the_vad_no_speech_line(self):
+        self.assertIn(
+            "RADIOBOX_WAKE_VAD_NO_SPEECH_MS={{ wake_vad_no_speech_ms }}\n",
+            TEMPLATE.read_text(),
+        )
+
+    def test_all_yml_sets_800(self):
+        self.assertEqual(_top_level_scalars(ALL_YML)["wake_vad_no_speech_ms"], "800")
+
+    def test_code_default_matches_group_vars(self):
+        cfg = WakeKnobCodeDefaultsPinTests()._config()
+        group = _top_level_scalars(ALL_YML)
+        self.assertEqual(int(group["wake_vad_no_speech_ms"]), cfg.DEFAULT_VAD_NO_SPEECH_MS)
+        self.assertEqual(cfg.DEFAULT_VAD_NO_SPEECH_MS, 800)
+
+
 if __name__ == "__main__":
     unittest.main()

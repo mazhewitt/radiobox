@@ -166,7 +166,10 @@ def classify_turn(rec: TurnRecord) -> Classification:
     stripped_content = normalize_tokens(stripped_transcript) if stripped_transcript else []
     wake_phrase_only = bool(post_asr) and not stripped_content
 
-    # The wake clip only holds preroll + the FIRST capture window. When
+    # Ground truth is of preroll + the FIRST capture window only: clips
+    # saved since .scratch/satellite-post-wake-endpointing/01 also carry a
+    # ~1500 ms post-window-1 tail, which transcribe.transcribe_clips cuts
+    # off (clips.window1_wav) so these buckets mean what they did. When
     # window 1 bailed on no-speech AND window 2 recaptured successfully,
     # whatever the orchestrator actually processed came from window 2's
     # audio, which the clip doesn't contain -- so the clip's ground truth

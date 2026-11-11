@@ -196,3 +196,12 @@ def test_later_windows_keep_shared_gate(monkeypatch):
     for later in calls[1:]:
         assert later.get("onset_threshold") is None
         assert later["min_speech_ms"] == 200
+
+
+def test_window1_no_speech_grace_defaults_to_800_and_reads_env(monkeypatch):
+    # .scratch/satellite-post-wake-endpointing/01
+    _env(monkeypatch)
+    monkeypatch.delenv("RADIOBOX_WAKE_VAD_NO_SPEECH_MS", raising=False)
+    assert config.load_config().vad_no_speech_ms == 800
+    monkeypatch.setenv("RADIOBOX_WAKE_VAD_NO_SPEECH_MS", "500")
+    assert config.load_config().vad_no_speech_ms == 500

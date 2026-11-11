@@ -24,16 +24,16 @@ DEFAULT_LISTENING_START_TIMEOUT_S = 0.5
 # The orchestrator's watchdog backstops failures, so retrying is wasted.
 DEFAULT_LISTENING_CANCEL_TIMEOUT_S = 0.5
 DEFAULT_VAD_TAIL_MS = 300
-# Lowered 1500 → 1000 → 500: this threshold gates how fast the late-boop
-# fires after the user says only "hey jarvis". 500 ms keeps the "go ahead"
-# cue snappy; if it ever feels like users get cut off mid-thought, the
-# follow-up second-window VAD (DEFAULT_SECOND_WINDOW_NO_SPEECH_MS) gives
-# them ~3 s after the boop.
-DEFAULT_VAD_NO_SPEECH_MS = 500
+# Lowered 1500 → 1000 → 500, then raised 500 → 800
+# (.scratch/satellite-post-wake-endpointing/01, option C): 500 ms closed
+# window 1 on people who pause after the wake word. Verifier-rejected false
+# wakes open no capture, so the longer grace only costs a ~300 ms later boop
+# for someone who waits. Inventory: wake_vad_no_speech_ms in group_vars.
+DEFAULT_VAD_NO_SPEECH_MS = 800
 # After the late-boop fires, capture re-opens for a second window so the
 # user can speak their command in response. The user is explicitly waiting
 # for the boop cue here, so be far more patient than the first window's
-# tighter 500 ms, which is tuned to fire the boop quickly when nothing
+# tighter 800 ms, which is tuned to fire the boop quickly when nothing
 # follows the wake word.
 #
 # Raised 3000 → 6000 (.scratch/archive/boop-then-nothing-listens/02). At 3000 ms,

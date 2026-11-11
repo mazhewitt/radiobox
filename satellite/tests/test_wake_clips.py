@@ -96,6 +96,124 @@ class TestSaveClip:
         assert path is None
 
 
+def _read(path: Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as wf:
+        return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+
+
+def _window1_end(path: Path) -> int | None:
+    """window1_end_samples from the clip's RIFF LIST/INFO ICMT comment."""
+    raw = path.read_bytes()
+    i = raw.find(b"ICMT")
+    if i < 0:
+        return None
+    size = int.from_bytes(raw[i + 4 : i + 8], "little")
+    text = raw[i + 8 : i + 8 + size].rstrip(b"\0").decode()
+    fields = dict(kv.split("=") for kv in text.split(";"))
+    return int(fields["window1_end_samples"])
+
+
+class TestClipTail:
+    """.scratch/satellite-post-wake-endpointing/01: the clip records 1500 ms of
+    mic audio past the end of window 1 (taken from frames the loop reads
+    anyway, never a second ALSA read) and records where window 1 ended."""
+
+    FRAME = 1280  # capture.FRAME_SAMPLES (80 ms)
+
+    def _frames(self, n: int, value: int = 777):
+        return [np.full(self.FRAME, value, dtype=np.int16) for _ in range(n)]
+
+    def test_clip_is_preroll_window1_then_exactly_1500ms_tail(self, tmp_path):
+        spool = _spool(tmp_path)
+        preroll, captured = _samples(2000, 111), [_samples(800, 222)]
+        spool.begin_tail_clip(
+            preroll=preroll, captured=captured, turn_id="t1", confidence=0.9
+        )
+        # 1500 ms = 24000 samples = 18.75 frames: 19 frames completes it.
+        for f in self._frames(19):
+            spool.feed_tail(f)
+        (path,) = list((tmp_path / "clips").glob("*.wav"))
+        data = _read(path)
+        end = preroll.size + captured[0].size
+        assert data.size == end + SAMPLE_RATE * 1500 // 1000
+        assert (data[:2000 * 16] == 111).all()
+        assert (data[end - 1] == 222) and (data[end:] == 777).all()
+        assert _window1_end(path) == end
+        assert path.name.endswith("_t1_c0.9000.wav")
+
+    def test_nothing_saved_until_the_tail_is_complete(self, tmp_path):
+        spool = _spool(tmp_path)
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="t", confidence=0.5
+        )
+        for f in self._frames(18):
+            spool.feed_tail(f)
+        assert not list((tmp_path / "clips").glob("*.wav"))
+        spool.feed_tail(self._frames(1)[0])
+        assert len(list((tmp_path / "clips").glob("*.wav"))) == 1
+        # Later frames are not appended to a finished clip.
+        spool.feed_tail(self._frames(1)[0])
+        assert len(list((tmp_path / "clips").glob("*.wav"))) == 1
+
+    def test_tail_frames_are_copied_not_referenced(self, tmp_path):
+        spool = _spool(tmp_path)
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="t", confidence=0.5
+        )
+        buf = np.full(self.FRAME, 5, dtype=np.int16)
+        for _ in range(19):
+            spool.feed_tail(buf)
+            buf[:] = 9  # the loop reuses its buffers
+        (path,) = list((tmp_path / "clips").glob("*.wav"))
+        assert _read(path)[100 * 32] == 5
+
+    def test_a_new_clip_flushes_a_partial_tail(self, tmp_path):
+        spool = _spool(tmp_path)
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="a", confidence=0.5
+        )
+        spool.feed_tail(self._frames(1)[0])
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="b", confidence=0.5
+        )
+        (path,) = list((tmp_path / "clips").glob("*_a_*.wav"))
+        assert _read(path).size == 3200 + self.FRAME
+        assert _window1_end(path) == 3200
+
+    def test_tee_feeds_every_consumed_frame_and_yields_it_unchanged(self, tmp_path):
+        spool = _spool(tmp_path)
+        tee = spool.tee_frames(iter(self._frames(25, 4)))
+        first = next(tee)
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="t", confidence=0.5
+        )
+        rest = list(tee)
+        assert len(rest) == 24 and (first == 4).all()
+        (path,) = list((tmp_path / "clips").glob("*.wav"))
+        assert _read(path).size == 3200 + 24000
+
+    def test_tee_flushes_a_partial_tail_at_end_of_stream(self, tmp_path):
+        spool = _spool(tmp_path)
+        tee = spool.tee_frames(iter(self._frames(3)))
+        spool.begin_tail_clip(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="t", confidence=0.5
+        )
+        list(tee)
+        (path,) = list((tmp_path / "clips").glob("*.wav"))
+        assert _read(path).size == 3200 + 3 * self.FRAME
+
+    def test_plain_save_writes_no_metadata_chunk(self, tmp_path):
+        path = _spool(tmp_path).save(
+            preroll=_samples(100), captured=[_samples(100)], turn_id="t", confidence=0.5
+        )
+        assert b"LIST" not in path.read_bytes()
+
+    def test_default_budget_holds_a_day_of_tail_clips(self):
+        # Worst case: 2 s preroll + 4 s hard-capped window 1 + 1.5 s tail.
+        clip_bytes = 44 + 64 + 2 * SAMPLE_RATE * (2000 + 4000 + 1500) // 1000
+        assert wake_clips.DEFAULT_MAX_SPOOL_MB * 1024 * 1024 // clip_bytes >= 400
+
+
 class TestSpoolBound:
     def test_prunes_oldest_clips_beyond_byte_budget(self, tmp_path):
         # ~32 KB per 1 s clip at 16 kHz int16; budget of 100 KB holds 3 clips.
@@ -215,3 +333,36 @@ class TestFromEnv:
         assert spool is not None
         assert spool.upload_url == "http://192.168.1.9:3200/wake-clips"
         assert spool.max_spool_bytes == 50 * 1024 * 1024
+
+
+# Producer side of the clip-format contract with tools/turn_audit, which cuts
+# tail-bearing clips back to preroll + window 1 for ground truth, the ASR eval
+# and wake replay. The tools tests parse this exact file; if the format moves,
+# regenerate it here (RADIOBOX_REGEN_CLIP_FIXTURE=1) and fix the tools side.
+TAIL_CLIP_FIXTURE = (
+    Path(__file__).resolve().parents[2]
+    / "tools/turn_audit/tests/fixtures/wake_clip_with_tail.wav"
+)
+
+
+def _contract_clip(tmp_path: Path) -> bytes:
+    path = _spool(tmp_path).save(
+        preroll=np.full(160, 1, dtype=np.int16),
+        captured=[np.full(160, 2, dtype=np.int16)],
+        turn_id="911ce25a-5cbe-48e5-ad64-f5c6e0247371",
+        confidence=0.9,
+        tail=np.full(320, 3, dtype=np.int16),
+    )
+    return path.read_bytes()
+
+
+def test_tail_clip_bytes_match_the_turn_audit_fixture(tmp_path):
+    import os
+
+    data = _contract_clip(tmp_path)
+    if os.environ.get("RADIOBOX_REGEN_CLIP_FIXTURE") == "1":
+        TAIL_CLIP_FIXTURE.write_bytes(data)
+    assert TAIL_CLIP_FIXTURE.read_bytes() == data, (
+        "wake clip format changed: regenerate the turn_audit fixture and "
+        "re-check tools/turn_audit clips.window1_end_samples"
+    )

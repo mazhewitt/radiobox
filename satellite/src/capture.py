@@ -115,22 +115,49 @@ def residual_rms_dbfs() -> float | None:
 _capture_queue: "queue.Queue | None" = None
 
 
-def flush_capture_queue() -> int:
+class _CaptureBacklog:
+    """Samples the live generator has dequeued but not yet yielded (the rest
+    of its current chunk). Kept on an object the flush can reach so a flush
+    WITH a sink takes them too: they precede the queued chunks in time, so a
+    sink that skipped them would get the audio out of order."""
+
+    def __init__(self) -> None:
+        self.buf = np.empty(0, dtype=np.int16)
+
+
+_capture_backlog: "_CaptureBacklog | None" = None
+
+
+def flush_capture_queue(sink=None) -> int:
     """Drain and discard every frame currently buffered in the live capture
     queue. Returns the count dropped. Called from the per-turn cleanup so
     audio captured during the just-finished turn cannot replay as a ghost
     wake. Frames that arrive AFTER the flush (a genuine new wake spoken once
-    the turn is over) are unaffected — the queue keeps filling normally."""
+    the turn is over) are unaffected — the queue keeps filling normally.
+
+    With ``sink`` (a pending wake-clip tail,
+    .scratch/satellite-post-wake-endpointing/01), the dropped audio is handed
+    to ``sink`` in capture order -- the generator's unyielded remainder
+    first (it is dropped too, so the detector still resumes on post-flush
+    audio only), then each queued chunk -- so the clip tail has no splice.
+    Without a sink the remainder is left alone, exactly as before."""
     q = _capture_queue
     if q is None:
         return 0
+    if sink is not None:
+        backlog = _capture_backlog
+        if backlog is not None and backlog.buf.size:
+            sink(backlog.buf)
+            backlog.buf = np.empty(0, dtype=np.int16)
     dropped = 0
     while True:
         try:
-            q.get_nowait()
+            chunk = q.get_nowait()
             dropped += 1
         except queue.Empty:
             break
+        if sink is not None:
+            sink(chunk)
     if dropped:
         LOG.info(
             "capture flush: dropped %d buffered frame(s) post-turn (ghost-wake guard)",
@@ -150,8 +177,10 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
     q: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
     # Publish the live queue so the wake loop can flush it after each turn
     # (ghost-wake guard). One queue per generator instance for its lifetime.
-    global _capture_queue
+    global _capture_queue, _capture_backlog
     _capture_queue = q
+    backlog = _CaptureBacklog()
+    _capture_backlog = backlog
     n_channels = 2 if hardware_aec else 1
     # Set by the callback when PortAudio reports an overflow/xrun status. The
     # consumer reacts by tearing down and reopening the stream rather than
@@ -184,7 +213,6 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
     # passing None lets PortAudio pick the host API's default input device.
     sd_device = None if not device or device == "default" else device
 
-    pending = np.empty(0, dtype=np.int16)
     reopen_backoff = REOPEN_BACKOFF_INITIAL_S
     first_open = True
 
@@ -205,7 +233,7 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
         # the dying stream's callback queued (including the overflow-era frame
         # that set the status flag) so the fresh stream does not splice stale
         # samples into the first post-reopen frame.
-        pending = np.empty(0, dtype=np.int16)
+        backlog.buf = np.empty(0, dtype=np.int16)
         while True:
             try:
                 q.get_nowait()
@@ -248,12 +276,16 @@ def alsa_frames(device: str, *, hardware_aec: bool = False) -> Iterator[np.ndarr
                     # A delivered chunk means the stream is healthy: reset the
                     # reopen back-off so the next genuine stall starts fresh.
                     reopen_backoff = REOPEN_BACKOFF_INITIAL_S
-                    if pending.size:
-                        chunk = np.concatenate((pending, chunk))
-                    while chunk.size >= FRAME_SAMPLES:
-                        yield chunk[:FRAME_SAMPLES]
-                        chunk = chunk[FRAME_SAMPLES:]
-                    pending = chunk
+                    # The not-yet-yielded samples live on `backlog` (not a
+                    # local) so a sink-carrying flush can take them while
+                    # this generator is suspended at the yield.
+                    if backlog.buf.size:
+                        chunk = np.concatenate((backlog.buf, chunk))
+                    backlog.buf = chunk
+                    while backlog.buf.size >= FRAME_SAMPLES:
+                        frame = backlog.buf[:FRAME_SAMPLES]
+                        backlog.buf = backlog.buf[FRAME_SAMPLES:]
+                        yield frame
         except Exception as exc:  # noqa: BLE001 - reopen on any stream error
             LOG.warning(
                 "capture stream error (%s); reopening after back-off", exc

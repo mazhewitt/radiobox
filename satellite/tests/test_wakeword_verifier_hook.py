@@ -67,6 +67,18 @@ class _CapturingSpool:
                  turn_id=turn_id, confidence=confidence)
         )
 
+    # Accepted turns stage a tail-bearing clip; recorded like a plain save.
+    def begin_tail_clip(self, *, preroll, captured, turn_id, confidence):
+        self.save_async(
+            preroll=preroll, captured=captured, turn_id=turn_id, confidence=confidence
+        )
+
+    def tee_frames(self, frames):
+        return frames
+
+    def pending_tail_sink(self):
+        return None
+
 
 def _silence_wav(path: Path, ms: int = 3000) -> Path:
     with wave.open(str(path), "wb") as wf:

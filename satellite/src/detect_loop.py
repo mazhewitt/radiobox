@@ -34,7 +34,7 @@ except ImportError:
 LOG = logging.getLogger("radiobox.wakeword")
 
 
-def _per_turn_cleanup(model) -> None:
+def _per_turn_cleanup(model, clip_spool=None) -> None:
     """Uniform per-turn cleanup, shared by the wake-turn exit and the
     follow-up window exit (the caller also zeroes its AEC frame counter and
     wake-patience streak).
@@ -45,11 +45,20 @@ def _per_turn_cleanup(model) -> None:
     turn (e.g. an impatient re-ask) so it cannot drain into the detector as a
     spurious second wake (ghost-wake guard). A genuine new wake spoken after
     this point fills the queue afresh and still triggers.
+
+    While a wake clip's tail is still filling (`clip_spool`,
+    .scratch/satellite-post-wake-endpointing/01), the audio the flush drops
+    is handed to that tail in capture order, so the clip stays continuous;
+    the detector still never sees it.
     """
     if hasattr(model, "reset"):
         model.reset()
     capture._aec_residual.reset()
-    capture.flush_capture_queue()
+    sink = clip_spool.pending_tail_sink() if clip_spool is not None else None
+    if sink is None:
+        capture.flush_capture_queue()
+    else:
+        capture.flush_capture_queue(sink=sink)
 
 
 def _reject_wake(
@@ -213,6 +222,12 @@ def run_loop(cfg: config.Config) -> None:
     else:
         assert cfg.fixture_path is not None
         frames = capture.fixture_frames(cfg.fixture_path)
+    if clip_spool is not None:
+        # Clip tail (.scratch/satellite-post-wake-endpointing/01): every frame
+        # consumed from here on -- detect loop, window 2, follow-up -- also
+        # feeds the pending wake clip's post-window-1 tail. Same frames, no
+        # second ALSA read, nothing waits on it.
+        frames = clip_spool.tee_frames(frames)
 
     capture_frames = max(
         1, (cfg.capture_ms * capture.SAMPLE_RATE) // (capture.FRAME_SAMPLES * 1000)
@@ -299,7 +314,7 @@ def run_loop(cfg: config.Config) -> None:
                     listen_token=follow_up.get_current_listen_token(),
                 )
             # Per-turn cleanup, mirroring the wake-turn exit.
-            _per_turn_cleanup(model)
+            _per_turn_cleanup(model, clip_spool)
             _aec_frame_counter = 0
             _wake_patience_streak = 0
             continue
@@ -371,7 +386,7 @@ def run_loop(cfg: config.Config) -> None:
             )
             # Same cleanup as a completed turn, so the phrase tail cannot
             # re-fire into a second rejection.
-            _per_turn_cleanup(model)
+            _per_turn_cleanup(model, clip_spool)
             _aec_frame_counter = 0
             _wake_patience_streak = 0
             continue
@@ -396,6 +411,6 @@ def run_loop(cfg: config.Config) -> None:
         )
 
         # Per-turn cleanup — the same helper the follow-up window exit uses.
-        _per_turn_cleanup(model)
+        _per_turn_cleanup(model, clip_spool)
         _aec_frame_counter = 0
         _wake_patience_streak = 0

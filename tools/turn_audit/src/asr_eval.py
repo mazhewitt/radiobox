@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from clips import window1_wav
 from span_parse import Span
 
 # The satellite saves the wake clip with 2000 ms of pre-detection audio but
@@ -60,6 +61,10 @@ def prod_input_trim_ms(date: str) -> int | None:
 
 
 def trim_wav(wav_bytes: bytes, trim_ms: int) -> bytes:
+    """Drop `trim_ms` of leading audio AND any post-window-1 tail
+    (.scratch/satellite-post-wake-endpointing/01): prod's ASR was sent the
+    600 ms preroll + window 1, never the tail."""
+    wav_bytes = window1_wav(wav_bytes)
     with wave.open(io.BytesIO(wav_bytes)) as src:
         params = src.getparams()
         skip = min(params.nframes, params.framerate * trim_ms // 1000)

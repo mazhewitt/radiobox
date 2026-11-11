@@ -23,8 +23,12 @@ tests never load openwakeword (an optional, platform-heavy dependency).
 """
 from __future__ import annotations
 
+import io
+import wave
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
+
+from clips import window1_wav
 
 SAMPLE_RATE = 16000
 # Production's frame size: satellite/src/capture.py FRAME_SAMPLES (80 ms).
@@ -33,6 +37,21 @@ FRAME_MS = FRAME_SAMPLES * 1000 // SAMPLE_RATE
 
 # Per-frame scorer: takes one frame of int16 samples, returns the best score.
 PredictFn = Callable[[Sequence[int]], float]
+
+
+def clip_samples(wav_bytes: bytes, *, include_tail: bool = False) -> list[int]:
+    """A wake clip's int16 samples for replay. By default the clip is cut
+    where capture window 1 ended: since .scratch/satellite-post-wake-
+    endpointing/01 clips carry ~1500 ms of later audio (boop, window 2, room)
+    and a fire there is not a reproduction of the saved detection, so the
+    replay-fidelity gate and any knob sweep must not count it."""
+    raw_wav = wav_bytes if include_tail else window1_wav(wav_bytes)
+    with wave.open(io.BytesIO(raw_wav)) as w:
+        raw = w.readframes(w.getnframes())
+    return [
+        int.from_bytes(raw[i : i + 2], "little", signed=True)
+        for i in range(0, len(raw), 2)
+    ]
 
 
 def fires(scores: Iterable[float], *, confidence: float, patience: int = 0) -> int | None:

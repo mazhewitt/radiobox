@@ -12,8 +12,11 @@ module never requires mlx_whisper to be installed.
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 from typing import Callable
+
+from clips import window1_end_samples, window1_wav
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-mlx"
 
@@ -57,6 +60,7 @@ def transcribe_clips(
     cache_path: Path | None = None,
     model: str = DEFAULT_MODEL,
     transcribe_fn: TranscribeFn | None = None,
+    include_tail: bool = False,
 ) -> dict[str, str]:
     """Return {filename: ground_truth_text} for every clip in `clip_paths`.
 
@@ -64,6 +68,12 @@ def transcribe_clips(
     present, and only invokes mlx_whisper (or `transcribe_fn`, for tests)
     for cache misses. Updates the cache file with any newly transcribed
     clips when `cache_path` is given.
+
+    A tail-bearing clip (.scratch/satellite-post-wake-endpointing/01) is
+    transcribed as preroll + window 1 only -- what the clip meant before the
+    tail, and what the audit's buckets assume -- unless `include_tail`.
+    (The cache is keyed by filename and holds window-1 text throughout, so
+    do not share one cache between the two modes.)
     """
     cached = load_cache(cache_path) if cache_path else {}
     out: dict[str, str] = {}
@@ -74,10 +84,23 @@ def transcribe_clips(
         if name in cached:
             out[name] = cached[name]
             continue
-        text = fn(str(path))
+        text = _transcribe_window1(path, fn) if not include_tail else fn(str(path))
         out[name] = text
         cached[name] = text
         newly_transcribed = True
     if cache_path and newly_transcribed:
         save_cache(cache_path, cached)
     return out
+
+
+def _transcribe_window1(path: Path, fn: TranscribeFn) -> str:
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return fn(str(path))  # let the transcriber report it, as before
+    if window1_end_samples(raw) is None:
+        return fn(str(path))
+    with tempfile.TemporaryDirectory() as tmp:
+        cut = Path(tmp) / path.name
+        cut.write_bytes(window1_wav(raw))
+        return fn(str(cut))

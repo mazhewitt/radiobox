@@ -6,7 +6,9 @@ Clip filenames: `<ts>_<turn_id>_c<confidence>.wav`, e.g.
 """
 from __future__ import annotations
 
+import io
 import re
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +52,60 @@ def list_clips(day_dir: Path) -> list[ClipInfo]:
         if info is not None:
             out.append(info)
     return out
+
+
+def window1_end_samples(wav_bytes: bytes) -> int | None:
+    """Sample offset where capture window 1 ended, or None for a clip saved
+    before the clip tail existed.
+
+    Since .scratch/satellite-post-wake-endpointing/01 the satellite saves
+    preroll + window 1 + ~1500 ms of mic audio after window 1 closed, and
+    writes `window1_end_samples=N;...` in a RIFF LIST/INFO ICMT chunk after
+    the audio (satellite/src/wake_clips.py; format pinned by
+    tests/fixtures/wake_clip_with_tail.wav)."""
+    if wav_bytes[:4] != b"RIFF" or wav_bytes[8:12] != b"WAVE":
+        return None
+    pos = 12
+    while pos + 8 <= len(wav_bytes):
+        cid = wav_bytes[pos : pos + 4]
+        size = int.from_bytes(wav_bytes[pos + 4 : pos + 8], "little")
+        body = wav_bytes[pos + 8 : pos + 8 + size]
+        if cid == b"LIST" and body[:4] == b"INFO":
+            sub = 4
+            while sub + 8 <= len(body):
+                sid = body[sub : sub + 4]
+                ssize = int.from_bytes(body[sub + 4 : sub + 8], "little")
+                if sid == b"ICMT":
+                    text = body[sub + 8 : sub + 8 + ssize].rstrip(b"\0").decode("ascii", "replace")
+                    for kv in text.split(";"):
+                        key, _, val = kv.partition("=")
+                        if key == "window1_end_samples" and val.isdigit():
+                            return int(val)
+                sub += 8 + ssize + (ssize & 1)
+        pos += 8 + size + (size & 1)
+    return None
+
+
+def window1_wav(wav_bytes: bytes) -> bytes:
+    """The clip as it was before the tail existed: preroll + window 1. A
+    clip with no window-1 marker is returned unchanged (byte-identical).
+
+    Every consumer that treats a clip as "what window 1 heard" -- the
+    nightly audit's ground truth, the ASR eval set, wake replay -- reads
+    through this; tail analysis asks for the whole file explicitly."""
+    end = window1_end_samples(wav_bytes)
+    if end is None:
+        return wav_bytes
+    with wave.open(io.BytesIO(wav_bytes)) as src:
+        params = src.getparams()
+        frames = src.readframes(min(end, params.nframes))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as dst:
+        dst.setnchannels(params.nchannels)
+        dst.setsampwidth(params.sampwidth)
+        dst.setframerate(params.framerate)
+        dst.writeframes(frames)
+    return out.getvalue()
 
 
 PULL_COMPLETE_SENTINEL = ".complete"

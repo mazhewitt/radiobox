@@ -92,6 +92,24 @@ def test_clip_saved_on_no_speech_bail(monkeypatch, tmp_path):
     )
 
 
+def test_bailed_clip_carries_a_1500ms_tail_past_window_1(monkeypatch, tmp_path):
+    """.scratch/satellite-post-wake-endpointing/01: the clip keeps 1500 ms of
+    the mic audio the loop reads after window 1 closes, and records where
+    window 1 ended, so a longer grace can be judged offline."""
+    from tests.test_wake_clips import _window1_end
+
+    silence_wav = tmp_path / "silence.wav"
+    _write_silence_wav(silence_wav, duration_ms=4000)
+    clips_dir = tmp_path / "clips"
+    _run(_fixture_cfg(silence_wav), monkeypatch, clips_dir)
+    (clip,) = list(clips_dir.glob("*.wav"))
+    with wave.open(str(clip), "rb") as wf:
+        n = wf.getnframes()
+    end = _window1_end(clip)
+    assert end is not None and 0 < end < capture.SAMPLE_RATE // 2
+    assert n == end + capture.SAMPLE_RATE * 1500 // 1000
+
+
 class _StubVad:
     """Never reports speech: drives the no-speech bail, which still spools."""
 
@@ -106,8 +124,9 @@ class _CapturingSpool:
     def __init__(self):
         self.preroll = None
 
-    def save_async(self, *, preroll, captured, turn_id, confidence):
+    def begin_tail_clip(self, *, preroll, captured, turn_id, confidence):
         self.preroll = np.array(preroll, copy=True)
+        self.captured = [np.array(c, copy=True) for c in captured]
 
 
 def _fill_preroll(buf: PrerollBuffer, *, span_ms: int, wake_detect_ns: int) -> None:
@@ -198,3 +217,108 @@ def test_no_clips_dir_means_disabled(monkeypatch, tmp_path):
         )
         detect_loop.run_loop(_fixture_cfg(silence_wav))
     # nothing to assert beyond "did not crash": disabled is the default
+
+
+# ---- the clip tail never delays the turn ------------------------------------
+#
+# .scratch/satellite-post-wake-endpointing/01 scope 3: dispatch / late boop /
+# window 2 must start exactly when they did before the tail existed. Asserted
+# on CALL ORDER against a real ClipSpool, not on wall time: the clip write
+# must come after the turn's next action, never before or instead of it.
+
+
+def _order_harness(monkeypatch, tmp_path, *, bailed: bool):
+    import requests
+
+    import vad_capture
+    import warmup
+    import windows
+    import wake_clips
+
+    events: list = []
+    spool = wake_clips.ClipSpool(spool_dir=tmp_path / "clips")
+    real_save = spool.save
+
+    def recording_save(**kw):
+        events.append("clip")
+        return real_save(**kw)
+
+    spool.save = recording_save
+
+    F = capture.FRAME_SAMPLES
+    window1 = [np.full(F, 3, dtype=np.int16)] * 5
+
+    def fake_capture(frames, vad, **kw):
+        if bailed:
+            return [], False, 0, True, None
+        return list(window1), True, 1000, False, 1
+
+    dispatched: dict = {}
+
+    def fake_execute_dispatch(cfg, action, *, captured, **kw):
+        events.append("dispatch")
+        dispatched["captured"] = [np.array(c, copy=True) for c in captured]
+
+    def fake_second_window(cfg, frames, vad, **kw):
+        events.append("window2_open")
+        for _ in range(25):  # window 2 reads the mic as usual
+            next(frames)
+        events.append("window2_done")
+
+    def no_post(*a, **kw):
+        raise requests.RequestException("offline")
+
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_capture)
+    monkeypatch.setattr(vad_capture, "preroll_tail_has_speech", lambda *a, **k: False)
+    monkeypatch.setattr(vad_capture, "prime_vad_with_preroll", lambda *a, **k: None)
+    monkeypatch.setattr(wake_turn.requests, "post", no_post)
+    monkeypatch.setattr(warmup, "start_warmup", lambda cfg: None)
+    monkeypatch.setattr(wake_turn.canned, "late_boop_available", lambda: True)
+    monkeypatch.setattr(dispatch, "_execute_dispatch", fake_execute_dispatch)
+    monkeypatch.setattr(windows, "_run_second_window", fake_second_window)
+
+    frames = spool.tee_frames(iter([np.full(F, 8, dtype=np.int16)] * 60))
+    wake_detect_ns = 10_000_000_000
+    buf = PrerollBuffer(2000)
+    _fill_preroll(buf, span_ms=2000, wake_detect_ns=wake_detect_ns)
+    wake_turn.handle_wake_turn(
+        build_cfg(input_mode="alsa", vad_no_speech_ms=800),
+        frames,
+        _StubVad(),
+        boundary_probe_vad=_StubVad(),
+        preroll=buf,
+        capture_frames=50,
+        best_score=0.99,
+        wake_detect_ns=wake_detect_ns,
+        clip_spool=spool,
+    )
+    return events, frames, dispatched, window1, spool
+
+
+def test_dispatch_runs_before_the_tail_clip_is_written(monkeypatch, tmp_path):
+    events, frames, dispatched, window1, spool = _order_harness(
+        monkeypatch, tmp_path, bailed=False
+    )
+    assert events == ["dispatch"], (
+        "dispatch must not wait on the clip tail; the clip is written later "
+        f"from frames the loop reads anyway (got {events})"
+    )
+    # ASR payload is window 1 only -- no tail audio.
+    assert len(dispatched["captured"]) == len(window1)
+    assert all((c == 3).all() for c in dispatched["captured"])
+
+    for _ in frames:  # the detect loop resumes reading
+        pass
+    assert events == ["dispatch", "clip"]
+    (clip,) = list((tmp_path / "clips").glob("*.wav"))
+    with wave.open(str(clip), "rb") as wf:
+        data = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+    assert (data[-capture.SAMPLE_RATE * 1500 // 1000 :] == 8).all()
+
+
+def test_window2_opens_before_the_tail_clip_is_written(monkeypatch, tmp_path):
+    events, *_ = _order_harness(monkeypatch, tmp_path, bailed=True)
+    assert events == ["window2_open", "clip", "window2_done"], (
+        "the late-boop window must open on time; the tail is filled from the "
+        f"frames window 2 itself reads (got {events})"
+    )

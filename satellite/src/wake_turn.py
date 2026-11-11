@@ -231,16 +231,17 @@ def handle_wake_turn(
     vad.reset()
 
     # wake-clip-corpus: spool this wake's audio (wake phrase via preroll +
-    # first window) on EVERY detection — the no-speech bails are exactly
-    # the false-wake corpus. Best-effort and off-thread for the upload;
-    # never blocks or breaks the turn.
+    # first window + a 1500 ms tail past window 1) on EVERY detection — the
+    # no-speech bails are exactly the false-wake corpus. The tail is filled
+    # from frames read after this point (see ClipSpool.tee_frames) and the
+    # clip is written when it completes: nothing in the turn waits on it.
     if clip_spool is not None:
         # NOT preroll_slice: the corpus needs more pre-detection audio than
         # the ASR does. The detector classifies a ~1.4 s window and fires
         # after the phrase ends, so a 600 ms slice saves a truncated phrase
         # that can no longer reproduce the detection offline (see
         # config.DEFAULT_CLIP_PREROLL_MS for the measured evidence).
-        clip_spool.save_async(
+        clip_spool.begin_tail_clip(
             preroll=preroll.slice_from(
                 wake_detect_ns - cfg.wake_clip_preroll_ms * 1_000_000
             ),
@@ -260,7 +261,7 @@ def handle_wake_turn(
     # falls to the boop-then-listen second window (the user re-states after
     # the "go ahead" cue) rather than being rescued from the preroll —
     # cleaner now that AEC keeps the preroll free of playback bleed, and
-    # the snappy 500 ms first-window bail keeps the boop prompt quick. So a
+    # the short (800 ms) first-window bail keeps the boop prompt quick. So a
     # genuine no-speech bail always opens the second window.
     facts = FirstWindowFacts(
         input_mode=cfg.input_mode,

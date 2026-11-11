@@ -346,3 +346,37 @@ def test_plan_second_window_table(
     assert plan.no_speech_ms == no_speech_ms
     assert plan.max_frames == max_frames
     assert plan.allow_reprompt is allow_reprompt
+
+
+def test_window1_grace_800_leaves_window2_and_follow_up_patience_unchanged():
+    """.scratch/satellite-post-wake-endpointing/01: only window 1 moves to
+    800 ms; the after-boop window and the follow-up keep the 6000 ms
+    second-window patience."""
+    import config
+    from turn_policy import follow_up_start
+
+    assert config.DEFAULT_VAD_NO_SPEECH_MS == 800
+    assert config.DEFAULT_SECOND_WINDOW_NO_SPEECH_MS == 6000
+    import dataclasses
+
+    defaults = {f.name: f.default for f in dataclasses.fields(config.Config)}
+    vad_ms = defaults["vad_no_speech_ms"]
+    second_ms = defaults["second_window_no_speech_ms"]
+    assert vad_ms == 800
+    plan = plan_second_window(
+        SecondWindowPlanFacts(
+            reprompt=False,
+            vad_no_speech_ms=vad_ms,
+            second_window_no_speech_ms=second_ms,
+            capture_frames=50,
+            sample_rate=16000,
+            frame_samples=1280,
+        )
+    )
+    assert plan.no_speech_ms == 6000
+    state = follow_up_start(
+        vad_no_speech_ms=vad_ms,
+        second_window_no_speech_ms=second_ms,
+        listen_window_open=True,
+    )
+    assert state.patience_ms == 6000

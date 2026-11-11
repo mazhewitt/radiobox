@@ -83,6 +83,17 @@ class TestTrimWav:
             assert w.getnframes() == 1000
 
 
+    def test_drops_the_post_window_1_tail_prod_asr_never_heard(self):
+        # .scratch/satellite-post-wake-endpointing/01: clip = preroll +
+        # window 1 + 1500 ms tail; prod ASR got preroll + window 1 only.
+        from pathlib import Path
+
+        fixture = Path(__file__).parent / "fixtures" / "wake_clip_with_tail.wav"
+        out = trim_wav(fixture.read_bytes(), 5)  # 5 ms = 80 samples
+        with wave.open(io.BytesIO(out)) as w:
+            assert w.getnframes() == 320 - 80
+
+
 class TestWindow1Bailed:
     def test_reads_the_first_capture_window_only(self):
         spans = [

@@ -112,3 +112,14 @@ def test_reproduction_report_median_peak_matches_the_600ms_corpus_finding():
     rep = wake_replay.reproduction_report(results)
     assert rep["true_wake"]["rate"] == 0.4
     assert rep["true_wake"]["median_peak"] < 0.72
+
+
+def test_clip_samples_stop_where_window_1_ended():
+    """A fire inside the post-window-1 tail (.scratch/satellite-post-wake-
+    endpointing/01) is not a reproduction of the detection the clip was
+    saved for; replay scores preroll + window 1 unless asked."""
+    from pathlib import Path
+
+    raw = (Path(__file__).parent / "fixtures" / "wake_clip_with_tail.wav").read_bytes()
+    assert wake_replay.clip_samples(raw) == [1] * 160 + [2] * 160
+    assert wake_replay.clip_samples(raw, include_tail=True)[-320:] == [3] * 320

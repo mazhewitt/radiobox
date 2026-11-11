@@ -227,7 +227,7 @@ Also closed that day: `voice-turn-mixup/02` residual 1 (wontfix), `bbc-vpn-uk-ex
 3. ~~`bbc-vpn-uk-exit-blocked/03` follow-on 2 — **measurement only** (Loki via the Pi:
    on-demand turns inside `degraded` windows, 60 d); report, then `ready-for-human`.~~ measured 2026-09-22
 4. ~~`satellite-post-wake-endpointing/01` — corpus sweep of window-1 `RADIOBOX_VAD_NO_SPEECH_MS`
-   at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.~~ blocked 2026-09-22 (clips end at the bail; needs-info)
+   at 500/800/1200 on the NAS clip corpus; report the table, Maz picks the value.~~ blocked 2026-09-22 (clips end at the bail; needs-info); code landed 2026-11-11 (800 ms + clip tail; Pi deploy outstanding)
 5. ~~`architecture-debt-survey/05` — greenlit: extract a pure `TurnDecision` from
    `post_listen`, one seam per commit, `tests/http_listen*.rs` untouched as the oracle.~~
    done 2026-09-27 (4 seams, archived). 08 and 09 followed the same shape via two

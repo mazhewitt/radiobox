@@ -34,6 +34,10 @@ wake_clips_endpoint: ""
 # reproduced offline — blocking the knob sweep AND verifier training
 # (.scratch/wake-false-activation-reduction/02). Corpus-only; ASR unaffected.
 wake_clip_preroll_ms: "2000"
+# Window-1 no-speech grace (ms) before the late-boop path. 500 closed window 1
+# on people who pause after the wake word; 800 per
+# .scratch/satellite-post-wake-endpointing/01. Rollback: set back to "500".
+wake_vad_no_speech_ms: "800"
 
 chromium_image_repository: "localhost/radiobox-bbc-chromium"
 # Image tags are per-service: each carries the short SHA of the commit that
