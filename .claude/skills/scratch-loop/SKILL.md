@@ -14,7 +14,13 @@ description: One iteration of the unattended agentic loop over ready-for-agent .
 > the item's retry. The retry re-verifies with the gate, a check that each round-1 finding was
 > fixed or rebutted, and the mutation test — not a fresh panel. Report-only items get one
 > measurer; a second plus a reconciler only when the first produced numbers.
-> Invoke with `Workflow({name: "scratch-loop", args: {today: "YYYY-MM-DD", scope?: "<subdir>", max?: N, finalGate?: false, coAuthor?: "Claude <model> <noreply@anthropic.com>"}})`.
+> Invoke with `Workflow({name: "scratch-loop", args: {today: "YYYY-MM-DD", scope?: "<subdir>", only?: ["<issue file>", ...], onlyNote?: "<unit-order notes>", max?: N, finalGate?: false, coAuthor?: "Claude <model> <noreply@anthropic.com>"}})`.
+> `only` is a selected grouping: an ordered list of issue files across any directories. Only
+> those are worked, in that order, and a multi-unit issue becomes one item per unit (the issue
+> stays `ready-for-agent` until its last unit lands). `onlyNote` carries unit-order notes.
+> Every stage pins its own model and effort (Opus for the queue scan, implementer, critics,
+> refuters and reconciler; Sonnet for package, gate, mutation, land and the final gate; Haiku
+> for the dedupe), so a run does not depend on the session model.
 > Iterations are serial (each lands a commit on main); this skill remains the manual /loop path.
 
 Each invocation performs ONE iteration: pick one issue, implement it, verify it, land it. The `/loop` harness (dynamic pacing) re-invokes this skill until the queue is empty.

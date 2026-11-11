@@ -1,7 +1,7 @@
 export const meta = {
   name: 'scratch-loop',
   description: 'Work the ready-for-agent .scratch queue: pick, package, implement, verify (gate + two-lens critic + refutation + mutation), land, repeat',
-  whenToUse: 'Run with Workflow({name:"scratch-loop", args:{today:"YYYY-MM-DD", scope?:"<.scratch subdir>", max?:N, finalGate?:bool, coAuthor?:"Claude <model> <noreply@anthropic.com>"}})',
+  whenToUse: 'Run with Workflow({name:"scratch-loop", args:{today:"YYYY-MM-DD", scope?:"<.scratch subdir>", only?:["<issue file>", ...], onlyNote?:"<unit-order notes>", max?:N, finalGate?:bool, coAuthor?:"Claude <model> <noreply@anthropic.com>"}})',
   phases: [
     { title: 'Queue', detail: 'clean-tree check, scan .scratch for ready-for-agent, re-verify loop-ability, order' },
     { title: 'Package', detail: 'spec text, sibling couplings, test surface — in parallel' },
@@ -20,11 +20,18 @@ export const meta = {
 const TODAY = (args && args.today) || 'UNKNOWN-DATE'   // Date is unavailable in scripts
 const SCOPE = (args && args.scope) ? `.scratch/${args.scope}` : '.scratch'
 const MAX = (args && args.max) || 99
+// Selected grouping: an ordered list of issue files (repo-relative). When set, only these are worked, in this order.
+const ONLY = (args && Array.isArray(args.only) && args.only.length) ? args.only : null
+const ONLY_NOTE = (args && args.onlyNote) || ''
+const inOnly = f => !ONLY || ONLY.some(o => f === o || f.endsWith(o) || o.endsWith(f))
 const FINAL_GATE = !(args && args.finalGate === false)
 // The model is not visible to the script; pass coAuthor when the session runs on a different one.
 const CO_AUTHOR = (args && args.coAuthor) || 'Claude Opus 5.5 (1M context) <noreply@anthropic.com>'
 const CO_AUTHOR_LINE = `Co-Authored-By: ${CO_AUTHOR}`
 const CWD = '/Users/mazhewitt/projects/radiobox'
+// Every agent() pins a model and effort so a run does not depend on the session model:
+// Opus for judgement (queue, implementer, critics, refuters, reconciler), Sonnet for
+// run-and-report stages (package, gate, mutation, land, final gate), Haiku for the dedupe.
 
 const RAILS = `
 SAFETY RAILS (non-negotiable): never run make deploy-pi / update-pi / deploy-macstudio / pair-* or any ansible playbook directly, and never deploy to the Pi, Mac Studio or NAS; \`make deploy-vm\` (the laptop's Fusion dev VM) is allowed ONLY when this prompt explicitly asks for it. Never edit files under openspec/specs/ directly (spec deltas go in openspec/changes/<name>/); never push, never force-push, never rewrite history; never touch the Pi or NAS except read-only queries where the task explicitly says so. Never pipe a gate command (make test-local | tail) — redirect to a file, check $?, then read the tail. Working directory: ${CWD}. Finish the task within your turn — never end your turn waiting for a background task notification; poll the output file in-turn instead.`
@@ -187,8 +194,8 @@ const queue = await agent(`First run \`jj diff --stat\` in ${CWD}: set treeClean
 
 Classify kind: "code" = a code change verified by make test-local; "measure" = a report-only task (a Loki query, a corpus sweep, a measurement written back into the issue with no product code). A "measure" item is loop-able even if it needs the Pi or NAS read-only — the human decided so; record the exact access it needs in skipReason-style prose in \`decision\`.
 
-Quote the recorded decision verbatim in \`decision\` (Status line + the dated decision comment). If ${SCOPE}/README.md stages the items, fill readmeOrder from it (README order wins over size). sizeRank: 1 = smallest.
-${RAILS}`, { schema: QUEUE, effort: 'medium' })
+${ONLY ? `SELECTED GROUPING — consider ONLY these issue files, in this order, and ignore every other ready-for-agent file (do not list the others, not even as skipped):\n${ONLY.map((f, i) => `${i + 1}. ${f}`).join('\n')}\nWhere an issue's "Refined" section splits the work into serial units, emit ONE item per unit (same \`file\`; title "<issue short name> — unit N: <what>"; \`decision\` = the Status line + that unit's scope quoted verbatim + one line naming the sibling units that are NOT part of this item). A single-unit issue is one item. Set readmeOrder = 10 × (the file's 1-based position in the list above) + the unit's run position (0 for a single-unit issue); this overrides any README staging. ${ONLY_NOTE}\n\n` : ''}Quote the recorded decision verbatim in \`decision\` (Status line + the dated decision comment). If ${SCOPE}/README.md stages the items, fill readmeOrder from it (README order wins over size). sizeRank: 1 = smallest.
+${RAILS}`, { schema: QUEUE, model: 'opus', effort: 'medium' })
 
 if (!queue.treeClean) {
   log(`Working copy is not clean — refusing to start (escalation reverts and landing commits the whole tree):\n${queue.treeStatus || ''}`)
@@ -196,10 +203,10 @@ if (!queue.treeClean) {
 }
 
 const ordered = queue.items
-  .filter(i => i.loopable)
+  .filter(i => i.loopable && inOnly(i.file))
   .sort((a, b) => (a.readmeOrder ?? 99) - (b.readmeOrder ?? 99) || a.sizeRank - b.sizeRank)
   .slice(0, MAX)
-const skipped = queue.items.filter(i => !i.loopable)
+const skipped = queue.items.filter(i => !i.loopable && inOnly(i.file))
 log(`Queue: ${ordered.length} loop-able, ${skipped.length} skipped (${skipped.map(s => s.file + ': ' + (s.skipReason || '?')).join('; ') || 'none'})`)
 
 // ---------------------------------------------------------------------------
@@ -215,12 +222,12 @@ async function assemblePackage(item) {
   const [spec, siblings, surface] = await parallel([
     () => agent(`Dispatch package, part SPEC. Issue: ${item.file}. Recorded decision: ${item.decision}
 Grep openspec/specs/ for every capability this change touches and return the relevant requirement/scenario text VERBATIM with spec paths, or state explicitly that no spec covers it. Say whether the change will alter spec'd behaviour (then a delta under openspec/changes/<name>/ is part of the iteration). Return only the package text.${RAILS}`,
-      { schema: TEXT, phase: 'Package', label: `spec:${item.title}`, effort: 'low' }),
+      { schema: TEXT, phase: 'Package', label: `spec:${item.title}`, model: 'sonnet', effort: 'low' }),
     () => agent(`Dispatch package, part SIBLINGS. Issue: ${item.file}. Read every sibling .md in the same .scratch directory (and its README if any) and quote any recorded decisions, couplings or "ship together" notes that constrain this change. Also quote the relevant CONTEXT.md / design/DESIGN.md terms if they name the mechanism. Return only the package text.${RAILS}`,
-      { schema: TEXT, phase: 'Package', label: `siblings:${item.title}`, effort: 'low' }),
+      { schema: TEXT, phase: 'Package', label: `siblings:${item.title}`, model: 'sonnet', effort: 'low' }),
     () => agent(`Dispatch package, part TEST SURFACE. Issue: ${item.file}. Recorded decision: ${item.decision}
 Locate the code the change lands in and the existing test file(s) that exercise that boundary (Rust: crates/**/tests or #[cfg(test)]; resolver: resolver/tests/unit or tests/contract; satellite: satellite/tests). Name the exact test command for that surface (e.g. cargo test -p radiobox-orchestrator --lib <mod>, cd resolver && npx vitest run <file>, cd satellite && pytest <file>). Note any test-double that could NOT observe the defect (by-reference sinks, over-mocked HTTP). If the issue touches the resolver↔orchestrator contract, say so — that disqualifies it. Return only the package text.${RAILS}`,
-      { schema: TEXT, phase: 'Package', label: `surface:${item.title}`, effort: 'low' }),
+      { schema: TEXT, phase: 'Package', label: `surface:${item.title}`, model: 'sonnet', effort: 'medium' }),
   ])
   return { spec: spec?.text || '(spec agent failed)', siblings: siblings?.text || '(sibling agent failed)', surface: surface?.text || '(surface agent failed)' }
 }
@@ -250,10 +257,10 @@ Classify a red run in \`cause\`: "code" if any failure could plausibly come from
 
 // Returns the gate result; an environment red gets exactly one re-run (which may repair a repo-local env).
 async function runGate(item, tag) {
-  let gate = await agent(gatePrompt(null), { schema: GATE, phase: 'Verify', label: `gate${tag}:${item.title}`, effort: 'low' })
+  let gate = await agent(gatePrompt(null), { schema: GATE, phase: 'Verify', label: `gate${tag}:${item.title}`, model: 'sonnet', effort: 'low' })
   if (gate && !gate.green && gate.cause === 'environment') {
     log(`Gate red for an environment reason on ${item.title} — re-running once: ${gate.diagnosis || ''}`)
-    gate = await agent(gatePrompt(gate.diagnosis || gate.tail), { schema: GATE, phase: 'Verify', label: `gate-rerun${tag}:${item.title}`, effort: 'low' })
+    gate = await agent(gatePrompt(gate.diagnosis || gate.tail), { schema: GATE, phase: 'Verify', label: `gate-rerun${tag}:${item.title}`, model: 'sonnet', effort: 'medium' })
   }
   return gate
 }
@@ -280,7 +287,7 @@ Return only evidence-backed findings (file:line + what breaks). Severity: blocke
 // A finding survives unless a confident refuter — or both refuters — refute it. A failed refuter never refutes.
 async function refute(f) {
   const ask = k => agent(`Try to REFUTE this critic finding against the actual diff in ${CWD} (refuter ${k}, work independently): "${f.title}" — ${f.evidence}. Default to refuted=true if you cannot reproduce the concern from the code. Set confident=false if the evidence is ambiguous or you could not check the decisive point.${STAGING}${READ_ONLY}${RAILS}`,
-    { schema: VERDICT, phase: 'Verify', label: `refute${k}:${f.title.slice(0, 40)}`, effort: 'medium' })
+    { schema: VERDICT, phase: 'Verify', label: `refute${k}:${f.title.slice(0, 40)}`, model: 'opus', effort: 'medium' })
   const v1 = await ask(1)
   if (v1 && v1.confident) return { f, survives: !v1.refuted }
   const v2 = await ask(2)
@@ -291,7 +298,7 @@ async function refute(f) {
 async function dedupe(raw) {
   if (raw.length < 2) return raw
   const d = await agent(`Merge duplicate critic findings. Two findings are duplicates when they describe the same underlying defect, even if reported from different lenses or at different severities. For each group keep one finding: the highest severity, the most specific file:line, and evidence merged from all copies. Do not drop or invent distinct findings; do not re-judge them. Findings:\n${JSON.stringify(raw)}`,
-    { schema: FINDINGS, phase: 'Verify', label: `dedupe:${raw.length}`, effort: 'low' })
+    { schema: FINDINGS, phase: 'Verify', label: `dedupe:${raw.length}`, model: 'haiku', effort: 'low' })
   return d?.findings?.length ? d.findings.filter(f => f.severity !== 'minor') : raw
 }
 
@@ -327,7 +334,7 @@ ${prior.inert.length ? `Tests previously found inert under mutation: ${JSON.stri
   const envBlocked = !!gate && !gate.green && gate.cause === 'environment'
   // mutation runs ALONE, after every reader of the tree has finished; pointless on a red gate
   const mutation = gate?.green
-    ? await agent(mutationPrompt(impl), { schema: MUTATION, phase: 'Verify', label: `mutation${prior ? '-2' : ''}:${item.title}`, effort: 'medium' })
+    ? await agent(mutationPrompt(impl), { schema: MUTATION, phase: 'Verify', label: `mutation${prior ? '-2' : ''}:${item.title}`, model: 'sonnet', effort: 'medium' })
     : null
   const inert = (mutation?.results || []).filter(r => !r.wentRed)
   const pass = !!gate?.green && !!mutation?.allTestsObserveDefect && confirmed.length === 0
@@ -348,16 +355,17 @@ function retryNote(v) {
 // ---------------------------------------------------------------------------
 async function revertAndEscalate(item, impl, why) {
   return agent(`Escalate. In ${CWD}: revert this item's uncommitted changes — the files it changed or created (${JSON.stringify(impl?.filesChanged || [])}, plus any new untracked file under the paths in \`jj diff --stat\` that this item added). The loop started on a clean tree, so every path in \`jj diff --stat\` should be this item's; if a path clearly is not (unrelated user work), leave it and say so. Use \`jj restore <paths>\`. Then edit ${item.file}: Status → "ready-for-human (escalated ${TODAY}, scratch-loop: two attempts failed)" keeping the old status after " — was: ", and add a "## Comments" entry dated ${TODAY} explaining exactly what failed:\n${why}\nCommit ONLY the issue file with jj commit -m "chore(scratch): escalate <issue> after two failed loop attempts" and a final line "${CO_AUTHOR_LINE}". Return the commit hash.${RAILS}`,
-    { schema: LAND, phase: 'Land', label: `escalate:${item.title}`, effort: 'low' })
+    { schema: LAND, phase: 'Land', label: `escalate:${item.title}`, model: 'sonnet', effort: 'low' })
 }
 
 async function land(item, impl, v) {
   return agent(`Land ONE finished .scratch item in ${CWD}. Diff: jj diff. Issue: ${item.file}.
+This item: "${item.title}". If it is ONE UNIT of a multi-unit issue and other units in the file's "Refined" section have not landed, do NOT mark the issue done: keep "ready-for-agent" and prefix the Status with "unit N landed ${TODAY}; remaining: <units>" (previous status after " — was: "). Otherwise:
 1. Update the issue file: Status → "done (implemented ${TODAY})" — or keep it open with "code landed ${TODAY}, <human step> outstanding" if the file names a Pi/live validation step — keeping the previous status after " — was: ". Add a "## Comments" entry dated ${TODAY} (scratch-loop, opus-implementer + adversarial-critic): what was done (${impl.summary}), files, tests added (${impl.testsAdded.join(', ')}), mutation-test result (${(v.mutation?.results || []).filter(r => !r.guard).length} mutations inside the diff, all red${(v.mutation?.results || []).some(r => r.guard) ? `; guard tests that do not cover this change: ${v.mutation.results.filter(r => r.guard).map(r => r.test).join(', ')}` : ''}), gate (make test-local exit ${v.gate?.exitCode})${impl.rebuttals ? `, critic findings rebutted rather than fixed (${impl.rebuttals})` : ''}, anything deferred.
 2. If .scratch/README.md lists this item under "Loop-able now", strike it through with a landed note.
 3. jj commit everything as ONE commit: message "<type>(<scope>): <what> (.scratch/<path>)" with a body and the final line "${CO_AUTHOR_LINE}". Then jj bookmark set main -r @-. Do NOT push.
 Return the commit hash and the issue's new Status line.${RAILS}`,
-    { schema: LAND, phase: 'Land', label: `land:${item.title}`, effort: 'low' })
+    { schema: LAND, phase: 'Land', label: `land:${item.title}`, model: 'sonnet', effort: 'low' })
 }
 
 function measurePrompt(item, k) {
@@ -368,20 +376,20 @@ Do exactly the measurement the decision describes, read-only. Loki is reached vi
 // One measurer. A blocked result is recorded as-is (on 2026-09-22 both measurers of a blocked sweep
 // reached the same verdict independently). Numbers that will drive a decision get a second run + reconcile.
 async function measure(item) {
-  const a = await agent(measurePrompt(item, 1), { schema: MEASURE, phase: 'Measure', label: `measure1:${item.title}`, effort: 'medium' })
+  const a = await agent(measurePrompt(item, 1), { schema: MEASURE, phase: 'Measure', label: `measure1:${item.title}`, model: 'sonnet', effort: 'medium' })
   if (!a) return { ok: false, report: '(measurer failed — no output)' }
   if (!a.ok) return { ok: false, report: a.blocked || '(blocked, no reason given)' }
-  const b = await agent(measurePrompt(item, 2), { schema: MEASURE, phase: 'Measure', label: `measure2:${item.title}`, effort: 'medium' })
+  const b = await agent(measurePrompt(item, 2), { schema: MEASURE, phase: 'Measure', label: `measure2:${item.title}`, model: 'sonnet', effort: 'medium' })
   if (!b || !b.ok) return { ok: true, report: `${a.method}\n\n${a.table}${a.caveats ? '\n\nCaveats: ' + a.caveats : ''}\n\nNot cross-checked: the second measurer ${b ? 'was blocked: ' + (b.blocked || '?') : 'failed'}.` }
   const rec = await agent(`Reconcile two independent measurements for ${item.file}. Run A:\n${JSON.stringify(a)}\nRun B:\n${JSON.stringify(b)}\nIf the tables agree (same counts within rounding), agree=true and produce the single report (method + table + caveats) for the issue file. If they disagree, re-run the decisive query yourself once, name which run was wrong and why, and produce the corrected report; agree=false only if it cannot be resolved. Read-only.${RAILS}`,
-    { schema: RECONCILE, phase: 'Measure', label: `reconcile:${item.title}`, effort: 'high' })
+    { schema: RECONCILE, phase: 'Measure', label: `reconcile:${item.title}`, model: 'opus', effort: 'medium' })
   return { ok: !!rec?.agree, report: (rec?.report || '(reconciler failed)') + (rec?.discrepancies ? '\n\nDiscrepancies: ' + rec.discrepancies : '') }
 }
 
 async function landMeasurement(item, m) {
   return agent(`Record a measurement in ${CWD}. Issue: ${item.file}. Result ok=${m.ok}.
 Append a "## Comments" entry dated ${TODAY} (scratch-loop measurement) containing this report verbatim:\n${m.report}\nThen set Status → ${m.ok ? '"ready-for-human (measured ' + TODAY + '; decision owed — see Comments)"' : '"needs-info (measurement blocked ' + TODAY + ' — see Comments)"'} keeping the old status after " — was: ". Strike the item through in .scratch/README.md's "Loop-able now" list if listed. jj commit only the .scratch files: "chore(scratch): record <measurement> (.scratch/<path>)" with a final line "${CO_AUTHOR_LINE}"; jj bookmark set main -r @-. Do NOT push. Return the hash.${RAILS}`,
-    { schema: LAND, phase: 'Land', label: `record:${item.title}`, effort: 'low' })
+    { schema: LAND, phase: 'Land', label: `record:${item.title}`, model: 'sonnet', effort: 'low' })
 }
 
 // ---------------------------------------------------------------------------
@@ -453,9 +461,9 @@ for (const item of ordered) {
 let finalGate = null
 if (FINAL_GATE && landed.length && !stopped) {
   phase('Final gate')
-  finalGate = await agent(`Queue is empty. PREFLIGHT the dev stack first: \`ssh -o ConnectTimeout=5 radiobox-vm true\` (if it fails, check \`"/Applications/VMware Fusion.app/Contents/Library/vmrun" list\` and start the VM headless if it is off); \`podman machine list\` (start it if stopped); \`lsof -i :8645\` (start \`make asr-server-dev\` in the background if absent and wait for the port); \`curl -s localhost:11434/api/version\` and confirm Ollama listens on all interfaces (\`lsof -nP -i :11434\` shows *:11434). If a leg is down and cannot be fixed from the laptop, return green=false with the reason — do not burn a failed run.
+  finalGate = await agent(`Queue is empty. The dev stack (Fusion dev VM, dev ASR, Ollama) lives on the host this session runs on — the laptop or the Mac Studio (\`hostname -s\`); where this prompt says "laptop" read "this host", and the dev ASR port depends on the host: 8645 on the laptop, but on the Mac Studio the prod ASR owns 8645, so there the dev server is \`RADIOBOX_ASR_BIND_ADDR=0.0.0.0:8646 make asr-server-dev\` and the port to check is 8646 (deploy/fusion/README.md). The dev VM's /tmp can regress to 0755 root (.scratch/dev-vm-tmp-perms-regress-on-boot/01), which makes Ansible report UNREACHABLE: if \`ssh radiobox-vm stat -c %a /tmp\` is not 1777, run \`ssh radiobox-vm sudo chmod 1777 /tmp\` (dev VM only) and say so in \`diagnosis\`. PREFLIGHT the dev stack first: \`ssh -o ConnectTimeout=5 radiobox-vm true\` (if it fails, check \`"/Applications/VMware Fusion.app/Contents/Library/vmrun" list\` and start the VM headless if it is off); \`podman machine list\` (start it if stopped); \`lsof -i :8645\` (start \`make asr-server-dev\` in the background if absent and wait for the port); \`curl -s localhost:11434/api/version\` and confirm Ollama listens on all interfaces (\`lsof -nP -i :11434\` shows *:11434). If a leg is down and cannot be fixed from the laptop, return green=false with the reason — do not burn a failed run.
 test-all does NOT deploy: it drives the images already on the VM. The landed commits (${landed.map(l => l.commit).join(', ')}) change image content, so this prompt explicitly authorises \`caffeinate -i make deploy-vm > /tmp/scratch-loop-deploy-vm.log 2>&1; echo EXIT=$?\` first (the dev VM only). Then run \`cd ${CWD} && caffeinate -i make test-all > /tmp/scratch-loop-final.log 2>&1; echo EXIT=$?\` (no pipe). Report exitCode, green, cause, and the last 60 lines.${RAILS}`,
-    { schema: GATE, phase: 'Final gate', label: 'make test-all', effort: 'low' })
+    { schema: GATE, phase: 'Final gate', label: 'make test-all', model: 'sonnet', effort: 'medium' })
 }
 
 return { today: TODAY, scope: SCOPE, stopped, landed, measured, escalated, skipped, finalGate }
