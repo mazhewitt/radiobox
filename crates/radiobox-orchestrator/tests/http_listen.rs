@@ -869,30 +869,32 @@ async fn spawn_asr_stub(transcript: &'static str) -> String {
 
 /// Blocker 2 (critic review, issue 03 fuzzy-wake-prefix-strip): exercises
 /// the actual `/listen` handler wiring for `source=wakeword`, not just the
-/// pure `wake_phrase` unit tests. A real ASR stub returns the exact small.en
-/// mis-rendering from F2 ("my job is resume." — see
-/// `.scratch/archive/voice-reliability/03-fuzzy-wake-prefix-strip.md`), and the test
-/// proves the downstream route saw the fuzzy-stripped remainder ("resume."),
-/// not the raw transcript, WITHOUT needing to capture an outgoing LLM
-/// prompt: "resume." normalizes to "resume", which the closed-vocab
-/// `playback_control` regex (`^resume$`) claims directly — no LLM call at
-/// all. With a fresh `ServerState` (no prior playback), that dispatch fails
-/// deterministically with `playback_failed` / "no previous playback to
-/// resume". If the fuzzy strip did NOT run, the raw "my job is resume."
-/// would normalize to "my job is resume" (not matching `^resume$`), fall
-/// through every regex-claiming skill, and reach the LLM aggregator instead
-/// — which would fail with the *different*, equally deterministic
-/// `ollama_unreachable` (OLLAMA_BASE_URL is pinned to an unreachable
-/// address below, same pattern as
+/// pure `wake_phrase` unit tests. A real ASR stub returns a small.en-style
+/// fuzzy wake-prefix mis-rendering ("my job is <command>." — see
+/// `.scratch/archive/voice-reliability/03-fuzzy-wake-prefix-strip.md`), and
+/// the test proves the downstream route saw the fuzzy-stripped remainder
+/// ("louder."), not the raw transcript, WITHOUT needing to capture an
+/// outgoing LLM prompt: "louder." normalizes to "louder", which the
+/// closed-vocab `playback_control` volume regex claims directly — no LLM call
+/// at all — and succeeds deterministically with `volume_up`. If the fuzzy
+/// strip did NOT run, the raw "my job is louder." would match no anchored
+/// regex, fall through every regex-claiming skill, and reach the LLM
+/// aggregator instead — which fails with the deterministic
+/// `ollama_unreachable` (OLLAMA_BASE_URL is pinned to an unreachable address
+/// below, same pattern as
 /// `listen_returns_503_when_ollama_is_unreachable_and_health_stays_200`).
-/// The distinct error kind is the proof.
+///
+/// The command is "louder", not the original F2 sighting "resume": since
+/// .scratch/bbc-resume-after-pause/05 the short-resume shortcut claims raw
+/// "my job is resume." as bare Resume too, so a resume transcript can no
+/// longer tell the stripped path from the unstripped one.
 #[tokio::test]
 async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript() {
     let _guard = env_guard();
     let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
     std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
 
-    let asr_url = spawn_asr_stub("my job is resume.").await;
+    let asr_url = spawn_asr_stub("my job is louder.").await;
     let mut config = test_config();
     config.asr_url = asr_url;
 
@@ -914,23 +916,17 @@ async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript()
         .expect("listen body bytes");
     let body: Value = serde_json::from_slice(&body_bytes).expect("listen JSON");
 
-    assert_eq!(body["ok"], Value::Bool(false));
     assert_eq!(
-        body["error"]["kind"],
-        Value::String("playback_failed".to_string()),
-        "expected the fuzzy-stripped \"resume.\" to reach the playback_control regex \
-         claim (which fails deterministically with playback_failed on a fresh state, \
-         no prior playback) — got {:?}. An ollama_unreachable kind here would mean the \
-         raw, unstripped transcript reached the LLM aggregator instead.",
-        body["error"]
+        body["ok"],
+        Value::Bool(true),
+        "expected the fuzzy-stripped \"louder.\" to reach the playback_control \
+         volume regex claim — got {body}. An ollama_unreachable error here would mean \
+         the raw, unstripped transcript reached the LLM aggregator instead."
     );
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("no previous playback to resume"),
-        "expected the resume-with-no-prior-playback message, got {:?}",
-        body["error"]["message"]
+    assert_eq!(body["tool"], Value::String("playback_control".to_string()));
+    assert_eq!(
+        body["result"]["action"],
+        Value::String("volume_up".to_string())
     );
 
     if let Some(prev) = previous_ollama {

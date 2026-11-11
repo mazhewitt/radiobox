@@ -603,6 +603,45 @@ async fn provider_named_resume_routes_to_playback_control_not_spotify() {
     }
 }
 
+/// .scratch/bbc-resume-after-pause/05: the short misheard-resume shortcut in
+/// playback-control is unanchored and playback-control dispatches BEFORE the
+/// timer skill, so it must not steal "resume the timer" (voice-timers spec,
+/// "Resume a paused timer"). The sightings themselves must still claim.
+#[tokio::test]
+async fn short_resume_shortcut_leaves_resume_timer_to_timer_skill() {
+    let ctx = test_ctx();
+    let skills: Vec<Box<dyn radiobox_voice::skill::Skill<OrchestratorContext>>> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.playback.clone(),
+        )),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+    let (fallthrough, _) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    for (utterance, expected) in &[
+        ("resume the timer", "timer"),
+        ("resume timer", "timer"),
+        ("Resume the timer.", "timer"),
+        ("the job is resumed.", "playback-control"),
+        ("HR was resumed.", "playback-control"),
+    ] {
+        let result = router.route(&ctx, Utterance::text(*utterance)).await;
+        assert_eq!(
+            result.skill_id, *expected,
+            "'{utterance}' must route to {expected}, got: {}",
+            result.skill_id
+        );
+    }
+}
+
 // ── ControlLightsSkill precedence over Spotify ─────────────────────────────
 //
 // "kitchen lights on" must route to control_lights even though SpotifySkill's

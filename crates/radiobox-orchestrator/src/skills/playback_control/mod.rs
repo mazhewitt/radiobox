@@ -79,7 +79,9 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
         mk(r"^resume$", PlaybackAction::Resume),
         // Provider-named resume — claimed here (ordered before bbc/spotify
         // via the manifest) so "resume spotify" never reaches play_spotify.
-        // All anchored, so they cannot steal "play …" content utterances.
+        // All anchored, so they cannot steal "play …" content utterances
+        // (the short-resume shortcut at the end of this table is the one
+        // unanchored exception, fenced to <= 5 words with no leading `play`).
         mk(
             r"^resume (?:the )?bbc$",
             PlaybackAction::ResumeProvider(ResumeTarget::Bbc),
@@ -166,8 +168,50 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
                 Some(PlaybackAction::SeekRelative { delta_s: delta })
             },
         ),
+        // Short misheard-resume shortcut (.scratch/bbc-resume-after-pause/05):
+        // "the job is resumed." / "HR was resumed." → bare Resume. The ONE
+        // deliberately unanchored rule, kept LAST so every anchored pattern
+        // (incl. provider-named resume) wins first, and fenced by
+        // `short_resume`: <= 5 words, no leading `play`, no negation, no
+        // provider name, and no object noun owned by a LATER skill's anchored
+        // resume rule (`timer` — TimerSkill's `^resume (?:the )?timer$`;
+        // playback-control dispatches before timer, so this fence is what
+        // keeps "resume the timer" out of this slot).
+        mk_dyn(r"^(?P<s>.*\b(?:resume|resumed|resuming)\b.*)$", |c| {
+            short_resume(c.name("s")?.as_str())
+        }),
     ]
 });
+
+const SHORT_RESUME_MAX_WORDS: usize = 5;
+
+fn short_resume(normalised: &str) -> Option<PlaybackAction> {
+    let words: Vec<&str> = normalised.split_whitespace().collect();
+    if words.len() > SHORT_RESUME_MAX_WORDS || words.first() == Some(&"play") {
+        return None;
+    }
+    let fenced = |w: &&str| {
+        matches!(
+            *w,
+            "don't"
+                | "dont"
+                | "do"
+                | "not"
+                | "never"
+                | "no"
+                | "cancel"
+                | "bbc"
+                | "spotify"
+                | "radio"
+                | "timer"
+                | "timers"
+        )
+    };
+    if words.iter().any(fenced) {
+        return None;
+    }
+    Some(PlaybackAction::Resume)
+}
 
 pub struct PlaybackControlSkill;
 
@@ -214,8 +258,9 @@ impl Default for PlaybackControlSkill {
 /// phrases ("restart the track", "previous track", "play it again") are
 /// claimed here before SpotifySkill's exhaustive `\b(track|artist|…)\b`
 /// regex or BBC's keyword claim can steal them. All PLAYBACK_PATTERNS are
-/// fully anchored, so this earlier slot cannot accidentally claim
-/// content-provider utterances.
+/// fully anchored except the last-resort short-resume shortcut (<= 5 words,
+/// no leading `play`, no provider name, no `timer`), so this earlier slot cannot
+/// accidentally claim content-provider utterances.
 static MANIFEST: SkillManifest = SkillManifest {
     claims_via_regex: true,
     picker_advertised: false,
@@ -507,6 +552,38 @@ mod tests {
         assert!(
             PlaybackControlSkill::match_regex(&Utterance::text("resume spotify playlist"))
                 .is_none()
+        );
+    }
+
+    // .scratch/bbc-resume-after-pause/05: misheard short "resume" sightings.
+    #[test]
+    fn short_resume_sightings_claim_bare_resume() {
+        assert_eq!(match_action("the job is resumed."), PlaybackAction::Resume);
+        assert_eq!(match_action("HR was resumed."), PlaybackAction::Resume);
+        assert_eq!(match_action("resuming"), PlaybackAction::Resume);
+    }
+
+    #[test]
+    fn short_resume_shortcut_fences() {
+        let none = |t: &str| PlaybackControlSkill::match_regex(&Utterance::text(t)).is_none();
+        assert!(none("it was you."));
+        assert!(none("talks resumed today in geneva after the break"));
+        assert!(none("don't resume"));
+        assert!(none("do not resume"));
+        assert!(none("play resume radio"));
+        assert!(none("play the resume podcast"));
+        assert!(none("resume the bbc news"));
+        assert!(none("resumes"));
+        // "resume the timer" belongs to TimerSkill (dispatched after us).
+        assert!(none("resume the timer"));
+        assert!(none("resume timer"));
+        assert_eq!(
+            match_action("resume spotify"),
+            PlaybackAction::ResumeProvider(ResumeTarget::Spotify)
+        );
+        assert_eq!(
+            match_action("resume the bbc"),
+            PlaybackAction::ResumeProvider(ResumeTarget::Bbc)
         );
     }
 

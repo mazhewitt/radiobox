@@ -1,6 +1,6 @@
 # "Hey Jarvis, resume" misheard as "the job is resumed" / "it was you": resume silently lost
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option A: a short-utterance `resume` shortcut mapped to bare resume, no time bound, no corpus rows**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: code landed 2026-11-11, Pi live check outstanding ("Hey Jarvis, resume" after a pause; span shows via=regex, playback_control) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: a short-utterance `resume` shortcut mapped to bare resume, no time bound, no corpus rows**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (third sighting; the user gets silence or a teaching reply instead of their programme)
 Reported: 2026-10-27
 Reporter: Claude (14-day Pi log review with Maz)
@@ -90,3 +90,9 @@ survives in the sightings, which is all this shortcut needs.
 
 "Hey Jarvis, resume" after a pause resumes, including when the transcript comes out garbled (check
 the `voice.intent` / `orch.recv` span shows `via=regex`, `playback_control`).
+
+## Comments
+
+- 2026-11-11 (scratch-loop, opus-implementer + adversarial-critic): Landed the fenced short-utterance resume shortcut. It is the one deliberately unanchored rule, appended last in PLAYBACK_PATTERNS in playback_control/mod.rs: at most 5 words, whole-word resume/resumed/resuming, no leading `play`, no negation, and fence words (bbc/spotify/radio/timer/timers) so provider requests and TimerSkill's `resume the timer` stay with their owners. Critic found two issues, both fixed. (1) "resume the timer" was stolen from TimerSkill; fixed with the timer/timers fence, router-level test first. (2) The http_listen fuzzy-strip test could no longer detect a broken strip; re-targeted to "my job is louder." (volume_up with strip, ollama_unreachable without).
+  Tests: skills::router_tests::short_resume_shortcut_leaves_resume_timer_to_timer_skill; skills::playback_control::tests::short_resume_shortcut_fences; skills::playback_control::tests::short_resume_sightings_claim_bare_resume; tests/http_listen.rs::listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript.
+  Mutations (all red): strip_fuzzy_wake_prefix disabled, timer fence dropped, word bound 5 to 50, `play` guard removed, negation removed, rule returns None. Gate: make test-local exit 0. Decision for resume_provider_rejects_overreach: option (b), provider-word fence keeps "resume the bbc news" unclaimed. Deferred: Pi deploy and the live human check; the "it was you." sighting is out of reach of any text rule.
