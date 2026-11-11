@@ -53,6 +53,7 @@ their "low" labels suggest.
 | 21 | **`timer-improvements` REFINED 2026-11-11: 02 → ready-for-agent (Studio TTS bake-off); 04 → ready-for-agent (queue, stop-one, duration announce for coexisting timers; live bug); 05 after 04** | `02` was parked behind the Ultra, which is here. Engine choice first; `04`/`05` follow. |
 | 22 | `live-resume-where-paused/01` — **skipped 2026-11-11: waits for Maz's live check 3.4 + archive** | Low priority, facts already gathered. Refine after the open change's live check (task 3.4) and archive, so the spec delta does not collide. |
 | 23 | **`wake-to-confirmation-latency-observability` REFINED 2026-11-11 → ready-for-agent (derive path from spans + nightly per-path metrics + 2× p95 ntfy rule)** | Premise stale since the 2-path wake loop; check whether later latency work already covers it before redesigning. |
+| 24 | **`decision-ladder` NEW 2026-11-11 → ready-for-human (Maz's design decisions D1–D6)** | Maz's idea: a ladder of regex → picker → Kev → larger LLM → Gemini (web), with spoken cues. The write-up recommends two ladders (routing and work), a `PassUp` signal plus spans on every step, Gemini as a skill that routing picks rather than the last step, and a measured 27B bake-off before adding that step. The Kev ranker integration goes first. |
 
 ## Not refinable now
 
