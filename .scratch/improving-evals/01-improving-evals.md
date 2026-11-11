@@ -1,6 +1,6 @@
 # Improving evals (incl. assessing Microsoft Vally)
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **drop Vally; staleness clean-up + Option B (JSONL results, `RADIOBOX_EVAL_RUNS`, compare script)**; runs after corpus-replay-per-quant-ci-gating unit 1) — was: needs-triage
 Reported: 2026-10-10
 Reporter: mazda (asked for an analysis of moving our evals to Microsoft's Vally framework)
 
@@ -166,5 +166,52 @@ checks where they are.
 - https://microsoft.github.io/vally/guides/writing-custom-executors/
 - https://microsoft.github.io/vally/guides/writing-custom-graders/
 - https://libraries.io/npm/@microsoft%2Fvally
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **Drop Vally.** It has no corpus-level gate, it would need a second scoring implementation in
+  TypeScript, and it doesn't answer the "where does it run" question. The missing piece, a
+  drift gate, is now `corpus-replay-per-quant-ci-gating`, which is refined and goes first.
+- **Do Option B and fix the stale-harness list** instead.
+
+### Unit 1 — staleness clean-up (after `corpus-replay-per-quant-ci-gating` unit 1)
+
+Re-check each item against current code first. Some may already be fixed: drop those and say
+so in Comments.
+
+- `corpus_replay.rs` header row count. Skip this if the corpus-replay unit already fixed it.
+- `corpus_routing_matrix.rs` writes `eval-matrix.md` into archived `openspec/changes/<change>/`
+  directories. Move the output to a gitignored `target/evals/` path (or an env-given path) so a
+  re-run doesn't panic.
+- The level-4 snapshot regen instructions are dead: `RADIOBOX_UPDATE_SNAPSHOTS=1`, the
+  `live-pipeline` feature, and `TEST_STRATEGY.md:259`. Delete them or correct them.
+- `prompt_growth_smoke.rs` uses the removed audio intent path. Port it to the text path, or
+  delete it if nothing reads it.
+- `scripts/eval-orchestrator.py` defaults to the old UTM VM `192.168.64.5`. Change the default
+  to the `radiobox-vm` host name or an env var.
+- `scripts/spikes/*` hardcode `/Users/mazdahewitt/...`. Make the paths repo-relative.
+- Tests: the existing suites stay green. Run each touched harness once (env-gated runs against
+  the Studio's Ollama where they need it) and record that in Comments.
+
+### Unit 2 — Option B: durable results and a flakiness loop (`radiobox-voice`)
+
+- Add one small results writer shared by `eval_corpus` (harness #1) and `corpus_replay`
+  (harness #2).
+- It writes one JSONL row per case to gitignored `target/evals/<harness>/<timestamp>.jsonl` with:
+  - input, expected, actual, pass, latency_ms;
+  - model, digest, Ollama version, git rev, run index.
+
+  It reuses the stamp fetch from the corpus-replay unit.
+- `RADIOBOX_EVAL_RUNS=N` repeats the corpus N times. The summary prints, per row, how many runs
+  disagreed (flakiness).
+- Add a compare script: `scripts/eval-compare.py a.jsonl b.jsonl` prints the rows that changed
+  plus pass counts.
+- Tests:
+  - writer unit tests: row shape, and the stamp fields are present;
+  - the flakiness count, on a fake runner that disagrees on purpose;
+  - compare-script tests on two tiny JSONL fixtures.
+- No new framework and no CI wiring here. The gate lives in the corpus-replay issue.
 
 ## Comments

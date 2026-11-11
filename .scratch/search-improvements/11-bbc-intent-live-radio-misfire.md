@@ -1,6 +1,6 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
+Status: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
 recorded decision is not implementable: both station vocabularies are already/clear
 anchored closed sets, so there is nothing to anchor. Needs a re-decision on
 which layer fixes it. See "Finding 2026-08-02" below.
@@ -189,3 +189,87 @@ green no-op test or invents a fix nobody chose.
   extract correctly. Next step: say it to the VM (or `POST /listen` text input) a few times and
   read the `voice.intent` span's `kind`. Still misfires → pick layer 1 + corpus row vs layer 3;
   plays The World at One → close as fixed-by-03.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Re-repro on the dev VM (2026-11-11, Studio)
+
+`POST /say {"text":"play the world at one"}` ×3 → **3/3 BBC World Service** (`play_live_radio`,
+`station_id: bbc_world_service`). Per turn: `orch.catalog_probe outcome=below_threshold
+score=0.667` → picker `bbc` 0.985 → scoped extraction (`gemma4:e4b-nvfp4`) emits
+`play_live_radio(station='World Service', heard_text='play the world at one')` (salvaged from
+prose). The verbatim-copy prompt rule did not fix it.
+
+Downstream checks on the same VM:
+- `GET /catalog/match?q=the world at one` → `{"pid":"p02sx794","title":"World War One","score":0.667}`.
+- `POST /resolve/candidates {"kind":"audio","name":"The World at One"}` → first candidate
+  **`b006qptc` "World at One", `source: tier1`, score 1.0**; then `p0l7p059` (tier3 highlights, 0.75).
+- `POST /resolve {"kind":"audio","name":"The World at One"}` → **`tier_exhausted`: "RSS feed for
+  b006qptc had no items"** (`tiers/tier1Rss.ts:273`, `empty_feed`). A failed tier1 skips tier2/3
+  (`resolveAudioByCandidate`, `resolver/src/resolver/cascade.ts`, `skip('tier1_path')`), so even a
+  correctly routed request plays nothing.
+
+### Decisions (Maz)
+
+1. **Option C: consult the index before the live-vs-on-demand choice.** It runs as the existing
+   phase-1.5 index probe (`skills/mod.rs` ~357, before the picker and the scoped LLM).
+2. **What a probe hit means (settles `sounds-programmes-index` task 4.7):** a confident hit
+   (single threshold **0.9**, unchanged) from the podcast directory **or** the programmes index
+   means "this is a BBC on-demand programme". The orchestrator already acts on a hit as
+   `ResolvedPlayable::Audio { name: m.title }` (on-demand by title, never live, never a PID;
+   `skills/mod.rs` ~395), which is right for both sources. The probe response gains
+   `source: "directory" | "programmes_index"`, logged on `orch.catalog_probe`, so the future
+   elimination decision can tell them apart.
+3. **The Spotify-elimination default stays OFF**; it is a separate later decision
+   (`02-provider-routing-index-probe` / D6). This change must not alter any turn that misses the
+   probe.
+4. Station requests are unaffected: "play radio 4" / "play the world service" are claimed by the
+   anchored `STATION_PATTERNS` (`skills/bbc.rs` ~77) in phase 1, before the probe.
+
+### Unit 1 — make a routed programme playable (resolver)
+
+- **First explain the disagreement:** for the same title, `/catalog/match` (`catalogMatch` →
+  `bestTokenMatch`, `mergedSearch.ts:143`/`:289`) returns World War One 0.667, while
+  `/resolve/candidates` (`tier1Search` / `searchCorpus` + merge) lists `b006qptc` at 1.0 as
+  `tier1`. Find which corpus or normalisation each reads, and record it in Comments; it decides
+  whether unit 2 is "widen" or "make the probe use the same scorer and corpus as tier1Search".
+- **Fallback:** a `tier1` candidate whose RSS feed is empty (`empty_feed`) or missing falls back
+  to that programme's BBC Sounds brand on tier 3 (the same `resolveBrandEpisodeVpid` /
+  `/sounds/brand/<pid>` route that `toIndexCandidate` uses) and plays the latest available
+  episode, instead of throwing `tier_exhausted`. Other tier1 errors keep their current behaviour.
+  Spans: tier1 `miss_reason=empty_feed`, then the tier3 attempt, so the fallback is visible.
+- Tests (vitest, offline, existing tier/cascade fixtures + the fake-mpv harness where play is
+  involved): empty feed → tier3 brand → playing; feed present → tier1 unchanged; a non-empty-feed
+  failure → unchanged error. Regenerate `contracts/resolver/` only if a response shape changes, and
+  read the diff (CLAUDE.md contract rules).
+- Note in Comments whether the empty feed looks geo- or time-dependent (memory
+  `bbc-rss-feed-size-geo`); either way the fallback stands.
+
+### Unit 2 — the probe sees the programmes index (resolver + orchestrator)
+
+- `catalogMatch` also scores the programmes index (`setProgrammesIndex` / `ProgrammesIndexEntry`,
+  same `scoreTitle` and the existing directory-vs-index tie-break), returns the best of both, and adds
+  `source`. Keep the measured latency budget in mind (index scan 3–19 ms, task 4.8). Update the
+  `/catalog/match` contract case (`cd resolver && npx vitest run tests/contract -u`), read the diff,
+  then the orchestrator `resolve::catalog_match` type (`cargo test -p radiobox-orchestrator --lib
+  contracts`).
+- Orchestrator: record `source` on the `orch.catalog_probe` span; routing on a hit is unchanged
+  (already on-demand by title).
+- Spec: `skill-routing` / `content-resolution-service` describe the probe as the podcast
+  directory and "hit ⇒ BBC". Update via a small OpenSpec change (probe corpus + `source` field +
+  the 4.7 meaning above, elimination still off). Diff `openspec/specs/` after archiving.
+- Tests: resolver unit: "the world at one" → `b006qptc`, `source` matching the corpus it came from,
+  score ≥ 0.9; a directory-only title still returns `source: directory`; a nonsense query → null.
+  Orchestrator routing test (contract fixture, not a hand-typed body): a probe hit with
+  `source: programmes_index` dispatches BBC `Audio { name }` and never reaches the picker.
+- **Regression sweep:** run the bare-`play X` utterances from the routing corpora and the
+  programme README's prod evidence table through the widened probe. List any that **newly** cross
+  0.9 and where they went before. Music-like titles that now hit a BBC programme are the risk
+  (today a miss also goes to BBC via the picker, so it should be rare), but list them and stop if
+  any is clearly wrong.
+
+### Acceptance (VM, after both units)
+
+`POST /say {"text":"play the world at one"}` ×3 → 3/3 plays *The World at One* (latest
+episode), `route_path=index_probed`, `orch.catalog_probe source=programmes_index` (or `directory`,
+per unit 1's finding). "Play the world service" still plays the live station.

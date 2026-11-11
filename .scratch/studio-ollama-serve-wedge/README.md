@@ -1,13 +1,12 @@
 # Studio ollama serve wedged → Pi "cannot understand speech" (2026-07-26)
 
-Status: needs-info — **downgraded 2026-08-03 from ready-for-agent** by the
-scratch-loop, for the same reason as its twin
-[[../pi-wifi-dropoff-and-silence-alert]]: the ntfy *channel* is decided but the
-*mechanism* is not, and no ntfy exists in the repo for a Grafana webhook to
-point at. The blocker and the one question that unblocks both are written up in
-that issue under "Blocker (2026-08-03)" — this issue's follow-up 1 is the
-companion `ollama.reachable=false` rule on the same contact point and lands with
-it. Follow-up 2 stays open pending a recurrence.
+Status: needs-info (re-triaged 2026-11-11) — follow-up 1 is **covered without a new rule**:
+`ranker-probe-degraded.yml` (2026-09-20) already fires within ~15 min of the Studio Ollama not
+answering, and delivery (self-hosted ntfy on the NAS) is now `ready-for-agent` in
+[[../pi-wifi-dropoff-and-silence-alert]] ("Refined 2026-11-11"). Only follow-up 2 (why serve
+wedged) stays open, pending a recurrence. Close this once that issue's fire drill passes, if
+no wedge has recurred — was: needs-info (downgraded 2026-08-03 from ready-for-agent: ntfy
+mechanism undecided).
 Reported: 2026-07-26
 Reporter: mazda (symptom) / agent (diagnosis + fix)
 

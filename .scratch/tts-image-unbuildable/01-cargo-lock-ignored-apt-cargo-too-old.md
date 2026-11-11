@@ -1,7 +1,7 @@
 # Piper TTS image can't be built from scratch: Cargo.lock is dockerignored and apt cargo is 1.75
 
-Status: needs-triage
-Priority: high (latent: any cold build fails, e.g. a fresh hotfix workspace or a lost image cache)
+Status: ready-for-agent (refined 2026-11-11 — the main defect is FIXED in `ec2de5e8`; two mechanical residuals remain, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Priority: medium (re-rated 2026-11-11: the cold-build failure is fixed; what remains is a guard against regressing it and the `-dirty` wakeword image landmine) — was: high
 Reported: 2026-10-10
 Reporter: Claude, found during the whatsmeow 405 hotfix (whatsapp-bridge-stability/06)
 
@@ -56,3 +56,48 @@ The hotfix got past this by seeding its cache from main's tars.
 The wakeword image tag then gets `-dirty-<epoch>`, and a deploy rebuilds and
 ships about 630 MB and restarts wakeword for no reason. Fix: untrack `*.egg-info/`
 and add it to `.gitignore`.
+
+## Refined 2026-11-11 (Claude, no decision needed) — ready-for-agent
+
+### Already fixed
+
+`ec2de5e8` ("fix(tts): build Piper wrapper from the committed Cargo.lock with current Rust"):
+`tts/.dockerignore` no longer lists `Cargo.lock`, the builder installs a rustup toolchain on
+`ubuntu:22.04` (`tts/Containerfile:23-26`), and the build runs `cargo build --release --locked`
+(line 40). That satisfies "Fix sketch" bullets 1–2 and the acceptance build.
+
+### Remaining (two small units, any order)
+
+**Unit 1 — guard test: no `.dockerignore` hides a committed `Cargo.lock`.**
+- No such check exists (nothing under `scripts/tests/` or `deploy/_lib/tests/` mentions
+  `dockerignore`). Today's `.dockerignore` files: `resolver/`, `satellite/`, `tts/`. Committed
+  lockfiles: `Cargo.lock` (root) and `tts/Cargo.lock`.
+- Test: for every tracked `Cargo.lock` (`git ls-files`), find the `.dockerignore` of each build context
+  that contains it and assert no pattern there excludes it. Match patterns the way the builder
+  does (at least: exact name, `*.lock`, and a glob covering the file; say in the test which subset
+  it implements). Wire it into `make test-local` beside the other deploy-lib checks.
+- Mutation-check: adding `Cargo.lock` back to `tts/.dockerignore` must red it.
+- **jj note:** the test must also work in a secondary jj workspace (memory: the size-gate
+  self-test assumes `git ls-files` and fails there). Either fall back to listing files without git,
+  or skip with a loud message when `git ls-files` returns nothing; don't fail red for that reason.
+
+**Unit 2 — stop tracking `satellite/src/radiobox_wakeword.egg-info/`.**
+- Six files are still tracked (`PKG-INFO`, `SOURCES.txt`, `dependency_links.txt`,
+  `entry_points.txt`, `requires.txt`, `top_level.txt`), although `.gitignore:44` already lists
+  `*.egg-info/`. Every `make test-local` regenerates them, which dirties `satellite/`, so
+  `image_delivery` tags the wakeword image `-dirty-<epoch>` and a deploy rebuilds and ships about 630 MB.
+- First prove nothing needs them committed: the satellite image build installs from
+  `pyproject.toml` and regenerates egg-info itself (check `satellite/.dockerignore` and the
+  satellite Containerfile's install step), and the py-modules manifest guard test (memory
+  `satellite-py-modules-manifest`) reads `pyproject.toml`, not `SOURCES.txt`. If something does
+  read the committed files, stop and report it.
+- Then `git rm --cached` the directory (jj: the equivalent untrack, so the files stay on disk), and
+  in the same commit confirm `make test-local` leaves `jj status` / `git status` clean for
+  `satellite/`.
+- The size gate already filters `egg-info`, so its self-test counts should not move; if they do,
+  move the literal in the same commit (memory `size-gate-update-baseline-selftest-literal`).
+
+### Done when
+
+Both units on main with `make test-local` green. After a `make test-local`, `satellite/` is clean and
+`make deploy-vm` reuses the wakeword image instead of building a `-dirty` tag.

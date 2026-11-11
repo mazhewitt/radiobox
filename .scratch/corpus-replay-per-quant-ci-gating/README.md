@@ -1,6 +1,6 @@
 # Corpus-replay harness needs per-quant CI gating
 
-Status: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
+Status: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
 Reported: 2026-05-18
 Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget` design.md and surfaced concretely by the laptop-vs-Mac-Studio nondeterminism observed at deploy time)
 
@@ -60,6 +60,100 @@ the committed-weights regression test
 (`classifier::tests::committed_weights_route_help_questions_to_the_aggregator`)
 are the seams to build on. New aggregator-only tools MUST ship classifier
 corpus rows (`sounds/picker_aug.csv`) in the same change.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+1. **Run the replay as a `test-all` leg that fails on drift.** The baseline is stamped with the
+   Ollama version and model digest, so a failure names its cause.
+2. **Also run it nightly on the Studio** and alert through ntfy. Ollama upgrades happen outside
+   commits.
+3. **Accept today's drift and re-record the baseline:** "play radio for." → `play_live_radio`.
+4. The runner question (Studio vs a container) is closed. `test-all` runs on the Studio, and the
+   VM already uses the Studio's prod Ollama (`deploy/fusion/README.md`:
+   `VM_OLLAMA_BASE_URL=http://192.168.158.1:11434`).
+- The routing matrix (`corpus_routing_matrix.rs`, 10–30 min) **stays manual**.
+- The scope note's claim → picker → aggregator replay is **not** in scope here. It stays a
+  follow-up.
+
+### Facts checked 2026-11-11 (on the Studio)
+
+- Prod Ollama is **0.40.15**, with `gemma4:e4b-nvfp4` resident (ID `64af8205368d`). The fixture
+  was last recorded on 2026-07-27 (`67e3d82c`), on the M1 Max Studio running 0.30.x.
+- `RADIOBOX_RUN_CORPUS_REPLAY=1 OLLAMA_BASE_URL=http://127.0.0.1:11434 cargo test -p radiobox-voice --test corpus_replay`:
+  - the test itself takes **17.4 s**; the full command takes ~22 s warm, including the
+    compile check;
+  - **2/64 rows drift, 4/4 runs identical, so it isn't flaky.** Both rows are "play radio for.":
+    the fixture expects no tool call, and Gemma now picks `play_live_radio`.
+- The fixture is a bare JSON array of 64 rows. The test header still says 55. The failure
+  message is printed at `corpus_replay.rs:168`. Capture mode is
+  `RADIOBOX_CAPTURE_CORPUS_BASELINE`.
+- Alert rules live in `deploy/nas/loki-grafana/grafana/provisioning/alerting/*.yml`. The nightly
+  turn audit runs on the Studio through launchd
+  (`deploy/ansible/roles/macstudio_turn_audit/`). It is a Python package with no repo checkout or
+  cargo, and it pushes lines to Loki through `tools/turn_audit/src/loki_client.py`.
+
+### Unit 1 — stamp the baseline, re-record it, add the `test-all` leg
+
+1. **Change the fixture shape** to `{ "meta": {...}, "rows": [...] }`. `meta` holds:
+   - the Ollama version (`/api/version`);
+   - the model name and digest (`/api/tags`);
+   - the capture date and git rev.
+
+   Capture mode writes `meta`. The test reads it and also accepts the old bare array during
+   migration, then that path is deleted in the same commit.
+2. **Make the failure message name its cause:**
+   - If the live version or digest differs from `meta`, print
+     `ENVIRONMENT CHANGED: <old> → <new>; if the drift is acceptable re-capture with RADIOBOX_CAPTURE_CORPUS_BASELINE=1`,
+     followed by the drifted rows.
+   - Otherwise print `ROUTING DRIFT: your change moved N rows` with the rows.
+
+   Both cases stay red.
+3. **Re-record the baseline** against the Studio's prod Ollama (Maz accepted the drift). The only
+   row changes should be the two "play radio for." rows. Any other change means stop and report.
+   Fix the header row count, or remove the hard-coded count.
+4. **Add the `test-all` leg** in `deploy/test-all.sh`, running in the local phase:
+   - It runs only on the Studio: `hostname -s` = `Mac-Studio`. It can be overridden with
+     `RADIOBOX_CORPUS_REPLAY=1` (force) or `=0` (skip).
+   - Anywhere else, print a visible `SKIP corpus-replay (not on the prod Studio)`, never a
+     silent pass.
+   - It also SKIPs, loudly, when `127.0.0.1:11434` doesn't answer.
+   - Exclude it from `test-local` so offline iteration isn't affected.
+5. **Tests:**
+   - unit-test the message selection (environment changed vs routing drift) as a pure function
+     with fake `meta` and live stamps;
+   - a shell test for the leg's skip/force logic, alongside the existing `deploy/test-all.sh`
+     tests if there are any, otherwise under `scripts/tests/`;
+   - mutation check: removing the stamp comparison must red the "environment changed" test.
+
+### Unit 2 — nightly replay with an ntfy alert (after unit 1; delivery needs `pi-wifi-dropoff-and-silence-alert`)
+
+1. **Run it from a clean build, never from the dev checkout.** That checkout is a working tree
+   that often carries WIP; see memory `deploy-from-clean-workspace`.
+   - Preferred: at Studio deploy time, build a small release binary with the fixture embedded
+     (`include_str!`), for example a `corpus-replay` bin in `radiobox-voice` that wraps the same
+     comparison, and install it the way the turn-audit role installs its tool.
+   - Schedule it with a launchd plist next to `co.radiobox.turn-audit`, about 30 min after the
+     audit. Export `PATH` in the plist command (memory `launchd-login-shell-no-homebrew-path`).
+2. **Push one line per run to Loki**, for example
+   `{job="corpus-replay"} drifted=<N> env_changed=<bool> ollama=<ver> digest=<short>`, through
+   the same Loki URL the turn audit uses.
+3. **Add a Grafana rule** `corpus-replay-drift.yml`:
+   - it fires on `drifted > 0`;
+   - it also fires when **no line arrived in 36 h**, so a dead nightly job is itself an alert;
+   - it routes through the ntfy contact point that `pi-wifi-dropoff-and-silence-alert` adds.
+
+   If that issue hasn't landed, ship the rule anyway and record that delivery is pending.
+4. **Tests:** extend the YAML provisioning test from `pi-wifi-dropoff-and-silence-alert` to the
+   new rule, and test the push-line format.
+
+### Human checks
+
+- After the Studio deploy, run the nightly job once by hand
+  (`launchctl kickstart`). A `{job="corpus-replay"} drifted=0` line appears in Loki.
+- Fire drill: temporarily edit one fixture row on the installed copy, or force the rule. The
+  phone gets an ntfy push.
 
 ## Cross-references
 

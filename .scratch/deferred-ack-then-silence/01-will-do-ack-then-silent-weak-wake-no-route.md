@@ -1,6 +1,6 @@
 # "Will do" ack, then silence: a weak-wake no-route drops the command after the satellite has already promised it
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **(a) option 1: the satellite retracts its own ack; (b) shopping-list pre-claim, in this issue**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (user-facing broken promise. The user is told "will do", nothing happens, and nothing tells them so.)
 Reported: 2026-10-19
 Reporter: Claude (post-deploy check for wake-warmup-boop-race/02. Live turn by Maz.)
@@ -64,3 +64,74 @@ noise.
 - Wake clips on the NAS: `20261018T173741Z_08363f7e-0e55-4af3-b7be-53735e19dff4_c0.7936.wav` and
   `20261018T173735Z_36a6fb51-1034-4c77-ab47-b068ba947c2a_c0.9624.wav`.
 - Logs: `podman logs radiobox-orchestrator` / `radiobox-wakeword` on the Pi, 2026-10-18 17:37–17:38Z.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **(a) Option 1: the satellite retracts its own promise.** When the satellite has played a
+  deferred ack for a turn and that turn's `/listen` reply is a silent no-route, it plays its
+  existing "I didn't catch that" cue. Rejected: `/cancel-ack` returning `already_fired` (a
+  contract change plus a race) and sending the verifier score to retire the 0.80 gate (a contract
+  change, and more no-route turns would speak after false wakes). The 0.80 gate stays as it is.
+- **(b) Include the shopping-list pre-claim here**, as a second unit.
+
+### Facts checked 2026-11-11
+
+- The orchestrator never sees the verifier score; `/cancel-ack` returns a bare 202
+  (`satellite/src/http_server.py:124`), so only the satellite knows the ack played.
+- The cue already exists: `satellite/src/canned.py:235` `play_didnt_catch_that()` (used today on
+  a VAD double-bail). The ack is fired in `satellite/src/ack.py:81` (`ack.fired_deferred`, logs the
+  turn_id); `cancel_pending_ack` is at `ack.py:125`.
+- A silent no-route reply is HTTP 200 `{ok:false, tool:null, result:{state:"no_speech"}, ...}`
+  with **no** `tts` (the confident-wake case carries the spoken apology/teaching reply instead).
+  Confirm the exact field the satellite can key on from the contract fixtures under
+  `contracts/` or the orchestrator's `refused()` envelope before writing the test.
+- The shopping-list fast path is one anchored regex,
+  `crates/radiobox-orchestrator/src/skills/shopping_list.rs:46-47`:
+  `(?i)^add (?P<item>.+?) to (?:the |my )?shopping list$`. It misses "put X on the shopping
+  list", any leading noise, and possibly a trailing `.` (see unit 2, step 1).
+
+### Unit 1 — satellite retracts a broken promise (`satellite/src/`)
+
+- Track "a deferred ack fired for turn T" (per turn_id, not a global flag, so a previous turn's
+  ack can't leak in).
+- When the `/listen` reply for T arrives: if the ack fired for T **and** the reply is a no-route
+  with no `tts` **and** it arms no follow-up window, play `play_didnt_catch_that()` and log
+  `ack.retracted turn_id=<T>` (span or log line, greppable in Loki).
+- Do nothing if the ack did not fire (the quiet path for a weak accidental wake stays quiet), if
+  the reply carries speech, or if it arms a follow-up. A newer wake (higher epoch) cancels the
+  retraction, the same supersede rule as the other cues.
+- Keep the decision a pure function in `turn_policy.py` (facts in, action out) like the
+  neighbouring rules; the loop only enacts it.
+- Tests (pytest): the four cases above, plus supersede. Mutation-check: dropping the
+  `ack fired` condition must red the "ack didn't fire, stays silent" test.
+
+### Unit 2 — shopping-list pre-claim (`skills/shopping_list.rs`)
+
+1. **First, a characterisation test with a real transcript shape.** Prod transcripts arrive with
+   whisper punctuation (`"... on the shopping list."`). Prove whether today's anchored regex
+   matches `add milk to the shopping list.` as `utt.text` reaches `match_regex`. If it doesn't,
+   say so in Comments: the fast path may never have fired in prod, which changes how much this
+   unit is worth and is worth knowing either way.
+2. **Widen the grammar**, still deterministic, still `IntentVia::Regex`:
+   - verbs `add` | `put`; prepositions `to` | `on` | `onto`; `the` / `my` optional; `shopping list`
+     with optional trailing punctuation.
+   - Up to **two** leading tokens of noise before the verb (a misheard wake phrase, e.g. "i always
+     put bread on the shopping list" → item `bread`). Refuse the claim if any leading token is a
+     negation (`don't`, `do not`, `never`, `not`) so "don't add milk to the shopping list" falls to the
+     LLM as today.
+   - Leave the scoped LLM path untouched for everything else.
+3. Tests (unit, `shopping_list.rs`): both incident transcripts ("i always put bread on the shopping
+   list." → `bread`; "jarvis, put eggs on the..." → no claim, it is truncated, which is
+   `satellite-post-wake-endpointing/02`'s territory), `put X on my shopping list`, `add X onto the
+   shopping list.`, three leading tokens → no claim, negation → no claim, and the existing
+   `add … to …` cases unchanged. Multi-word items keep their words ("spaghetti and tomatoes").
+4. If the picker/classifier corpus or the router tests assert that these phrasings reach the LLM,
+   update them in the same commit and say which.
+
+### Human check after the Pi deploy
+
+- On a weak wake (or by dispatching with a low `wake_confidence` on the VM), a no-match command
+  after "will do" now says "I didn't catch that"; Loki shows `ack.retracted`.
+- "Put bread on the shopping list" lands on WhatsApp with `via=regex` on the turn.

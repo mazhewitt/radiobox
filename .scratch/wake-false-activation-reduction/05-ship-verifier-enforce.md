@@ -3,7 +3,7 @@
 Status: ready-for-human (DEPLOYED to the Pi 2026-10-02 13:10 UTC by Maz — `make update-pi` + `verify-pi` passed; journal: `wake verifier loaded from /var/lib/radiobox/models/verifier-hey_jarvis.npz`, env PATH/THRESHOLD=0.62/MODE=enforce rendered. Smoke owed on the first real wake (`verifier_score` on `wake.capture`) and the first TV-speech fire (`wake.verifier_rejected`); then set done. Watch the false-wake rate for a week per "After deploy"; rollback knobs there.)
 
 Parent: [03](03-custom-verifier-training.md) steps 2–4, collapsed. Weights and evidence:
-[04](04-verifier-experiment-1-frozen-encoder-lr.md) → NAS `wake-training-set/verifier-2026-10-01/`
+[04](../archive/wake-false-activation-reduction/04-verifier-experiment-1-frozen-encoder-lr.md) → NAS `wake-training-set/verifier-2026-10-01/`
 (97.4 % of held-out-day false wakes rejected at 1.2 % true loss; the 5 flagged losses were
 human-checked and are real wakes, two of them "hey jarvis" in a silly voice — accepted).
 

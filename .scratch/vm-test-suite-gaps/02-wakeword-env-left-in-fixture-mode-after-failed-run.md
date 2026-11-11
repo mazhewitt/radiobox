@@ -1,6 +1,6 @@
 # A failed VM leg can leave `/etc/radiobox/wakeword.env` in fixture mode, so the next `test-vm` fails at the probes
 
-Status: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
+Status: ready-for-agent (refined 2026-11-11, Maz — **A + B: ship the hardening without the root cause (shared helper, site-specific bak outside /tmp, refuse/assert, named verify pre-check) + VM-only self-heal that re-renders the env loudly**; see "## Refined 2026-11-11") — was: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
 Reported: 2026-09-13
 Reporter: claude (two consecutive VM legs on 2026-09-13)
 
@@ -63,3 +63,82 @@ points at a `fail`/exit path rather than the happy path.
    `make deploy-vm`" instead of three unrelated ZW failures.
 3. Restore path today: `make deploy-vm` re-renders the env (done 2026-09-13
    to unblock the re-run).
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **A: ship the hardening now, without the root cause.** Whichever exit path leaks, the leak
+  becomes harmless and loud.
+- **B: also self-heal on the VM.** When a run starts with the env in fixture mode, re-render it
+  through Ansible and say so loudly. **On the Pi it only fails, with the named cause;** it never
+  self-heals. `verify-pi` stays read-only (memory `verify-pi-is-invasive`).
+
+### Facts checked 2026-11-11 (unchanged since September)
+
+- All three swap sites still snapshot to the same `/tmp/radiobox-wakeword.env.bak`:
+  - `deploy/satellite/verify.sh:504-505` (ZW6). This trap does **not** run `reset-failed`.
+  - `deploy/satellite/tests/wakeword-fixture-e2e.sh:48-49`
+  - `deploy/satellite/tests/wakeword-stop-fixture-e2e.sh:113-114`
+- The VM's `/tmp` is the directory whose permissions drift
+  (`dev-vm-tmp-perms-regress-on-boot/01`). A silent `cp` failure there is one leak candidate.
+- The env is rendered by `deploy/ansible/roles/env_rendering/tasks/main.yml:313` ("Render
+  wakeword env file", `wakeword.env.j2`). `update.yml` applies roles with **no tags**, so there is
+  no cheap re-render of just the env today.
+- The fixture env is recognisable: `RADIOBOX_WAKE_INPUT=fixture`.
+
+### Unit 1 — shared swap helper, refuse/assert, named pre-check (A)
+
+1. Add one helper, e.g. `with_fixture_wakeword_env <site> <fixture-path> <command…>`, in
+   `deploy/satellite/tests/_e2e_lib.sh` or `deploy/lib/`. All three sites use it:
+   - It snapshots to a **site-specific bak outside `/tmp`**:
+     `/var/lib/radiobox/wakeword.env.<site>.bak`. Create the directory root-owned if it's
+     missing.
+   - It **refuses to snapshot** if the live env already has `RADIOBOX_WAKE_INPUT=fixture`, and
+     fails with `✗ wakeword.env is in fixture mode (leaked from an earlier run) — run make deploy-vm`.
+   - One `EXIT` trap does all of this:
+     - restore, then `reset-failed`, then restart, then remove the bak;
+     - then **assert** the restored env is not in fixture mode;
+     - a failed `cp` or a failed assert is a loud `✗`, never `|| true`.
+2. In `verify.sh`, add a **pre-check before the ZW probes**: if the env is in fixture mode,
+   report one named failure (`wakeword.env in fixture mode`) instead of three unrelated ZW
+   failures.
+3. Tests (shell, under `scripts/tests/` or next to existing deploy-lib tests). Use a temp
+   directory standing in for `/etc/radiobox` and `/var/lib/radiobox`, and stub `systemctl`:
+   - happy path: swap, restore, original content back, bak removed;
+   - refuse when already in fixture mode;
+   - restore failure (bak unreadable) makes the run go red;
+   - two sites nested: the inner refuses, so the outer's original survives.
+   - Mutation checks: dropping the refuse check, and dropping the post-restore assert, each red a
+     test.
+
+   Write stubs as exported bash functions, not temp executables (memory
+   `macos-fresh-exec-stall-breaks-stub-tests`).
+
+### Unit 2 — VM-only self-heal (B)
+
+1. Add a re-render path for just the env. Use either an `env` tag on the `env_rendering` role in
+   `update.yml`, or a tiny playbook that applies only `env_rendering`. Never use a `-c local`
+   render (memory `ansible-local-render-poisons-facts-cache`).
+2. At the start of the VM stage in `deploy/test-all.sh`, before `verify`:
+   - if the VM's env is in fixture mode, re-render it, restart `radiobox-wakeword`, re-check it,
+     and print a loud `⚠ HEALED: wakeword.env was left in fixture mode by an earlier run — re-rendered`;
+   - also write the heal to a persistent counter or log on the VM, e.g. append a timestamped line
+     to `/var/lib/radiobox/fixture-env-heals.log`, so recurrences stay countable and the root
+     cause can be chased later;
+   - if the re-render doesn't clear fixture mode, go red with the named cause.
+3. Gate it on the VM provider/host. The Pi path and `verify-pi` never self-heal; there the
+   pre-check from unit 1 just fails.
+4. Tests: the decision logic (VM + fixture → heal; Pi + fixture → fail; not fixture → no-op;
+   heal fails → red) as a shell test with stubs.
+
+### Acceptance
+
+- `make test-all` on the Studio is green.
+- Manual drill on the VM:
+  1. Copy a fixture env over `/etc/radiobox/wakeword.env`, then run `make test-vm`.
+  2. The run prints `⚠ HEALED`, the log gets a line, and the run goes green.
+  3. Repeat with the self-heal disabled (or against `verify` alone): one named
+     `wakeword.env in fixture mode` failure, not three ZW reds.
+- No `/tmp/radiobox-wakeword.env.bak` path remains in the repo
+  (`grep -rn radiobox-wakeword.env.bak deploy` is empty).

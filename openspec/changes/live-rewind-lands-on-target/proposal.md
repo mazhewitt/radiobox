@@ -46,14 +46,14 @@ the real Radio 4 shim:
 - Contract: a new `seek/internal-error` case, generated from the real route.
 
 - Resolver: **a respawned shim keeps the listener's lag behind live**
-  (`.scratch/live-rewind-position-loss/01`). This covers a stall respawn and
+  (`.scratch/archive/live-rewind-position-loss/01`). This covers a stall respawn and
   a zone reroute, paused or playing. Before, `resumeStartOpts` gave any
   `.m3u8` ref no `--start`, so a respawned shim reopened at its oldest point,
   ~6 h back: the same Woman's Hour symptom through another path. A respawn
   opens a new snapshot ending about now, so the target is
   `lag = (d − t) + seconds since the shim was spawned`, not `d − t`.
 - Resolver: **late swap for short rewinds**
-  (`.scratch/live-rewind-position-loss/02`, decided by Maz 2026-11-03). The
+  (`.scratch/archive/live-rewind-position-loss/02`, decided by Maz 2026-11-03). The
   auto-swap end zone is `min(45, max(5, floor(placed_s / 4)))`. "Rewind 30
   seconds" used to land inside the 45 s zone and snap straight back to live.
   It now plays ~23 s of rewound audio first. Rewinds of 3 min or more are

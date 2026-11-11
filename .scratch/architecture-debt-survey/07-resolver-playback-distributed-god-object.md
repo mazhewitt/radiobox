@@ -1,6 +1,6 @@
 # Resolver: playback.ts is a distributed god object — 13 modules sharing mutable module state via *Internal setters
 
-Status: step 2 ON THE PI 2026-09-30 (Maz deployed from the clean default workspace at cbf6b162; Pi up and working; `make verify-pi` EXIT=0 (ok=80 changed=0 failed=0; read-only confirmed; WhatsApp bridge active, unpaired-WARN skipped)); soak until ~2026-10-07, then archive `resolver-playback-pause-and-respawn-fixes` (+ task 10.5 spec diff), then refactor unit A — was: step 2 code landed 2026-09-30 (rows row A c12e9094, row B 9c48067d, row C 3773b356, row D 44837b8c, row E 8d67b158, rows F+I 7638b1f8, row G 312bb64c, row H (resolver) 1737ae9f, row H (orchestrator) 0cb6a827); final gate RED environment (make test-all EXIT=2 after clean deploy-vm); Pi deploy + ~1 week soak outstanding (Maz), then archive + refactor unit A — was: step 1 (test harness) LANDED 2026-09-30 (harness b924b118fae48c164f8f501fc36dcfe65e86247f, liveshim dec6d2e608029aa760a8e7485514b000bc99c268, core 3bdb34266175a93ed134f799a2bcedab26afab8f, stall 551f347a4377b32c2400bd306e6431ef7e20e7b3; make test-all EXIT=0); step 2 = openspec/changes/resolver-playback-pause-and-respawn-fixes now ready-for-agent — was: ready-for-agent for step 1 ONLY (2026-09-29 — Maz decided step 2's four open questions: rows F–I in `resolver-playback-pause-and-respawn-fixes`, with tasks and spec deltas; step 2 now waits only for step 1; refactor units wait for step 2's soak) — was: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
+Status: ready-for-agent for the step-2 ARCHIVE ONLY (refined 2026-11-11, Maz — **option A: archive step 2 now (soak comparison + archive + spec diff); refactor unit A becomes ready-for-agent only after `live-rewind-lands-on-target` and `live-resume-where-paused` are archived, with pins re-derived then; units B–D decided one at a time after each soak**; see "## Refined 2026-11-11" at the bottom) — was: step 2 ON THE PI 2026-09-30 (Maz deployed from the clean default workspace at cbf6b162; Pi up and working; `make verify-pi` EXIT=0 (ok=80 changed=0 failed=0; read-only confirmed; WhatsApp bridge active, unpaired-WARN skipped)); soak until ~2026-10-07, then archive `resolver-playback-pause-and-respawn-fixes` (+ task 10.5 spec diff), then refactor unit A — was: step 2 code landed 2026-09-30 (rows row A c12e9094, row B 9c48067d, row C 3773b356, row D 44837b8c, row E 8d67b158, rows F+I 7638b1f8, row G 312bb64c, row H (resolver) 1737ae9f, row H (orchestrator) 0cb6a827); final gate RED environment (make test-all EXIT=2 after clean deploy-vm); Pi deploy + ~1 week soak outstanding (Maz), then archive + refactor unit A — was: step 1 (test harness) LANDED 2026-09-30 (harness b924b118fae48c164f8f501fc36dcfe65e86247f, liveshim dec6d2e608029aa760a8e7485514b000bc99c268, core 3bdb34266175a93ed134f799a2bcedab26afab8f, stall 551f347a4377b32c2400bd306e6431ef7e20e7b3; make test-all EXIT=0); step 2 = openspec/changes/resolver-playback-pause-and-respawn-fixes now ready-for-agent — was: ready-for-agent for step 1 ONLY (2026-09-29 — Maz decided step 2's four open questions: rows F–I in `resolver-playback-pause-and-respawn-fixes`, with tasks and spec deltas; step 2 now waits only for step 1; refactor units wait for step 2's soak) — was: ready-for-agent for step 1 ONLY (2026-09-29 — ADR 0001 ACCEPTED by Maz; middle scope renamed Episode → Playout at acceptance; step 1 test harness is loop-able; step 2 = OpenSpec change `resolver-playback-pause-and-respawn-fixes`, waits for step 1 and for Maz on its open questions; refactor units wait for step 2's soak) — was: ready-for-human (2026-09-29 — Maz reviewed ADR 0001: programme reordered test-harness → behaviour fixes (OpenSpec) → refactor; ADR revised, awaiting acceptance; dispatch nothing) — was: ready-for-human (2026-09-29 — unit 0.5 done: placements scout + ADR 0001 Proposed; Maz to review/accept the ADR, then unit 1 Spawn → ready-for-agent) — was: ready-for-agent for unit 0.5 ONLY (2026-09-28 — placements scout + ADR draft, see below); unit 1 (Spawn) stays blocked until Maz approves the ADR — was: ready-for-human (2026-09-28 — unit 0 ratchet test LANDED 22dbab42 (`resolver/tests/unit/playbackSeamRatchet.test.ts`, pins 24 `__*ForTests?` seams + 16 `playback.js` importers, fails in both directions); gate `make deploy-vm` + `make test-all` EXIT=0 2026-09-27; Pi deploy triggered 2026-09-28. Next, human-facing: the three placements scout (null-audio flag, live-shim reopen attempts, pause intent across a respawn) + ADR draft under `docs/adr/` for Maz to review; then unit 1 Spawn becomes `ready-for-agent`; a week of Pi soak between units) — was: ready-for-human (design decided 2026-09-27, Maz — lifecycle-first ownership split, inner-out, ADR + scratch programme not an OpenSpec change; next: scouting pass on the three unplaced items + ADR draft for review, then unit by unit `ready-for-agent`; the ratchet test (unit 0) is loop-able now) — was: ready-for-human (triaged 2026-09-13)
 Reported: 2026-08-30
 Reporter: architecture-debt survey (Claude, improve-codebase-architecture skill)
 Severity: high (the P1 line-count split moved complexity instead of hiding it)
@@ -499,3 +499,66 @@ OpenSpec change `resolver-playback-pause-and-respawn-fixes`. Nothing dropped, mo
 | row H (orchestrator) | landed | 0cb6a8277060cba38fd5fa94d53d4c5248b7cff5 | none |
 
 Final gate: RED environment. Preflight all OK (VM ssh, podman machine, ASR :8645, Ollama 0.34.4 :11434). `make deploy-vm` EXIT=0, all 7 services healthy. In-container check: resolver `/app/dist/liveShimReopen.js` contains `PAUSED_LOAD_WAIT_MS` (row H); orchestrator `/usr/local/bin/radiobox` built 17:44 UTC, after 0cb6a827 (17:42 UTC). `openspec validate ... --strict` passed (10.4 ticked). `make test-all` EXIT=2: every local and VM e2e leg green except one live Tier-1 RSS case (podcast.integration.test.ts "in our time" → 422, ~1 s into the live feed resolve; the same POST by hand returned 200 right after). **Re-run of that leg against the same deployed VM: 9/9 green**, so 10.1–10.3 are ticked. New `contracts/resolver/seek/*` and `unpause/playing` fixtures (row H orchestrator) are generated cases pinning existing shapes, not a contract change. 10.5 (post-archive diff) and 10.6 (Pi deploy + soak, Maz) outstanding.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent (archive only)
+
+### Decisions (Maz, option A)
+
+1. **Archive step 2 now.** This is the loop-able unit below.
+2. **Refactor unit A (Spawn) stays blocked** until both open changes that touched the same code
+   are archived:
+   - `live-rewind-lands-on-target`: task 4.3, the live rewind check, is Maz's;
+   - `live-resume-where-paused`: task 3.4, the live pause/resume check, is Maz's.
+
+   Then re-derive unit A's pins on that code and relabel unit A `ready-for-agent`. This is a
+   short refinement, not a loop task.
+3. **Units B–D are decided one at a time**, each after the previous unit's soak. They are not
+   committed now.
+
+### Facts checked 2026-11-11
+
+- Step 2 has been on the Pi since 2026-09-30 (6 weeks against the planned 1-week soak). No
+  `.scratch` issue blames it.
+- Owed tasks in `openspec/changes/resolver-playback-pause-and-respawn-fixes/tasks.md`:
+  - 10.5 (post-archive spec diff);
+  - 10.6 (soak comparison; the Pi deploy itself is done).
+- Since step 2, playback code changed in two places:
+  - `af36c14e` (2026-11-03, live rewind): `liveShim.ts`, `liveShimReopen.ts`, `mpvArgs.ts`,
+    `spawnPlayback.ts`, and the seam-based `tests/unit/seekLiveEdge.test.ts`;
+  - `335e47da` (2026-11-10, live resume): `liveShimReopen.ts`, `pauseResume.ts`,
+    `spawnPlayback.ts`.
+- Ratchet pins are unchanged: `PINNED_TEST_SEAMS = 24`, `PINNED_PLAYBACK_IMPORTERS = 16`
+  (`resolver/tests/unit/playbackSeamRatchet.test.ts:22-23`).
+
+### Unit — close out step 2 (`resolver-playback-pause-and-respawn-fixes`)
+
+1. **Soak comparison (10.6).** From Loki (query through the Pi; memory
+   `loki-unreachable-from-laptop-query-via-pi`) or the span archive (DuckDB over
+   `/Volumes/radiobox-logs/spans`), count per week for 3 weeks before 2026-09-30 and 3 weeks
+   after:
+   - `resolver.mpv.respawn`;
+   - `playback_exited`;
+   - `playback_failed_to_start`.
+
+   Put the table and the query recipe in `tasks.md` beside 10.6. A rate that rose more than
+   about 50 % week over week is a finding: stop, write it here, and don't archive.
+   The live checks in 10.6 (wake during an outage, voice rewind, voice zone switch) count as
+   done if the turn audit or Loki show successful real instances since 2026-09-30. Cite turn
+   ids. Otherwise, leave them for Maz as a one-line `ready-for-human` note and archive anyway:
+   six weeks of no complaints is the soak.
+2. **Archive with `openspec archive`.** Then (10.5) diff `openspec/specs/live-radio/spec.md` and
+   `openspec/specs/latency-observability/spec.md`, and any other spec the change touches,
+   against their pre-archive state. Restore any newer prose the two MODIFIED requirements
+   dropped (memory `openspec-archive-cli-regresses-prose`). Both later changes,
+   `live-rewind-lands-on-target` and `live-resume-where-paused`, may have touched
+   `live-radio`, so check against main **as it is today**, not as it was on 2026-09-30.
+3. `openspec validate --all --strict` passes. `make test-local` is green: there are no code
+   changes, but the spec text is checked by some tests.
+4. Update this issue: tick "archive" and record the soak table, and update
+   `bbc-live-stall-recovery/04`'s status line if it still says it is waiting on this archive.
+
+### Next human steps
+
+- Live checks: rewind (4.3) and resume (3.4), then archive both changes.
+- Then ask for unit A's refinement: re-derive the pins on the archived code and refresh the
+  "Refactor unit A — Spawn (draft)" section above.

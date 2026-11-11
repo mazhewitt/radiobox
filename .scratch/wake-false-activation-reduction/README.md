@@ -12,9 +12,9 @@ Two workstreams, ordered:
 | # | File | What |
 |---|------|------|
 | 01 | [Detector config hardening](01-detector-config-hardening.md) | Free OpenWakeWord false-positive defences we currently leave off: patience, pre-trigger VAD gate, speex noise suppression |
-| 02 | [Clip-corpus labelling + evaluation](02-clip-corpus-labelling-and-eval.md) | Use the new wake-clip corpus (commit 95c71ec) to auto-label true/false wakes and evaluate thresholds, verifiers, and alternative engines offline |
+| 02 | [Clip-corpus labelling + evaluation](../archive/wake-false-activation-reduction/02-clip-corpus-labelling-and-eval.md) | Use the new wake-clip corpus (commit 95c71ec) to auto-label true/false wakes and evaluate thresholds, verifiers, and alternative engines offline |
 | 03 | [Custom verifier training](03-custom-verifier-training.md) | Train OpenWakeWord's per-environment second-stage verifier on the labelled corpus; shadow-mode rollout, retraining loop |
-| 04 | [Verifier experiment 1](04-verifier-experiment-1-frozen-encoder-lr.md) | Day-one plan (2026-10-01): oww embedding window at the replayed fire instant → logistic regression, whole days held out, pre-registered go/partial/no-go bar. **Done 2026-10-01: GO** (97.4 % false rejected @ 1.2 % true loss on held-out days) |
+| 04 | [Verifier experiment 1](../archive/wake-false-activation-reduction/04-verifier-experiment-1-frozen-encoder-lr.md) | Day-one plan (2026-10-01): oww embedding window at the replayed fire instant → logistic regression, whole days held out, pre-registered go/partial/no-go bar. **Done 2026-10-01: GO** (97.4 % false rejected @ 1.2 % true loss on held-out days) |
 | 05 | [Ship the verifier — enforce](05-ship-verifier-enforce.md) | ready-for-agent: numpy scorer in `detect_loop`, reject below 0.62 with a `wake.verifier_rejected` span + clip, `.npz` via host volume; **no shadow week** (Maz, 2026-10-01) |
 
 01 is shippable now with fixture tests. 02 unblocks ~2 weeks after the
@@ -74,7 +74,7 @@ phrase is truncated: replaying the corpus at the production config
 reproduces only 36 % of true fires and 3 % of false ones. That kills the
 knob sweep (it would measure truncation) and verifier training (62 % of
 positives yield no features; train/inference alignment differs). Evidence
-and fix in [02](02-clip-corpus-labelling-and-eval.md); 03 re-triaged
+and fix in [02](../archive/wake-false-activation-reduction/02-clip-corpus-labelling-and-eval.md); 03 re-triaged
 blocked.
 
 Fix shipped: `RADIOBOX_WAKE_CLIP_PREROLL_MS=2000`, a corpus-only preroll

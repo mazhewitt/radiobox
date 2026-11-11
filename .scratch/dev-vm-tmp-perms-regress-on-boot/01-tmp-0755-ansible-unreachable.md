@@ -1,6 +1,6 @@
 # Dev VM `/tmp` comes up `0755 root:root` after boot; Ansible reports UNREACHABLE
 
-Status: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
+Status: ready-for-agent (refined 2026-11-11, Maz — **A + B + C: Ansible remote tmp off `/tmp`; VM-only preflight self-heal (`chmod 1777`, loud + counted); auditd catch on the dev VM**; see "## Refined 2026-11-11") — was: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
 Reported: 2026-09-11
 Reporter: agent (hit on the first `make deploy-vm` after booting the Fusion VM headless via `vmrun start … nogui`)
 
@@ -71,3 +71,84 @@ Next step, if anyone wants the culprit: `sudo auditctl -w /tmp -p a -k tmpmode`
 (or an `inotifywait -e attrib /tmp` loop) and wait for the next flip; the
 suspects are VMware guest tools and a Podman/crun path, in that order.
 Workaround meanwhile stays `sudo chmod 1777 /tmp` before `make deploy-vm`.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **A: take the deploy off `/tmp`.** Ansible's remote temp moves to `~/.ansible/tmp`.
+- **B: add a VM-only preflight self-heal.** If `/tmp` isn't `1777`, the preflight runs
+  `chmod 1777`, prints a loud `⚠ HEALED`, and adds a line to the heal log. Same pattern as
+  `vm-test-suite-gaps/02` and `03`.
+- **C: arm the catch.** Install auditd on the dev VM with a watch rule on `/tmp`'s attributes, so
+  the next flip names the process.
+- Nothing touches the Pi.
+
+### Facts checked 2026-11-11
+
+- **It is flipped right now**, a fourth sighting: `/tmp` on radiobox-vm is `755 root`, with
+  mtime **2026-11-11 08:29 UTC**. The VM has been up since 2026-11-05, so this was another
+  runtime flip, now on the Studio-hosted VM.
+- `deploy/fusion/deploy.sh:87` sets `ANSIBLE_REMOTE_TEMP` to `/tmp/.radiobox-ansible-tmp`. This
+  is a default from the UTM era (`fa33e32a`, 2026-05-04), not a deliberate choice.
+  `ANSIBLE_LOCAL_TEMP` and the control path are host-side, under `/private/tmp`, which is fine.
+- `ansible.cfg` only uses `/tmp/ansible-facts` for the host-side fact cache.
+- `auditctl` is not installed on the VM. `open-vm-tools` 2:12.5.0-2+deb13u1 is installed and is
+  the first suspect.
+- The dev-VM-only Ansible group is `laptop_vms` (`deploy/ansible/inventory/group_vars/laptop_vms.yml`).
+
+### Unit 1 — remote tmp off `/tmp` (A)
+
+- `deploy/fusion/deploy.sh:87`: change the default to `~/.ansible/tmp`, which is Ansible's own
+  default, so the line can simply be removed. Keep the env override.
+- If any other entry point (`test-all.sh`, the Makefile, `ci_vms`) sets the same variable to
+  `/tmp`, change it too: `grep -rn ANSIBLE_REMOTE_TEMP`.
+- **Proof:**
+  - with the VM's `/tmp` left at `0755 root`, before the self-heal from unit 2 exists,
+    `make deploy-vm` gets past Gathering Facts and the first `become` task;
+  - write the result in Comments.
+
+### Unit 2 — VM-only preflight self-heal (B)
+
+- Add one helper, shared with the gate helper from `vm-test-suite-gaps/02` and `03` if they have
+  landed, run at the start of `deploy/fusion/deploy.sh` and of `deploy/test-all.sh`'s VM stage:
+  - if `stat -c %a /tmp` on the VM isn't `1777`, run `sudo chmod 1777 /tmp`;
+  - print `⚠ HEALED: VM /tmp was <mode> <owner> (changed <mtime>) — reset to 1777`;
+  - append a timestamped line with the same facts to `/var/lib/radiobox/tmp-mode-heals.log`;
+  - then print the audit hit from unit 3 if there is one.
+- It is gated to the dev VM. It never runs against the Pi.
+- Tests: a shell test with stubbed `run_remote`/`stat` (exported bash functions; memory
+  `macos-fresh-exec-stall-breaks-stub-tests`):
+  - `1777` → no-op;
+  - `755` → heal, then a log line;
+  - a Pi target → nothing.
+  - Mutation check: dropping the mode comparison reds the test.
+
+### Unit 3 — auditd catch on the dev VM (C)
+
+- In Ansible, for the `laptop_vms` group only:
+  - install `auditd`;
+  - add a persistent rule `-w /tmp -p a -k tmpmode` in `/etc/audit/rules.d/radiobox-tmpmode.rules`;
+  - load it with `augenrules --load`.
+
+  This belongs in an existing VM-only role, or a small new one. Adding a package is a
+  bootstrap-class change for the VM, so prove it with `make deploy-vm` plus a reboot of the VM.
+- A plain `-w /tmp -p a` watch may not catch a `chmod` on the mount point of a tmpfs. If
+  `ausearch -k tmpmode` shows nothing after a deliberate `sudo chmod 755 /tmp`, use a syscall
+  rule instead: `-a always,exit -F arch=b64 -S chmod,fchmod,fchmodat -F path=/tmp -k tmpmode`.
+  Prove whichever rule you ship with that deliberate chmod.
+- The unit 2 heal step prints the most recent hit: `ausearch -k tmpmode -i | tail` (`exe=`,
+  `comm=`, `pid=`, parent).
+
+### Acceptance
+
+- `make test-all` on the Studio is green.
+- Drill: run `sudo chmod 755 /tmp` on the VM, then run `make test-vm`. The output shows the
+  following, in order:
+  - `⚠ HEALED`;
+  - the audit line naming `chmod`/`sudo`;
+  - a heal-log line;
+  - a green run.
+- `make deploy-vm` succeeds with `/tmp` at `0755`. This is unit 1's proof.
+- Next real flip: paste the `ausearch` hit into Comments. That names the culprit, and this
+  issue's root-cause question can then be fixed or closed.

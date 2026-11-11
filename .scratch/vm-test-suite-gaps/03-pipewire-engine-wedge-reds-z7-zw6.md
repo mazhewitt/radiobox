@@ -1,6 +1,6 @@
 # Dev-VM PipeWire engine stops draining playback after hours up — Z7 and ZW6 go red for an environment reason
 
-Status: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
+Status: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
 Reported: 2026-09-20
 Reporter: Claude (scratch-loop batch gate)
 
@@ -35,3 +35,78 @@ of a hang — good — but the probe still cannot say *engine stall*.
   pw-play/mpv in trixie vs the engine — noted, probably unrelated.
 
 ## Comments
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **A: add a pre-probe that names the cause and captures the evidence first.**
+- **B: add a VM-only self-heal** after the capture, the same pattern as `02`. The heal is counted
+  and loud.
+- **Rejected: (b), a healthcheck that exercises a sink.** The quadlet template
+  `deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2` is shared with the
+  Pi, so prod would play a stream every 15 s with `HealthOnFailure=kill`. That's too much risk for
+  a one-off VM event.
+
+### Facts checked 2026-11-11
+
+- No recurrence has been recorded. The VM's `radiobox-pipewire` has been up 5 days and is healthy.
+- The healthcheck is `pw-cli info 0` (template :64-68; 15 s interval, 2 retries, kill). It
+  stayed green through the 2026-09-20 wedge.
+- Z7 is at `deploy/satellite/verify.sh:428-438`. It is invasive-only; it speaks aloud. ZW6 is
+  the fixture wakeword round trip. Nothing in the repo says "engine stall".
+
+### Unit 1 — engine-stall pre-probe with diagnostics capture (A)
+
+1. In `verify.sh`, before Z7 and ZW6, add a probe that runs `timeout 5 pw-play <silent wav>`
+   inside `radiobox-piper`.
+   - Use a ~0.3 s silent WAV that ships in the image or is generated in the container on the
+     fly. Don't depend on the host's `/tmp`; see `dev-vm-tmp-perms-regress-on-boot/01`.
+   - It is silent, so it runs in **non-invasive mode too**, Pi included.
+2. **On a stall (exit 124):**
+   - **First** capture, without restarting anything:
+     - `pw-cli ls Node`;
+     - `pw-dump` (or `pw-top -b -n 2` if `pw-dump` is too large);
+     - the last ~300 lines of the `radiobox-pipewire` journal/podman logs;
+     - container uptimes (`podman ps`).
+
+     Write them to a timestamped file in a stable location: on the VM,
+     `/var/lib/radiobox/diag/pipewire-stall-<ts>.txt`. Print the path.
+   - **Then** fail once with `✗ PipeWire engine stall (environment, not code) — diagnostics: <path>`.
+   - Skip Z7 and ZW6 with `skipped — engine stall`. They must not add two code-looking reds.
+3. Tests: a shell test with stubbed `podman` (exported bash functions, not temp executables;
+   memory `macos-fresh-exec-stall-breaks-stub-tests`):
+   - a stall triggers capture, then the named failure, then Z7/ZW6 skipped, in that order;
+   - a healthy probe changes nothing;
+   - capture runs **before** any restart (a stub records the call order).
+   - Mutation check: dropping the capture step reds the test.
+
+### Unit 2 — VM-only self-heal (B)
+
+1. In `deploy/test-all.sh`'s VM stage (not in `verify.sh` itself, which also serves the Pi),
+   handle an engine-stall result from the pre-probe as follows:
+   1. restart `radiobox-pipewire`, then `radiobox-piper`, `radiobox-resolver` and
+      `radiobox-wakeword`;
+   2. re-run the pre-probe;
+   3. on success, print `⚠ HEALED: PipeWire engine stall — restarted (diagnostics: <path>)`,
+      append a timestamped line to `/var/lib/radiobox/pipewire-stall-heals.log`, and continue the
+      run;
+   4. if it still stalls, go red with the named cause.
+2. Gate it on the VM provider/host, sharing the gate helper with `02` unit 2 if that has landed.
+   On the Pi it only fails, with the named cause; it never restarts.
+3. Tests: the decision table (VM + stall → heal, then continue; VM + stall twice → red; Pi + stall
+   → named fail, no restart; no stall → no-op), with stubs.
+
+### Acceptance
+
+- `make test-all` on the Studio is green.
+- Drill on the VM: `podman pause radiobox-pipewire`, which wedges it the same way: the socket
+  stays, nothing drains. If pausing doesn't reproduce the `pw-play` stall, use `SIGSTOP` on the
+  engine process (memory `fusion-vm-as-pi-systemd-proxy`: SIGSTOP, not SIGKILL). Then:
+  - run `verify` alone: one named `engine stall` failure plus a diagnostics file; Z7 and ZW6 are
+    skipped, not red;
+  - run `make test-vm`: `⚠ HEALED`, a heal-log line, and a green run.
+
+  Unpause or SIGCONT afterwards if the heal didn't do it.
+- The diagnostics file from the next real occurrence goes in this issue's Comments. That
+  answers "Not yet known".

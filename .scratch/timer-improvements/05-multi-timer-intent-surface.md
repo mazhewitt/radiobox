@@ -1,6 +1,6 @@
 # Multi-timer intent surface: schemas, prompts, regexes, disambiguation
 
-Status: ready-for-human (re-triaged 2026-07-21) — hard-blocked on 03 and 04 (neither implemented), and the acceptance gate needs per-quant corpus replay against the prod gemma nvfp4 on the Mac Studio; nvfp4 prompt-drift risk means a human reviews replay results
+Status: ready-for-human — **no longer waits for 02** (2026-11-11, Maz); 03 is DONE; still lands after 04, and its acceptance gate can now use the `test-all` corpus-replay leg on the Studio (`corpus-replay-per-quant-ci-gating`, refined 2026-11-11) — was: ready-for-human (re-triaged 2026-07-21) — hard-blocked on 03 and 04 (neither implemented), and the acceptance gate needs per-quant corpus replay against the prod gemma nvfp4 on the Mac Studio; nvfp4 prompt-drift risk means a human reviews replay results
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 

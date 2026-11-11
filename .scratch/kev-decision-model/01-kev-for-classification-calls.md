@@ -1,6 +1,6 @@
 # Kev decision model for the classification-shaped LLM calls
 
-Status: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
+Status: ready-for-agent (refined 2026-11-11, Maz — **measure on the prod Studio, go/no-go bar fixed; unit 1 is evidence only**, see "## Refined 2026-11-11" at the bottom) — was: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
 Reported: 2026-09-30
 Reporter: mazda (spotted https://github.com/jaredpalmer/kev; write-up + spike by Claude)
 
@@ -255,5 +255,88 @@ titles it should have found ("the today programme", "more or less",
 lower-confidence "ask" band would catch them). On an M1 Max that is the
 size that will certainly fit and stay fast. Worth carrying both sizes into
 the fixture and deciding on prod-hardware latency.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **Measure on the prod Studio** (the M5 Ultra at `.117`, live since 2026-10-28), next to the
+  resident prod Gemma. Maz cleared it as a quiet time on 2026-11-11. Stop the Kev server
+  afterwards; nothing gets installed as a service.
+- **The go/no-go bar, fixed before the run:**
+  - **Go, Kev-4B, ranker only:**
+    - Kev-4B ranker p95 ≤ **500 ms** with Gemma resident and warm;
+    - Gemma's own ranker-replica latency during the run is not measurably worse than a baseline
+      taken with no Kev process (p50 within +10 %, p95 within +20 %);
+    - memory headroom is fine: no swap growth and no Ollama eviction of Gemma during the run.
+  - **Kev-0.8B instead** if 4B misses the bar and 0.8B meets it. Its four false refusals must
+    then land in an "ask" band, not a refusal.
+  - **Park** if neither meets the bar.
+- The decider and picker recommendations stand: neither moves.
+
+### Facts checked 2026-11-11
+
+- This machine is the Studio. It has 96 GB of RAM. Resident now:
+  - Ollama ~9.6 GB (Gemma);
+  - the Fusion dev VM ~17 GB;
+  - ASR ~3.4 GB.
+
+  Kev-4B adds ~9.8 GB, so it fits.
+- `uv` is at `/opt/homebrew/bin/uv`. There is no Kev checkout on the Studio yet. The laptop spike
+  pinned Kev at `0fe8fc97`.
+- `spike/run_spike.py` takes these options:
+  - `--arm all|ranker|decider|picker`
+  - `--kev` (default `http://127.0.0.1:8009`)
+  - `--ollama` (default `http://127.0.0.1:11434`, which is prod Ollama on this machine)
+  - `--gemma`, `--passes`, `--orders`, `--out`
+
+  It reports p50/p90 only. Compute p95 from the `results/*/*.jsonl` rows.
+
+### Unit 1: prod-hardware measurement (evidence only, no product code)
+
+1. Clone Kev at `0fe8fc97` into a disposable directory outside the repo, then `uv sync`. Serve
+   with `kev.serve` on **127.0.0.1:8009** (loopback only). If the pinned commit no longer
+   builds, use the nearest commit that does and record it.
+2. **Baseline:** with no Kev process running, run the Gemma replica of the ranker arm against
+   prod Ollama. Record the p50/p95 of the Gemma rows. If the harness can't run Gemma-only,
+   add a `--gemma-only` flag in `spike/`; the harness is spike code, so this is fine.
+3. **Kev-4B:** run `--arm all --out results/studio-kev-4b`. Record p50/p95 per arm, plus:
+   - the Gemma replica's p50/p95 in the same run;
+   - Kev RSS after load;
+   - `vm_stat` swap-ins before and after;
+   - `ollama ps` before and after, which must show Gemma still loaded.
+4. **Contention probe:** fire 20 Kev ranker calls while a Gemma ranker-replica request is in
+   flight. This is a small script in `spike/`. Report the Kev p95 under overlap.
+5. **Kev-0.8B:** run `--arm ranker --out results/studio-kev-0.8b`, with the same latency and
+   memory rows.
+6. Stop the Kev server. Confirm the following:
+   - `ollama ps` still shows Gemma;
+   - the Pi's `/health` reports `ollama.reachable=true`;
+   - one `/say` smoke on the VM, or a prod health check, is green.
+7. **Accuracy cross-check:** the ranker right/refused/wrong-play counts should match the laptop
+   tables above. The weights are the same, so any difference is a finding; write it down.
+8. Write a `## Results (2026-11-xx, Studio M5 Ultra)` section in this file:
+   - a table against the bar;
+   - the verdict: Go 4B, Go 0.8B, or Park.
+
+   Then relabel: Go → `ready-for-human`, with "write the integration change" as the next step.
+   Park → `wontfix (parked)`, with the numbers.
+
+Do it at a quiet hour: no household turn in the last 10 min according to Loki. If a household
+turn arrives during the run, note it. Don't abort.
+
+### After a Go: integration outline (not decided; refine it then)
+
+- A Kev service on the Studio: a uv + MLX launchd unit, serving on the LAN for the VM and the
+  Pi, plus a `/health` probe.
+- A Rust client in `crates/radiobox-voice/src/ranker.rs` behind
+  `RankDecision::LlmNeeded`. It asks a `choice` over the titles plus `none`.
+- Probability bands map to play, ask or refuse.
+- A replayable fixture built from the spike cases.
+- Open questions for that refinement:
+  - What happens when Kev is unreachable: fall back to the Gemma ranker, or to ask?
+  - The band thresholds.
+  - Whether it should be an OpenSpec change. It probably should: it adds a new service and a
+    new capability-visible behaviour, "ask" on a mid-confidence match.
 
 ## Comments

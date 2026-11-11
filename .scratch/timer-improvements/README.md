@@ -17,6 +17,10 @@ the set of seams multi-timer will have to open.
 | 05 | [Multi-timer intent surface: schemas, prompts, regexes, disambiguation](05-multi-timer-intent-surface.md) | Riskiest layer (nvfp4 extraction fragility) — land last, corpus-gated |
 | 06 | [Small timer cleanups](../archive/timer-improvements/06-small-timer-cleanups.md) | **DONE + archived** 2026-09-24 (item 1, item 3 start-silences-chime, and the `i-didnt-catch-that` note fix). Items 2/4/5 live in 01/03/05 |
 
+## 2026-11-11 re-sequencing (Maz)
+
+02 (better TTS) is now a Studio bake-off spike. 04 and 05 no longer wait for it: they use whatever engine sits behind the confirmation seam (Piper today), so an engine swap later is invisible to them. 03 is done. Order: 04 (decisions, then OpenSpec) → 05. The 02 bake-off runs in parallel.
+
 ## Sequencing rationale
 
 Multi-timer acks can't be enumerated as canned WAVs ("your pasta timer is

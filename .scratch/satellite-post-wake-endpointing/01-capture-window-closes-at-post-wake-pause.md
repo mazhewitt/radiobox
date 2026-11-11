@@ -1,6 +1,6 @@
 # Satellite capture window closes at the pause after the wake phrase — real commands arrive truncated
 
-Status: needs-info (measurement blocked 2026-09-22 — see Comments) — was: ready-for-agent (decided 2026-09-22, Maz: **option (a) as a measured sweep**; the loop runs the sweep and reports, Maz picks the value) — was: ready-for-human — design call needed before any code: (a) a longer post-wake no-speech grace for window 1 only vs (b) semantic endpointing (needs streaming ASR, not available), vs (c) accept and route to a re-prompt. Recommend (a) as a measured sweep: replay the NAS wake-clip corpus with `RADIOBOX_VAD_NO_SPEECH_MS` (window 1) at 500 / 800 / 1200 and count vad-bail vs added latency on true commands, then pick. Loop-able once the value is chosen.
+Status: ready-for-agent (refined 2026-11-11, Maz — **option C: ship window-1 no-speech 800 ms AND record a clip tail past window 1**; see "## Refined 2026-11-11" at the bottom, which supersedes the 2026-09-22 sweep-first decision) — was: needs-info (measurement blocked 2026-09-22 — see Comments) — was: ready-for-agent (decided 2026-09-22, Maz: **option (a) as a measured sweep**; the loop runs the sweep and reports, Maz picks the value) — was: ready-for-human — design call needed before any code: (a) a longer post-wake no-speech grace for window 1 only vs (b) semantic endpointing (needs streaming ASR, not available), vs (c) accept and route to a re-prompt. Recommend (a) as a measured sweep: replay the NAS wake-clip corpus with `RADIOBOX_VAD_NO_SPEECH_MS` (window 1) at 500 / 800 / 1200 and count vad-bail vs added latency on true commands, then pick. Loop-able once the value is chosen.
 Reported: 2026-09-20
 Reporter: Maz + Claude (hoisted from `.scratch/m5-ultra-studio-upgrade/01`, "Not fixed by hardware")
 
@@ -58,3 +58,76 @@ Studio is irrelevant. The M5 note flagged it as worth doing regardless.
   The clips that did not bail are unaffected. Once `speech_seen` latches, the bail check never runs, so raising `no_speech_ms` changes nothing for them. That means the whole difference between 500, 800 and 1200 sits in audio that does not exist. The file sizes confirm this: the bail-point cluster (about 560 ms of audio after detection) holds 24 labelled-true and 117 labelled-false clips, and they all stop exactly at the bail. Padding them with silence or guessing where speech starts would be the approximation the decision forbids, so I stopped there.
 
   To unblock it, the clip spool needs to keep recording after the bail (for example, window 1 plus at least 1200 ms, or window-2 audio too), then about two weeks of clips have to build up before this sweep can be re-run. That is a satellite code change and a Pi deploy, which is Maz's call.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decision
+
+**Option C, starting at 800 ms.** Ship a longer window-1 no-speech grace now, and in the same
+change make the wake clip record past the end of window 1, so the next tuning (this issue's
+value, and `02`'s 300 ms tail) can be measured offline. This supersedes the 2026-09-22
+"sweep first" decision; the sweep becomes a follow-up once ~2 weeks of tail-bearing clips exist.
+
+Why the cost side shrank since the 2026-09-22 open questions:
+- **False wakes no longer reach capture.** A verifier-rejected fire opens no cue, capture or
+  dispatch (`detect_loop.py`, `wake.verifier_rejected`; enforcing at 0.62 since 2026-10-02,
+  rejects ~97% of false wakes). Only the residue that passes the verifier holds the mic longer.
+- **No latency on normal commands.** The no-speech bail only runs until speech latches, so a
+  command that starts within 500 ms is unaffected. The visible cost is the late boop arriving
+  300 ms later for someone who says the wake phrase and waits for it.
+- **Window 1 only, by construction.** The late-boop second window and the follow-up window take
+  `max(vad_no_speech_ms, second_window_no_speech_ms)` (`turn_policy.py:235`, `:387`), and
+  `second_window_no_speech_ms` is 6000, so 800 changes nothing there. Verify this in the
+  change (`windows.py:143`, `:277` pass the value through), and pin it with a test.
+
+### Scope
+
+0. **Baseline first (evidence, don't block on it).** Before the code lands, record the current
+   window-1 vad-bail rate since the onset-gate deploy (`3f56a53d`, Pi 2026-11-01 21:56Z): turn
+   audit `failure:vad-bail` count and the `wake.capture` spans with `vad_no_speech_bailed=true`,
+   split by labelled true vs false where the audit has it. Write the numbers into this file's
+   Comments. If the audit or Loki can't be reached from where the loop runs, say so in Comments
+   and carry on; the human check below then takes the baseline from Loki history.
+1. **800 ms, as inventory.** Today `RADIOBOX_WAKE_VAD_NO_SPEECH_MS` is read by
+   `satellite/src/config.py` but **not rendered** by `wakeword.env.j2`, so the 500 code default
+   is what runs. Add `wake_vad_no_speech_ms: "800"` to `deploy/ansible/inventory/group_vars/all.yml`
+   and the matching line in `deploy/ansible/roles/env_rendering/templates/wakeword.env.j2` (no
+   `| default(` layer, same as its siblings). Change `DEFAULT_VAD_NO_SPEECH_MS` to 800 as well,
+   so tests and the template agree. Rollback = set the inventory value back to `"500"` and redeploy.
+2. **Clip tail.** The wake clip (`wake_turn.py` → `clip_spool.save_async`, `wake_clips.py`) must
+   hold the 2 s preroll, window 1, **and the 1500 ms of mic audio after window 1 ends**, whether it
+   ended on a no-speech bail or on the end-of-speech tail. Constraints:
+   - Clip only. The turn's dispatch, the late boop and window 2 start exactly when they do now;
+     nothing waits for the tail. The ASR payload is unchanged.
+   - `PrerollBuffer` (`vad_capture.py`) is a ring sized for the 2 s preroll, and window 1's frames
+     go to `captured`, so the tail needs a deliberate source: keep the frames window 2 or the
+     detect loop reads anyway, or delay the off-thread save and slice a buffer sized for it.
+     Choose and record the choice in the commit; don't re-read the ALSA device.
+   - The tail may contain the late boop (AEC'd) on the bail path. That's expected; record the
+     window-1 end offset (ms from clip start) in the clip's metadata or filename sidecar, so a
+     replay knows where window 1 stopped and where the tail starts. Keep existing clip naming
+     (`<ts>_<turn_id>_c<conf>.wav`) unchanged for the labelling tools.
+   - Size: +1.5 s per clip, ~+48 KB at 16 kHz mono 16-bit. Check `wake_clips_max_mb` (100) still
+     holds a day's clips at the post-verifier rate.
+3. **Tests (TDD, satellite pytest):** config reads 800 from the env and defaults to 800; the
+   rendered `wakeword.env` carries the key (the existing env-render test surface); window 2 and
+   the follow-up window patience are unchanged at 800; a bailed fixture capture produces a clip
+   with preroll + window 1 + tail and the window-1 end offset recorded; dispatch timing is not
+   delayed by the tail (assert on the fake clock/order, not on wall time). Mutation-check the
+   tail test: dropping the tail must red it.
+4. **Spec.** The `wake-word-loop` spec states the window-1 no-speech value or the clip contents.
+   If so, update it via an OpenSpec change (small: one MODIFIED requirement each), otherwise no
+   OpenSpec needed. Check before deciding.
+
+### Out of scope
+
+- `02` (the 300 ms end-of-speech tail): stays separate; this change only makes it measurable.
+- The sweep itself: a follow-up once ~2 weeks of tail-bearing clips exist on the NAS.
+
+### Human checks after the Pi deploy
+
+- `wakeword.env` on the Pi shows `RADIOBOX_WAKE_VAD_NO_SPEECH_MS=800`; `/health` reports
+  `vad_no_speech_ms: 800` (`health.py:82`).
+- First new NAS clips are ~1.5 s longer, and a bailed one has the tail.
+- Two weeks of turn audit: window-1 vad-bail rate vs the step-0 baseline (target from open
+  question 3: roughly halve it), and no complaints about the boop feeling late.

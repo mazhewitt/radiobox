@@ -1,6 +1,6 @@
 # Window-1 silence tail (300 ms) cuts a command at a mid-phrase pause: "put eggs on the..."
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **option C: a trailing-ellipsis transcript with no deterministic pre-claim opens a continuation window (boop only), and the joined text is routed; the window-1 tail change is decided later from 01's clip-tail data**; see "## Refined 2026-11-11") — was: needs-triage
 Priority: low–medium (one observed occurrence. The user re-woke and the retry failed for a separate reason, `.scratch/deferred-ack-then-silence/01`.)
 Reported: 2026-10-19
 Reporter: Claude (post-deploy check for wake-warmup-boop-race/02. Live turn by Maz.)
@@ -49,3 +49,103 @@ probably said in one breath with the wake phrase (preroll), then a short
 
 - NAS clip: `20261018T173735Z_36a6fb51-1034-4c77-ab47-b068ba947c2a_c0.9624.wav`.
 - Logs: `podman logs radiobox-wakeword` / `radiobox-orchestrator` on the Pi, 2026-10-18 17:37Z.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz, option C)
+
+1. **Now: an ellipsis opens a continuation window.** When the post-strip transcript ends in
+   whisper's truncation marker (`...` or `…`) **and no deterministic pre-claim matches it**:
+   - don't route it;
+   - arm a follow-up window whose cue is **the boop only**, with no spoken prompt;
+   - join the held prefix to the next capture's transcript (`"put eggs on the"` +
+     `"shopping list"` → `"put eggs on the shopping list"`);
+   - route the joined text as a normal command, with the regex pre-claims first.
+2. **Later: the window-1 tail** (`RADIOBOX_WAKE_VAD_TAIL_MS`, 300 ms) is **not changed here**.
+   Decide it from `01`'s clip-tail data, about 2 weeks after `01` is on the Pi.
+
+### Facts checked 2026-11-11
+
+- **Prod Loki, 2026-10-12 → 2026-11-11:** 224 `post-ASR transcript ready` lines. **3 end in `...`
+  (1.3 %), and all 3 are real truncations:**
+  - "jarvis, put eggs on the..."
+  - "hi jarvis, put tinned tomatoes and non-alcoholic fizz on the..."
+  - "hey jarvis, play..."
+
+  The query: `{unit="radiobox-orchestrator.service"} |= "post-ASR transcript ready"`, parse
+  `raw_transcript=(.*?) stripped_transcript=`, run through `ssh radiobox-pi curl` against NAS
+  Loki.
+- **Where to hook it:** the transcript is logged and stripped in
+  `crates/radiobox-orchestrator/src/http/listen/mod.rs` (~313-322, `wake_phrase::strip_wakeword` /
+  `maybe_strip`). Follow-up signalling is in `http/listen/follow_up.rs`. The envelope field
+  `expecting_followup` is written in `http/mod.rs` ~123-129.
+- **Pending prompts:** the existing kinds are `ClarificationKind`
+  (`crates/radiobox-voice/src/skill.rs:96`): `WhichStation`, `WhichProgramme`, `PickFrom`, and
+  the open kind `RepeatThat`. Open-prompt replies go through the follow-up decider; see
+  `bbc-resume-after-pause/03` (refined today), which changes how open-prompt replies are
+  handled.
+- **The deferred ack** may already have played ("right you are") before the continuation
+  boop. `deferred-ack-then-silence/01` unit 1 doesn't retract an ack when the reply arms a
+  follow-up, so ack then boop is the expected sequence. Accept it.
+
+### Unit 1 — continuation window (orchestrator; satellite only if the boop is missing)
+
+1. Add a **pure function** `continuation_needed(stripped_transcript, preclaim_matched) -> Option<prefix>`.
+   - It returns `Some(prefix without the marker and trailing punctuation or space)` only when
+     the text ends in `...` or `…` and no pre-claim matched.
+   - An empty prefix after stripping ("hey jarvis...") is **not** a continuation. Leave it on
+     today's empty-after-strip path.
+2. **Run the pre-claims first.** A complete command with a trailing ellipsis that a regex
+   pre-claim recognises ("stop...", "pause...") routes as today.
+3. **On a continuation:**
+   - store pending state holding `prefix` and the turn epoch, for example a new pending kind
+     `Continuation`. **Don't** reuse `RepeatThat`: a continuation reply must not go through the
+     follow-up decider, because it is joined text, not an answer;
+   - return a reply with no `tts` and `expecting_followup` set, with the normal follow-up
+     window;
+   - record `continuation_opened prefix_len=<n>` on the turn span or log.
+4. **On the next capture inside the window:**
+   - join `prefix + " " + reply` and route the joined text through the full router: regex
+     pre-claims, picker, skills;
+   - log `continuation_joined`;
+   - if the reply itself is "stop", "never mind" or a courtesy phrase, honour it and drop the
+     prefix;
+   - if the window expires with no speech, do what an expired follow-up window does today,
+     silently, and drop the prefix.
+5. **The boop:** confirm the satellite plays its normal "listening" boop when it arms a
+   follow-up window for a reply with **no `tts`**. If it doesn't, add exactly that and nothing
+   else. A pure function in `turn_policy.py`, like the neighbouring rules, with a pytest.
+6. **Supersede:** a new wake (a higher epoch) drops the pending prefix.
+
+### Tests
+
+- **Orchestrator (unit):**
+  - all 3 prod transcripts open a continuation;
+  - "stop..." routes as stop;
+  - "hey jarvis..." doesn't open one;
+  - "…" (unicode) and "..." both work;
+  - joining "put eggs on the" + "shopping list" routes to shopping-list with item `eggs`. Via
+    the regex once `deferred-ack-then-silence/01` unit 2 widens it; otherwise via the scoped
+    LLM path, with a stub;
+  - "never mind" as the reply drops the prefix;
+  - window expiry drops the prefix;
+  - a new wake drops the prefix.
+- **Mutation checks:**
+  - removing the pre-claim-first check reds the "stop..." test;
+  - removing the join reds the shopping-list test.
+- **Contract:** if the `/listen` envelope gains or changes a field, regenerate fixtures per
+  CLAUDE.md. Prefer reusing `expecting_followup` and changing nothing.
+- **VM e2e (if cheap):** `/say "put eggs on the..."` → envelope has `expecting_followup`; then
+  `/say "shopping list"` → shopping-list tool called.
+
+### Human check after the Pi deploy
+
+Say "hey jarvis, put eggs on the…", pause, then "shopping list". You hear a boop, then a
+confirmation, and eggs land on the WhatsApp list. Loki shows `continuation_opened` and then
+`continuation_joined`.
+
+### Later (not this unit)
+
+About 2 weeks after `01` (clip tail) is on the Pi, compare how often speech resumes within
+300–700 ms after a window-1 endpoint against the clip tails. Then decide whether to raise
+`RADIOBOX_WAKE_VAD_TAIL_MS`.

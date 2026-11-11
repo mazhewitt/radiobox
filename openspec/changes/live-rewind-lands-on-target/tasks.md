@@ -9,7 +9,7 @@
 - [x] 2.1 Failing tests from the contract fixture: `seek_relative` rewind and `restart` on live with `internal` → `resolver_seek_failed`; `seek_out_of_buffer` still → `rewind_out_of_buffer`; `back_to_live` keeps its phrase
 - [x] 2.2 `SeekOutcome::Failed` / `RelativeSeekOutcome::Failed`; map them in `playback_ops`
 
-## 3. Respawned shims and short rewinds (.scratch/live-rewind-position-loss/01, 02)
+## 3. Respawned shims and short rewinds (.scratch/archive/live-rewind-position-loss/01, 02)
 
 - [x] 3.1 Failing tests: a stall respawn of a rewound shim (`stall.test.ts`) and a zone switch while rewound, playing and paused (`rowG-zone-reroute-keeps-pause.test.ts`), assert `--start=-<lag>`; rewinds of 30 s / 100 s / 180 s get end zones of 7 / 25 / 45 s (`liveShim.test.ts`)
 - [x] 3.2 `liveShimLagS` + `resumeStartOpts` shim branch (`spawnPlayback.ts`); `liveShimEndZoneS` (`liveShim.ts`) in `maybeTriggerLiveShimReopen`

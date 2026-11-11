@@ -1,6 +1,6 @@
 # Bridge goes permanently dead on "Client outdated (405)"; user hears "please try again"
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: high
 Reported: 2026-10-10
 Reporter: mazda (prod: "the Pi cannot reach WhatsApp")
@@ -140,3 +140,77 @@ no QR re-scan should be needed. Check with `curl 127.0.0.1:8092/api/health`
   built, everything else reused). Bridge `connected:true`, HTTP 200, no 405, still paired
   (no QR scan needed), `verify-pi` green. Outage: 2026-10-06 00:24 → 2026-10-10 10:08.
   Layers A–C above are still open; this issue stays needs-triage.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz)
+
+- **Build all three layers: A (self-heal), B (honest error), C (detection).** A is wanted
+  because the manual remedy (clean workspace, slow Pi image build, a human-run deploy) is
+  the expensive part. B and C cover what A can't heal (a real protocol change).
+- **The bridge may fetch the current version from web.whatsapp.com**, at startup and on a 405,
+  failing open to the baked version.
+- **Spoken wording on `client_outdated`:** "WhatsApp needs a software update before I can send
+  messages." (no "try again").
+
+The design under "## Fix: two layers" above is the spec; this section only adds the slicing
+and the facts checked today.
+
+### Facts checked 2026-11-11
+
+- Upstream still only logs the event: `deploy/whatsapp/upstream/whatsapp-bridge/main.go:1805`
+  (`case *events.ClientOutdated:`), and never signals `reconnectChan`.
+- No version-refresh code exists under `deploy/whatsapp/` (no `GetLatestVersion` /
+  `SetWAVersion` use). Confirm both exist in the **pinned** whatsmeow (`3f078cf5`'s pin)
+  before writing against them; if either is missing at that pin, stop and say so.
+- The spoken string is `crates/radiobox-orchestrator/src/http/errors.rs:345`
+  (`AppError::WhatsAppUnreachable` → "I couldn't reach WhatsApp, please try again.").
+- Patch wiring: new `radiobox_*.go` files must be `COPY`'d in `deploy/whatsapp/Containerfile`
+  (lines ~40–45 list the existing ones), and the build gates on `go test ./...`. The vendored
+  upstream tree has a drift tripwire (`scripts/check_whatsapp_vendor.sh`, in `test-local`):
+  keep upstream untouched and put all changes in `patches/`.
+- Alert selectors in this stack use the journal unit label, e.g.
+  `{unit="radiobox-orchestrator.service"}`; the bridge is `radiobox-whatsapp.service`.
+
+### Units (serial, in this order)
+
+**Unit 1 — A, bridge self-heal** (`deploy/whatsapp/patches/`)
+- New `radiobox_version.go` + `radiobox_version_test.go`, a minimal hunk in
+  `0001-radiobox-hooks.patch` calling it before `client.Connect()` and from the
+  `ClientOutdated` case, and Containerfile `COPY` lines.
+- Behaviour and tests exactly as in layer A above: newer → set + reconnect signalled;
+  same/older → no reconnect; fetch error → baked version kept, no reconnect; rate limit
+  (≤ 1 refresh / 10 min) respected; injectable fetcher and clock; stdlib only.
+- Greppable log lines: `radiobox whatsapp client_outdated refreshed=<old>→<new>` and
+  `radiobox whatsapp client_outdated refresh_failed reason=<...>` (unit 3 alerts on these).
+- Proof: a local arm64 `podman build` of the bridge image passes its `go test` gate.
+  Mutation-check: removing the reconnect signal must red a test.
+
+**Unit 2 — B, honest error** (bridge `/api/health` + orchestrator)
+- Bridge: `/api/health` gains `reason` (`client_outdated` | `logged_out` | `disconnected`), set
+  from the event handler; `connected`/`status` unchanged (extend the same patch/files as unit 1).
+- Orchestrator: on a WhatsApp action failure, learn the reason (a health read on the failure
+  path, or the same channel the unpaired sentinel uses; pick the simpler and say why).
+  `client_outdated` → new outcome speaking the wording above, span `whatsapp.failure="outdated"`.
+  `health.rs` reports the bridge's reason instead of "bridge HTTP up but not authenticated".
+- Tests: `whatsapp.rs` / `errors.rs` / `health.rs` unit tests built from the real bodies quoted
+  in this issue (500 `{"success":false,"message":"Not connected to WhatsApp"}`, 503 health with
+  `reason`). Existing `unpaired` and plain `down` paths keep their wording; pin that too.
+
+**Unit 3 — C, alert** (`deploy/nas/loki-grafana/grafana/provisioning/alerting/`)
+- New `whatsapp-client-outdated.yml`: fires when `{unit="radiobox-whatsapp.service"}` shows
+  `Client outdated` with no later `refreshed=` line, or any `refresh_failed` line, within the
+  window (choose the window and say why, in the file header, like the sibling rules). Same
+  NoData→0 reduce pattern as `pi-log-silence.yml`. Delivery comes from the ntfy contact point in
+  `pi-wifi-dropoff-and-silence-alert` (default policy), so no per-rule wiring here.
+- Must pass that issue's provisioning test once it lands; if this unit lands first, it follows the
+  sibling files' shape and that test covers it later.
+
+### Human steps after landing
+
+- Pi deploy from a clean workspace (rebuilds the WhatsApp image: expect a longer `update-pi`).
+  Journal shows the startup refresh line (`refreshed=` or "already current"); `curl
+  127.0.0.1:8092/api/health` → 200 `connected:true`, now with `reason` absent or empty when connected.
+- NAS: import the new rule (`deploy/nas/deploy-loki-grafana.sh`).
+- Close when the next real 405 self-heals (look for `refreshed=` in Loki), or after a
+  deliberate drill: build with a stale baked version and confirm it connects anyway.

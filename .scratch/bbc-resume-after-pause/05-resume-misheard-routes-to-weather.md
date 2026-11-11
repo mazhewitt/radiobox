@@ -1,6 +1,6 @@
 # "Hey Jarvis, resume" misheard as "the job is resumed" / "it was you": resume silently lost
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **option A: a short-utterance `resume` shortcut mapped to bare resume, no time bound, no corpus rows**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (third sighting; the user gets silence or a teaching reply instead of their programme)
 Reported: 2026-10-27
 Reporter: Claude (14-day Pi log review with Maz)
@@ -34,3 +34,59 @@ Turn `adb5df76-d945-4e19-a107-9ee4596259c4` (10-27): Radio 4 had been stopped
   "resume".
 - Add classifier corpus rows ("the job is resumed" → playback-control) so the
   weather sink weakens?
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decision (Maz): option A
+
+A deterministic shortcut in the playback-control skill: a **short** utterance containing the
+word `resume` / `resumed` / `resuming` does exactly what a bare "resume" does. No
+"paused/stopped within N minutes" bound; no picker corpus rows (the shortcut runs before the
+picker, so the weather sink never sees these).
+
+Why no ASR replay first: the large-v3 ground truth on the NAS clips also mishears "Jarvis" ("HR
+was resumed."), so the prod ASR change will not fix the wake strip. But the word `resume(d)`
+survives in the sightings, which is all this shortcut needs.
+
+### Facts checked 2026-11-11
+
+- Resume patterns are whole-utterance anchored: `PLAYBACK_PATTERNS` in
+  `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs` (~79–92): `^resume$`,
+  `^resume (?:the )?bbc$`, `^resume (?:the )?radio$`, `^resume spotify$`. `match_regex` (~179) runs
+  them over `normalise_utterance(&utt.text)`.
+- That table is deliberately all anchored so the early playback slot "cannot steal partial-match
+  content utterances from BBC/Spotify" (comment above the volume patterns). The new rule is the
+  first unanchored one, so it has to be fenced (below).
+- Bare resume (`PlaybackAction::Resume` → `playback_ops/resume.rs`) resumes whatever played this
+  session and already handles "nothing to resume" (`resume.rs:48`), so no new target logic is needed.
+
+### Scope (one unit)
+
+1. **Failing tests first** (unit, playback-control): the three sighting transcripts as `utt.text`
+   (with punctuation) → `PlaybackAction::Resume`:
+   - `the job is resumed.`
+   - `HR was resumed.`
+   - (the 10-18 transcript "it was you." has no `resume` token: assert it does **not** claim; it is
+     out of reach for any text rule, and the test records that.)
+2. **Rule**, appended **after** every existing pattern (anchored patterns win, so "resume spotify"
+   stays `ResumeProvider`):
+   - the normalised utterance has **≤ 5 words** and contains `resume|resumed|resuming` as a whole
+     word;
+   - and does **not** start with `play`, and contains no negation (`don't`, `do not`, `not`,
+     `never`), so "don't resume" and content requests are left alone;
+   - → `PlaybackAction::Resume`.
+   Implement it as a `mk_dyn` handler or a dedicated last-resort check in `match_regex`, whichever
+   keeps the table's "anchored" comment truthful; update that comment to name the one fenced
+   exception and why.
+3. **Negative tests:** "resume spotify" → `ResumeProvider(Spotify)` (unchanged); "talks resumed
+   today in geneva after the break" (7 words) → no claim; "don't resume" → no claim; "play resume
+   radio" → no claim; existing playback-control tests unchanged.
+4. Mutation-check: dropping the word-count fence reds the 7-word test; dropping the rule reds the
+   sighting tests.
+5. If router/picker tests assert that any of these transcripts reach `weather`, update them in the
+   same commit and say which.
+
+### Human check after the Pi deploy
+
+"Hey Jarvis, resume" after a pause resumes, including when the transcript comes out garbled (check
+the `voice.intent` / `orch.recv` span shows `via=regex`, `playback_control`).

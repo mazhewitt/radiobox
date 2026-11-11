@@ -1,6 +1,6 @@
 # General knowledge / web-grounded questions via Gemini API
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
 Reported: 2026-05-27
 Reporter: mazda (family feature request)
 Salvaged: 2026-09-28 from the unmerged branch `claude/gemma-production-patterns-rUtp4` (f30eb409), deleted in the branch clean-up. Written in May 2026: the latency, memory-budget and picker/aggregator notes below predate later routing and hardware work — re-check them at triage.
@@ -71,3 +71,83 @@ If the Gemini API is unreachable (network down, quota exceeded), Gemma should ge
 - Caching repeated queries.
 - Displaying sources or citations (voice-only, no screen).
 - Using Gemini for any existing skill (BBC, weather, timer, etc.) — those stay on Gemma.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent (unit 1 = OpenSpec proposal)
+
+### Decisions (Maz, all as recommended)
+
+1. **Provider: the Gemini API with Google Search grounding.** One call, the best source for local
+   Swiss facts, and the free tier fits household volume. Rejected:
+   - local Gemma plus self-hosted SearXNG: more parts, weaker local results, and the query
+     leaves the LAN anyway;
+   - the Claude API's web search.
+2. **Privacy, stated as a property in the spec.** Only the **transcript text** of turns routed to
+   `web_query` is sent to Google. Never audio, and nothing from other turns. This is the first
+   transcript egress in the voice path.
+3. **The MVP is English only.** Questions asked in English are answered in English. German
+   questions need an ASR language change, a separate issue:
+   `.scratch/asr-german-questions/01-asr-forced-english.md`.
+4. **Routing:**
+   - add a new picker class, `web_query`, **with corpus rows** in `sounds/picker_aug.csv`;
+   - add **negative rows** so commands phrased as questions stay with their skills: "what's
+     playing", "what's the weather", "how long left on the timer", "when is the bin
+     collection", "what can you do";
+   - give the `llm_fallthrough` aggregator the same tool, so unclear questions that fall
+     through can still reach it.
+5. **The answer is capped at about 2 sentences:** a system instruction plus
+   `max_output_tokens` ≈ 120. Offline, over quota, any error, or more than 6 s → speak "I
+   can't look that up right now." Never answer a factual or temporal question from Gemma.
+6. **It is an OpenSpec change.** It adds a new capability and the first cloud dependency in the
+   voice path. The proposal comes first and Maz reviews it; implementation follows.
+
+### Facts checked 2026-11-11 (correcting the May constraints)
+
+- **Memory is not the reason to use the cloud any more.** The Studio is the M5 Ultra with 96 GB.
+  The reason is current information: any answer about opening times or trains needs a web
+  search, whatever model writes it.
+- **The ASR is forced to English:** `crates/radiobox-asr-server/src/lib.rs:116`,
+  `params.set_language(Some("en"))`.
+- **Skills** live under `crates/radiobox-orchestrator/src/skills/`:
+  - the picker is in `picker.rs` and `classifier.rs`;
+  - the aggregator is `llm_fallthrough.rs`;
+  - the weights are retrained with `make train-picker`.
+
+  An aggregator-only tool without picker corpus rows gets confidently misrouted (memory
+  `voice-help-shipped-state`: "what can you do?" → weather at 0.94).
+- **Secrets:** the other cloud credentials live in the SOPS-encrypted inventory
+  (`deploy/ansible/SOPS.md`, `inventory/group_vars/*.sops.yml`).
+
+### Unit 1 — OpenSpec proposal (`openspec/changes/web-query-skill/`)
+
+Write `proposal.md`, `design.md`, `tasks.md` and the spec delta(s) from the decisions above,
+then stop for Maz's review. Status: `ready-for-human`, reason "proposal review". It must cover:
+
+- **The capability spec:**
+  - which questions route to `web_query` and which don't (the negatives above);
+  - the spoken answer bound;
+  - the honest failure reply;
+  - the privacy property, word for word from decision 2;
+  - English only.
+- **Design:**
+  - **The model:** check the current Gemini model id and the grounding API shape against
+    Google's docs at proposal time, not from this file. Name it in config:
+    `RADIOBOX_GEMINI_MODEL`, `RADIOBOX_GEMINI_API_KEY` (SOPS).
+  - **The timeout:** 6 s.
+  - **Network path:** which host makes the call (the orchestrator on the Pi). Check whether
+    the Pi's egress goes through gluetun/Nord. It probably shouldn't, for this call.
+  - **Spans:** a `web_query` span with latency, `ok`, and the failure class. **No transcript**
+    in spans beyond what existing turn spans already log.
+  - **Picker:** the retrain plan. How many positive and negative rows, and the corpus routing
+    check (`corpus_routing_matrix.rs` or the classifier regression test) that proves the
+    negatives still route to their skills.
+- **Tasks:** red-first per behaviour.
+  - A mocked Gemini HTTP fixture covers success, timeout, quota (429) and malformed responses.
+    No live API calls in `test-local`.
+  - One env-gated live smoke.
+  - A VM `/say` check: "when does Migros close today" → a spoken answer; "what's playing" →
+    `now_playing`.
+- `openspec validate --strict` passes.
+
+### Out of scope (unchanged from the MVP list above)
+
+Multi-turn follow-ups, caching, citations, and German.

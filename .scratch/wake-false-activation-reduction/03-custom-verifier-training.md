@@ -1,6 +1,6 @@
 # Train a custom verifier (second-stage model) on the household corpus
 
-Status: ready-for-human (relabelled 2026-10-03 by the scratch loop — the remaining work is carried by [05](05-ship-verifier-enforce.md), deployed to the Pi 2026-10-02 with the live smoke owed; no agent code work left here; close alongside 05) — was: ready-for-agent — via [05](05-ship-verifier-enforce.md) (2026-10-01: Maz listened to the 5 flagged clips — all real wakes — and called **GO, enforce directly, no shadow week**; "I'll see if it is ok, if it's not good we adjust". Experiment 1 ([04](04-verifier-experiment-1-frozen-encoder-lr.md)): 97.4 % of held-out-day false wakes rejected at 1.2 % true loss; weights on the NAS at `wake-training-set/verifier-2026-10-01/`. Steps 2–4 below are superseded by 05's spec: numpy scorer (not oww's hook), threshold 0.62 = the 1 %-loss point, rejected fires still spool a clip + span so the live loss is measurable.)
+Status: ready-for-human (relabelled 2026-10-03 by the scratch loop — the remaining work is carried by [05](05-ship-verifier-enforce.md), deployed to the Pi 2026-10-02 with the live smoke owed; no agent code work left here; close alongside 05) — was: ready-for-agent — via [05](05-ship-verifier-enforce.md) (2026-10-01: Maz listened to the 5 flagged clips — all real wakes — and called **GO, enforce directly, no shadow week**; "I'll see if it is ok, if it's not good we adjust". Experiment 1 ([04](../archive/wake-false-activation-reduction/04-verifier-experiment-1-frozen-encoder-lr.md)): 97.4 % of held-out-day false wakes rejected at 1.2 % true loss; weights on the NAS at `wake-training-set/verifier-2026-10-01/`. Steps 2–4 below are superseded by 05's spec: numpy scorer (not oww's hook), threshold 0.62 = the 1 %-loss point, rejected fires still spool a clip + span so the live loss is measurable.)
 
 Two independent ways that breaks this issue:
 
@@ -189,7 +189,7 @@ Whole replay-usable corpus now: **887 labelled clips, 519 true / 368 false** acr
 
 ### 2026-10-01 — verifier experiment 1 result: GO (pending human call)
 
-Ran [04](04-verifier-experiment-1-frozen-encoder-lr.md) end to end on the Mac Studio (jj
+Ran [04](../archive/wake-false-activation-reduction/04-verifier-experiment-1-frozen-encoder-lr.md) end to end on the Mac Studio (jj
 workspace `radiobox-verifier-exp1`, `satellite/.venv` rebuilt from `uv.lock`, onnx). Report,
 weights and every number: NAS `wake-training-set/verifier-2026-10-01/` (`report.md`,
 `verifier-hey_jarvis-2026-10-01.npz`, `results.json`, `checks.json`, `errors.txt`, `features.npz`,

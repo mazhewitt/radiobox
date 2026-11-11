@@ -1,6 +1,6 @@
-# Issue: transient BBC MediaSelector `selectionunavailable` added 11 s to /play
+# Issue: live radio takes ~6 s from stream open to first audio (was: transient BBC MediaSelector `selectionunavailable` added 11 s to /play)
 
-Status: needs-info (re-triaged 2026-09-23 — the premise is wrong: `selectionunavailable` already falls back to the deterministic URL immediately and has done since 2026-05-03, so the ~10 s went somewhere else; see Comments) — was: ready-for-human (escalated 2026-09-22, scratch-loop: two attempts failed) — was: ready-for-agent (decided 2026-09-22, Maz: **last-known-good stream URL cache per live station**) — was: ready-for-human (re-triaged 2026-09-13) — the frequency data it was blocked on now exists (see Comments); mitigation choice (parallel mediaset fallback vs last-known-good stream cache vs progress filler) is the decision.
+Status: ready-for-agent — EVIDENCE PULL ONLY (refined 2026-11-11, Maz: retitled to the real bottleneck, mpv open → first audio; the loop pulls the `resolver.mpv.first_playing` distribution, writes the table, and relabels ready-for-human with a recommendation; see "## Refined 2026-11-11" at the bottom. No code change in this unit) — was: needs-info (re-triaged 2026-09-23 — the premise is wrong: `selectionunavailable` already falls back to the deterministic URL immediately and has done since 2026-05-03, so the ~10 s went somewhere else; see Comments) — was: ready-for-human (escalated 2026-09-22, scratch-loop: two attempts failed) — was: ready-for-agent (decided 2026-09-22, Maz: **last-known-good stream URL cache per live station**) — was: ready-for-human (re-triaged 2026-09-13) — the frequency data it was blocked on now exists (see Comments); mitigation choice (parallel mediaset fallback vs last-known-good stream cache vs progress filler) is the decision.
 Priority: high
 Reported: 2026-07-08
 Reporter: mazda (prod incident, turn `a3578406-ffc7-471c-be50-b6cb0862fb10`)
@@ -110,3 +110,53 @@ the three directions and directly targets this pattern.
   radio", not MediaSelector. Next evidence: `resolver.mpv.first_playing` `dur_ms` distribution
   from the span archive, split by `selectionunavailable` vs a normal MediaSelector win (does the
   deterministic DASH URL start slower than the MediaSelector HLS URL?).
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent (evidence pull, no code)
+
+### Decision (Maz)
+
+Retitled: the problem is mpv open → first audio (~90 % of the slow `/play` in the 2026-10-14
+sample), not MediaSelector. Queue the evidence pull below as a loop task. Its output is a table
+plus a recommendation; the mitigation itself is a later decision.
+
+### Task
+
+**Source:** the NAS span archive (NDJSON, DuckDB-queryable), mounted as
+`RADIOBOX_SPANS=/Volumes/radiobox-logs/spans` (or wherever the share is mounted on the host the
+loop runs on). Recipe and examples: `deploy/nas/loki-grafana/README.md` §"Span archive",
+`deploy/nas/loki-grafana/span-export/*.sql`. Read-only. If the share isn't mounted or reachable,
+stop and say so (don't fall back to Loki, which only answers from the Pi, per memory
+`loki-unreachable-from-laptop-query-via-pi`).
+
+**Window:** the last ~60 days, Pi spans only. Note the archive gap: the exporter hung 2026-09-13 →
+10-01 and was backfilled, so check row counts per day and say if any days are thin.
+
+**Join:** `resolver.mpv.first_playing` (emitted in `resolver/src/firstPlaying.ts:54`; attrs
+`timeout_ms`, `poll_count`, span `dur_ms`, outcome) carries no station. Join it to the same `/play`
+request's `resolver.tier2` span (station, `bbc_result` / `selectionunavailable`, `feed`,
+`degraded`, `feed_basis`) and, if available, to `orch.resolve` by turn_id. Work out the join key from the
+data (request id / turn_id / timestamp adjacency); state which one you used and how many rows
+didn't join. Keep **live radio only** (tier2 win on `live_radio`); on-demand/podcast plays are a
+different path.
+
+**Table to write into this issue's Comments:**
+
+1. `first_playing` `dur_ms`: n, p50, p90, p99, max; count of timeouts or non-`playing` outcomes.
+2. Split by station (Radio 4 FM vs the rest).
+3. Split by MediaSelector result: refused → deterministic URL, vs MediaSelector's own URL. Does
+   one start slower? (Note the format each path yields, DASH vs HLS, if the span says.)
+4. Split by hour of day (CEST): do slow starts cluster at 07:00–08:30 / 17:00–19:00 with the
+   refusals?
+5. If `degraded:true` or the VPN readiness spans show anything, a line on that too.
+
+**Then:** relabel this issue `ready-for-human` with a one-paragraph recommendation from:
+(a) prefer the faster-starting URL type; (b) mpv start-up tuning (start nearer the live edge with a
+smaller initial buffer; name the candidate options, don't change them); (c) a spoken "tuning in…"
+filler past ~3 s; (d) do nothing, the slow tail is WiFi/tunnel (cross-check memory
+`pi-wifi-marginal-winerack`). Keep any SQL used in `deploy/nas/loki-grafana/span-export/` as a
+named `.sql` recipe so the numbers can be re-run after a fix.
+
+### Done when
+
+The table and recommendation are in this file, the `.sql` recipe is committed, and the status is
+`ready-for-human`.

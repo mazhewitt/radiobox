@@ -1,6 +1,6 @@
 # Wake-to-confirmation latency observability per dispatch path
 
-Status: ready-for-human (re-triaged 2026-07-21) — premise is stale: the 2026-06-18 wake-loop refactor collapsed the described 4 dispatch paths to 2, so the path taxonomy must be redesigned against current satellite/src/wakeword.py; also adds a dispatch_path field to POST /listen (cross-service contract change) + an activations-buffer spec delta. Note: unblocked on the span side by span-archive-missing-orchestrator-spans/01 (bare-JSON emitter decided 2026-07-21)
+Status: ready-for-agent (refined 2026-11-11, Maz — **option A, rescoped to "derive and watch": path derived from existing spans (no `/listen` contract change, no activations schema change, no new span); per-path p50/p95 in the nightly turn-audit Loki metrics; one Grafana rule → ntfy**; see "## Refined 2026-11-11" — the sketch above is superseded) — was: ready-for-human (re-triaged 2026-07-21) — premise is stale: the 2026-06-18 wake-loop refactor collapsed the described 4 dispatch paths to 2, so the path taxonomy must be redesigned against current satellite/src/wakeword.py; also adds a dispatch_path field to POST /listen (cross-service contract change) + an activations-buffer spec delta. Note: unblocked on the span side by span-archive-missing-orchestrator-spans/01 (bare-JSON emitter decided 2026-07-21)
 
 ## What
 
@@ -104,3 +104,76 @@ initial cut; the CLI above gives 80% of the value.
 - wake-loop dispatch-path refactor — SHIPPED 2026-06-18 (collapsed the
   4 paths described above to 2). This issue should be re-triaged against
   the current 2-path loop before any implementation.
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz, option A)
+
+- **Superseded:**
+  - sketch A, the `dispatch_path` field on `/listen` and in the activations schema;
+  - sketch B, a new `wake.turn` span.
+
+  The path is **derived** from spans that already exist.
+- Per-path wake → confirmation p50/p95 goes into the **nightly turn-audit metrics line** in
+  Loki.
+- **One Grafana alert** goes to ntfy: a path's daily p95 is more than **2×** its 14-day median,
+  on a day with **at least 10 turns** on that path.
+- Sketch C's CLI becomes "group the existing waterfall summary by path".
+
+### Facts checked 2026-11-11
+
+- Today's paths, distinguishable from emitted spans (`openspec/specs/latency-observability/spec.md`,
+  "Satellite stages", "Orchestrator stages"):
+  - **window 1**: the turn has `wake.capture`;
+  - **after-boop second window**: the turn has `wake.capture_after_boop`;
+  - **empty after strip**: the stripped-empty short-circuit `orch.recv` outcome. Confirm the
+    exact outcome value in the orchestrator before keying on it;
+  - leave anything else as `other`. Don't guess.
+- `scripts/latency-waterfall.py` already derives `wake → confirmation TTS audible` and
+  `wake → first audio byte` per turn. It's standard library only, which the spec requires.
+- The nightly turn audit pushes one metrics JSON line per day through
+  `tools/turn_audit/src/cli.py:233-237`, labels `{job: METRICS_JOB_LABEL, date}`, built by
+  `tools/turn_audit/src/metrics.py:build_metrics`. The audit already joins spans by `turn_id`
+  (`turns.py`, `span_parse.py`).
+- Alert rules live in `deploy/nas/loki-grafana/grafana/provisioning/alerting/`. ntfy delivery is
+  specified in `pi-wifi-dropoff-and-silence-alert` ("Refined 2026-11-11").
+
+### Unit 1 — derive the path and add it to the metrics
+
+- Write a pure function `dispatch_path(turn_spans) -> "window1" | "after_boop" | "empty_strip" | "other"`.
+  Use it from both the turn audit and `latency-waterfall.py`. The waterfall must stay
+  standard-library only, so either duplicate the ~10-line function with a shared test-vector
+  file, or have the audit import from a standard-library-only module. Prefer the shared-vector
+  test so the two can't drift.
+- `latency-waterfall.py` gains a summary grouped by path: count, p50 and p95 of
+  `wake → confirmation audible`. Keep the existing per-stage table.
+- `build_metrics` adds, for each path:
+  - `wake_to_confirm_ms: {path: {n, p50, p95}}`;
+  - and the same for `wake_to_first_audio_ms`.
+
+  Turns without the needed spans are counted under `missing`, not dropped silently.
+- Tests:
+  - path derivation on real span-shaped fixtures, one per path plus a mixed and an
+    incomplete turn;
+  - the metrics shape;
+  - percentiles on small hand-computed sets.
+
+### Unit 2 — Grafana rule (after unit 1 has pushed at least one real night; delivery needs `pi-wifi-dropoff-and-silence-alert`)
+
+- `wake-confirm-latency-regression.yml`: for each path, fire when the day's p95 is more than 2×
+  the median of the previous 14 daily p95s **and** the day's n is at least 10. Write it in LogQL
+  over the metrics line (`| json`). If a 14-day baseline is awkward in Grafana's
+  alert-query model, compute `baseline_p95_14d` in the audit and push it in the same line.
+  The rule then compares two fields, which is simpler and testable in Python. Prefer that.
+- It routes through the ntfy contact point. Extend that issue's YAML provisioning test to cover
+  this rule.
+- Tests: the baseline computation, including fewer than 14 days of history (no alert until 7
+  days exist) and a low-n day (no alert).
+
+### Acceptance
+
+- One real night: the Loki metrics line carries `wake_to_confirm_ms` per path with plausible
+  numbers. Window 1 should be roughly sub-second to a few seconds.
+- `latency-waterfall.py` over a day of Pi spans prints the per-path table.
+- Fire drill for the rule: push a synthetic metrics line, or force the rule. An ntfy push
+  arrives.

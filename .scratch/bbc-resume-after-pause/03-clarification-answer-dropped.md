@@ -1,6 +1,6 @@
 # Bug: answer to "what would you like to play?" is dropped silently
 
-Status: needs-triage
+Status: ready-for-agent (refined 2026-11-11, Maz — **rule 1: a reply to an open question is its answer; rule 2 (narrowed): an answer or confident route that then fails speaks, unplaceable replies stay a silent discard**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium
 Reported: 2026-10-10
 Reporter: mazda (prod incident, turns `5bf83b24-1568-4e0c-bb59-ed0f8a950f02` → follow-up `526a94ac-31ce-4585-b470-b9bac03d733d`)
@@ -41,3 +41,80 @@ Evidence: Loki `{unit=~"radiobox-(orchestrator|wakeword).service"}`,
 archive.
 
 ## Comments
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Diagnosis (code read, 2026-11-11)
+
+The open questions above are answered:
+
+- **`pending_kind="repeat_that"` is correct, not a mismatch.** `RepeatThat` is the orchestrator's
+  *open* clarification kind ("What would you like to play?"), built by `bbc_clarify_outcome`
+  (`crates/radiobox-orchestrator/src/skills/bbc.rs` ~620). The satellite's `kind=clarification` is
+  the window type. They agree.
+- **Why the answer was called "unrelated":** for an open prompt the decider's menu has only
+  `command` ("a complete, self-contained command") and `unrelated` (`build_decider_prompt`,
+  `follow_up.rs` ~575). There is **no answer option for an open question**, and `classify` discards
+  an `answer` on an open prompt (`follow_up.rs` ~414). A bare programme name is not a complete
+  command, so it became `unrelated`. The only open-prompt shortcut is live stations
+  (`claims_live_station`, `follow_up.rs` ~558).
+- **Why it was silent:** `unrelated` falls through to the class-2 command arm (`RunCommand`).
+  The picker routed to `bbc`, but scoped extraction of "from our own correspondent." (no verb)
+  returned no tool. The open-mic guardrail (`decide_command_arm` → `CommandArmAction`) then
+  **discards by design**: no speech, window held to its deadline (`FollowUpAction::Discard`). So the
+  silence is the guardrail working as written; the defect is that a genuine answer never reaches
+  the skill as an answer.
+
+### Decisions (Maz)
+
+1. **Rule 1: a reply to an open question is treated as its answer.** In an open (`is_open()`)
+   window, a reply that is not stop/dismiss/courtesy (pre-checks unchanged), and that the picker
+   does **not** confidently route to a *different* skill, re-enters the skill that asked
+   (`pending.skill`) framed as that skill's request. For `bbc`, that means dispatching as if the user had
+   said `play <reply>`. A reply that *is* a full command for another skill ("what's the weather")
+   still goes to that skill through the command arm.
+2. **Rule 2 (narrowed): a follow-up the box acted on never fails silently.** If the reply was
+   treated as an answer (rule 1) or confidently routed through the command arm, and the skill then
+   fails (no tool, not found), speak: **"Sorry, I couldn't find that."** A reply the box can't place
+   (picker unsure, cross-talk) stays a **silent discard** with the window held open, exactly as
+   today. The open-mic guardrail is deliberate and stays.
+
+### Scope (one unit, orchestrator)
+
+1. **Failing test first** (the follow-up / `http_listen` test surface): a `bbc` open clarification
+   pending, reply transcript `from our own correspondent.` → the bbc skill is dispatched with the
+   reply as the play request (assert on the resolver call, using `resolve::contracts::contract(...)`
+   fixtures, never hand-typed bodies), and the turn ends `run_answer`, not `kept_listening`.
+2. **Implement rule 1** with the least new LLM surface. Preferred: deterministic. After the
+   pre-checks, for an open prompt, if the picker does not confidently claim a different skill, run
+   `pending.skill` with the reply as the request. Avoid adding an `answer` token to the decider's
+   open menu unless the deterministic route can't express it (memory: decider wording changes flip
+   temp-0 gemma classifications). Keep `rounds_used` / the one-hop rule: the re-dispatch runs under
+   `is_follow_up`, so it can't open a second window.
+3. **Implement rule 2:** on the rule-1 path and the confident command-arm path, a skill failure
+   speaks "Sorry, I couldn't find that." and closes the window (state-aware `complete`, so ducked
+   playback resumes). The guardrail's discard paths stay silent.
+4. **Tests:**
+   - rule 1: incident reply → bbc answer; "play from our own correspondent" → same; "what's the
+     weather" in the bbc open window → weather (different skill wins); "stop" / "no thanks" →
+     pre-check paths unchanged.
+   - rule 2: answer path + resolver 404 → spoken "Sorry, I couldn't find that."; cross-talk reply
+     the picker is unsure about → silent discard, window held (this pins the guardrail).
+   - closed prompts (`WhichStation` / `WhichProgramme` / `PickFrom`) unchanged.
+   - Mutation-check: removing the rule-1 branch reds the incident test; making the discard path
+     speak reds the cross-talk test.
+5. **Spec:** the `continued-conversation` (or follow-up) spec describes open-prompt handling and the
+   guardrail. Update it via a small OpenSpec change (MODIFIED requirement + the scenarios above).
+   Diff `openspec/specs/` after archiving (memory: the archive CLI can regress prose).
+6. **Spotify:** `skills/spotify/resume.rs` (~105) also builds an open `RepeatThat` prompt. Apply rule 1
+   there only if it falls out of the same code path; otherwise note it in Comments, don't widen scope.
+
+### Not in scope
+
+- Point (iii) above (scoped bbc extraction of a verb-less name as a *fresh* wake command). Re-check
+  after this lands; file separately only if it still matters.
+
+### Human check after the Pi deploy
+
+"Hey Jarvis, play." → "What would you like to play?" → "From Our Own Correspondent." plays it.
+A made-up name in the same window → "Sorry, I couldn't find that."

@@ -1,6 +1,6 @@
 # Whisper medium.en server compute doubled after the 2026-07-25 ASR redeploy
 
-Status: ready-for-human (triaged 2026-09-13) — an A/B on the Mac Studio (`eval_asr` with the initial-prompt biasing on vs off) that needs the ASR host quiet; not loop-able from the laptop. Cheap to run, and it decides whether the 2026-07-25 timeout bump can be reverted.
+Status: needs-triage (RESCOPED 2026-11-11, Maz — tidy-up: the medium.en regression is moot, prod ASR is large-v3 on the M5 Ultra since 2026-11-01, so do not diagnose it. Remaining question only: can the shared `radiobox_asr_timeout_ms: "3000"` (`deploy/ansible/inventory/group_vars/all.yml:230`) come down now? Answer from `voice.asr` span p95/p99 on large-v3 in the span archive before any A/B) — was: ready-for-human (triaged 2026-09-13) — an A/B on the Mac Studio (`eval_asr` with the initial-prompt biasing on vs off) that needs the ASR host quiet; not loop-able from the laptop. Cheap to run, and it decides whether the 2026-07-25 timeout bump can be reverted.
 Reported: 2026-08-02
 Reporter: critic (surfaced reviewing the asr-deadline-miss retry; the regression
 itself was observed 2026-07-26 by mazda/agent and recorded only in a comment)

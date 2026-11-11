@@ -1,6 +1,6 @@
 # Retrain-eval-report pipeline: the recurring corpus-ops loop
 
-Status: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
+Status: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
 
 ## What recurs
 
@@ -51,3 +51,106 @@ Each cycle ends with: labels.csv current, a dated .pkl + held-out report, a
 memo with an explicit recommendation, and (if deployed) the span telemetry
 confirming the new threshold within a week. Drift alarm has never silently
 skipped a month (the /loop reminder, not memory, owns the cadence).
+
+## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
+
+### Decisions (Maz, option A)
+
+- **Build the deterministic stages now:** retrain/export (step 3), compare (step 4) and sync
+  (step 1) above, as tools in `tools/turn_audit`.
+- **Defer the agent stages:**
+  - step 2, adjudication;
+  - step 5, memo + critic.
+
+  Build them after one manual retrain cycle, so we automate what turned out to be painful.
+- **The compare report has a per-speaker gate.** A candidate that is worse than the deployed
+  weights for **any** speaker is flagged, whatever its overall numbers. This is what stops a
+  family-voice retrain from trading Maz's voice for the family's.
+- **Deploy stays a human step** (step 6), unchanged.
+
+### Facts checked 2026-11-11 (this corrects the body above)
+
+- **Weights are `.npz`, scored by numpy, not `.pkl`.** The Pi loads
+  `/var/lib/radiobox/models/verifier-hey_jarvis.npz`
+  (`deploy/ansible/inventory/group_vars/pi.yml:56`), at threshold `0.62` in enforce mode
+  (`group_vars/all.yml:159-161`). The env var is `RADIOBOX_WAKE_VERIFIER_PATH`
+  (`satellite/src/config.py:346`).
+- **The drift-alarm worry is answered.** A verifier-rejected wake still saves its preroll clip
+  (`satellite/src/detect_loop.py:65-86`, `wake.verifier_rejected` plus `clip_spool`), so the
+  corpus sees what the verifier rejects.
+- **Training exists only as the 2026-10-01 experiment** in
+  `.scratch/wake-false-activation-reduction/verifier-exp1/`:
+  - `extract_features.py` builds `features.npz`;
+  - `train_eval.py` does day-grouped CV plus a temporal split, and exports
+    `verifier-hey_jarvis-2026-10-01.npz` (mean-pooled LR, the "feat_mean" arm);
+  - `checks.py` runs sanity checks.
+
+  Its inputs are `~/radiobox-wake-corpus/training-set/wake-training-set` (a copy of NAS
+  `wake-training-set/`: 907 clips + labels) and `~/radiobox-wake-corpus/verifier/2026-10-01`.
+  Recorded result: 97.4 % of held-out false wakes rejected at 1.2 % true loss.
+- **Existing tooling in `tools/turn_audit`:**
+  - `radiobox-wake-labels` (`wake_labels*.py`);
+  - `wake_replay.py`;
+  - `wake_verifier.py` (anchor extraction, refire table);
+  - **`radiobox-voice-replay`** (`voice_session_replay.py`, landed 2026-11-11), the per-speaker
+    harness, which already takes `--verifier <weights.npz>`.
+- New modules must be added to `py-modules` in `tools/turn_audit/pyproject.toml`, or the
+  installed tool won't have them. This is the same landmine as memory
+  `satellite-py-modules-manifest`.
+
+### Unit 1 — `radiobox-wake-verifier train | export` (promote the experiment)
+
+- Port `extract_features.py` and the winning path of `train_eval.py` into
+  `tools/turn_audit/src/` as a CLI, `radiobox-wake-verifier`:
+  - `features <corpus-dir> <out>`;
+  - `train <features.npz> <out-dir>`, which writes:
+    - `verifier-hey_jarvis-<date>.npz`, in the same array layout the satellite's numpy scorer
+      reads;
+    - `results.json`: CV + temporal metrics, the threshold at 1.2 % loss, false-reject rate;
+    - the held-out split ids, so compare can reuse them.
+
+  Keep only the winning feature arm and its C. The A/B arms stay in `.scratch` as history.
+- sklearn is a training-only dependency. Put it in an optional extra (e.g. `[train]`) so the
+  nightly audit install doesn't grow.
+- **Reproduction proof (the acceptance for this unit):** on the 2026-10-01 training set, the
+  tool's metrics match the experiment's `results.json` to within rounding, and the exported
+  `.npz` scores the held-out clips the same as the deployed weights: max abs difference
+  < 1e-6, or explain any difference. Record it in Comments.
+- **Contract test:** an `.npz` from the tool loads in the satellite's scorer. Import the scorer
+  function, or copy its load path into a test fixture with a comment pointing at
+  `detect_loop.py`, and score a fixture window.
+- Unit tests on a tiny synthetic feature set: train → export → reload → identical scores.
+
+### Unit 2 — `radiobox-wake-verifier compare` (report with a per-speaker gate)
+
+- Inputs: candidate `.npz`, deployed `.npz`, the held-out split, and optionally a voice-session
+  directory for `radiobox-voice-replay`.
+- Output: one markdown report plus JSON, containing:
+  - an offline table: held-out false-wake rejection and true-wake loss at the 0.62 threshold
+    and at the candidate's own 1.2 %-loss threshold, both weights side by side;
+  - **per speaker**: true-wake acceptance per speaker label, from the voice-session replay
+    where sessions exist, otherwise from the corpus's speaker labels if any.
+    `FLAG: worse for <speaker>` when the candidate loses more than 1 point for any speaker;
+  - live separation: the distribution of `attrs.verifier_score` on `wake.capture` vs
+    `wake.verifier_rejected` spans since a given date, from the span archive or Loki. This
+    describes the deployed weights' drift;
+  - a one-line verdict: `candidate better / no better / FLAGGED`. No recommendation prose;
+    the memo agent comes later.
+- Tests: report rendering on synthetic scores, including a case where the candidate is better
+  overall but worse for one speaker and must be FLAGGED (mutation: drop the per-speaker
+  check → red).
+
+### Unit 3 — `radiobox-wake-verifier sync` (high-water mark)
+
+- Pull new clips and span labels since the last run's high-water mark, a small state file
+  next to the local corpus, into the local corpus directory. Reuse `nas_transport` and the
+  existing `wake_labels` label join; don't duplicate them.
+- Idempotent: a second run with nothing new is a no-op that says so.
+- Tests: the high-water logic with a fake transport.
+
+### Out of scope / later
+
+- The adjudication workflow (step 2) and memo + critic (step 5): after the first manual cycle.
+- The cadence reminder.
+- A real retrain for family voices: that needs `family-voice-recognition-gap/01` section B (the
+  recording sessions, Maz's) to happen first.

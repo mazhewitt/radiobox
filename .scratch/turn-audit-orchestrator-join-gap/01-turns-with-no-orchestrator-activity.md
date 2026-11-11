@@ -52,7 +52,7 @@ Request builders in `crates/radiobox-orchestrator/src/resolve/` that skip
 - `candidates.rs`: all 3 (`fetch_candidates`, `resolve_chosen`, `play_chosen`). This is the on-demand path and the source of most phantoms.
 - `state.rs`: 1 (`playback_state`)
 - `schedule.rs`: 1 of 3
-- `search.rs`: being deleted by `.scratch/bbc-search-endpoint-missing/01`; ignore it here, or let whichever lands second drop it.
+- `search.rs`: being deleted by `.scratch/archive/bbc-search-endpoint-missing/01`; ignore it here, or let whichever lands second drop it.
 
 Fix the structure, not the five call sites one by one: route every resolver
 request through one helper in `resolve/mod.rs` that always applies
