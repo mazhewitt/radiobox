@@ -1,6 +1,6 @@
 # Piper TTS image can't be built from scratch: Cargo.lock is dockerignored and apt cargo is 1.75
 
-Status: ready-for-agent (refined 2026-11-11 — the main defect is FIXED in `ec2de5e8`; two mechanical residuals remain, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent — unit 2 landed 2026-11-11; remaining: unit 1 (guard test: no .dockerignore hides a committed Cargo.lock) — was: ready-for-agent (refined 2026-11-11 — the main defect is FIXED in `ec2de5e8`; two mechanical residuals remain, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (re-rated 2026-11-11: the cold-build failure is fixed; what remains is a guard against regressing it and the `-dirty` wakeword image landmine) — was: high
 Reported: 2026-10-10
 Reporter: Claude, found during the whatsmeow 405 hotfix (whatsapp-bridge-stability/06)
@@ -101,3 +101,7 @@ and add it to `.gitignore`.
 
 Both units on main with `make test-local` green. After a `make test-local`, `satellite/` is clean and
 `make deploy-vm` reuses the wakeword image instead of building a `-dirty` tag.
+
+## Comments
+
+2026-11-11 (scratch-loop, opus-implementer + adversarial-critic): unit 2 landed. Untracked `satellite/src/radiobox_wakeword.egg-info/` (six files) with `jj file untrack`; files remain on disk and `.gitignore` already covers `*.egg-info/`. Verified nothing reads the committed copies: satellite Containerfile runs `pip install .` (regenerates egg-info), the py-modules guard test reads `pyproject.toml` not `SOURCES.txt`, and the macstudio_turn_audit `--exclude=*.egg-info` is for a different package. No new test added (defect only shows as a dirty tree after a run). Mutation-test: 0 mutations inside the diff, all red. Gate: `make test-local` exit 0, size-gate self-test literal unchanged; `jj status` after gate shows only the six removals. Deferred: unit 1; confirming `make deploy-vm` reuses the wakeword image (not run).
