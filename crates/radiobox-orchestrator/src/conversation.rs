@@ -884,15 +884,19 @@ impl Conversation {
         }
     }
 
+    /// Restore the chime sink if this turn ducked it, then release the
+    /// chime fire-queue hold taken at `/listening/start` (after the
+    /// resolved command ran, so a "stop" has already silenced the held
+    /// ring). The release is unconditional: a no-op when nothing is held.
     async fn restore_chime_if_ducked(&self) {
         let was_ducked = {
             let mut s = self.state.lock().await;
             std::mem::replace(&mut s.chime_ducked, false)
         };
-        if !was_ducked {
-            return;
+        if was_ducked {
+            self.chime.restore_chime_sink_if_active().await;
         }
-        self.chime.restore_chime_sink_if_active().await;
+        self.chime.release_listen_hold();
     }
 }
 

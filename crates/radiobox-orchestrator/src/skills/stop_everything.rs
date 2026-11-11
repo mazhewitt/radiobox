@@ -116,9 +116,8 @@ pub(crate) async fn dispatch_stop_everything(
     // resolver stop are logged but not surfaced — "stop" is silent on
     // failure (the user wants a quiet outcome, not a complaint).
     let prev = ctx.state.timer_service.cancel_all();
-    if ctx.state.chime.is_active() {
-        ctx.state.chime.silence().await;
-    }
+    // Panic verb drains the fire queue too (plain "stop" never does).
+    ctx.state.chime.silence_all().await;
     if let Err(err) = resolve::stop(ctx.state.config.as_ref()).await {
         tracing::warn!(error = %err, "panic verb: resolver stop failed");
     }

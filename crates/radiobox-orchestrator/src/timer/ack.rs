@@ -186,6 +186,39 @@ pub fn all_timer_canned_ids() -> Vec<String> {
     ids
 }
 
+/// What to say after a fired timer's chime: `None` for a lone timer
+/// (chime-only), else "Your 10-minute timer is done." — the label replaces
+/// the duration when one exists. Always Piper (arbitrary durations/labels
+/// can't be canned).
+pub fn fire_announcement(timer: &super::Timer) -> Option<String> {
+    if !timer.coexisted {
+        return None;
+    }
+    let name = match timer.label.as_deref().map(str::trim) {
+        Some(label) if !label.is_empty() => label.to_string(),
+        _ => duration_adjective(timer.duration),
+    };
+    Some(format!("Your {name} timer is done."))
+}
+
+/// Compound-adjective form of a duration: "10-minute", "1-hour-30-minute",
+/// "45-second".
+fn duration_adjective(d: Duration) -> String {
+    let secs = d.as_secs();
+    let (hours, minutes, seconds) = (secs / 3600, (secs % 3600) / 60, secs % 60);
+    let mut parts = Vec::new();
+    if hours > 0 {
+        parts.push(format!("{hours}-hour"));
+    }
+    if minutes > 0 {
+        parts.push(format!("{minutes}-minute"));
+    }
+    if seconds > 0 || parts.is_empty() {
+        parts.push(format!("{seconds}-second"));
+    }
+    parts.join("-")
+}
+
 pub fn humanise_duration(d: Duration) -> String {
     let secs = d.as_secs();
     let hours = secs / 3600;
@@ -356,6 +389,39 @@ mod tests {
         assert_eq!(
             humanise_duration(Duration::from_secs(3660)),
             "1 hour and 1 minute"
+        );
+    }
+
+    fn fired(secs: u64, label: Option<&str>, coexisted: bool) -> crate::timer::Timer {
+        crate::timer::Timer {
+            id: uuid::Uuid::new_v4(),
+            label: label.map(str::to_string),
+            duration: Duration::from_secs(secs),
+            started_at: chrono::Utc::now(),
+            paused_at: None,
+            coexisted,
+        }
+    }
+
+    #[test]
+    fn fire_announcement_only_for_coexisting_timers() {
+        assert_eq!(fire_announcement(&fired(600, None, false)), None);
+        assert_eq!(
+            fire_announcement(&fired(600, None, true)).as_deref(),
+            Some("Your 10-minute timer is done.")
+        );
+        assert_eq!(
+            fire_announcement(&fired(5400, None, true)).as_deref(),
+            Some("Your 1-hour-30-minute timer is done.")
+        );
+        assert_eq!(
+            fire_announcement(&fired(45, None, true)).as_deref(),
+            Some("Your 45-second timer is done.")
+        );
+        assert_eq!(
+            fire_announcement(&fired(600, Some("pasta"), true)).as_deref(),
+            Some("Your pasta timer is done."),
+            "label replaces the duration (issue 05 forward hook)"
         );
     }
 }

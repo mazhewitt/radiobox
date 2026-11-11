@@ -531,7 +531,8 @@ async fn say_aggregator_salvaged_start_timer_announces_undo_and_arms() {
 /// Satellite stub whose `/chime/start` hangs (keeps the chime active) and
 /// whose `/chime/stop` is COUNTED — `is_active()` alone cannot observe a
 /// missing silence under a hanging start, so the stop hit is the evidence.
-async fn spawn_counting_chime_satellite() -> (TestServer, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+async fn spawn_counting_chime_satellite(
+) -> (TestServer, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use axum::routing::post;
     let stops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = stops.clone();
@@ -607,4 +608,234 @@ async fn say_start_timer_without_chime_does_not_stop_chime() {
     assert_eq!(stops, 0);
     assert!(json["result"]["timer_id"].is_string());
     assert_eq!(json["result"]["silenced_chime"], json!(false));
+}
+
+// --- multi-timer fire pipeline (.scratch/timer-improvements/04) -----------
+
+/// Satellite stub whose `/chime/start` rings until `/chime/stop` (like the
+/// real satellite). Counts starts and stops: the evidence that a ring was
+/// (or was not) silenced and that the queued ring started.
+async fn spawn_stoppable_chime_satellite() -> (
+    TestServer,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use axum::routing::post;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let starts = Arc::new(AtomicUsize::new(0));
+    let stops = Arc::new(AtomicUsize::new(0));
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let (s, n1) = (starts.clone(), notify.clone());
+    let (t, n2) = (stops.clone(), notify.clone());
+    let router = axum::Router::new()
+        .route(
+            "/chime/start",
+            post(move || {
+                let (s, n) = (s.clone(), n1.clone());
+                async move {
+                    let stopped = n.notified();
+                    tokio::pin!(stopped);
+                    stopped.as_mut().enable();
+                    s.fetch_add(1, Ordering::SeqCst);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stopped).await;
+                    axum::Json(json!({ "completed": false, "interrupted": true, "played_ms": 1 }))
+                }
+            }),
+        )
+        .route(
+            "/chime/stop",
+            post(move || {
+                let (t, n) = (t.clone(), n2.clone());
+                async move {
+                    t.fetch_add(1, Ordering::SeqCst);
+                    n.notify_waiters();
+                    axum::Json(json!({ "stopped": true }))
+                }
+            }),
+        );
+    (spawn_server(router).await, starts, stops)
+}
+
+async fn wait_for_count(c: &std::sync::atomic::AtomicUsize, n: usize) {
+    let started = std::time::Instant::now();
+    while c.load(std::sync::atomic::Ordering::SeqCst) < n {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "count never reached {n}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// Test 4: timer A rings while timer B is pending; "cancel the timer"
+/// cancels B (most recent pending) and must NOT silence A's ring.
+#[tokio::test]
+async fn say_cancel_pending_timer_does_not_silence_other_timers_ring() {
+    let _guard = env_guard();
+    let ollama =
+        spawn_ollama_returning_tool("cancel_timer", json!({ "heard_text": "cancel the timer" }))
+            .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let (satellite, starts, stops) = spawn_stoppable_chime_satellite().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    state
+        .timer_service
+        .set(std::time::Duration::from_secs(600), None); // B, pending
+    state.chime.fire(); // A, ringing
+    wait_for_count(&starts, 1).await;
+
+    let (status, json) = post_say_text(router(state.clone()), "cancel the timer").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["result"]["state"], json!("cancelled"));
+    assert_eq!(json["result"]["silenced_chime"], json!(false));
+    assert!(state.timer_service.snapshot().is_empty(), "B cancelled");
+    assert_eq!(
+        stops.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "A's ring must keep ringing"
+    );
+    assert!(state.chime.is_active());
+    state.chime.silence().await; // tidy
+}
+
+/// Test 5: A rings with B queued; starting a new timer silences A only —
+/// B then rings (decision 2: nothing drains the queue).
+#[tokio::test]
+async fn say_start_timer_while_ringing_silences_current_ring_and_queued_rings_next() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_returning_tool(
+        "start_timer",
+        json!({ "duration_secs": 600, "heard_text": "set a new 10 minute timer" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let (satellite, starts, stops) = spawn_stoppable_chime_satellite().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    state.chime.fire(); // A
+    state.chime.fire(); // B, queued behind A
+    wait_for_count(&starts, 1).await;
+
+    let (status, json) = post_say_text(router(state.clone()), "set a new 10 minute timer").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["result"]["silenced_chime"], json!(true));
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    wait_for_count(&starts, 2).await; // B rings next
+    assert!(state.chime.is_active());
+    state.chime.silence().await; // tidy
+}
+
+/// POST to a listening endpoint and return the status.
+async fn post_listening(state: &std::sync::Arc<ServerState>, uri: &str) -> StatusCode {
+    use tower::ServiceExt;
+    router(state.clone())
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from("{}"))
+                .expect("listening request"),
+        )
+        .await
+        .expect("listening response")
+        .status()
+}
+
+/// A wake during a ring holds the fire queue (no announcement, no next
+/// ring) until the listen resolves; `/listening/cancel` releases it. On
+/// the pw-play backend the wake-duck ends the ring, so without the hold
+/// the queued ring would start under the user's command.
+#[tokio::test]
+async fn wake_during_ring_holds_fire_queue_until_listen_resolves() {
+    let _guard = env_guard();
+    let (satellite, starts, _stops) = spawn_stoppable_chime_satellite().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    state.chime.fire();
+    wait_for_count(&starts, 1).await;
+
+    assert_eq!(
+        post_listening(&state, "/listening/start").await,
+        StatusCode::OK
+    );
+    assert!(
+        state.chime.listen_held(),
+        "wake over a ring must hold the queue"
+    );
+
+    assert_eq!(
+        post_listening(&state, "/listening/cancel").await,
+        StatusCode::OK
+    );
+    assert!(
+        !state.chime.listen_held(),
+        "a resolved listen releases the hold"
+    );
+    state.chime.silence().await; // tidy
+}
+
+/// Starting a timer while a COEXISTED timer rings silences that ring, and
+/// the silenced ring must not announce: "Your N-minute timer is done."
+/// would talk over the start acknowledgement ("no extra phrase").
+#[tokio::test]
+async fn say_start_timer_while_coexisted_ring_rings_does_not_announce() {
+    let _guard = env_guard();
+    let ollama = spawn_ollama_returning_tool(
+        "start_timer",
+        json!({ "duration_secs": 600, "heard_text": "set a new 10 minute timer" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let (satellite, starts, stops) = spawn_stoppable_chime_satellite().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.satellite_url = satellite.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+    let announced = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let rec = announced.clone();
+    state
+        .chime
+        .set_announcer(std::sync::Arc::new(move |text: String| {
+            let rec = rec.clone();
+            Box::pin(async move { rec.lock().unwrap().push(text) })
+        }));
+
+    state
+        .chime
+        .fire_timer(&radiobox_orchestrator::timer::Timer {
+            id: uuid::Uuid::new_v4(),
+            label: None,
+            duration: std::time::Duration::from_secs(60),
+            started_at: chrono::Utc::now(),
+            paused_at: None,
+            coexisted: true,
+        });
+    wait_for_count(&starts, 1).await;
+
+    let (status, json) = post_say_text(router(state.clone()), "set a new 10 minute timer").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["result"]["silenced_chime"], json!(true));
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let started = std::time::Instant::now();
+    while state.chime.is_active() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(
+        announced.lock().unwrap().is_empty(),
+        "a silenced ring must not announce over the start ack: {:?}",
+        announced.lock().unwrap()
+    );
 }

@@ -35,6 +35,11 @@ pub(super) async fn post_listening_start(
     // run. The chime-restore counterpart lives in `chime.restore_after_
     // listen()` and is independent of `PlaybackIntent`.
     if state.chime.is_active() {
+        // Hold the fire queue for the listen window: on the pw-play
+        // backend this duck ENDS the ring, and the queued ring (or the
+        // announcement) must not start under the user's command. Released
+        // when the listen resolves (`Conversation::complete` / `cancel`).
+        state.chime.hold_for_listen();
         match state.satellite_client.duck(20).await {
             Ok(ducked) => {
                 if ducked {

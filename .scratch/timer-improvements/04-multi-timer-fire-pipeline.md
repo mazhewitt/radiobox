@@ -1,6 +1,6 @@
 # Multi-timer fire pipeline: announce which timer fired, handle overlapping fires
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **queue overlapping fires; "stop" silences only the current ring; chime + spoken duration only for timers that coexisted with another; OpenSpec change, red-first on the live two-timer bug**; see "## Refined 2026-11-11") — was: ready-for-human — **no longer waits for 02** (2026-11-11, Maz: announcements use whatever engine is behind the confirmation seam, Piper today); 03 is DONE. Blocked only on its own decisions (overlap policy, stop-drains-queue) — next in the refinement queue — was: ready-for-human (re-triaged 2026-07-21) — open decisions remain (queue vs coalesce overlapping fires, stop-drains-queue, new-timer-while-ringing) and depends on 02 (TTS) + 03 (core service); 03's cap decision landed 2026-07-21 so this is next in the decision queue once 03 is implemented
+Status: code landed 2026-11-11, live two-timer Pi validation outstanding (and task 1.8 make test-all, needs Studio Fusion VM + dev ASR) — was: ready-for-agent (refined 2026-11-11, Maz — **queue overlapping fires; "stop" silences only the current ring; chime + spoken duration only for timers that coexisted with another; OpenSpec change, red-first on the live two-timer bug**; see "## Refined 2026-11-11") — was: ready-for-human — **no longer waits for 02** (2026-11-11, Maz: announcements use whatever engine is behind the confirmation seam, Piper today); 03 is DONE. Blocked only on its own decisions (overlap policy, stop-drains-queue) — next in the refinement queue — was: ready-for-human (re-triaged 2026-07-21) — open decisions remain (queue vs coalesce overlapping fires, stop-drains-queue, new-timer-while-ringing) and depends on 02 (TTS) + 03 (core service); 03's cap decision landed 2026-07-21 so this is next in the decision queue once 03 is implemented
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 
@@ -142,3 +142,22 @@ So two overlapping unlabelled timers today means the second never rings.
 1-minute timer is done". Say "stop". At 2 min you hear a chime, then "your 2-minute timer is
 done". Repeat with timers 10 s apart and don't say "stop": the second rings after the first
 auto-ends, not never.
+
+## Comments
+
+### 2026-11-11 (scratch-loop, opus-implementer + adversarial-critic)
+
+Landed the OpenSpec change `multi-timer-fire-pipeline` and the queued fire pipeline (queue, `coexisted` flag, cancel silencing only the ringing timer, `silence_all` for stop everything). All four critic findings fixed red-first, each with a mutation check turning its test red. `make test-local` EXIT=0. `make test-all` NOT run (needs the Fusion VM on the Studio plus dev ASR); task 1.8 in tasks.md stays unticked.
+
+1. Wake during a ring (major): `ChimeCoordinator` listen hold (`hold_for_listen`, `release_listen_hold`, `listen_held`). `/listening/start` takes it when `chime.is_active()`; `Conversation::complete`/`cancel` release it after the command runs (`restore_chime_if_ducked`). While held, neither the announcement nor the next ring starts. Backstop releases after `listen_watchdog_ms`. "stop" silences only A; B rings after the listen resolves.
+2. Announcement over start/cancel ack (major): DECISION NEEDING CONFIRMATION: a ring the user silenced (stop, start timer, cancel, stop everything) does not announce; only a ring ending by itself (WAV end or 60 s auto-silence) announces. Delta spec updated with new scenarios.
+3. Fire-loop wiring untested (major): new `tests/timer_fire_boot_wiring.rs` boots real `run_server` with two past-due timers; asserts chime, speak, chime, speak on a Piper stub.
+4. Detached worker could wedge (major): each ring and the announcer run in their own spawned task; worker catches `JoinError`; mutex recovers from poisoning.
+
+Tests added: chime::tests::silenced_coexisted_ring_does_not_announce, wake_during_ring_holds_queue_until_listen_resolves, released_hold_announces_unsilenced_ring_then_rings_next, listen_hold_expires_after_watchdog, announcer_panic_does_not_wedge_the_pipeline; http_say_timer::wake_during_ring_holds_fire_queue_until_listen_resolves, say_start_timer_while_coexisted_ring_rings_does_not_announce; timer_fire_boot_wiring::run_server_rings_and_announces_each_coexisting_timer.
+
+Mutations (8 in diff, all red): server.rs back to fire(); set_announcer removed; silenced-skip removed (chime + HTTP tests); hold_for_listen no-op; hold call removed from listening.rs; release removed from conversation.rs; announcer without spawn; watchdog bound 1 h; hold wait before announce removed.
+
+Rebutted: "inert test second_fire_while_active_is_ignored" does not exist by design; replaced red-first by chime::tests::overlapping_fires_queue_and_both_ring_in_order (chime_tests.rs:466), which goes red when the queue push is dropped.
+
+Deferred: task 1.8 (test-all), Pi live validation, archive of the OpenSpec change. Nothing under openspec/specs/ edited.

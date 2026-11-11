@@ -427,9 +427,14 @@ async fn execute_cancel_timer(ctx: &OrchestratorContext) -> (Value, Confirmation
         .timer_service
         .cancel(crate::timer::service::Selector::MostRecent)
         .expect_most_recent();
-    // If the chime is firing, "cancel timer" / "stop timer" should silence
-    // the alarm too — the user's intent is "I'm done with this timer".
-    let silenced_chime = ctx.state.chime.is_active();
+    // A fired timer leaves the service, so a cancel that found a pending
+    // timer B never addresses the ring in flight: cancelling B must not
+    // silence timer A's ring (multi-timer fire pipeline). With nothing
+    // pending, "cancel the timer" means the ringing one — silence it.
+    let silenced_chime = match &prev {
+        Some(t) => ctx.state.chime.is_ringing(t.id),
+        None => ctx.state.chime.is_active(),
+    };
     if silenced_chime {
         ctx.state.chime.silence().await;
     }

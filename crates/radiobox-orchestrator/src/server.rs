@@ -867,15 +867,27 @@ pub async fn run_server(config: Config) -> Result<()> {
     // radio when the chime ends.
     let (fire_tx, mut fire_rx) = mpsc::unbounded_channel::<TimerFireEvent>();
     let _poller = spawn_poller(state.timer_service.clone(), fire_tx);
+    // Fire announcements ("your 10-minute timer is done") go through the
+    // confirmation seam. Weak: the coordinator lives inside ServerState.
+    let announce_state = Arc::downgrade(&state);
+    state.chime.set_announcer(Arc::new(move |text: String| {
+        let weak = announce_state.clone();
+        Box::pin(async move {
+            if let Some(state) = weak.upgrade() {
+                crate::confirmation::dispatch_confirmation(&state, &text).await;
+            }
+        })
+    }));
     let chime = state.chime.clone();
     tokio::spawn(async move {
         while let Some(ev) = fire_rx.recv().await {
             tracing::info!(
                 timer_id = %ev.timer.id,
                 duration_secs = ev.timer.duration.as_secs(),
-                "timer fired; firing chime"
+                coexisted = ev.timer.coexisted,
+                "timer fired; queueing chime"
             );
-            chime.fire();
+            chime.fire_timer(&ev.timer);
         }
     });
 

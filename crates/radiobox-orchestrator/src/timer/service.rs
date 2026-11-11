@@ -36,6 +36,11 @@ pub struct Timer {
     pub duration: Duration,
     pub started_at: DateTime<Utc>,
     pub paused_at: Option<DateTime<Utc>>,
+    /// Set (on both) when another timer is added while this one is
+    /// pending. Only a timer that coexisted announces itself when it
+    /// fires; a lone timer stays chime-only (multi-timer fire pipeline).
+    #[serde(default)]
+    pub coexisted: bool,
 }
 
 impl Timer {
@@ -374,12 +379,17 @@ impl TimerService {
                 candidates: s.clone(),
             };
         }
+        let coexisted = !s.is_empty();
+        for t in s.iter_mut() {
+            t.coexisted = true;
+        }
         let timer = Timer {
             id: Uuid::new_v4(),
             label,
             duration,
             started_at: now,
             paused_at: None,
+            coexisted,
         };
         s.push(timer.clone());
         self.persist(&s);
@@ -723,6 +733,28 @@ mod tests {
         let svc = TimerService::new(&path, FixedClock::new(epoch()));
         svc.load_from_disk();
         assert_eq!(svc.snapshot(), Vec::new());
+    }
+
+    #[test]
+    fn coexisted_flag_marks_both_timers_only_when_they_overlap() {
+        let dir = TempDir::new().unwrap();
+        let clock = FixedClock::new(epoch());
+        let svc = TimerService::new(&temp_path(&dir), clock.clone());
+        svc.set(Duration::from_secs(60), None);
+        assert!(
+            !svc.snapshot()[0].coexisted,
+            "a lone timer has not coexisted"
+        );
+
+        svc.set(Duration::from_secs(120), None);
+        assert!(svc.snapshot().iter().all(|t| t.coexisted), "both overlap");
+
+        // Fire both; a fresh lone timer starts un-flagged again.
+        clock.advance(chrono::Duration::seconds(121));
+        let fired = svc.tick();
+        assert!(fired.iter().all(|e| e.timer.coexisted));
+        svc.set(Duration::from_secs(60), None);
+        assert!(!svc.snapshot()[0].coexisted);
     }
 
     #[test]
@@ -1146,6 +1178,7 @@ mod tests {
             duration: Duration::from_secs(60),
             started_at: epoch(),
             paused_at: None,
+            coexisted: false,
         };
         std::fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
 

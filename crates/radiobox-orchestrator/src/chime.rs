@@ -4,44 +4,89 @@
 //! Lifecycle:
 //!
 //! 1. Timer fires (poller emits a `TimerFireEvent`)
-//! 2. [`ChimeCoordinator::fire`] spawns a tokio task that
-//!    - sets `is_active = true`
-//!    - POSTs `/volume/duck` to the resolver (best-effort: log + continue
-//!      on failure, see design Risks)
-//!    - POSTs `/chime/start` to the satellite (this blocks until the
-//!      chime ends, either naturally, by 60s auto-silence on the
-//!      satellite, or via a parallel `/chime/stop`)
-//!    - POSTs `/volume/restore` (best-effort)
-//!    - clears `is_active = false`
-//! 3. While `is_active`, [`ChimeCoordinator::is_active`] is true and the
-//!    pre-parser context override claims a bare `stop` for chime silence
-//!    (see voice-timers Decision 4).
-//! 4. [`ChimeCoordinator::silence`] POSTs `/chime/stop` (which causes
-//!    the in-flight `/chime/start` to return early); the spawned task
-//!    then runs the restore step normally.
+//! 2. [`ChimeCoordinator::fire_timer`] queues a [`Ring`]. A single worker
+//!    task drains the FIFO; per ring it
+//!    - POSTs `/volume/duck` to the resolver (best-effort)
+//!    - POSTs `/chime/start` to the satellite (blocks until the chime
+//!      ends naturally, by 60s auto-silence, or via `/chime/stop`)
+//!    - speaks the announcement ("your 10-minute timer is done") through
+//!      the confirmation seam — only for a timer that coexisted with
+//!      another; a lone timer stays chime-only
+//!    - POSTs `/volume/restore` (best-effort), so duck/restore stay
+//!      balanced per ring
+//! 3. While anything rings or is queued, [`ChimeCoordinator::is_active`]
+//!    is true and the pre-parser context override claims a bare `stop`
+//!    for chime silence (see voice-timers Decision 4).
+//! 4. [`ChimeCoordinator::silence`] POSTs `/chime/stop`, ending the
+//!    current ring only; the next queued fire rings straight away.
+//!    [`ChimeCoordinator::silence_all`] (panic verb) also drops the queue.
 //!
 //! Wake-word interaction (voice-timers spec — wake-word during chime
 //! preserves chime audibility): the chime task does NOT pause itself on
 //! wake-word detection; the user's "stop" utterance is what silences it,
 //! routed via the pre-parser context override.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tracing::warn;
+use uuid::Uuid;
 
 use crate::config::Config;
 use crate::resolve;
 use crate::satellite_client::SatelliteClient;
+use crate::timer::Timer;
 
 /// Default attenuation applied to the resolver while the chime plays.
 /// Per design Decision 3, this is "clearly-audible-but-not-silent".
 pub const DEFAULT_DUCK_DELTA_DB: u32 = 20;
 
+/// Speaks a fire announcement ("your 10-minute timer is done") through the
+/// confirmation seam. Best-effort: a failure must not break the pipeline.
+pub type Announcer = Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// One queued ring: which timer (if known) and what to say after the chime.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ring {
+    pub timer_id: Option<Uuid>,
+    pub announcement: Option<String>,
+}
+
+impl Ring {
+    /// The ring for a fired timer. Only a timer that coexisted with another
+    /// announces itself; a lone timer stays chime-only.
+    pub fn for_timer(timer: &Timer) -> Self {
+        Self {
+            timer_id: Some(timer.id),
+            announcement: crate::timer::fire_announcement(timer),
+        }
+    }
+}
+
+/// Ringing state: the ring in flight (if any) plus the FIFO of fires
+/// waiting behind it. `running` is true while the worker task owns the
+/// queue — from the first fire until the queue drains.
+#[derive(Default)]
+struct RingState {
+    running: bool,
+    current: Option<Ring>,
+    /// The user silenced `current` (stop / start / cancel timer): it skips
+    /// its announcement so nothing talks over the user's own turn.
+    current_silenced: bool,
+    queue: VecDeque<Ring>,
+    /// A wake-driven listen window is open over a ring. The worker holds —
+    /// no announcement, no next ring — until the listen resolves.
+    listen_held: bool,
+}
+
 pub struct ChimeCoordinator {
     config: Arc<Config>,
     satellite_client: Arc<SatelliteClient>,
-    is_active: Arc<AtomicBool>,
+    state: Arc<Mutex<RingState>>,
+    announcer: OnceLock<Announcer>,
+    listen_released: tokio::sync::Notify,
 }
 
 impl ChimeCoordinator {
@@ -49,8 +94,21 @@ impl ChimeCoordinator {
         Self {
             config,
             satellite_client,
-            is_active: Arc::new(AtomicBool::new(false)),
+            state: Arc::new(Mutex::new(RingState::default())),
+            announcer: OnceLock::new(),
+            listen_released: tokio::sync::Notify::new(),
         }
+    }
+
+    /// Poison-tolerant lock: a panic elsewhere must not wedge the chime.
+    fn lock(&self) -> std::sync::MutexGuard<'_, RingState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Install the announcement seam (production: `dispatch_confirmation`).
+    /// Without one, announcements are skipped (chime-only).
+    pub fn set_announcer(&self, announcer: Announcer) {
+        let _ = self.announcer.set(announcer);
     }
 
     /// Restore the chime sink to full volume after `/listen` resolves,
@@ -70,50 +128,158 @@ impl ChimeCoordinator {
         }
     }
 
-    /// Whether a chime is currently in flight. Drives the pre-parser
-    /// context override that claims bare `stop` for chime silence
-    /// (voice-timers §4.6, Decision 4).
+    /// Whether anything is ringing (or about to ring from the queue).
+    /// Drives the pre-parser context override that claims bare `stop` for
+    /// chime silence (voice-timers §4.6, Decision 4).
     pub fn is_active(&self) -> bool {
-        self.is_active.load(Ordering::Acquire)
+        self.lock().running
     }
 
-    /// Fire the chime. Spawns a tokio task that runs the duck → play →
-    /// restore sequence. Returns immediately; the timer poller calls this
-    /// from a background task and shouldn't block.
-    pub fn fire(self: &Arc<Self>) {
-        // Idempotency: if a chime is already active, ignore re-fires.
-        if self
-            .is_active
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            warn!("chime fire requested but a chime is already active; ignoring");
-            return;
-        }
+    /// Whether `timer_id` is the timer whose ring is currently in flight.
+    pub fn is_ringing(&self, timer_id: Uuid) -> bool {
+        self.lock().current.as_ref().and_then(|r| r.timer_id) == Some(timer_id)
+    }
 
+    /// `/listening/start` during a ring: hold the worker so neither the
+    /// announcement nor the next queued ring plays inside the listen
+    /// window. On the pw-play backend the wake-duck ends the current ring,
+    /// so without the hold B would start at full volume under the user's
+    /// command and their "stop" would silence B instead of A. No-op when
+    /// nothing rings.
+    pub fn hold_for_listen(&self) {
+        let mut st = self.lock();
+        if st.running {
+            st.listen_held = true;
+        }
+    }
+
+    /// The listen resolved (`/listen` complete or `/listening/cancel`):
+    /// let the worker continue. Called after the resolved command ran, so
+    /// a "stop" has already marked the held ring silenced.
+    pub fn release_listen_hold(&self) {
+        self.lock().listen_held = false;
+        self.listen_released.notify_waiters();
+    }
+
+    /// Whether a listen window currently holds the worker.
+    pub fn listen_held(&self) -> bool {
+        self.lock().listen_held
+    }
+
+    /// Wait out a listen hold. Backstop: the chime branch of
+    /// `/listening/start` arms no watchdog, so a listen that never
+    /// resolves expires after `listen_watchdog_ms` instead of wedging the
+    /// queue.
+    async fn wait_for_listen_release(&self) {
+        let wait = async {
+            loop {
+                let released = self.listen_released.notified();
+                tokio::pin!(released);
+                released.as_mut().enable();
+                if !self.lock().listen_held {
+                    return;
+                }
+                released.await;
+            }
+        };
+        let limit = std::time::Duration::from_millis(self.config.listen_watchdog_ms);
+        if tokio::time::timeout(limit, wait).await.is_err() {
+            warn!("chime listen hold expired without a resolved listen; continuing the queue");
+            self.lock().listen_held = false;
+        }
+    }
+
+    /// Fire an anonymous chime (no timer identity, no announcement).
+    pub fn fire(self: &Arc<Self>) {
+        self.enqueue(Ring::default());
+    }
+
+    /// Fire the chime for an expired timer.
+    pub fn fire_timer(self: &Arc<Self>, timer: &Timer) {
+        self.enqueue(Ring::for_timer(timer));
+    }
+
+    /// Queue a ring. A fire arriving while another rings waits its turn
+    /// (voice-timers: overlapping fires queue, none is dropped). Returns
+    /// immediately; the worker task runs duck → chime → announce → restore
+    /// per ring.
+    pub fn enqueue(self: &Arc<Self>, ring: Ring) {
+        {
+            let mut st = self.lock();
+            st.queue.push_back(ring);
+            if st.running {
+                return;
+            }
+            st.running = true;
+        }
         let me = self.clone();
+        // Detached on purpose: the worker's lifetime is "until the queue
+        // drains", and it clears `running` itself on that exit. It is
+        // supervised from the inside instead of via a JoinHandle: each ring
+        // runs in its own task whose panic is caught and logged here, and
+        // all state access is poison-tolerant, so one bad ring can never
+        // leave `running` stuck true (which would silence every later timer
+        // and hijack every bare "stop").
         tokio::spawn(async move {
-            me.run_fire_sequence().await;
-            me.is_active.store(false, Ordering::Release);
+            loop {
+                // A listen window opened over the previous ring (or its
+                // announcement) holds the next ring back.
+                me.wait_for_listen_release().await;
+                let ring = {
+                    let mut st = me.lock();
+                    st.current_silenced = false;
+                    match st.queue.pop_front() {
+                        Some(r) => {
+                            st.current = Some(r.clone());
+                            r
+                        }
+                        None => {
+                            st.current = None;
+                            st.running = false;
+                            st.listen_held = false;
+                            return;
+                        }
+                    }
+                };
+                let worker = me.clone();
+                let ring_task = tokio::spawn(async move { worker.run_fire_sequence(&ring).await });
+                if let Err(e) = ring_task.await {
+                    warn!(error = %e, "chime ring task failed; continuing with the next queued fire");
+                }
+            }
         });
     }
 
-    /// Silence an in-flight chime. POSTs `/chime/stop` to the satellite.
-    /// Safe to call when no chime is active (no-op).
+    /// Silence the current ring only. POSTs `/chime/stop` to the satellite;
+    /// the next queued fire (if any) then rings straight away. Safe to call
+    /// when nothing is ringing (no-op).
     ///
     /// The fire task running `chime_start` will then return early; the
     /// restore step still runs in that task, so callers don't need to
     /// duplicate it here.
     pub async fn silence(&self) {
-        if !self.is_active.load(Ordering::Acquire) {
-            return;
+        {
+            let mut st = self.lock();
+            if !st.running {
+                return;
+            }
+            if st.current.is_some() {
+                st.current_silenced = true;
+            }
         }
         if let Err(e) = self.satellite_client.stop_chime().await {
             warn!(error = %e, "failed to silence chime via satellite /chime/stop");
         }
     }
 
-    async fn run_fire_sequence(&self) {
+    /// Panic-verb silence: drop every queued fire, then silence the current
+    /// ring. Only `stop_everything` drains the queue.
+    pub async fn silence_all(&self) {
+        self.lock().queue.clear();
+        self.silence().await;
+    }
+
+    async fn run_fire_sequence(&self, ring: &Ring) {
         // 1. Duck. Best-effort: a duck failure should NOT block the chime
         //    (the user still needs to hear the alarm). Logged and skipped.
         if let Err(e) = resolve::duck(&self.config, DEFAULT_DUCK_DELTA_DB).await {
@@ -136,7 +302,23 @@ impl ChimeCoordinator {
             Err(e) => warn!(error = %e, "satellite /chime/start failed"),
         }
 
-        // 3. Restore. Always attempted, even if duck or chime failed.
+        // 3. Announce which timer fired — only for a timer that coexisted
+        //    with another, and only once any wake-driven listen over this
+        //    ring has resolved. A ring the user silenced does not announce:
+        //    their own turn answers. Best-effort through the confirmation
+        //    seam, in its own task so a panicking announcer can't skip the
+        //    restore below.
+        self.wait_for_listen_release().await;
+        let silenced = self.lock().current_silenced;
+        if let (Some(text), Some(announce), false) =
+            (&ring.announcement, self.announcer.get(), silenced)
+        {
+            if let Err(e) = tokio::spawn(announce(text.clone())).await {
+                warn!(error = %e, "timer fire announcement failed");
+            }
+        }
+
+        // 4. Restore. Always attempted, even if duck or chime failed.
         if let Err(e) = resolve::restore(&self.config).await {
             warn!(
                 error = %e,
@@ -147,365 +329,5 @@ impl ChimeCoordinator {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use std::path::PathBuf;
-    use std::sync::Mutex;
-    use std::time::Duration;
-
-    use axum::extract::State;
-    use axum::routing::post;
-    use axum::{Json, Router};
-    use serde_json::{json, Value};
-
-    /// Records every relevant HTTP call to the stub satellite + stub
-    /// resolver in arrival order.
-    #[derive(Default)]
-    struct CallLog {
-        events: Mutex<Vec<String>>,
-    }
-
-    impl CallLog {
-        fn push(&self, label: &str) {
-            self.events.lock().unwrap().push(label.to_string());
-        }
-        fn snapshot(&self) -> Vec<String> {
-            self.events.lock().unwrap().clone()
-        }
-    }
-
-    async fn spawn_test_server(router: Router) -> (String, tokio::task::JoinHandle<()>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let addr = listener.local_addr().expect("addr");
-        let task = tokio::spawn(async move {
-            axum::serve(listener, router).await.expect("serve");
-        });
-        (format!("http://{}", addr), task)
-    }
-
-    async fn spawn_stub_satellite(
-        log: Arc<CallLog>,
-        chime_play_ms: u64,
-    ) -> (String, tokio::task::JoinHandle<()>) {
-        let chime_log = log.clone();
-        let stop_log = log.clone();
-        let router = Router::new()
-            .route(
-                "/chime/start",
-                post(move |State(_): State<()>, Json(body): Json<Value>| {
-                    let log = chime_log.clone();
-                    async move {
-                        log.push(&format!(
-                            "satellite/chime/start:{}",
-                            body["wav_file"].as_str().unwrap_or("?")
-                        ));
-                        tokio::time::sleep(Duration::from_millis(chime_play_ms)).await;
-                        log.push("satellite/chime/start:done");
-                        Json(json!({
-                            "completed": true,
-                            "interrupted": false,
-                            "played_ms": chime_play_ms,
-                        }))
-                    }
-                }),
-            )
-            .route(
-                "/chime/stop",
-                post(move |State(_): State<()>| {
-                    let log = stop_log.clone();
-                    async move {
-                        log.push("satellite/chime/stop");
-                        Json(json!({ "stopped": true }))
-                    }
-                }),
-            )
-            .with_state(());
-        spawn_test_server(router).await
-    }
-
-    async fn spawn_stub_resolver(log: Arc<CallLog>) -> (String, tokio::task::JoinHandle<()>) {
-        let duck_log = log.clone();
-        let restore_log = log.clone();
-        let router = Router::new()
-            .route(
-                "/volume/duck",
-                post(move |State(_): State<()>, Json(body): Json<Value>| {
-                    let log = duck_log.clone();
-                    async move {
-                        log.push(&format!(
-                            "resolver/volume/duck:delta_db={}",
-                            body["delta_db"].as_u64().unwrap_or(0)
-                        ));
-                        Json(json!({ "ducked": true }))
-                    }
-                }),
-            )
-            .route(
-                "/volume/restore",
-                post(move |State(_): State<()>| {
-                    let log = restore_log.clone();
-                    async move {
-                        log.push("resolver/volume/restore");
-                        Json(json!({ "restored": true }))
-                    }
-                }),
-            )
-            .with_state(());
-        spawn_test_server(router).await
-    }
-
-    /// Build a `ChimeCoordinator` whose `SatelliteClient` points at the
-    /// supplied in-process stub URL. Mirrors the production wiring
-    /// (`ServerState::new`) but with an explicit URL injection.
-    fn make_coord(satellite_url: String, resolver_url: String) -> Arc<ChimeCoordinator> {
-        let cfg = coord_config(satellite_url.clone(), resolver_url);
-        let sat_client = Arc::new(
-            SatelliteClient::with_base_url(satellite_url).expect("build satellite client"),
-        );
-        Arc::new(ChimeCoordinator::new(cfg, sat_client))
-    }
-
-    fn coord_config(satellite_url: String, resolver_url: String) -> Arc<Config> {
-        Arc::new(Config {
-            resolver_url,
-            dry_run: false,
-            // exercise the real client path
-            tts_url: "http://127.0.0.1:1".to_string(),
-            tts_timeout_secs: 5,
-            timer_state_path: PathBuf::from("/tmp/radiobox-test-chime.json"),
-            satellite_url,
-            timers_enabled: true,
-            asr_url: "http://127.0.0.1:8645".to_string(),
-            asr_timeout_ms: 500,
-            activations_dir: PathBuf::from("/tmp/radiobox-test-activations"),
-            activations_cap: 100,
-            activations_max_wav_bytes: 400_000,
-            wake_phrase_strip_regex: String::new(),
-            preferences_path: PathBuf::from("/tmp/radiobox-test-preferences.json"),
-            ..Config::test_default()
-        })
-    }
-
-    /// Wait until the chime sequence finishes (`is_active` returns to false)
-    /// or `timeout` elapses.
-    async fn wait_until_idle(coord: &Arc<ChimeCoordinator>, timeout: Duration) {
-        let started = std::time::Instant::now();
-        while coord.is_active() {
-            if started.elapsed() > timeout {
-                panic!("chime sequence did not complete within {timeout:?}");
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-
-    #[tokio::test]
-    async fn fire_runs_duck_then_chime_then_restore_in_order() {
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 50).await;
-        let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let coord = make_coord(sat_url, res_url);
-        assert!(!coord.is_active());
-
-        coord.fire();
-        // is_active should flip on synchronously (or near-synchronously).
-        // We don't assert true immediately because spawn ordering can race.
-
-        wait_until_idle(&coord, Duration::from_secs(5)).await;
-
-        let events = log.snapshot();
-        let duck_idx = events
-            .iter()
-            .position(|e| e.starts_with("resolver/volume/duck"))
-            .expect("duck must be called");
-        let chime_idx = events
-            .iter()
-            .position(|e| e == "satellite/chime/start:timer-fire.wav")
-            .expect("chime/start must be called with the configured wav");
-        let restore_idx = events
-            .iter()
-            .position(|e| e == "resolver/volume/restore")
-            .expect("restore must be called");
-
-        assert!(duck_idx < chime_idx, "duck must precede chime: {events:?}");
-        assert!(
-            chime_idx < restore_idx,
-            "restore must follow chime: {events:?}"
-        );
-        assert_eq!(
-            events[duck_idx], "resolver/volume/duck:delta_db=20",
-            "duck delta should be the default 20dB"
-        );
-
-        sat_task.abort();
-        res_task.abort();
-    }
-
-    #[tokio::test]
-    async fn silence_calls_satellite_chime_stop_when_active() {
-        let log = Arc::new(CallLog::default());
-        // Long chime so we can call silence() while it's mid-flight.
-        let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 5_000).await;
-        let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let coord = make_coord(sat_url, res_url);
-        coord.fire();
-
-        // Wait for the duck to land + the chime to start playing.
-        let started = std::time::Instant::now();
-        loop {
-            if log
-                .snapshot()
-                .iter()
-                .any(|e| e.starts_with("satellite/chime/start:timer-fire.wav"))
-            {
-                break;
-            }
-            if started.elapsed() > Duration::from_secs(2) {
-                panic!("chime never started");
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-
-        coord.silence().await;
-
-        // After silence, the events log must contain a chime/stop call.
-        // (Our stub satellite still sleeps the full 5s on /chime/start,
-        // since interrupting that requires real coordination on the
-        // satellite side — out of scope for the orchestrator test.)
-        let events = log.snapshot();
-        assert!(
-            events.iter().any(|e| e == "satellite/chime/stop"),
-            "silence() must call satellite /chime/stop; events: {events:?}"
-        );
-
-        sat_task.abort();
-        res_task.abort();
-    }
-
-    // --- unified-barge-in: wake-during-chime restore tests --------------
-
-    async fn spawn_stub_satellite_with_duck_restore(
-        log: Arc<CallLog>,
-    ) -> (String, tokio::task::JoinHandle<()>) {
-        let duck_log = log.clone();
-        let restore_log = log.clone();
-        let stop_log = log.clone();
-        let router = Router::new()
-            .route(
-                "/chime/duck",
-                post(move |State(_): State<()>, Json(body): Json<Value>| {
-                    let log = duck_log.clone();
-                    async move {
-                        let delta = body["delta_db"].as_u64().unwrap_or(0);
-                        log.push(&format!("satellite/chime/duck:delta_db={delta}"));
-                        Json(json!({ "ducked": true, "delta_db": delta }))
-                    }
-                }),
-            )
-            .route(
-                "/chime/restore",
-                post(move |State(_): State<()>| {
-                    let log = restore_log.clone();
-                    async move {
-                        log.push("satellite/chime/restore");
-                        Json(json!({ "restored": true }))
-                    }
-                }),
-            )
-            .route(
-                "/chime/stop",
-                post(move |State(_): State<()>| {
-                    let log = stop_log.clone();
-                    async move {
-                        log.push("satellite/chime/stop");
-                        Json(json!({ "stopped": true }))
-                    }
-                }),
-            )
-            .with_state(());
-        spawn_test_server(router).await
-    }
-
-    #[tokio::test]
-    async fn restore_after_listen_calls_satellite_chime_restore_when_active() {
-        // Caller (today `Conversation`) determined the sink was ducked
-        // and calls the flag-less restore. is_active gates the POST.
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let coord = make_coord(sat_url, "http://127.0.0.1:1".to_string());
-        coord.is_active.store(true, Ordering::Release);
-
-        coord.restore_chime_sink_if_active().await;
-
-        let events = log.snapshot();
-        assert!(
-            events.iter().any(|e| e == "satellite/chime/restore"),
-            "restore_chime_sink_if_active() must POST satellite /chime/restore when active; events: {events:?}"
-        );
-
-        sat_task.abort();
-    }
-
-    #[tokio::test]
-    async fn restore_after_listen_skips_chime_restore_when_chime_no_longer_active() {
-        // Wake during chime + resolved Stop command silenced the chime.
-        // is_active is now false. The restore POST MUST be skipped.
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite_with_duck_restore(log.clone()).await;
-        let coord = make_coord(sat_url, "http://127.0.0.1:1".to_string());
-        coord.is_active.store(false, Ordering::Release);
-
-        coord.restore_chime_sink_if_active().await;
-
-        let events = log.snapshot();
-        assert!(
-            !events.iter().any(|e| e == "satellite/chime/restore"),
-            "restore_chime_sink_if_active() must NOT call /chime/restore when chime was silenced in the meantime; events: {events:?}"
-        );
-
-        sat_task.abort();
-    }
-
-    #[tokio::test]
-    async fn silence_when_not_active_is_a_noop() {
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 0).await;
-        let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let coord = make_coord(sat_url, res_url);
-        assert!(!coord.is_active());
-
-        coord.silence().await;
-
-        let events = log.snapshot();
-        assert!(
-            !events.iter().any(|e| e == "satellite/chime/stop"),
-            "silence() must be a no-op when no chime is active"
-        );
-
-        sat_task.abort();
-        res_task.abort();
-    }
-
-    #[tokio::test]
-    async fn second_fire_while_active_is_ignored() {
-        let log = Arc::new(CallLog::default());
-        let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 200).await;
-        let (res_url, res_task) = spawn_stub_resolver(log.clone()).await;
-        let coord = make_coord(sat_url, res_url);
-        coord.fire();
-        coord.fire(); // second fire while first is in flight: ignored
-        wait_until_idle(&coord, Duration::from_secs(5)).await;
-
-        let events = log.snapshot();
-        let duck_count = events
-            .iter()
-            .filter(|e| e.starts_with("resolver/volume/duck"))
-            .count();
-        assert_eq!(duck_count, 1, "second fire must be ignored: {events:?}");
-
-        sat_task.abort();
-        res_task.abort();
-    }
-}
+#[path = "chime_tests.rs"]
+mod tests;
