@@ -14,6 +14,6 @@
 
 - [x] 3.1 Gate on the Studio 2026-11-10: every `test-local` leg green except 8 `deploy/_lib` `test_prune_images` cases, which cannot run until the Xcode licence is accepted on this Mac (`/usr/bin/python3` refuses to start; unrelated to the change). `make deploy-vm` EXIT=0 (HEALTHY), `make test-vm` EXIT=0. `make test-all` as one command still owed once the licence is accepted.
 - [x] 3.2 Live on the VM against real Radio 4 (2026-11-10, `/say`): pause at `mediaTime` 15.98, 70 s paused (buffer 32 → 102 s), "resume" → same mpv (`startedAt` unchanged), `mediaTime` 19.2 → 29.2 → 49.2, ~85 s behind the buffer end; "back to live" → `swapped: true`, new mpv ~15 s behind the buffer end; "stop" then "resume" → new mpv at the live edge
-- [ ] 3.3 `make update-pi` from a clean workspace
+- [x] 3.3 `make update-pi` from a clean workspace — deployed 2026-11-10 20:34Z from `main` at `335e47d` (Maz); orchestrator and resolver images `335e47d`, healthy, no errors in Loki in the first 80 min. `make verify-pi` red on one check only (span pipeline: no voice turn since 19:04 CET), every other check passed
 - [ ] 3.4 Live on the Pi: "pause", wait a minute, "resume" → picks up where it stopped; "back to live" → current audio
 - [ ] 3.5 Archive (diff `openspec/specs/` after archiving)

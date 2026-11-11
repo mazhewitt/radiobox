@@ -12,7 +12,53 @@ file wins. Regenerate the counts below with:
 grep -rl "^Status: ready-for-agent" .scratch --include="*.md" | grep -v /archive/
 ```
 
-## Where we are (handoff, 2026-09-28 evening)
+## Where we are (handoff, 2026-11-11) — next Pi release is ready
+
+**Release candidate: `main` after the 2026-11-10/11 scratch loop.** `make test-local` EXIT=0,
+`make deploy-vm` HEALTHY, `make test-all` EXIT=0 (all on the Studio, 2026-11-11 ~00:15Z).
+Not deployed to the Pi; the Pi runs `335e47d` (deployed 2026-11-10 20:34Z).
+
+What `make update-pi` will change on the Pi:
+
+| Image | Pi now | Release | What changes |
+|---|---|---|---|
+| orchestrator | `335e47d` | `2a808d5` | Nudges the A10's line-in gate before unprompted speech (WhatsApp replies, `/say`): `warmup.a10_nudge result=sent\|skipped\|error` with the turn's `turn_id` (`wake-warmup-boop-race/04`). |
+| wakeword | `3f56a53` | `aa8d29b` | Logs `wake.near_miss` spans for detector runs that peak between 0.2 and the fire threshold, at most one per 30 s; log-only (`family-voice-recognition-gap/01` A.3, OpenSpec change `wake-near-miss-logging`). |
+| resolver | `335e47d` | `335e47d` | Unchanged. |
+
+- **The A10 nudge turns on with the deploy.** It reads the same inventory flag as the satellite's
+  wake nudge (`a10_gate_nudge_enabled`, already `"true"` in `pi.yml`). Rollback for both: set it
+  to `"false"` and redeploy.
+- Near-miss rollback: `wake_near_miss_floor: "0"`.
+- Env templates gain three lines (`RADIOBOX_A10_GATE_NUDGE_ENABLED` in `orchestrator.env`,
+  `RADIOBOX_WAKE_NEAR_MISS_FLOOR` / `_INTERVAL_S` in `wakeword.env`). No Quadlet or bootstrap change.
+- Studio-side tools, no deploy: `make record-voice-session` and `radiobox-voice-replay`
+  (`family-voice-recognition-gap/01` A.1, A.2; the printable card is `script-card.md` there).
+
+Checks owed after the deploy:
+1. `make verify-pi`. Its "orchestrator span pipeline" check goes red when nobody has spoken to the
+   box for about 4 h (it greps the last 2000 journal lines); that is not a deploy fault.
+2. Loki: the first `wake.near_miss` spans, with peaks between 0.2 and 0.72. Watch the volume for a
+   day (ceiling is one per 30 s).
+3. Loki: `warmup.a10_nudge` from `radiobox-orchestrator` on the next WhatsApp reply or `/say`. By
+   ear during an A10 deaf spell: the reply is heard from its first word.
+4. Still owed from the 2026-11-10 release (`live-resume-where-paused` task 3.4): "pause", wait a
+   minute, "resume" continues where it stopped; "back to live" jumps to current audio.
+
+Other things waiting on Maz:
+- `wake-warmup-boop-race/02` + `03`: the prod re-check is recorded (33 of 37 cold wakes nudged, the
+  other 4 skipped because the A10 was already playing; the first wake of the day reached a command
+  on 18 of 19 days). Stop and disable `a10-gate-probe.timer`, remove the probe scripts from the Pi,
+  archive both.
+- `family-voice-recognition-gap/01` section B: the recording sessions.
+- `live-resume-where-paused/01` (needs-triage): rewind and skip-forward while behind live.
+
+**The loop's own lesson:** its `04` commit landed a log-capture test that failed 2 of 6 full
+orchestrator lib runs. That red gate made it revert two finished items (the recorder and the replay
+harness). Both were restored from their jj snapshots and re-verified; the test now runs in its own
+binary. `ready-for-agent` queue: empty.
+
+## Previous handoff (2026-09-28 evening)
 
 **Architecture-debt close-out decided with Maz 2026-09-28:** every open survey item
 now has a decision and a `ready-for-agent` unit spec — 12 serial units (09b, 04-A/B,
