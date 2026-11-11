@@ -234,11 +234,13 @@ def late_boop_available() -> bool:
 
 def play_didnt_catch_that() -> None:
     """Play the "I didn't catch that" cue on a VAD double-bail
-    (voice-reliability/02-vad-short-command-endpointing).
+    (voice-reliability/02-vad-short-command-endpointing), or to retract a
+    deferred ack the turn did not keep (deferred-ack-then-silence/01).
 
-    Fires only from the after-boop second window's give-up branch — i.e.
-    only ever reached in `alsa` mode (the second window itself is never
-    opened in `fixture` mode, so this path is naturally silent there too,
+    Fires from the after-boop second window's give-up branch and from the
+    ack retraction in `dispatch._settle_unkept_ack` — both only ever reached
+    in `alsa` mode (the second window is never opened in `fixture` mode and
+    the retraction is gated to `alsa`, so this path is silent there,
     mirroring the boop's fixture-mode silence). Non-blocking, same
     failure-tolerance as the boop: a missing manifest entry logs WARN once
     and returns rather than crashing the loop.

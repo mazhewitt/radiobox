@@ -295,6 +295,26 @@ def declines_reprompt(is_reprompt_signal: bool, allow_reprompt: bool) -> bool:
     return (not allow_reprompt) and is_reprompt_signal
 
 
+def decide_ack_retraction(
+    *, ack_fired: bool, silent_no_route: bool, arms_follow_up: bool, superseded: bool
+) -> bool:
+    """Retract an unkept promise (deferred-ack-then-silence/01).
+
+    True when this turn's deferred ack actually played ("will do") but the
+    `/listen` reply is a silent no-route (no ``tts``) that arms no follow-up
+    window, and no newer wake has superseded the turn: the satellite then
+    says "I didn't catch that" instead of leaving the ack hanging. A weak
+    accidental wake whose ack never fired stays quiet.
+    """
+    return ack_fired and silent_no_route and not arms_follow_up and not superseded
+
+
+def quiets_pending_ack(*, silent_no_route: bool, arms_follow_up: bool) -> bool:
+    """A silent no-route that arms no window cancels this turn's deferred ack
+    if it has not fired yet: nothing is coming, so promise nothing."""
+    return silent_no_route and not arms_follow_up
+
+
 class ArmAction(Enum):
     """What the detect loop does with this iteration's pending arm."""
 

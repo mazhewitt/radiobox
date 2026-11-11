@@ -1,6 +1,6 @@
 # "Will do" ack, then silence: a weak-wake no-route drops the command after the satellite has already promised it
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **(a) option 1: the satellite retracts its own ack; (b) shopping-list pre-claim, in this issue**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (unit 1 landed 2026-11-11; remaining: unit 2 shopping-list pre-claim) — was: ready-for-agent (refined 2026-11-11, Maz — **(a) option 1: the satellite retracts its own ack; (b) shopping-list pre-claim, in this issue**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium (user-facing broken promise. The user is told "will do", nothing happens, and nothing tells them so.)
 Reported: 2026-10-19
 Reporter: Claude (post-deploy check for wake-warmup-boop-race/02. Live turn by Maz.)
@@ -135,3 +135,19 @@ noise.
 - On a weak wake (or by dispatching with a low `wake_confidence` on the VM), a no-match command
   after "will do" now says "I didn't catch that"; Loki shows `ack.retracted`.
 - "Put bread on the shopping list" lands on WhatsApp with `via=regex` on the turn.
+
+
+## Comments
+
+### 2026-11-11 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+Unit 1 is implemented and all three critic findings are fixed. Unit 2 (shopping-list pre-claim) is not started.
+
+- Reply shape: silent no-route = `result.state == "no_speech"` with no `result.tts` (matches orchestrator NoRouteResponse::Silent). A reply arms a window when `parse_follow_up_signal` returns a signal. No HTTP contract changes; `/cancel-ack` untouched.
+- `turn_policy.py`: pure `decide_ack_retraction(...)` and `quiets_pending_ack(...)`.
+- `ack.py`: per-turn_id fired record with a threading.Event set when the ack finishes; `take_ack_fired`; `cancel_pending_ack_for_turn` (turn-scoped, atomic).
+- `dispatch.py`: `_settle_unkept_ack` (alsa mode only) cancels a still-pending ack on a silent no-route, waits up to 3 s for the ack to finish so the cue plays after it, re-checks the epoch (`ack.retraction_superseded`), else logs `ack.retracted turn_id=<T>` and plays `play_didnt_catch_that()`.
+- Fixture mode is excluded so wake-word-loop spec.md:410 stays true; spec delta in `openspec/changes/satellite-retracts-unkept-ack/`.
+- Rebutted: critic finding 1 (spoken-response/spec.md:141 needs MODIFIED delta). That line is a non-normative note with no exclusivity claim; the conflict at wake-word-loop spec.md:410 was resolved by gating to alsa mode. Avoids the openspec-archive wholesale-replace hazard. canned.py docstring updated.
+- Tests: test_turn_policy.py (7 new) and test_ack_retraction.py (11 new). 19 mutations all red. Focused suites 120 passed; `make test-local` EXIT=0.
+- Deferred: unit 2; live Pi validation after the next deploy.

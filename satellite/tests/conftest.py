@@ -20,6 +20,7 @@ import audio_playback
 import canned
 import capture
 import chime
+import dispatch
 import follow_up
 import health
 import warmup
@@ -78,6 +79,7 @@ def _reset_globals() -> None:
         ack._pending_ack_timer = None
         ack._pending_ack_fire_ts = None
         ack._pending_ack_turn_id = ""
+        ack._fired_turn_ids.clear()
 
     with audio_playback._epoch_lock:
         audio_playback._active_epoch = 0
@@ -86,6 +88,9 @@ def _reset_globals() -> None:
         audio_playback._result_sd_active = False
 
     canned._CUE_MISSING_WARNED.clear()
+
+    with dispatch._silent_lock:
+        dispatch._silent_no_route_turns.clear()
 
     capture._capture_queue = None
     capture._aec_residual.reset()

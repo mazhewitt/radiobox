@@ -40,6 +40,12 @@ _pending_ack_fire_ts: float | None = None
 # orchestrator-side span — the /play-canned/<id> HTTP handler that calls
 # cancel_pending_ack has no view of the turn_id directly.
 _pending_ack_turn_id: str = ""
+# Turn ids whose deferred ack actually started playing (deferred-ack-then-
+# silence/01), each mapped to an Event set when that ack's playback ends. Per
+# turn, not a flag, so a previous turn's ack cannot leak into a later turn's
+# retraction decision. Consumed by `take_ack_fired`; cleared on every new
+# schedule so it never grows past one in-flight turn.
+_fired_turn_ids: dict[str, threading.Event] = {}
 
 
 # The tick's dB-scaled, failure-tolerant player now lives with the other
@@ -78,18 +84,56 @@ def _fire_deferred_ack(timer_ref: threading.Timer) -> None:
             return
         _pending_ack_fire_ts = time.monotonic()
         turn_id = _pending_ack_turn_id
+        done = threading.Event()
+        if turn_id:
+            _fired_turn_ids[turn_id] = done
     LOG.info("ack.fired_deferred path=%s turn_id=%s", path.name, turn_id)
     try:
         audio_playback._play_wav_blocking(path)
     except Exception as err:
         LOG.warning("ack.fire_failed err=%s turn_id=%s", err, turn_id)
     finally:
+        done.set()
         # Clear stale fire_ts so a much-later cancel doesn't mis-log a huge
         # elapsed_ms as `fired_then_result_inside_window`.
         with _pending_ack_lock:
             if _pending_ack_timer is timer_ref:
                 _pending_ack_timer = None
                 _pending_ack_fire_ts = None
+
+
+def take_ack_fired(turn_id: str) -> threading.Event | None:
+    """Did the deferred ack fire for ``turn_id``? Consumes the record.
+
+    Returns an Event that is set once that ack's playback has ended (so a
+    follow-on cue can wait for it rather than talk over it), or None when no
+    ack played for this turn.
+    """
+    if not turn_id:
+        return None
+    with _pending_ack_lock:
+        return _fired_turn_ids.pop(turn_id, None)
+
+
+def cancel_pending_ack_for_turn(turn_id: str, reason: str) -> None:
+    """Cancel the pending ack only if it belongs to ``turn_id`` and has not
+    started playing. A playing ack is left to finish (the deferred ack plays
+    to completion); another turn's ack is not ours to cancel."""
+    global _pending_ack_timer, _pending_ack_turn_id
+    if not turn_id:
+        return
+    with _pending_ack_lock:
+        timer = _pending_ack_timer
+        if (
+            timer is None
+            or _pending_ack_fire_ts is not None
+            or _pending_ack_turn_id != turn_id
+        ):
+            return
+        timer.cancel()
+        _pending_ack_timer = None
+        _pending_ack_turn_id = ""
+    LOG.info("ack.cancelled_by_result reason=%s turn_id=%s", reason, turn_id)
 
 
 def schedule_deferred_ack(grace_ms: int, turn_id: str = "") -> None:
@@ -113,6 +157,7 @@ def schedule_deferred_ack(grace_ms: int, turn_id: str = "") -> None:
             _pending_ack_timer.cancel()
         _pending_ack_fire_ts = None
         _pending_ack_turn_id = turn_id
+        _fired_turn_ids.clear()
         timer = threading.Timer(grace_ms / 1000.0, _body)
         holder["timer"] = timer
         timer.daemon = True

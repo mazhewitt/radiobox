@@ -380,3 +380,47 @@ def test_window1_grace_800_leaves_window2_and_follow_up_patience_unchanged():
         listen_window_open=True,
     )
     assert state.patience_ms == 6000
+
+
+# --- deferred-ack-then-silence/01: retract an unkept deferred ack --------
+
+from turn_policy import decide_ack_retraction, quiets_pending_ack
+
+
+def test_retracts_when_ack_fired_and_reply_is_silent_no_route():
+    assert decide_ack_retraction(
+        ack_fired=True, silent_no_route=True, arms_follow_up=False, superseded=False
+    )
+
+
+def test_ack_did_not_fire_stays_silent():
+    assert not decide_ack_retraction(
+        ack_fired=False, silent_no_route=True, arms_follow_up=False, superseded=False
+    )
+
+
+def test_reply_with_speech_is_not_retracted():
+    assert not decide_ack_retraction(
+        ack_fired=True, silent_no_route=False, arms_follow_up=False, superseded=False
+    )
+
+
+def test_reply_arming_follow_up_is_not_retracted():
+    assert not decide_ack_retraction(
+        ack_fired=True, silent_no_route=True, arms_follow_up=True, superseded=False
+    )
+
+
+def test_newer_wake_supersedes_retraction():
+    assert not decide_ack_retraction(
+        ack_fired=True, silent_no_route=True, arms_follow_up=False, superseded=True
+    )
+
+
+def test_silent_no_route_quiets_a_pending_ack():
+    assert quiets_pending_ack(silent_no_route=True, arms_follow_up=False)
+
+
+def test_spoken_or_window_arming_reply_keeps_the_pending_ack():
+    assert not quiets_pending_ack(silent_no_route=False, arms_follow_up=False)
+    assert not quiets_pending_ack(silent_no_route=True, arms_follow_up=True)

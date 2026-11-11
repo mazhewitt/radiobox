@@ -16,6 +16,8 @@ import numpy as np
 import requests
 
 import ack
+import audio_playback
+import canned
 import capture
 import config
 import follow_up
@@ -26,9 +28,19 @@ except ImportError:
     from src.span import span as trace_span, with_turn_id
 
 try:
-    from turn_policy import WavSource, declines_reprompt
+    from turn_policy import (
+        WavSource,
+        decide_ack_retraction,
+        declines_reprompt,
+        quiets_pending_ack,
+    )
 except ImportError:
-    from src.turn_policy import WavSource, declines_reprompt
+    from src.turn_policy import (
+        WavSource,
+        decide_ack_retraction,
+        declines_reprompt,
+        quiets_pending_ack,
+    )
 
 LOG = logging.getLogger("radiobox.wakeword")
 
@@ -41,6 +53,33 @@ def encode_wav(samples_int16: np.ndarray) -> bytes:
         wav.setframerate(capture.SAMPLE_RATE)
         wav.writeframes(samples_int16.tobytes())
     return buf.getvalue()
+
+
+# Turn ids whose `/listen` reply was a silent no-route — recorded by
+# `dispatch` (whose return stays the follow-up signal), consumed straight
+# after by `_dispatch_and_arm` (deferred-ack-then-silence/01).
+_silent_no_route_turns: set[str] = set()
+_silent_lock = threading.Lock()
+
+
+def _take_silent_no_route(turn_id: str) -> bool:
+    with _silent_lock:
+        if turn_id in _silent_no_route_turns:
+            _silent_no_route_turns.discard(turn_id)
+            return True
+        return False
+
+
+def is_silent_no_route(payload: object) -> bool:
+    """A `/listen` reply that refused the turn without speaking."""
+    if not isinstance(payload, dict):
+        return False
+    result = payload.get("result")
+    return (
+        isinstance(result, dict)
+        and result.get("state") == "no_speech"
+        and not result.get("tts")
+    )
 
 
 def dispatch(
@@ -101,11 +140,15 @@ def dispatch(
             return None
         LOG.info("dispatch to %s ok (HTTP %d)", url, resp.status_code)
         try:
-            return follow_up.parse_follow_up_signal(resp.json())
+            payload = resp.json()
         except ValueError:
             # Non-JSON / empty body (old orchestrator, or a non-result
             # response): no follow-up, exactly today's behaviour.
             return None
+        if turn_id and is_silent_no_route(payload):
+            with _silent_lock:
+                _silent_no_route_turns.add(turn_id)
+        return follow_up.parse_follow_up_signal(payload)
 
 
 def post_listening_cancel(cfg: "config.Config", token: object | None) -> bool:
@@ -153,6 +196,55 @@ def _declines_reprompt(signal, allow_reprompt: bool, *, turn_id: str) -> bool:
     return True
 
 
+# Upper bound on waiting for this turn's ack to finish before retracting it
+# (will_do.wav is ~1 s); a wedged player must not hold the dispatch thread.
+_ACK_DRAIN_TIMEOUT_S = 3.0
+
+
+def _settle_unkept_ack(
+    cfg: config.Config,
+    *,
+    turn_id: str,
+    epoch: int,
+    silent_no_route: bool,
+    arms_follow_up: bool,
+) -> None:
+    """Keep the deferred ack honest on a silent no-route (deferred-ack-then-
+    silence/01). Not yet fired: cancel it, so the quiet path stays quiet.
+    Already fired: once it has finished, say "I didn't catch that".
+
+    `alsa` only — in `fixture` mode the i-didnt-catch-that cue stays
+    unreachable by construction (wake-word-loop).
+    """
+    if cfg.input_mode != "alsa" or not turn_id:
+        return
+    if quiets_pending_ack(
+        silent_no_route=silent_no_route, arms_follow_up=arms_follow_up
+    ):
+        ack.cancel_pending_ack_for_turn(turn_id, "silent_no_route")
+    ack_done = ack.take_ack_fired(turn_id)
+
+    def _retract() -> bool:
+        active = audio_playback.get_active_epoch()
+        return decide_ack_retraction(
+            ack_fired=ack_done is not None,
+            silent_no_route=silent_no_route,
+            arms_follow_up=arms_follow_up,
+            superseded=epoch > 0 and epoch < active,
+        )
+
+    if not _retract():
+        return
+    # Play after the ack, never over it (the ack plays to completion), then
+    # re-check: a newer wake during the ack cancels the retraction.
+    ack_done.wait(timeout=_ACK_DRAIN_TIMEOUT_S)
+    if not _retract():
+        LOG.info("ack.retraction_superseded turn_id=%s", turn_id)
+        return
+    LOG.info("ack.retracted turn_id=%s", turn_id)
+    canned.play_didnt_catch_that()
+
+
 def _dispatch_and_arm(
     cfg: config.Config,
     wav_bytes: bytes,
@@ -172,8 +264,16 @@ def _dispatch_and_arm(
         signal = dispatch(
             cfg, wav_bytes, confidence=confidence, turn_id=turn_id, epoch=epoch
         )
+        silent_no_route = _take_silent_no_route(turn_id)
         if _declines_reprompt(signal, allow_reprompt, turn_id=turn_id):
             return
+        _settle_unkept_ack(
+            cfg,
+            turn_id=turn_id,
+            epoch=epoch,
+            silent_no_route=silent_no_route,
+            arms_follow_up=signal is not None,
+        )
         follow_up.arm_follow_up(
             signal, epoch=epoch, turn_id=turn_id, confidence=confidence
         )
