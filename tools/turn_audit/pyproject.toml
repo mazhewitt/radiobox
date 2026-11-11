@@ -25,6 +25,7 @@ transcribe = [
 radiobox-turn-audit = "cli:main"
 radiobox-wake-labels = "wake_labels_cli:main"
 radiobox-asr-eval = "asr_eval_cli:main"
+radiobox-voice-replay = "voice_session_replay:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -47,6 +48,7 @@ py-modules = [
     "asr_eval_cli",
     "asr_eval_label",
     "asr_eval_score",
+    "voice_session_replay",
 ]
 
 [dependency-groups]
