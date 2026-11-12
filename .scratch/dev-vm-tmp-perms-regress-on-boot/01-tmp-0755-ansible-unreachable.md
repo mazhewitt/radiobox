@@ -1,6 +1,6 @@
 # Dev VM `/tmp` comes up `0755 root:root` after boot; Ansible reports UNREACHABLE
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **A + B + C: Ansible remote tmp off `/tmp`; VM-only preflight self-heal (`chmod 1777`, loud + counted); auditd catch on the dev VM**; see "## Refined 2026-11-11") — was: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
+Status: ready-for-agent — unit 1 landed 2026-11-12; remaining: unit 2 (VM-only preflight self-heal), unit 3 (auditd catch); human `make deploy-vm` proof of unit 1 with /tmp at 0755 outstanding (refined 2026-11-11, Maz — **A + B + C: Ansible remote tmp off `/tmp`; VM-only preflight self-heal (`chmod 1777`, loud + counted); auditd catch on the dev VM**; see "## Refined 2026-11-11") — was: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
 Reported: 2026-09-11
 Reporter: agent (hit on the first `make deploy-vm` after booting the Fusion VM headless via `vmrun start … nogui`)
 
@@ -152,3 +152,11 @@ Workaround meanwhile stays `sudo chmod 1777 /tmp` before `make deploy-vm`.
 - `make deploy-vm` succeeds with `/tmp` at `0755`. This is unit 1's proof.
 - Next real flip: paste the `ausearch` hit into Comments. That names the culprit, and this
   issue's root-cause question can then be fixed or closed.
+
+## Comments (scratch-loop)
+
+**2026-11-12 (scratch-loop, opus-implementer + adversarial-critic):** Unit 1 (A) is done. Removed the `ANSIBLE_REMOTE_TEMP=/tmp/.radiobox-ansible-tmp` default at deploy/fusion/deploy.sh:87 and left a comment, so Ansible's own default `~/.ansible/tmp` now applies. An exported ANSIBLE_REMOTE_TEMP still overrides it. grep found no other setter (deploy/, scripts/, Makefile, ansible.cfg, any .yml; no `remote_tmp`).
+
+New guard test: scripts/tests/test_ansible_remote_tmp_off_tmp.sh, 3 checks: (1) static scan of .sh/Makefile/.cfg/.yml under Makefile, deploy/, scripts/; (2) runs deploy.sh's `export ANSIBLE_*` block with the variable unset, expects empty or `~/.ansible/tmp`; (3) same with `ANSIBLE_REMOTE_TEMP=/custom`, which must survive. Before the fix 1 and 2 failed, 3 passed; after, all pass. Wired into deploy/test-all.sh local stage after test_e2e_supersede_cause.sh. Mutation test: 3 mutations inside the diff, all red. Gate: `make test-local` exit 0.
+
+Outstanding (human step, not run here): `make deploy-vm` proof with the VM's /tmp left at 0755 root; record the result here. Units 2 and 3 not touched.

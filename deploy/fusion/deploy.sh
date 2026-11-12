@@ -84,7 +84,9 @@ ollama_base_url="${VM_OLLAMA_BASE_URL:-${OLLAMA_BASE_URL:-}}"
 
 export ANSIBLE_CONFIG="${ANSIBLE_CONFIG:-$ANSIBLE_DIR/ansible.cfg}"
 export ANSIBLE_LOCAL_TEMP="${ANSIBLE_LOCAL_TEMP:-/private/tmp/radiobox-ansible-local}"
-export ANSIBLE_REMOTE_TEMP="${ANSIBLE_REMOTE_TEMP:-/tmp/.radiobox-ansible-tmp}"
+# Remote temp stays at Ansible's default ~/.ansible/tmp (never the guest /tmp,
+# which has flipped to 0755 root: .scratch/dev-vm-tmp-perms-regress-on-boot/01).
+# An exported ANSIBLE_REMOTE_TEMP still overrides it.
 export ANSIBLE_SSH_CONTROL_PATH_DIR="${ANSIBLE_SSH_CONTROL_PATH_DIR:-/private/tmp/radiobox-ansible-cp}"
 mkdir -p "$ANSIBLE_LOCAL_TEMP" "$ANSIBLE_SSH_CONTROL_PATH_DIR"
 

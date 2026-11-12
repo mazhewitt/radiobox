@@ -197,6 +197,8 @@ run_local() {
     # A live-wake supersede is named as an environment failure before any
     # leg's own expectation message (.scratch/vm-test-suite-gaps/04 unit 2).
     bash scripts/tests/test_e2e_supersede_cause.sh
+    # Ansible remote temp off the guest /tmp (.scratch/dev-vm-tmp-perms-regress-on-boot/01).
+    bash scripts/tests/test_ansible_remote_tmp_off_tmp.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
