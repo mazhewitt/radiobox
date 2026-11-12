@@ -1,6 +1,6 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
+Status: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (probe sees the programmes index)) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
 recorded decision is not implementable: both station vocabularies are already/clear
 anchored closed sets, so there is nothing to anchor. Needs a re-decision on
 which layer fixes it. See "Finding 2026-08-02" below.
@@ -273,3 +273,11 @@ Downstream checks on the same VM:
 `POST /say {"text":"play the world at one"}` ×3 → 3/3 plays *The World at One* (latest
 episode), `route_path=index_probed`, `orch.catalog_probe source=programmes_index` (or `directory`,
 per unit 1's finding). "Play the world service" still plays the live station.
+
+## Comments
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+Unit 1: a `tier1` candidate whose RSS feed is empty (`empty_feed`) or missing (`not_found`) now falls back to its Sounds brand on tier 3 (`/sounds/brand/<pid>`, then `resolveBrandEpisodeVpid`, then tier 2) and plays the latest episode. Spans: tier1 miss with its miss_reason, then the tier3 attempt, then tier2. If the brand lookup misses: `tier_exhausted` with tried=[tier1, tier3], browser never started. Other tier1 failures unchanged. A play for a specific `episode_pid` keeps the old outcome (422 empty_feed / 404 not_found, no brand lookup). No response shape changed, so contracts were not regenerated. Spec deltas (MODIFIED) in `openspec/changes/tier1-empty-feed-brand-fallback/`. Tests: 5 new in cascadeSpanCharacterisation; 5 mutations all red; `make test-local` green.
+
+Why the two endpoints disagree: same scorer, different corpora. `catalogMatch` -> `bestTokenMatch` -> `bestTokenIn(catalogCache)` reads only the podcast-directory catalog (mergedSearch.ts:143/:289); b006qptc is not in it, so the best match is "World War One" 0.667. `/resolve/candidates` gets b006qptc from the tier3 leg; `probeBrandRssFeeds` (mergedSearch.ts:464-491) HEADs the feed, gets 200, promotes it to `source:'tier1'`, where it scores 1.0. So unit 2 is "widen the probe's corpus" (programmes index), not "change the scorer". HEAD-200-but-zero-items is also how an empty-feed candidate gets labelled tier1. Not checked whether the empty feed is geo/time dependent (needs a fetch of b006qptc.rss from the VM's UK exit, memory bbc-rss-feed-size-geo); the fallback is needed either way.

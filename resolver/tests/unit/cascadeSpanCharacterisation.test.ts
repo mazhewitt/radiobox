@@ -184,6 +184,69 @@ describe('tier span characterisation — audio_candidate tier1 path', () => {
     ])
   })
 
+  // .scratch/search-improvements/11 unit 1: a catalog-listed programme whose
+  // feed is empty or missing plays its latest episode via the Sounds brand.
+  for (const [reason, err] of [
+    ['empty_feed', new ResolverError('upstream_bad', 502, 'RSS feed for b006qykl had no items', undefined, 'empty_feed')],
+    ['not_found', new ResolverError('unknown_entity', 404, 'No RSS feed found for programme b006qykl', undefined, 'not_found')],
+  ] as const) {
+    it(`tier1 ${reason} → tier3 brand fallback → tier2 hit`, async () => {
+      vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(err)) as any)
+      vi.mocked(resolveBrandEpisodeVpid).mockImplementation(work('brand', () => ({ vpid: 'p0vpid', title: 'DID', episodePid: 'm0ep' })) as any)
+      vi.mocked(t2OnDemand).mockImplementation(work('t2OnDemand', () => t2Ok) as any)
+      const { result } = await run({}, r => r.resolveContent({ kind: 'audio_candidate', candidate: c1 }))
+      expect(vi.mocked(resolveBrandEpisodeVpid)).toHaveBeenCalledWith('b006qykl')
+      expect(result).toEqual({ ...t2Ok, programme_id: 'b006qykl', episode_pid: 'm0ep' })
+      expectEvents([
+        'work:rss',
+        [T1, { outcome: 'miss', miss_reason: reason }, false],
+        'work:brand',
+        [T3, { outcome: 'win', vpid_source: 'programmes_json' }, true],
+        'work:t2OnDemand',
+        [T2, { outcome: 'win' }, true],
+      ])
+    })
+  }
+
+  // A pid-specific play (cold resume, episode selector) must never land on the
+  // brand's latest episode: an empty/missing feed keeps its pre-fallback error.
+  for (const [reason, err, kind, status] of [
+    ['empty_feed', new ResolverError('upstream_bad', 502, 'RSS feed for b006qykl had no items', undefined, 'empty_feed'), 'tier_exhausted', 422],
+    ['not_found', new ResolverError('unknown_entity', 404, 'No RSS feed found for programme b006qykl', undefined, 'not_found'), 'unknown_entity', 404],
+  ] as const) {
+    it(`tier1 ${reason} with episodePid → no brand fallback, ${kind}`, async () => {
+      vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(err)) as any)
+      const { error } = await run({}, r => r.resolveContent({ kind: 'audio_candidate', candidate: c1, episodePid: 'm0zzzzzz' }))
+      expect(errShape(error)).toMatchObject({ kind, status })
+      expect(vi.mocked(resolveBrandEpisodeVpid)).not.toHaveBeenCalled()
+      expectEvents([
+        'work:rss',
+        [T1, { outcome: 'miss', miss_reason: reason }, false],
+        [T2, skip('tier1_path'), true],
+        [T3, skip('tier1_path'), true],
+      ])
+    })
+  }
+
+  it('tier1 empty_feed + brand lookup miss → tier_exhausted listing tier1 and tier3, no browser', async () => {
+    vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(
+      new ResolverError('upstream_bad', 502, 'RSS feed for b006qykl had no items', undefined, 'empty_feed'))) as any)
+    vi.mocked(resolveBrandEpisodeVpid).mockImplementation(work('brand', () => null) as any)
+    const { error } = await run({}, r => r.resolveContent({ kind: 'audio_candidate', candidate: c1 }))
+    expect(errShape(error)).toMatchObject({ kind: 'tier_exhausted', status: 422, tried: [
+      { tier: 'tier1', reason: 'RSS feed for b006qykl had no items' },
+      { tier: 'tier3', reason: expect.any(String) },
+    ] })
+    expect(vi.mocked(vpidExtract)).not.toHaveBeenCalled()
+    expectEvents([
+      'work:rss',
+      [T1, { outcome: 'miss', miss_reason: 'empty_feed' }, false],
+      'work:brand',
+      [T3, { outcome: 'miss', brand_json: 'miss' }, false],
+      [T2, skip('tier3_browser_failed'), true],
+    ])
+  })
+
   it('tier1 miss, plain error → miss_reason unknown', async () => {
     vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(new Error('feed 404'))) as any)
     await run({}, r => r.resolveContent({ kind: 'audio_candidate', candidate: c1 }))

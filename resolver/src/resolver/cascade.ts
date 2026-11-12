@@ -10,7 +10,7 @@ import type { ResolverDeps } from './index.js'
 import type { LiveFeedDecision } from '../liveFeedDecision.js'
 import { errorMessage } from '../fetchUtil.js'
 import { ensureVpnReady } from '../vpnGate.js'
-import { runTiers, skip, miss } from './tierSpans.js'
+import { runTiers, skip, miss, type TierName, type TierEntry } from './tierSpans.js'
 
 function ensureBrowserReady(deps: ResolverDeps): void {
   const browser = deps.getBrowserStatus()
@@ -162,11 +162,25 @@ export async function resolveAudioByCandidate(
           throw error
         }
       } }],
+    ])
+    const error = walk.failure?.error
+    // A catalog-listed programme whose feed is empty or missing still has a
+    // Sounds brand: play its latest episode via tier 3 rather than failing the
+    // turn (.scratch/search-improvements/11 unit 1). The tier1 span keeps its
+    // miss_reason and the tier3 attempt follows it, so the fallback is visible.
+    // Every other tier1 outcome keeps the tier1_path skips unchanged. A
+    // pid-specific play (cold resume, episode selector) never falls back: the
+    // brand's latest episode is not the episode that was asked for.
+    if (!episodePid && error instanceof ResolverError && (error.reason === 'empty_feed' || error.reason === 'not_found')) {
+      tried.push({ tier: 'tier1', reason: error.message })
+      const brandCandidate: Candidate = { ...candidate, href: `/sounds/brand/${candidate.programme_id}`, source: 'tier3' }
+      return await resolveViaTier3(deps, brandCandidate, tried, { tier1Fallback: true })
+    }
+    await runTiers([
       ['tier2', skip('tier1_path')],
       ['tier3', skip('tier1_path')],
     ])
     if (walk.failure) {
-      const error = walk.failure.error
       const mapped = error instanceof ResolverError ? error : new ResolverError('upstream_bad', 502, errorMessage(error))
       tried.push({ tier: 'tier1', reason: mapped.message })
       // A definitive miss (an `episode_pid` the feed does not carry) is not a
@@ -187,6 +201,22 @@ export async function resolveAudioByCandidate(
     deps.log.info({ programme_id: candidate.programme_id, episode_pid: episodePid }, 'episode_pid ignored on tier3 candidate')
   }
 
+  return await resolveViaTier3(deps, candidate, tried, { tier1Fallback: false })
+}
+
+/**
+ * The tier3 (VPID) → tier2 (MediaSelector) walk. With `tier1Fallback` the
+ * tier1 span was already emitted by the failed RSS attempt, so no tier1 skip
+ * is emitted, and a brand-lookup miss fails the walk instead of starting the
+ * browser: the synthetic brand href is not a page the extractor knows.
+ */
+async function resolveViaTier3(
+  deps: ResolverDeps,
+  candidate: Candidate,
+  tried: TriedTier[],
+  opts: { tier1Fallback: boolean },
+): Promise<Resolved> {
+
   // A brand href is a catalogue node, not a playable address — resolve it to
   // its current episode's vpid via the Programmes JSON API first, since that
   // works without a browser at all. Only fall through to the browser-based
@@ -204,7 +234,7 @@ export async function resolveAudioByCandidate(
   // JSON path's cost (both Programmes requests can time out before the browser
   // fallback starts), and a JSON miss followed by a browser win stays one span.
   const walk = await runTiers<unknown>([
-    ['tier1', skip('tier3_candidate')],
+    ...(opts.tier1Fallback ? [] : [['tier1', skip('tier3_candidate')] as [TierName, TierEntry<unknown>]]),
     ['tier3', async () => {
       // A VPN gate failure aborts the walk after the tier1 skip, before tier 3 starts.
       await ensureVpnReady(deps.getVpnReadiness)
@@ -220,6 +250,9 @@ export async function resolveAudioByCandidate(
           // Record that the cheap route was tried and missed, so the JSON path's
           // hit rate is derivable from the spans alone.
           tier3Attrs.brand_json = 'miss'
+        }
+        if (opts.tier1Fallback) {
+          throw new ResolverError('upstream_bad', 502, `No playable brand episode for ${candidate.programme_id}`)
         }
         ensureBrowserReady(deps)
         const page = await deps.getPage()
