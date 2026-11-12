@@ -194,6 +194,9 @@ run_local() {
     # VM capture source muted for the e2e block, restored + asserted on every
     # exit path (.scratch/vm-test-suite-gaps/04 unit 1).
     bash scripts/tests/test_capture_mute.sh
+    # A live-wake supersede is named as an environment failure before any
+    # leg's own expectation message (.scratch/vm-test-suite-gaps/04 unit 2).
+    bash scripts/tests/test_e2e_supersede_cause.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,

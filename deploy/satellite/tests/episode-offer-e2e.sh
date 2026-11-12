@@ -74,6 +74,7 @@ flush_intent_model
 EP="$(curl -fsS --max-time 15 -X POST "$ORCH/listening/start" \
       | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["epoch"])')"
 RESP="$(listen "$REQ_WAV" wakeword "$EP")"
+e2e_assert_not_superseded "$RESP" "episode-offer-e2e.sh wakeword REQ_WAV"
 [[ "$(echo "$RESP" | jget expecting_followup)" == "True" ]] || fail "no offer window opened; got: $RESP"
 [[ "$(echo "$RESP" | jget state)" != "playing" ]] || fail "the heard latest was replayed instead of asking; got: $RESP"
 STATE="$(resolver "$R/state")"
@@ -82,6 +83,7 @@ STATE="$(resolver "$R/state")"
 echo "  ✓ window opened (window_ms=$(echo "$RESP" | jget followup_window_ms)), nothing playing"
 flush_intent_model
 R2="$(listen "$REPLY_YES" follow_up "$EP")"
+e2e_assert_not_superseded "$R2" "episode-offer-e2e.sh follow_up REPLY_YES"
 [[ "$(echo "$R2" | jget state)" == "playing" ]] || fail "'yes' did not play; got: $R2"
 [[ "$(echo "$R2" | jget episode_pid)" == "$EXPECTED_OFFER" ]] \
   || fail "'yes' played $(echo "$R2" | jget episode_pid), expected the offered $EXPECTED_OFFER; got: $R2"
@@ -94,8 +96,10 @@ flush_intent_model
 EP="$(curl -fsS --max-time 15 -X POST "$ORCH/listening/start" \
       | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["epoch"])')"
 RESP="$(listen "$REQ_WAV" wakeword "$EP")"
+e2e_assert_not_superseded "$RESP" "episode-offer-e2e.sh wakeword REQ_WAV"
 [[ "$(echo "$RESP" | jget expecting_followup)" == "True" ]] || fail "no offer window opened on the second run; got: $RESP"
 R3="$(listen "$REPLY_NO" follow_up "$EP")"
+e2e_assert_not_superseded "$R3" "episode-offer-e2e.sh follow_up REPLY_NO"
 [[ "$(echo "$R3" | jget state)" == "playing" ]] || fail "'no' did not play the latest; got: $R3"
 [[ "$(echo "$R3" | jget episode_pid)" == "$LATEST" ]] \
   || fail "'no' played $(echo "$R3" | jget episode_pid), expected the latest $LATEST; got: $R3"

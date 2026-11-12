@@ -69,6 +69,7 @@ open_window() { # echoes the epoch; asserts the window opened
   ep="$(curl -fsS --max-time 15 -X POST "$ORCH/listening/start" \
         | python3 -c 'import json,sys;print(json.load(sys.stdin)["result"]["epoch"])')"
   resp="$(listen "$REQ_WAV" wakeword "$ep")"
+  e2e_assert_not_superseded "$resp" "follow-up-clarify-e2e.sh wakeword REQ_WAV"
   [[ "$(echo "$resp" | jget expecting_followup)" == "True" ]] \
     || fail "window did not open for the vague request; got: $resp"
   echo "$ep"
@@ -102,6 +103,7 @@ echo "→ class 3: vague request → window → 'BBC Radio 4' resolves and plays
 EP="$(open_window)"
 flush_intent_model
 R="$(listen "$REPLY_RADIO4" follow_up "$EP")"
+e2e_assert_not_superseded "$R" "follow-up-clarify-e2e.sh follow_up REPLY_RADIO4"
 [[ "$(echo "$R" | jget state)" == "playing" ]] || fail "class 3 did not reach state=playing; got: $R"
 [[ -n "$(echo "$R" | jget station_id)" ]] || fail "class 3 did not resolve a station; got: $R"
 # one-hop: the resolving reply must NOT itself re-open a window.
@@ -113,6 +115,7 @@ echo "→ class 1: vague request → window → 'nothing' dismisses, nothing pla
 EP="$(open_window)"
 flush_intent_model
 R="$(listen "$REPLY_NOTHING" follow_up "$EP")"
+e2e_assert_not_superseded "$R" "follow-up-clarify-e2e.sh follow_up REPLY_NOTHING"
 [[ "$(echo "$R" | jget follow_up)" == "dismissed" ]] || fail "class 1 not dismissed; got: $R"
 [[ "$(echo "$R" | jget state)" != "playing" ]] || fail "class 1 should not play; got: $R"
 [[ -z "$(echo "$R" | jget expecting_followup)" ]] || fail "class 1 left a window open; got: $R"
@@ -122,6 +125,7 @@ echo "→ class 4: vague request → window → cross-talk discarded, window STA
 EP="$(open_window)"
 flush_intent_model
 R="$(listen "$REPLY_CROSS" follow_up "$EP")"
+e2e_assert_not_superseded "$R" "follow-up-clarify-e2e.sh follow_up REPLY_CROSS"
 [[ "$(echo "$R" | jget follow_up)" == "discarded" ]] || fail "class 4 not discarded; got: $R"
 [[ "$(echo "$R" | jget expecting_followup)" == "True" ]] || fail "class 4 closed the window (should stay open); got: $R"
 [[ "$(echo "$R" | jget state)" != "playing" ]] || fail "class 4 should not play; got: $R"

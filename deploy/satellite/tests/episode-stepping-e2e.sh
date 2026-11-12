@@ -122,6 +122,7 @@ echo "→ leg (b): voice 'play the one before' steps again, to the third same-ed
 flush_intent_model
 EP="$(start_window)"
 R2="$(listen "$ONE_BEFORE_WAV" wakeword "$EP")"
+e2e_assert_not_superseded "$R2" "episode-stepping-e2e.sh wakeword ONE_BEFORE_WAV"
 [[ "$(echo "$R2" | jget state)" == "playing" ]] || fail "'the one before' did not play; got: $R2"
 [[ "$(echo "$R2" | jget episode_pid)" == "$EP3" ]] \
   || fail "'the one before' played $(echo "$R2" | jget episode_pid), expected $EP3; got: $R2"
@@ -152,11 +153,13 @@ sleep 4
 flush_intent_model
 EP="$(start_window)"
 R3="$(listen "$NEXT_WAV" wakeword "$EP")"
+e2e_assert_not_superseded "$R3" "episode-stepping-e2e.sh wakeword NEXT_WAV"
 [[ "$(echo "$R3" | jget expecting_followup)" == "True" ]] || fail "no 'that's the newest one' window opened; got: $R3"
 [[ "$(echo "$R3" | jget episode_pid)" != "$EP2" ]] || fail "the ask played instead of asking; got: $R3"
 echo "  ✓ window opened (window_ms=$(echo "$R3" | jget followup_window_ms)): $(echo "$R3" | jget spoken_confirmation)"
 flush_intent_model
 R4="$(listen "$REPLY_YES" follow_up "$EP")"
+e2e_assert_not_superseded "$R4" "episode-stepping-e2e.sh follow_up REPLY_YES"
 [[ "$(echo "$R4" | jget state)" == "playing" ]] || fail "'yes' did not play; got: $R4"
 [[ "$(echo "$R4" | jget episode_pid)" == "$EP2" ]] \
   || fail "'yes' played $(echo "$R4" | jget episode_pid), expected the one before the newest $EP2; got: $R4"

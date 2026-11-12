@@ -61,6 +61,17 @@ e2e_require_asr() {
   fi
 }
 
+# Every leg's envelope passes through this before its own expectations: a live
+# wake (the VM mic hearing the room) takes a new turn epoch and the in-flight
+# turn reports tts.voice == "skipped_superseded" — an environment failure, not
+# a code one, so name it instead of letting the leg's message misreport it
+# (.scratch/vm-test-suite-gaps/04). No retry: a retry could hide a real bug.
+e2e_assert_not_superseded() { # <envelope> <leg>
+  if [[ "$(echo "$1" | jget tts.voice 2>/dev/null)" == "skipped_superseded" ]]; then
+    fail "a live wake superseded this turn (environment, not code): $2"
+  fi
+}
+
 listen() { # <wav> <source> <epoch>  -> envelope JSON on stdout
   curl -sS --max-time 90 -X POST "$ORCH/listen" \
     -F "file=@$1" -F "source=$2" -F "epoch=$3" \

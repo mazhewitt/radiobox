@@ -146,6 +146,7 @@ else
   flush_intent_model
   EP="$(start_window)"
   R2="$(listen "$AMBIG_WAV" wakeword "$EP")"
+  e2e_assert_not_superseded "$R2" "episode-topic-e2e.sh wakeword AMBIG_WAV"
   rm -f "$AMBIG_WAV"
   [[ "$(echo "$R2" | jget expecting_followup)" == "True" ]] || fail "no 'I found a few' window opened for '$AMBIG'; got: $R2"
   [[ -z "$(echo "$R2" | jget episode_pid)" ]] || fail "the ambiguous topic played instead of asking; got: $R2"
@@ -164,6 +165,7 @@ print(c[1]["id"] if len(c) > 1 else "")')"
   echo "  ✓ window opened: $ASK (second candidate $SECOND_PID)"
   flush_intent_model
   R3="$(listen "$REPLY_SECOND" follow_up "$EP")"
+  e2e_assert_not_superseded "$R3" "episode-topic-e2e.sh follow_up REPLY_SECOND"
   [[ "$(echo "$R3" | jget state)" == "playing" ]] || fail "'the second one' did not play; got: $R3"
   [[ "$(echo "$R3" | jget episode_pid)" == "$SECOND_PID" ]] \
     || fail "'the second one' played $(echo "$R3" | jget episode_pid), expected $SECOND_PID; got: $R3"
@@ -185,6 +187,7 @@ print(" ".join(u[:3]))')"
 flush_intent_model
 EP="$(start_window)"
 R4="$(listen "$LIST_WAV" wakeword "$EP")"
+e2e_assert_not_superseded "$R4" "episode-topic-e2e.sh wakeword LIST_WAV"
 [[ "$(echo "$R4" | jget expecting_followup)" == "True" ]] || fail "no list window opened; got: $R4"
 [[ -z "$(echo "$R4" | jget episode_pid)" ]] || fail "the list request played something; got: $R4"
 # The spoken list goes to TTS and is not echoed; assert the window's shape.
@@ -199,6 +202,7 @@ print(" ".join(x["id"].rsplit("-",1)[-1] for x in c))')"
 echo "  ✓ list window: $LIST_SPOKEN"
 flush_intent_model
 R5="$(listen "$REPLY_FIRST" follow_up "$EP")"
+e2e_assert_not_superseded "$R5" "episode-topic-e2e.sh follow_up REPLY_FIRST"
 [[ "$(echo "$R5" | jget state)" == "playing" ]] || fail "'the first one' did not play; got: $R5"
 [[ "$(echo "$R5" | jget episode_pid)" == "$U1" ]] \
   || fail "'the first one' played $(echo "$R5" | jget episode_pid), expected $U1; got: $R5"

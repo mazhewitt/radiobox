@@ -1,6 +1,6 @@
 # A live false wake on the dev VM supersedes an e2e turn mid-test — episode-topic leg (b) reds for an environment reason
 
-Status: unit 1 landed 2026-11-12; remaining: unit 2 (name the supersede cause in `_e2e_lib.sh`); ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: mute the VM capture source for the e2e block (trap-restored, asserted) + name the supersede cause in `_e2e_lib.sh`; no auto-retry**; see "## Refined 2026-11-11") — was: needs-triage
+Status: done (implemented 2026-11-12) — was: unit 1 landed 2026-11-12; remaining: unit 2 (name the supersede cause in `_e2e_lib.sh`); ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz) — was: needs-triage
 Priority: low (one occurrence; the leg passed on an immediate re-run)
 Reported: 2026-10-18
 Reporter: Claude (VM gate for the A10 gate-nudge change, wake-warmup-boop-race/02)
@@ -132,3 +132,13 @@ Unit 1 is done and `make test-local` passes (EXIT=0).
 - Spec: "UTM is not mutated" covers VM lifecycle; a trap-restored guest audio mute is outside it, so no openspec delta.
 - No rebuttals: all critic findings and inert mutants were fixed. The restore_on_exit ARMED guard was not equivalent (unarmed exit would contact the guest on local-only runs); covered by "unarmed EXIT restore makes no remote call".
 - Still owed (human): `wpctl status` drill during a real `make test-all`, forced mid-stage failure drill, spoken-wake check. test-all must run on the Studio to exercise the role task against the real VM.
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic) - Unit 2 landed
+
+Unit 2 is done and `make test-local` passes (EXIT=0). This retry fixes the inert test from the previous attempt.
+
+- `e2e_assert_not_superseded <envelope> <leg>` in `deploy/satellite/tests/_e2e_lib.sh`: when `tts.voice` is `skipped_superseded` it calls `fail "a live wake superseded this turn (environment, not code): <leg>"`. All 15 captured `listen` envelopes in episode-offer, episode-stepping, episode-topic and follow-up-clarify go through it right after the call, before the leg's own checks. No auto-retry.
+- Test: `scripts/tests/test_e2e_supersede_cause.sh` (14 checks), registered in `run_local` in `deploy/test-all.sh`. `run_assert` runs only the assertion then `exit 0`, so a non-zero exit can only come from the assertion. Checks: exits non-zero, nothing after it runs, output is exactly the cause line; `run_leg` checks the cause line comes first and the leg message is never reached; normal and no-`tts` envelopes pass silently. Guards: literal checked against orchestrator tts.rs; per-leg-file captured `listen` count equals assertion count.
+- Mutations (6, each alone, all red): compare "zzz", `jget voice`, `fail` to `echo`, reworded message, branch removed, leg name dropped. Deleting one leg's call fails the count guard (4/3).
+- Critic inert-test finding accepted and fixed, not rebutted.
+- Still owed (human): the live race itself is only shown by a real `make test-all` on the Studio.
