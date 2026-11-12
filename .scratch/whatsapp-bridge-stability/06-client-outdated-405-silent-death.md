@@ -1,6 +1,6 @@
 # Bridge goes permanently dead on "Client outdated (405)"; user hears "please try again"
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (layer B), unit 3 (layer C)) — was: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: high
 Reported: 2026-10-10
 Reporter: mazda (prod: "the Pi cannot reach WhatsApp")
@@ -214,3 +214,13 @@ and the facts checked today.
 - NAS: import the new rule (`deploy/nas/deploy-loki-grafana.sh`).
 - Close when the next real 405 self-heals (look for `refreshed=` in Loki), or after a
   deliberate drill: build with a stale baked version and confirm it connects anyway.
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 1 (layer A, bridge self-heal) landed. `deploy/whatsapp/patches/radiobox_version.go`: stdlib-only refresher with swappable fetcher, get/set version, clock and log; rate-limited to one refresh per 10 min; runs at startup and on `events.ClientOutdated`; adopts the fetched version only if newer, then non-blocking signal on reconnectChan; fetch failure keeps the baked version (fail open). Logs `radiobox whatsapp client_outdated refreshed=<old>→<new>` and `... refresh_failed reason=<...>`. Minimal hunk in `0001-radiobox-hooks.patch`, two COPY lines in the Containerfile. GetLatestVersion/SetWAVersion exist at the pinned whatsmeow.
+
+Tests: `radiobox_version_test.go` (newer sets+reconnects, same/older no reconnect, fetch error keeps baked, rate limit denied at +9m59s / allowed at +10m). Mutation: 4 mutations in the diff, all red. Gate: `make test-local` exit 0; local arm64 podman build ran `go vet && go test` ok.
+
+Critic finding (15 s fetch timeout unjustified): fixed. Now `radioboxVersionFetchTimeout` = 5 s; laptop GET of https://web.whatsapp.com/ about 50 ms (worst cold 0.39 s), not measured on the Pi (worst WiFi gateway RTT seen about 120 ms); timeout falls back to baked version so boot behaves as before.
+
+Deferred: units 2 and 3; Pi deploy and drill (see Human steps). Nothing deployed.

@@ -1,5 +1,5 @@
 diff --git a/whatsapp-bridge/main.go b/whatsapp-bridge/main.go
-index 0c52c6c..aa57181 100644
+index 0c52c6c..4c094a5 100644
 --- a/whatsapp-bridge/main.go
 +++ b/whatsapp-bridge/main.go
 @@ -1170,6 +1170,18 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
@@ -31,6 +31,36 @@ index 0c52c6c..aa57181 100644
  	// Health check endpoint
  	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
  		w.Header().Set("Content-Type", "application/json")
+@@ -1708,6 +1723,10 @@ func main() {
+ 	// Channel to signal reconnection needs
+ 	reconnectChan := make(chan bool, 1)
+ 
++	// Radiobox: refresh the advertised WhatsApp Web version at startup and
++	// on a 405 (see radiobox_version.go).
++	versionRefresher := newRadioboxVersionRefresher()
++
+ 	// Setup event handling for messages and history sync
+ 	client.AddEventHandler(func(evt interface{}) {
+ 		switch v := evt.(type) {
+@@ -1804,6 +1823,8 @@ func main() {
+ 
+ 		case *events.ClientOutdated:
+ 			logger.Errorf("❌ Client outdated - please update whatsmeow library")
++			// Radiobox: self-heal by fetching the current version and reconnecting.
++			go versionRefresher.OnClientOutdated(context.Background(), reconnectChan)
+ 		}
+ 	})
+ 
+@@ -1814,6 +1835,9 @@ func main() {
+ 	maxRetries := 3
+ 	var connErr error
+ 
++	// Radiobox: adopt a newer WhatsApp Web version before the first Connect.
++	versionRefresher.Refresh(context.Background(), "startup")
++
+ 	for attempt := 1; attempt <= maxRetries; attempt++ {
+ 		logger.Infof("Connection attempt %d/%d...", attempt, maxRetries)
+ 
 diff --git a/whatsapp-bridge/webhook.go b/whatsapp-bridge/webhook.go
 index a88ab34..24eb1ed 100644
 --- a/whatsapp-bridge/webhook.go

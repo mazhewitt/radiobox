@@ -43,6 +43,8 @@ COPY patches/radiobox_inbound.go       /src/whatsapp-bridge/radiobox_inbound.go
 COPY patches/radiobox_react_test.go    /src/whatsapp-bridge/radiobox_react_test.go
 COPY patches/radiobox_inbound_test.go  /src/whatsapp-bridge/radiobox_inbound_test.go
 COPY patches/radiobox_webhook_gate_test.go /src/whatsapp-bridge/radiobox_webhook_gate_test.go
+COPY patches/radiobox_version.go       /src/whatsapp-bridge/radiobox_version.go
+COPY patches/radiobox_version_test.go  /src/whatsapp-bridge/radiobox_version_test.go
 # `git apply` works outside a git repository as long as the paths resolve
 # relative to the cwd, which they do (patch paths are whatsapp-bridge/...).
 # `git` is installed for this one call; `patch -p1` would let it go but the
