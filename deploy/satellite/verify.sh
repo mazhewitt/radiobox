@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 source "$REPO_ROOT/deploy/lib/remote.sh"
+# shellcheck source=deploy/lib/wakeword_env.sh
+source "$REPO_ROOT/deploy/lib/wakeword_env.sh"
 
 failures=0
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
@@ -498,23 +500,18 @@ wakeword_fixture_roundtrip_probe() {
   [[ $? -ne 1 ]] || return 3
   best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
 
+  # Remote stderr is noise except the swap helper's loud `✗` lines (failed
+  # snapshot/restore, env still in fixture mode): keep those for ZW6's
+  # failure message (.scratch/vm-test-suite-gaps/02); stdout passes through.
+  local remote_err
+  WAKEWORD_FIXTURE_ENV_ERR=""
   set +e
-  run_remote_root "
+  { remote_err="$(run_remote_root "
 set -euo pipefail
-cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
-trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
-cat > /etc/radiobox/wakeword.env <<'EOF'
-RADIOBOX_ORCHESTRATOR_URL=http://127.0.0.1:8080
-RADIOBOX_WAKE_MODEL=hey_jarvis
-RADIOBOX_WAKE_CAPTURE_MS=4000
-RADIOBOX_WAKE_CAPTURE_DEVICE=default
-RADIOBOX_WAKE_INPUT=fixture
-RADIOBOX_WAKE_FIXTURE_PATH=${fixture_path}
-RADIOBOX_WAKE_ENABLED=true
-# Use a production-realistic threshold in fixture mode. The canonical fixture
-# is expected to be a real-voice recording that reliably clears this floor.
-RADIOBOX_WAKE_CONFIDENCE=0.5
-EOF
+$(declare -f with_fixture_wakeword_env _wakeword_fixture_env_restore)
+# Runs with wakeword.env in fixture mode; the helper restores it on exit
+# (deploy/lib/wakeword_env.sh, .scratch/vm-test-suite-gaps/02).
+wake_fixture_body() {
 # Mark the journal position instead of deleting the journal: the rotate+vacuum
 # pair this replaces wiped EVERY archived journal file on the host. Host-wide
 # cursor so it serves polls over any unit.
@@ -539,8 +536,22 @@ for _ in \$(seq 1 45); do
 done
 test \"\$dispatch_seen\" = 1
 curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"tier2\"'
-" 2>/dev/null
+}
+with_fixture_wakeword_env verify-zw6 wake_fixture_body <<'EOF'
+RADIOBOX_ORCHESTRATOR_URL=http://127.0.0.1:8080
+RADIOBOX_WAKE_MODEL=hey_jarvis
+RADIOBOX_WAKE_CAPTURE_MS=4000
+RADIOBOX_WAKE_CAPTURE_DEVICE=default
+RADIOBOX_WAKE_INPUT=fixture
+RADIOBOX_WAKE_FIXTURE_PATH=${fixture_path}
+RADIOBOX_WAKE_ENABLED=true
+# Use a production-realistic threshold in fixture mode. The canonical fixture
+# is expected to be a real-voice recording that reliably clears this floor.
+RADIOBOX_WAKE_CONFIDENCE=0.5
+EOF
+" 2>&1 1>&3 3>&-)"; } 3>&1
   status=$?
+  WAKEWORD_FIXTURE_ENV_ERR="$(printf '%s\n' "$remote_err" | grep '✗' | paste -sd ' ' - || true)"
   set -e
 
   best_effort_remote_stop_playback "http://127.0.0.1:3000" || true
@@ -548,12 +559,31 @@ curl -fsS --max-time 10 http://127.0.0.1:3000/state | python3 -c 'import json,sy
   return "$status"
 }
 
+# Named pre-check before the ZW probes (.scratch/vm-test-suite-gaps/02): a run
+# that leaked wakeword.env in fixture mode otherwise surfaces as unrelated ZW
+# failures. Read-only: it only reads the env and reports. When it fires, the
+# invasive ZW probes are skipped (a bare run still reports them as skipped
+# passes) so the one named failure is the whole story. The verification role
+# runs the same check first (it owns the wakeword state checks, 11-C).
+WAKEWORD_ENV_IN_FIXTURE=0
+run_wakeword_env_fixture_precheck() {
+  local wake_input
+  wake_input="$(read_remote_env_value wakeword RADIOBOX_WAKE_INPUT || true)"
+  if [[ "$wake_input" == "fixture" ]]; then
+    WAKEWORD_ENV_IN_FIXTURE=1
+    probe_fail "wakeword.env in fixture mode (leaked from an earlier run; ZW probes skipped) — run make deploy-vm"
+  fi
+}
+
+run_wakeword_env_fixture_precheck
+
 # ZW4 pauses (or ducks) whatever is playing, exactly as a wake does (⚑1b, 11-C).
 run_listening_start_probe() {
   if [[ "${RADIOBOX_VERIFY_INVASIVE:-0}" != "1" ]]; then
     probe_pass "Probe ZW4: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1); POST /listening/start pauses or ducks playback"
     return 0
   fi
+  [[ "$WAKEWORD_ENV_IN_FIXTURE" == "1" ]] && return 0
 
   if orchestrator_listening_start_ready; then
     probe_pass "Probe ZW4: orchestrator POST /listening/start is reachable on guest loopback and returns the pause envelope"
@@ -572,6 +602,7 @@ run_wakeword_fixture_probe() {
     probe_pass "Probe ZW6: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)"
     return 0
   fi
+  [[ "$WAKEWORD_ENV_IN_FIXTURE" == "1" ]] && return 0
 
   set +e
   wakeword_fixture_roundtrip_probe
@@ -583,6 +614,8 @@ run_wakeword_fixture_probe() {
     probe_fail "Probe ZW6: fixture file missing for wakeword round-trip probe; set RADIOBOX_WAKE_VERIFY_FIXTURE_PATH (or RADIOBOX_WAKE_FIXTURE_PATH) to a wake+command WAV on the guest"
   elif [[ "$wakeword_fixture_status" == "3" ]]; then
     probe_pass "Probe ZW6: skipped — RADIOBOX_ASR_URL is unreachable from this host; ASR is mandatory on /listen so the round-trip requires a live ASR backend. Validate end-to-end on a real Pi/Fusion VM via 'make verify-pi-asr' + 'make verify-vm' (or 'make verify-pi')."
+  elif [[ -n "${WAKEWORD_FIXTURE_ENV_ERR:-}" ]]; then
+    probe_fail "Probe ZW6: wakeword.env fixture swap failed — ${WAKEWORD_FIXTURE_ENV_ERR}"
   else
     probe_fail "Probe ZW6: fixture-mode wakeword round-trip failed — check: $WAKEWORD_LOG_HINT"
   fi

@@ -1,6 +1,6 @@
 # A failed VM leg can leave `/etc/radiobox/wakeword.env` in fixture mode, so the next `test-vm` fails at the probes
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **A + B: ship the hardening without the root cause (shared helper, site-specific bak outside /tmp, refuse/assert, named verify pre-check) + VM-only self-heal that re-renders the env loudly**; see "## Refined 2026-11-11") — was: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
+Status: unit 1 landed 2026-11-12; remaining: unit 2 (VM-only self-heal) — ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: ship the hardening without the root cause (shared helper, site-specific bak outside /tmp, refuse/assert, named verify pre-check) + VM-only self-heal that re-renders the env loudly**; see "## Refined 2026-11-11") — was: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
 Reported: 2026-09-13
 Reporter: claude (two consecutive VM legs on 2026-09-13)
 
@@ -142,3 +142,14 @@ points at a `fail`/exit path rather than the happy path.
      `wakeword.env in fixture mode` failure, not three ZW reds.
 - No `/tmp/radiobox-wakeword.env.bak` path remains in the repo
   (`grep -rn radiobox-wakeword.env.bak deploy` is empty).
+
+
+## Comments
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+- Shared helper `deploy/lib/wakeword_env.sh`; the three swap sites (verify.sh ZW6, wakeword-fixture-e2e.sh, wakeword-stop-fixture-e2e.sh) use it. Site-specific bak outside /tmp; refuses to snapshot a fixture-mode env; one EXIT trap restores, reset-failed, restarts, removes bak, asserts not fixture mode.
+- Critic fixes: ZW6 now surfaces the helper's `✗` lines (stderr captured, not dropped); a bare non-invasive run keeps the spec'd "skipped" pass lines plus one named failure (guard sits below the INVASIVE check, no openspec delta needed); the named check also lives in the Ansible verification role (`Check wakeword.env is not in fixture mode`, read-only, no `when:`, before other wakeword tasks), next to the other wakeword state checks. The verify.sh copy stays.
+- Tests: scripts/tests/test_wakeword_fixture_env_swap.sh (18 passes, both mutation checks red); test_verify_invasive_flag.py::WakewordEnvFixturePrecheckTests (test_bare_run_keeps_the_skipped_passes_and_names_the_leak, test_zw6_surfaces_the_helpers_restore_failure); test_verify_state_behaviour_split.py::WakewordEnvFixtureModeStateCheckTests (test_named_check_exists_and_reads_the_fixture_marker, test_named_check_precedes_every_other_wakeword_task).
+- Mutation: 5 mutations inside the diff, all red. Gate: make test-local exit 0. `grep -rn radiobox-wakeword.env.bak deploy` empty. Critic findings rebutted: none.
+- Deferred / human: VM drill and `make test-all` on the Studio not run; Unit 2 (self-heal) outstanding.

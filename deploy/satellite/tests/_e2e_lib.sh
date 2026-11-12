@@ -18,6 +18,8 @@ SATELLITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SATELLITE_DIR/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
+# shellcheck disable=SC1091
+source "$REPO_ROOT/deploy/lib/wakeword_env.sh"
 
 if ! vm_target_is_configured; then
   echo "skip: no deployment target configured — set VM_HOST/VM_USER for SSH" >&2

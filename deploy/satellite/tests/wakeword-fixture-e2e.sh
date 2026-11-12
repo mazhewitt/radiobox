@@ -45,18 +45,10 @@ fi
 echo "→ snapshotting wakeword.env, switching to fixture mode, restarting service"
 run_remote_root "
 set -euo pipefail
-cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
-trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
-cat > /etc/radiobox/wakeword.env <<EOF
-RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
-RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
-RADIOBOX_WAKE_CAPTURE_MS=${WAKE_CAPTURE_MS}
-RADIOBOX_WAKE_CAPTURE_DEVICE=default
-RADIOBOX_WAKE_INPUT=fixture
-RADIOBOX_WAKE_FIXTURE_PATH=${FIXTURE_PATH}
-RADIOBOX_WAKE_ENABLED=true
-RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
-EOF
+$(declare -f with_fixture_wakeword_env _wakeword_fixture_env_restore)
+# Runs with wakeword.env in fixture mode; the helper restores it on exit
+# (deploy/lib/wakeword_env.sh, .scratch/vm-test-suite-gaps/02).
+wake_fixture_body() {
 # Mark the journal position instead of deleting the journal: the rotate+vacuum
 # pair this replaces wiped EVERY archived journal file on the host. Host-wide
 # cursor so it serves polls over any unit.
@@ -90,6 +82,17 @@ done
 test \"\$dispatch_seen\" = 1
 curl -fsS --max-time 10 ${RESOLVER_URL}/state \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get(\"state\") == \"playing\" and d.get(\"source\") == \"${EXPECTED_RESOLVER_SOURCE}\", d'
+}
+with_fixture_wakeword_env fixture-e2e wake_fixture_body <<EOF
+RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
+RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
+RADIOBOX_WAKE_CAPTURE_MS=${WAKE_CAPTURE_MS}
+RADIOBOX_WAKE_CAPTURE_DEVICE=default
+RADIOBOX_WAKE_INPUT=fixture
+RADIOBOX_WAKE_FIXTURE_PATH=${FIXTURE_PATH}
+RADIOBOX_WAKE_ENABLED=true
+RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
+EOF
 "
 
 echo "✓ Wake-word fixture round-trip reached resolver state=playing source=${EXPECTED_RESOLVER_SOURCE}"

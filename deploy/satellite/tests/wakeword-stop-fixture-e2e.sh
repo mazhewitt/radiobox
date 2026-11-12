@@ -110,18 +110,10 @@ PY
 echo "→ switching wakeword service to stop fixture and asserting dispatch"
 run_remote_root "
 set -euo pipefail
-cp /etc/radiobox/wakeword.env /tmp/radiobox-wakeword.env.bak
-trap 'cp /tmp/radiobox-wakeword.env.bak /etc/radiobox/wakeword.env; systemctl reset-failed radiobox-wakeword.service >/dev/null 2>&1 || true; systemctl restart radiobox-wakeword.service >/dev/null 2>&1 || true; rm -f /tmp/radiobox-wakeword.env.bak' EXIT
-cat > /etc/radiobox/wakeword.env <<WAKEEOF
-RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
-RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
-RADIOBOX_WAKE_CAPTURE_MS=${WAKE_CAPTURE_MS}
-RADIOBOX_WAKE_CAPTURE_DEVICE=default
-RADIOBOX_WAKE_INPUT=fixture
-RADIOBOX_WAKE_FIXTURE_PATH=${WAKE_STOP_FIXTURE_PATH}
-RADIOBOX_WAKE_ENABLED=true
-RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
-WAKEEOF
+$(declare -f with_fixture_wakeword_env _wakeword_fixture_env_restore)
+# Runs with wakeword.env in fixture mode; the helper restores it on exit
+# (deploy/lib/wakeword_env.sh, .scratch/vm-test-suite-gaps/02).
+wake_fixture_body() {
 # Mark the journal position instead of deleting the journal: the rotate+vacuum
 # pair this replaces wiped EVERY archived journal file on the host. Host-wide
 # cursor so it serves polls over any unit.
@@ -176,6 +168,17 @@ if podman top radiobox-resolver -eo pid,comm,args 2>/dev/null | grep -Eq '[m]pv'
   echo 'expected no active mpv process in radiobox-resolver after wakeword stop' >&2
   exit 1
 fi
+}
+with_fixture_wakeword_env stop-fixture-e2e wake_fixture_body <<WAKEEOF
+RADIOBOX_ORCHESTRATOR_URL=${ORCHESTRATOR_URL}
+RADIOBOX_WAKE_MODEL=${WAKE_MODEL}
+RADIOBOX_WAKE_CAPTURE_MS=${WAKE_CAPTURE_MS}
+RADIOBOX_WAKE_CAPTURE_DEVICE=default
+RADIOBOX_WAKE_INPUT=fixture
+RADIOBOX_WAKE_FIXTURE_PATH=${WAKE_STOP_FIXTURE_PATH}
+RADIOBOX_WAKE_ENABLED=true
+RADIOBOX_WAKE_CONFIDENCE=${WAKE_CONFIDENCE}
+WAKEEOF
 "
 
 echo "✓ wakeword stop fixture e2e dispatched /listen and reached resolver non-playing state"

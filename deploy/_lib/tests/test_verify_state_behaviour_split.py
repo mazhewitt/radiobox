@@ -297,3 +297,28 @@ class WhatsAppPairingGateTests(unittest.TestCase):
         self.assertEqual(_resolve("whatsapp_pairing_required", pi), "true")
         self.assertEqual(_resolve("whatsapp_pairing_required", vm), "false")
         self.assertEqual(_resolve("whatsapp_pairing_required", ci), "false")
+
+
+class WakewordEnvFixtureModeStateCheckTests(unittest.TestCase):
+    """.scratch/vm-test-suite-gaps/02: a leaked fixture-mode wakeword.env makes
+    the unit play the fixture once and exit inactive, so the role's 'wakeword
+    service is active' task ends the play before verify.sh runs. The named,
+    read-only check must come first, ungated (it runs on the Pi too)."""
+
+    NAME = "wakeword.env is not in fixture mode"
+
+    def test_named_check_exists_and_reads_the_fixture_marker(self):
+        body = task(self.NAME)
+        self.assertIn("^RADIOBOX_WAKE_INPUT=fixture", body)
+        self.assertIn("{{ radiobox_env_dir }}/wakeword.env", body)
+        self.assertIn("wakeword.env in fixture mode (leaked from an earlier run)", body)
+        self.assertIn("make deploy-vm", body)
+        self.assertNotRegex(body, r"(?m)^  when:")
+
+    def test_named_check_precedes_every_other_wakeword_task(self):
+        names = list(role_tasks())
+        first = names.index(next(n for n in names if self.NAME in n))
+        for other in ("wake verifier weights", "Read RADIOBOX_WAKE_ENABLED",
+                      "wakeword service is active", "wakeword /health"):
+            idx = names.index(next(n for n in names if other in n))
+            self.assertLess(first, idx, other)

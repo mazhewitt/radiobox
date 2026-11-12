@@ -339,5 +339,97 @@ class TestAllGateTests(unittest.TestCase):
         self.assertIn("deploy/ansible", line)
 
 
+
+class WakewordEnvFixturePrecheckTests(unittest.TestCase):
+    """.scratch/vm-test-suite-gaps/02: a leaked fixture-mode wakeword.env is one
+    named failure, not a set of unrelated ZW failures; no site uses /tmp."""
+
+    def setUp(self):
+        self.text = VERIFY_SH.read_text()
+
+    def _run(self, wake_input: str, invasive: bool = True) -> subprocess.CompletedProcess:
+        stubs = Stubs()
+        stubs.add("read_remote_env_value", f"echo {wake_input}")
+        stubs.add("orchestrator_listening_start_ready", "return 1")
+        stubs.add("wakeword_fixture_roundtrip_probe", "return 1")
+        script = (
+            "set -euo pipefail; failures=0; "
+            "probe_pass() { printf 'PASS %s\\n' \"$1\"; }; "
+            "probe_fail() { printf 'FAIL %s\\n' \"$1\"; failures=$((failures+1)); }; "
+            "ORCHESTRATOR_LOG_HINT=x; WAKEWORD_LOG_HINT=x; WAKEWORD_ENV_IN_FIXTURE=0\n"
+            + extract_function(self.text, "run_wakeword_env_fixture_precheck")
+            + extract_function(self.text, "run_listening_start_probe")
+            + extract_function(self.text, "run_wakeword_fixture_probe")
+            + "run_wakeword_env_fixture_precheck; run_listening_start_probe; "
+            "run_wakeword_fixture_probe; echo failures=$failures\n"
+        )
+        env = {"RADIOBOX_VERIFY_INVASIVE": "1"} if invasive else {}
+        return run_bash(script, stubs=stubs, env=env)
+
+    def test_fixture_env_is_one_named_failure(self):
+        out = self._run("fixture").stdout
+        fails = [l for l in out.splitlines() if l.startswith("FAIL")]
+        self.assertEqual(len(fails), 1, out)
+        self.assertIn("wakeword.env in fixture mode", fails[0])
+        self.assertIn("failures=1", out)
+
+    def test_live_env_runs_the_zw_probes(self):
+        res = self._run("alsa")
+        out = res.stdout + res.stderr
+        self.assertNotIn("wakeword.env in fixture mode", out)
+        self.assertIn("Probe ZW4", out)
+        self.assertIn("Probe ZW6", out)
+
+    def test_bare_run_keeps_the_skipped_passes_and_names_the_leak(self):
+        # pi-deployment spec: a bare run reports ZW4/ZW6 as passes marked
+        # skipped, naming the flag -- a leaked env must not hide them.
+        out = self._run("fixture", invasive=False).stdout
+        self.assertIn("PASS Probe ZW4: skipped", out)
+        self.assertIn("PASS Probe ZW6: skipped", out)
+        fails = [l for l in out.splitlines() if l.startswith("FAIL")]
+        self.assertEqual(len(fails), 1, out)
+        self.assertIn("wakeword.env in fixture mode", fails[0])
+
+    def test_zw6_surfaces_the_helpers_restore_failure(self):
+        # The swap helper's loud restore/assert lines go to the remote stderr;
+        # ZW6 must carry them into its failure, not a generic log hint.
+        start = self.text.index("wakeword_fixture_roundtrip_probe() {")
+        end = self.text.index('\n  return "$status"\n}\n', start) + len('\n  return "$status"\n}\n')
+        stubs = Stubs()
+        stubs.add("read_remote_env_value", "echo alsa")
+        stubs.add("wait_for_resolver_vpn_ready", "return 0")
+        stubs.add("asr_reachable", "return 0")
+        stubs.add("best_effort_remote_stop_playback", "return 0")
+        stubs.add("run_remote_root",
+                  'case "$1" in "test -f"*) return 0;; esac; '
+                  "echo remote-stdout; "
+                  "echo '✗ wakeword.env is still in fixture mode after restore' >&2; return 1")
+        script = (
+            "set -euo pipefail; failures=0; "
+            "probe_pass() { printf 'PASS %s\\n' \"$1\"; }; "
+            "probe_fail() { printf 'FAIL %s\\n' \"$1\"; failures=$((failures+1)); }; "
+            "WAKEWORD_LOG_HINT=loghint; WAKEWORD_ENV_IN_FIXTURE=0\n"
+            + self.text[start:end]
+            + extract_function(self.text, "run_wakeword_fixture_probe")
+            + "run_wakeword_fixture_probe\n"
+        )
+        res = run_bash(script, stubs=stubs, env={"RADIOBOX_VERIFY_INVASIVE": "1"})
+        fails = [l for l in res.stdout.splitlines() if l.startswith("FAIL")]
+        self.assertEqual(len(fails), 1, res.stdout + res.stderr)
+        self.assertIn("Probe ZW6", fails[0])
+        self.assertIn("still in fixture mode after restore", fails[0])
+
+    def test_precheck_runs_before_the_zw_probes(self):
+        pre = self.text.index("\nrun_wakeword_env_fixture_precheck\n")
+        self.assertLess(pre, self.text.index("\nrun_listening_start_probe\n"))
+        self.assertLess(pre, self.text.index("\nrun_wakeword_fixture_probe\n"))
+
+    def test_no_swap_site_uses_a_tmp_bak(self):
+        # Split literal: this file must not match the acceptance grep itself.
+        out = subprocess.run(["grep", "-rnI", "radiobox-wakeword" + ".env.bak",
+                              str(REPO_ROOT / "deploy")], capture_output=True, text=True)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("with_fixture_wakeword_env verify-zw6", self.text)
+
 if __name__ == "__main__":
     unittest.main()

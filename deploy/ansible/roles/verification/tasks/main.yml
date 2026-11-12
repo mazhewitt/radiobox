@@ -164,6 +164,19 @@
     or wake_clips_dir_stat.stat.uid != 10001
   when: wake_clips_enabled | default(false) | bool
 
+# .scratch/vm-test-suite-gaps/02: a failed fixture round-trip once left
+# wakeword.env in fixture mode -- the unit then plays the fixture once and
+# exits inactive, which every later wakeword task reports as something else.
+# Named, first, ungated and read-only (safe for verify-pi).
+- name: Check wakeword.env is not in fixture mode
+  ansible.builtin.shell:
+    cmd: |
+      if grep -q '^RADIOBOX_WAKE_INPUT=fixture' {{ radiobox_env_dir }}/wakeword.env; then
+        echo '✗ wakeword.env in fixture mode (leaked from an earlier run) — run make deploy-vm' >&2
+        exit 1
+      fi
+  changed_when: false
+
 # Second-stage wake verifier (05): when enabled, the weights must be on disk
 # and wakeword.env must point at them -- a missing file silently turns the
 # verifier off (wake_verifier.load logs and returns None, by design).

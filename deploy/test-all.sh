@@ -181,6 +181,9 @@ run_local() {
     # ...and it heartbeats into Loki + touches a healthchecked liveness file
     # every tick (.scratch/nas-archive-freshness-alert/01).
     bash scripts/tests/test_export_spans_heartbeat.sh
+    # Shared wakeword.env fixture swap: restore/refuse/assert on every exit
+    # path (.scratch/vm-test-suite-gaps/02).
+    bash scripts/tests/test_wakeword_fixture_env_swap.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
