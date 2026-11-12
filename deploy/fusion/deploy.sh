@@ -141,6 +141,25 @@ remote_has_radiobox_stack() {
     >/dev/null 2>&1
 }
 
+# VM-only preflight: reset a guest /tmp that is not 1777, loud + logged
+# (.scratch/dev-vm-tmp-perms-regress-on-boot/01 unit 2). A no-op for any
+# limit that is not a dev VM host (never the Pi). Its guest transport skips
+# known_hosts like remote_has_radiobox_stack and Ansible (host_key_checking =
+# False), so a rebuilt VM or an unknown VM_HOST IP never gates the deploy here.
+selfheal_run_root() {
+  _selfheal_bounded "$SELFHEAL_SSH_TIMEOUT_S" \
+    ssh -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+    -p "$port" "${user}@${host}" "sudo bash -lc $(printf '%q' "$1")"
+}
+# shellcheck source=../lib/remote.sh
+source "$REPO_ROOT/deploy/lib/remote.sh"
+# shellcheck source=../lib/vm_selfheal.sh
+source "$REPO_ROOT/deploy/lib/vm_selfheal.sh"
+if ! VM_PROVIDER=ssh heal_vm_tmp_mode "$limit"; then
+  die "VM preflight: guest /tmp is not 1777 and the self-heal did not fix it"
+fi
+
 echo "Deploying Radiobox to Fusion VM target ${user}@${host}:${port} via Ansible limit ${limit}"
 echo "Using VM Ollama endpoint ${ollama_base_url:-<inventory host_vars>}"
 

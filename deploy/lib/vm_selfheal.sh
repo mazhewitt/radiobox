@@ -121,3 +121,55 @@ heal_fixture_wakeword_env() {
     || echo "⚠ could not append to /var/lib/radiobox/fixture-env-heals.log" >&2
   return 0
 }
+
+# _tmp_mode_probe <host>: echo "<mode> <owner> <mtime>" of the guest /tmp and
+# return 0; return 2 (named cause on stderr) when the guest cannot answer.
+_tmp_mode_probe() {
+  local host="$1" out rc facts
+  out="$(selfheal_run_root "stat -c '%a %U:%G %y' /tmp; echo \"tmpprobe rc=\$?\"")"
+  rc=$?
+  facts="$(head -n 1 <<<"$out")"
+  if [ "$rc" = 0 ] && [ "$(tail -n 1 <<<"$out")" = "tmpprobe rc=0" ] \
+    && [[ "$facts" =~ ^[0-7]{3,4}\  ]]; then
+    echo "$facts"
+    return 0
+  fi
+  if [ "$rc" = 0 ]; then
+    echo "✗ could not stat /tmp on $host (${out:-no answer})" >&2
+  else
+    echo "✗ could not stat /tmp on $host: $(_selfheal_rc_cause "$rc")" >&2
+  fi
+  return 2
+}
+
+# heal_vm_tmp_mode <inventory-host>: dev VM only (never the Pi: no guest
+# command at all elsewhere). /tmp not 1777 -> chmod 1777, re-check, loud
+# HEALED, log to /var/lib/radiobox/tmp-mode-heals.log, then the latest auditd
+# hit when ausearch exists (.scratch/dev-vm-tmp-perms-regress-on-boot/01 unit 2).
+heal_vm_tmp_mode() {
+  local host="$1" facts mode owner mtime rc after
+  is_dev_vm_host "$host" || return 0
+  facts="$(_tmp_mode_probe "$host")" || return 1
+  mode="${facts%% *}"
+  [ "$mode" = 1777 ] && return 0
+  owner="$(cut -d' ' -f2 <<<"$facts")"
+  mtime="$(cut -d' ' -f3- <<<"$facts")"
+  selfheal_run_root "chmod 1777 /tmp"; rc=$?
+  if [ "$rc" != 0 ]; then
+    echo "✗ VM /tmp is $mode $owner on $host: chmod 1777 failed ($(_selfheal_rc_cause "$rc"))" >&2
+    return 1
+  fi
+  after="$(_tmp_mode_probe "$host")" || return 1  # post-heal re-check
+  if [ "${after%% *}" != 1777 ]; then
+    echo "✗ VM /tmp on $host is still ${after%% *} after chmod 1777" >&2
+    return 1
+  fi
+  echo "⚠ HEALED: VM /tmp was $mode $owner (changed $mtime) — reset to 1777"
+  selfheal_record tmp-mode "VM /tmp was $mode $owner (changed $mtime) on $host; reset to 1777" \
+    || echo "⚠ could not append to /var/lib/radiobox/tmp-mode-heals.log" >&2
+  # Best effort, even under a caller's `set -e -o pipefail` (deploy.sh): no
+  # ausearch (unit 3 not armed) or a failing one never reds the heal.
+  selfheal_run_root "command -v ausearch >/dev/null 2>&1 && ausearch -k tmpmode -i 2>/dev/null | tail -n 20" 2>/dev/null \
+    | sed 's/^/  audit: /' || true
+  return 0
+}

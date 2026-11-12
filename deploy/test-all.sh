@@ -191,6 +191,9 @@ run_local() {
     bash scripts/tests/test_wakeword_fixture_env_swap.sh
     # ...and the VM stage heals a leaked fixture env on the dev VM only.
     bash scripts/tests/test_vm_selfheal_fixture_env.sh
+    # ...and resets a non-1777 guest /tmp on the dev VM only, loud + logged
+    # (.scratch/dev-vm-tmp-perms-regress-on-boot/01 unit 2).
+    bash scripts/tests/test_vm_selfheal_tmp_mode.sh
     # VM capture source muted for the e2e block, restored + asserted on every
     # exit path (.scratch/vm-test-suite-gaps/04 unit 1).
     bash scripts/tests/test_capture_mute.sh
@@ -251,6 +254,14 @@ run_vm() {
   require_guest_answers "$vm_host" "$VM_ORCHESTRATOR_PORT" \
     || die "VM stage preflight failed: the guest did not answer on ${vm_host}:${VM_ORCHESTRATOR_PORT}. Start the VM, or refresh its address in /etc/hosts and ssh_config."
   ok "VM preflight: ${vm_host} resolves and answers on :${VM_ORCHESTRATOR_PORT}"
+
+  # VM-only self-heal of a guest /tmp that is not 1777 (it has flipped to
+  # 0755 root and broken later steps): chmod 1777, HEALED, log to
+  # /var/lib/radiobox/tmp-mode-heals.log, then any auditd hit
+  # (.scratch/dev-vm-tmp-perms-regress-on-boot/01 unit 2).
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" \
+    heal_vm_tmp_mode radiobox-vm \
+    || die "VM stage: guest /tmp is not 1777 and the self-heal did not fix it"
 
   # VM-only self-heal of a wakeword.env leaked in fixture mode by an earlier
   # run: re-render via render-env.yml, restart, re-check, log to
