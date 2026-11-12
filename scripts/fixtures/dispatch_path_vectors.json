@@ -1,0 +1,80 @@
+{
+  "_comment": "Shared test vectors for dispatch_path(): scripts/latency-waterfall.py and tools/turn_audit/src/metrics.py both carry a copy and both assert against every vector, so the two cannot drift. Span shapes follow radiobox.span/v1; stripped_empty is the boolean attr set by short_circuit_empty_turn (crates/radiobox-orchestrator/src/http/listen/mod.rs), never an outcome value. Precedence: empty_strip > after_boop > window1 > other.",
+  "vectors": [
+    {
+      "name": "window1",
+      "expected": "window1",
+      "spans": [
+        {"stage": "wake.capture", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 1200, "ok": true, "attrs": {"wake_to_command_gap_ms": 320}},
+        {"stage": "wake.dispatch", "component": "satellite", "t_start_unix_ns": 2200000000, "dur_ms": 900, "ok": true, "attrs": {}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2250000000, "dur_ms": 800, "ok": true, "attrs": {"skill": "bbc"}},
+        {"stage": "orch.tts.confirm", "component": "orchestrator", "t_start_unix_ns": 2900000000, "dur_ms": 400, "ok": true, "attrs": {}}
+      ]
+    },
+    {
+      "name": "after_boop",
+      "expected": "after_boop",
+      "spans": [
+        {"stage": "wake.capture_after_boop", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 2500, "ok": true, "attrs": {"wake_to_command_gap_ms": 900}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 3600000000, "dur_ms": 800, "ok": true, "attrs": {}},
+        {"stage": "orch.tts.confirm", "component": "orchestrator", "t_start_unix_ns": 4200000000, "dur_ms": 300, "ok": true, "attrs": {}}
+      ]
+    },
+    {
+      "name": "empty_strip (wake phrase only, boop re-prompt)",
+      "expected": "empty_strip",
+      "spans": [
+        {"stage": "wake.capture", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 900, "ok": true, "attrs": {"wake_to_command_gap_ms": 50}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2000000000, "dur_ms": 300, "ok": true, "attrs": {"stripped_empty": true, "reprompt": true}}
+      ]
+    },
+    {
+      "name": "mixed: wake.capture then wake.capture_after_boop in one turn",
+      "expected": "after_boop",
+      "spans": [
+        {"stage": "wake.capture", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 900, "ok": true, "attrs": {}},
+        {"stage": "wake.capture_after_boop", "component": "satellite", "t_start_unix_ns": 2500000000, "dur_ms": 2000, "ok": true, "attrs": {"wake_to_command_gap_ms": 1700}},
+        {"stage": "orch.tts.confirm", "component": "orchestrator", "t_start_unix_ns": 5000000000, "dur_ms": 300, "ok": true, "attrs": {}}
+      ]
+    },
+    {
+      "name": "after-boop capture that was empty again",
+      "expected": "empty_strip",
+      "spans": [
+        {"stage": "wake.capture_after_boop", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 2000, "ok": true, "attrs": {}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 3100000000, "dur_ms": 200, "ok": true, "attrs": {"stripped_empty": true}}
+      ]
+    },
+    {
+      "name": "invented transcript discarded is not empty_strip",
+      "expected": "window1",
+      "spans": [
+        {"stage": "wake.capture", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 900, "ok": true, "attrs": {}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2000000000, "dur_ms": 300, "ok": true, "attrs": {"invented_transcript_discarded": true}}
+      ]
+    },
+    {
+      "name": "outcome-shaped marker is not empty_strip and no wake span",
+      "expected": "other",
+      "spans": [
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2000000000, "dur_ms": 300, "ok": true, "attrs": {"outcome": "stripped_empty"}}
+      ]
+    },
+    {
+      "name": "incomplete: no wake span",
+      "expected": "other",
+      "spans": [
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2000000000, "dur_ms": 300, "ok": true, "attrs": {}},
+        {"stage": "orch.tts.confirm", "component": "orchestrator", "t_start_unix_ns": 2300000000, "dur_ms": 300, "ok": true, "attrs": {}}
+      ]
+    },
+    {
+      "name": "stripped_empty false is not empty_strip",
+      "expected": "window1",
+      "spans": [
+        {"stage": "wake.capture", "component": "satellite", "t_start_unix_ns": 1000000000, "dur_ms": 900, "ok": true, "attrs": {}},
+        {"stage": "orch.recv", "component": "orchestrator", "t_start_unix_ns": 2000000000, "dur_ms": 300, "ok": true, "attrs": {"stripped_empty": false}}
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Wake-to-confirmation latency observability per dispatch path
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option A, rescoped to "derive and watch": path derived from existing spans (no `/listen` contract change, no activations schema change, no new span); per-path p50/p95 in the nightly turn-audit Loki metrics; one Grafana rule → ntfy**; see "## Refined 2026-11-11" — the sketch above is superseded) — was: ready-for-human (re-triaged 2026-07-21) — premise is stale: the 2026-06-18 wake-loop refactor collapsed the described 4 dispatch paths to 2, so the path taxonomy must be redesigned against current satellite/src/wakeword.py; also adds a dispatch_path field to POST /listen (cross-service contract change) + an activations-buffer spec delta. Note: unblocked on the span side by span-archive-missing-orchestrator-spans/01 (bare-JSON emitter decided 2026-07-21)
+Status: unit 1 landed 2026-11-12; remaining: unit 2 (Grafana rule, needs one real night + pi-wifi-dropoff-and-silence-alert) — ready-for-agent (refined 2026-11-11, Maz — **option A, rescoped to "derive and watch": path derived from existing spans (no `/listen` contract change, no activations schema change, no new span); per-path p50/p95 in the nightly turn-audit Loki metrics; one Grafana rule → ntfy**; see "## Refined 2026-11-11" — the sketch above is superseded) — was: ready-for-human (re-triaged 2026-07-21) — premise is stale: the 2026-06-18 wake-loop refactor collapsed the described 4 dispatch paths to 2, so the path taxonomy must be redesigned against current satellite/src/wakeword.py; also adds a dispatch_path field to POST /listen (cross-service contract change) + an activations-buffer spec delta. Note: unblocked on the span side by span-archive-missing-orchestrator-spans/01 (bare-JSON emitter decided 2026-07-21)
 
 ## What
 
@@ -177,3 +177,10 @@ initial cut; the CLI above gives 80% of the value.
 - `latency-waterfall.py` over a day of Pi spans prints the per-path table.
 - Fire drill for the rule: push a synthetic metrics line, or force the rule. An ntfy push
   arrives.
+
+## Comments
+
+- 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic): unit 1 landed. `dispatch_path` exists in both `scripts/latency-waterfall.py` and `tools/turn_audit/src/metrics.py`, both tested against the shared `scripts/fixtures/dispatch_path_vectors.json`. The waterfall prints a per-path summary; `build_metrics` adds per-path `wake_to_confirm_ms` and `wake_to_first_audio_ms` blocks with a `missing` count. OpenSpec delta in `openspec/changes/wake-confirm-latency-by-path/`; `deploy/test-all.sh` now runs the waterfall tests.
+  - Critic finding fixed (not rebutted): `turn_records` is now a required keyword argument of `build_metrics` (no default), so dropping the cli.py wiring raises TypeError instead of silently pushing `{n:0}` paths. Existing test calls pass `turn_records=[]`; new `test_build_metrics_requires_turn_records` mutation-checked (restoring a default turns it red).
+  - Gate: turn_audit 208 passed, waterfall 15 OK, `make test-local` exit 0.
+  - Deferred: unit 2 (Grafana rule) and the real-night acceptance check.

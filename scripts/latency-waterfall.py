@@ -6,6 +6,7 @@ groups them by turn_id, and renders:
 
   1. A per-turn ASCII waterfall (rows = stages, bars = █ scaled to max stage).
   2. A summary table: stage | count | p50 ms | p95 ms | success_rate.
+  3. A per-dispatch-path table: count, p50, p95 of wake → confirm audible.
 
 Usage:
     python3 latency-waterfall.py [FILE ...] [-] [--top N] [--summary-only]
@@ -97,6 +98,28 @@ def _end_ns(span: dict) -> int:
     return int(span.get("t_start_unix_ns", 0)) + int(span.get("dur_ms", 0)) * 1_000_000
 
 
+WAKE_STAGES = ("wake.capture", "wake.capture_after_boop")
+DISPATCH_PATHS = ("window1", "after_boop", "empty_strip", "other")
+
+
+def dispatch_path(spans: list[dict]) -> str:
+    """Classify a turn's dispatch path from its existing spans.
+
+    Duplicated in tools/turn_audit/src/metrics.py; both copies are pinned by
+    scripts/fixtures/dispatch_path_vectors.json. Precedence:
+    empty_strip > after_boop > window1 > other.
+    """
+    stages = {s.get("stage") for s in spans}
+    if any(s.get("stage") == "orch.recv" and (s.get("attrs") or {}).get("stripped_empty") is True
+           for s in spans):
+        return "empty_strip"
+    if "wake.capture_after_boop" in stages:
+        return "after_boop"
+    if "wake.capture" in stages:
+        return "window1"
+    return "other"
+
+
 def headline_numbers(spans: list[dict]) -> dict[str, float | None]:
     """Return wake→confirm and wake→first_audio headline latencies in ms."""
     wake_start = None
@@ -106,7 +129,7 @@ def headline_numbers(spans: list[dict]) -> dict[str, float | None]:
     for s in spans:
         stage = s.get("stage", "")
         t_ns = int(s.get("t_start_unix_ns", 0))
-        if stage == "wake.capture" and (wake_start is None or t_ns < wake_start):
+        if stage in WAKE_STAGES and (wake_start is None or t_ns < wake_start):
             wake_start = t_ns
         if stage == "orch.tts.confirm":
             e = _end_ns(s)
@@ -184,6 +207,40 @@ def _percentile(data: list[float], p: float) -> float:
     return sorted_data[rank - 1]
 
 
+def path_summary(groups: dict[str, list[dict]]) -> dict:
+    """Per-path count/p50/p95 of wake → confirm; turns lacking the spans → missing."""
+    by_path: dict[str, list[float]] = {p: [] for p in DISPATCH_PATHS}
+    missing = 0
+    for spans in groups.values():
+        ms = headline_numbers(spans)["wake_to_confirm_ms"]
+        if ms is None:
+            missing += 1
+            continue
+        by_path[dispatch_path(spans)].append(ms)
+    out: dict = {
+        p: {"n": len(v), "p50": _percentile(v, 50) if v else None,
+            "p95": _percentile(v, 95) if v else None}
+        for p, v in by_path.items()
+    }
+    out["missing"] = missing
+    return out
+
+
+def render_path_summary(groups: dict[str, list[dict]]) -> None:
+    summary = path_summary(groups)
+    print("── wake → confirm by dispatch path ─────────────────────────────────────────")
+    print(f"{'path':<32}  {'count':>6}  {'p50 ms':>8}  {'p95 ms':>8}")
+    print("-" * 62)
+    for p in DISPATCH_PATHS:
+        row = summary[p]
+        if row["n"]:
+            print(f"  {p:<30}  {row['n']:>6}  {row['p50']:>8.0f}  {row['p95']:>8.0f}")
+        else:
+            print(f"  {p:<30}  {0:>6}  {'-':>8}  {'-':>8}")
+    print(f"  {'(missing spans)':<30}  {summary['missing']:>6}")
+    print()
+
+
 def render_summary(all_spans: list[dict]) -> None:
     stage_dur: dict[str, list[float]] = defaultdict(list)
     stage_ok: dict[str, list[bool]] = defaultdict(list)
@@ -251,6 +308,7 @@ def main() -> int:
             render_waterfall(tid, groups[tid])
 
     render_summary(all_spans)
+    render_path_summary(groups)
     return 0
 
 

@@ -219,6 +219,7 @@ def run_date(
         fuzzy_strip_count=fuzzy_count,
         loki_truncated=loki_truncated,
         orphan_span_turn_ids=len(turns.orphan_span_turn_ids(clips=clip_infos, spans=spans)),
+        turn_records=list(records.values()),
     )
 
     ndjson_path, markdown_path = report.write_report(

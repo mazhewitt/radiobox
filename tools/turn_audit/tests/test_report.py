@@ -64,6 +64,7 @@ def test_write_markdown_includes_failures_and_summary(tmp_path):
     m = build_metrics(
         date="2026-07-24",
         classifications=[Classification("failure:vad-bail", "r"), Classification("non_command", "r")],
+        turn_records=[],
     )
     dest = tmp_path / "report.md"
     write_markdown(date="2026-07-24", records=records, metrics=m, dest=dest)
@@ -82,7 +83,7 @@ def test_write_report_creates_dated_subdir(tmp_path):
             "route_path": "regex", "skill": "bbc", "outcome": None, "ok": True,
         },
     ]
-    m = build_metrics(date="2026-07-24", classifications=[Classification("success", "r")])
+    m = build_metrics(date="2026-07-24", classifications=[Classification("success", "r")], turn_records=[])
     ndjson_path, markdown_path = write_report(
         date="2026-07-24", records=records, metrics=m, local_dir=tmp_path
     )
@@ -103,6 +104,7 @@ def test_write_markdown_lists_unobserved_turns(tmp_path):
     m = build_metrics(
         date="2026-09-06",
         classifications=[Classification("unobserved", "no logs shipped for this turn (Loki gap)")],
+        turn_records=[],
     )
     dest = tmp_path / "report.md"
     write_markdown(date="2026-09-06", records=records, metrics=m, dest=dest)
@@ -113,7 +115,7 @@ def test_write_markdown_lists_unobserved_turns(tmp_path):
 
 
 def test_write_markdown_omits_unobserved_section_when_none(tmp_path):
-    m = build_metrics(date="2026-07-24", classifications=[Classification("success", "r")])
+    m = build_metrics(date="2026-07-24", classifications=[Classification("success", "r")], turn_records=[])
     dest = tmp_path / "report.md"
     write_markdown(date="2026-07-24", records=[], metrics=m, dest=dest)
     assert "nobserved" not in dest.read_text()

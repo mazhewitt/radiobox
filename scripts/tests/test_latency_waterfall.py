@@ -211,5 +211,85 @@ class TestRendering(unittest.TestCase):
             os.unlink(fname)
 
 
+# ── dispatch path (shared vectors with tools/turn_audit) ──────────────────────
+
+_VECTORS = json.loads(
+    (Path(_SCRIPTS) / "fixtures" / "dispatch_path_vectors.json").read_text()
+)["vectors"]
+
+
+def _vector_lines(turn_id: str, spans: list[dict]) -> list[str]:
+    return [
+        json.dumps({"schema": "radiobox.span/v1", "turn_id": turn_id, **s})
+        for s in spans
+    ]
+
+
+class TestDispatchPath(unittest.TestCase):
+    def test_shared_vectors_through_parse_and_group(self):
+        for i, v in enumerate(_VECTORS):
+            with self.subTest(v["name"]):
+                spans = list(_mod._iter_spans(iter(_vector_lines(f"t{i}", v["spans"]))))
+                groups = group_by_turn(spans)
+                self.assertEqual(_mod.dispatch_path(groups[f"t{i}"]), v["expected"])
+
+    def test_after_boop_turn_anchors_headline_on_after_boop_capture(self):
+        v = next(v for v in _VECTORS if v["name"] == "after_boop")
+        nums = headline_numbers(v["spans"])
+        # confirm ends at 4.5 s, after-boop capture starts at 1.0 s
+        self.assertEqual(nums["wake_to_confirm_ms"], 3500)
+
+    def test_mixed_turn_anchors_on_earliest_wake_span(self):
+        v = next(v for v in _VECTORS if v["name"].startswith("mixed"))
+        self.assertEqual(headline_numbers(v["spans"])["wake_to_confirm_ms"], 4300)
+
+
+class TestPathSummary(unittest.TestCase):
+    def _turn(self, tid, wake_stage, confirm_ms, base):
+        return [
+            json.loads(_span(tid, wake_stage, base, 100)),
+            json.loads(_span(tid, "orch.tts.confirm", base + (confirm_ms - 10) * 1_000_000, 10)),
+        ]
+
+    def test_path_summary_counts_and_percentiles(self):
+        spans = []
+        for i, ms in enumerate([500, 100, 300, 200, 400]):
+            spans += self._turn(f"w{i}", "wake.capture", ms, _NOW_NS + i * 10**10)
+        for i, ms in enumerate([2000, 1000, 3000]):
+            spans += self._turn(f"b{i}", "wake.capture_after_boop", ms, _NOW_NS + (10 + i) * 10**10)
+        # incomplete: wake but no confirm
+        spans.append(json.loads(_span("x", "wake.capture", _NOW_NS, 100)))
+        summary = _mod.path_summary(group_by_turn(spans))
+        # nearest-rank: n=5 → p50 rank round(2.5)=2 → 200; p95 rank 5 → 500
+        self.assertEqual(summary["window1"], {"n": 5, "p50": 200, "p95": 500})
+        # n=3 → p50 rank round(1.5)=2 → 2000; p95 rank round(2.85)=3 → 3000
+        self.assertEqual(summary["after_boop"], {"n": 3, "p50": 2000, "p95": 3000})
+        self.assertEqual(summary["empty_strip"], {"n": 0, "p50": None, "p95": None})
+        self.assertEqual(summary["other"], {"n": 0, "p50": None, "p95": None})
+        self.assertEqual(summary["missing"], 1)
+
+    def test_main_prints_per_path_table(self):
+        import contextlib, tempfile, os
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".log", delete=False) as f:
+            f.write("\n".join(FIXTURE_LINES))
+            fname = f.name
+        try:
+            out = io.StringIO()
+            old = sys.argv
+            sys.argv = ["latency-waterfall.py", "--summary-only", fname]
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = main()
+            finally:
+                sys.argv = old
+            self.assertEqual(rc, 0)
+            text = out.getvalue()
+            self.assertIn("wake → confirm by dispatch path", text)
+            self.assertIn("window1", text)
+            self.assertIn("orch.tts.confirm", text)  # stage table kept
+        finally:
+            os.unlink(fname)
+
+
 if __name__ == "__main__":
     unittest.main()

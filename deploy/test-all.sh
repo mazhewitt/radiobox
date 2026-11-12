@@ -143,6 +143,12 @@ run_local() {
     uv run pytest tests/ -q
   )
   (
+    # Offline latency waterfall (scripts/latency-waterfall.py), incl. the
+    # dispatch_path vectors shared with the turn audit.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_latency_waterfall
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
