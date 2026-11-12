@@ -1,6 +1,6 @@
 # A failed VM leg can leave `/etc/radiobox/wakeword.env` in fixture mode, so the next `test-vm` fails at the probes
 
-Status: unit 1 landed 2026-11-12; remaining: unit 2 (VM-only self-heal) — ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: ship the hardening without the root cause (shared helper, site-specific bak outside /tmp, refuse/assert, named verify pre-check) + VM-only self-heal that re-renders the env loudly**; see "## Refined 2026-11-11") — was: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
+Status: code landed 2026-11-12 (units 1 and 2), VM drill (fixture env then `make test-vm`, expect HEALED) and `make test-all` on the Studio outstanding — was: unit 1 landed 2026-11-12; remaining: unit 2 (VM-only self-heal) — ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: ship the hardening without the root cause (shared helper, site-specific bak outside /tmp, refuse/assert, named verify pre-check) + VM-only self-heal that re-renders the env loudly**; see "## Refined 2026-11-11") — was: needs-info (filed 2026-09-13) — which of the three env-swap sites leaked is not yet established
 Reported: 2026-09-13
 Reporter: claude (two consecutive VM legs on 2026-09-13)
 
@@ -153,3 +153,13 @@ points at a `fail`/exit path rather than the happy path.
 - Tests: scripts/tests/test_wakeword_fixture_env_swap.sh (18 passes, both mutation checks red); test_verify_invasive_flag.py::WakewordEnvFixturePrecheckTests (test_bare_run_keeps_the_skipped_passes_and_names_the_leak, test_zw6_surfaces_the_helpers_restore_failure); test_verify_state_behaviour_split.py::WakewordEnvFixtureModeStateCheckTests (test_named_check_exists_and_reads_the_fixture_marker, test_named_check_precedes_every_other_wakeword_task).
 - Mutation: 5 mutations inside the diff, all red. Gate: make test-local exit 0. `grep -rn radiobox-wakeword.env.bak deploy` empty. Critic findings rebutted: none.
 - Deferred / human: VM drill and `make test-all` on the Studio not run; Unit 2 (self-heal) outstanding.
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic) - Unit 2 landed (VM-only self-heal)
+
+- Files: deploy/lib/vm_selfheal.sh, deploy/ansible/render-env.yml (applies only env_rendering over ssh, no -c local), deploy/test-all.sh (helper sourced, test registered in local stage, heal called in run_vm() after preflight, before verify.yml).
+- Critic finding 1 fixed: `_wakeword_env_probe` runs `grep -q '^RADIOBOX_WAKE_INPUT=fixture' /etc/radiobox/wakeword.env; echo "wakeprobe rc=$?"`. Only transport rc 0 with `wakeprobe rc=0` is fixture, only `rc=1` is clean; anything else returns 2 with a named red (ssh failed, timed out, or guest answer). Pre-check and post-heal re-check share the probe, so a failed re-check never prints HEALED. A failed wakeword restart is a named red.
+- Critic finding 2 fixed: every new external call is time-limited. `selfheal_run_root` uses ssh with ConnectTimeout=10, BatchMode=yes, ServerAliveInterval=5, ServerAliveCountMax=3 under `timeout` (SELFHEAL_SSH_TIMEOUT_S, default 60); the re-render runs under `timeout` (SELFHEAL_RERENDER_TIMEOUT_S, default 600). Exit 124 reports "timed out"; with no timeout/gtimeout binary only ssh's own bounds apply.
+- Tests: scripts/tests/test_vm_selfheal_fixture_env.sh, 27 checks (stubs are exported bash functions): pre-probe ssh 255, pre-probe timeout 124, post-heal re-check ssh 255 (no HEALED, no log line), missing env file, restart failure, re-render timeout; `_selfheal_bounded 1 sleep 5` gives rc 124; static check that default steps carry the bounds.
+- Mutation: 14 mutations inside the diff, all red (incl. probe-error-is-clean, restart-failure-ignored, drop-host-gate, drop-recheck). Gate: make test-local exit 0. shellcheck clean; `grep -rn radiobox-wakeword.env.bak deploy` empty.
+- Critic findings rebutted: none. A failing heal-log append stays a warning after HEALED (env really was healed).
+- Deferred / human: VM drill (fixture env over /etc/radiobox/wakeword.env, then `make test-vm`, expect HEALED, a log line and a green run) and `make test-all` on the Studio. Stubs cannot prove the real Ansible re-render or /var/lib/radiobox permissions. I did not run any playbook, the re-render, deploy-vm or test-vm.

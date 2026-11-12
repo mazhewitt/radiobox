@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
+source "$REPO_ROOT/deploy/lib/vm_selfheal.sh"
 
 MODE="${1:-all}"
 SKIP_VM_E2E="${SKIP_VM_E2E:-0}"
@@ -184,6 +185,8 @@ run_local() {
     # Shared wakeword.env fixture swap: restore/refuse/assert on every exit
     # path (.scratch/vm-test-suite-gaps/02).
     bash scripts/tests/test_wakeword_fixture_env_swap.sh
+    # ...and the VM stage heals a leaked fixture env on the dev VM only.
+    bash scripts/tests/test_vm_selfheal_fixture_env.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
@@ -236,6 +239,14 @@ run_vm() {
   require_guest_answers "$vm_host" "$VM_ORCHESTRATOR_PORT" \
     || die "VM stage preflight failed: the guest did not answer on ${vm_host}:${VM_ORCHESTRATOR_PORT}. Start the VM, or refresh its address in /etc/hosts and ssh_config."
   ok "VM preflight: ${vm_host} resolves and answers on :${VM_ORCHESTRATOR_PORT}"
+
+  # VM-only self-heal of a wakeword.env leaked in fixture mode by an earlier
+  # run: re-render via render-env.yml, restart, re-check, log to
+  # /var/lib/radiobox/fixture-env-heals.log; red with the named cause if the
+  # re-render does not clear it (.scratch/vm-test-suite-gaps/02 unit 2).
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" \
+    heal_fixture_wakeword_env radiobox-vm \
+    || die "VM stage: wakeword.env in fixture mode and the self-heal did not clear it"
 
   # The VM gate keeps the invasive probes (J/K/L gluetun restart, ZW6 fixture
   # wake round-trip, S9/S11/ZW4/Z7 playback and speech, XVF2/XVF3 triggers):

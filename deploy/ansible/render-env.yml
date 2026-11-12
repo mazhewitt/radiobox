@@ -1,0 +1,11 @@
+---
+# Env-only re-render (.scratch/vm-test-suite-gaps/02 unit 2): applies just the
+# env_rendering role so deploy/test-all.sh's VM stage can heal a wakeword.env
+# leaked in fixture mode without a full deploy. Runs over ssh like update.yml;
+# never render with `-c local` (it poisons the facts cache for the VM host).
+- name: Re-render Radiobox env files only
+  hosts: "{{ target | default('laptop_vms') }}"
+  gather_facts: true
+  become: true
+  roles:
+    - role: env_rendering
