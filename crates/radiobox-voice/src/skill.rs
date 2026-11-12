@@ -362,6 +362,10 @@ pub enum SkillFailureKind {
     /// (unpaired sentinel present) — keeps the re-pair reply across the
     /// skill round-trip.
     WhatsAppUnpaired,
+    /// `WhatsAppUnreachable` while the bridge reports `reason=client_outdated`
+    /// (whatsapp-bridge-stability/06) — keeps the software-update reply
+    /// across the skill round-trip.
+    WhatsAppOutdated,
     WhatsAppSendFailed,
 }
 

@@ -270,9 +270,20 @@ pub enum BridgeMode {
     Success,
     SendFailedSuccessFalse,
     Unreachable5xx,
+    /// The real bridge body when whatsmeow is not connected (500).
+    NotConnected500,
 }
 
 pub async fn spawn_whatsapp_bridge_stub(mode: BridgeMode) -> (TestServer, Arc<Mutex<Vec<Value>>>) {
+    spawn_whatsapp_bridge_stub_with_health(mode, None).await
+}
+
+/// Bridge stub whose `/api/health` answers 503 with `reason` (the Radiobox
+/// patch's body) when `health_reason` is `Some`; 200 connected otherwise.
+pub async fn spawn_whatsapp_bridge_stub_with_health(
+    mode: BridgeMode,
+    health_reason: Option<&'static str>,
+) -> (TestServer, Arc<Mutex<Vec<Value>>>) {
     let calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let calls_clone = calls.clone();
 
@@ -294,6 +305,11 @@ pub async fn spawn_whatsapp_bridge_stub(mode: BridgeMode) -> (TestServer, Arc<Mu
                 BridgeMode::Unreachable5xx => {
                     (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response()
                 }
+                BridgeMode::NotConnected500 => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "success": false, "message": "Not connected to WhatsApp" })),
+                )
+                    .into_response(),
             }
         }
     };
@@ -301,7 +317,20 @@ pub async fn spawn_whatsapp_bridge_stub(mode: BridgeMode) -> (TestServer, Arc<Mu
     let router = Router::new()
         .route(
             "/api/health",
-            get(|| async { Json(json!({ "status": "ok", "connected": true })) }),
+            get(move || async move {
+                match health_reason {
+                    None => Json(json!({ "status": "ok", "connected": true })).into_response(),
+                    Some(reason) => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({
+                            "connected": false,
+                            "status": "disconnected",
+                            "reason": reason,
+                        })),
+                    )
+                        .into_response(),
+                }
+            }),
         )
         .route("/api/send", post(send_handler));
 

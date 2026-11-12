@@ -1,6 +1,6 @@
 # Bridge goes permanently dead on "Client outdated (405)"; user hears "please try again"
 
-Status: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (layer B), unit 3 (layer C)) — was: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (units 1 and 2 landed 2026-11-12; remaining: unit 3 (layer C)) — was: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: high
 Reported: 2026-10-10
 Reporter: mazda (prod: "the Pi cannot reach WhatsApp")
@@ -140,6 +140,8 @@ no QR re-scan should be needed. Check with `curl 127.0.0.1:8092/api/health`
   built, everything else reused). Bridge `connected:true`, HTTP 200, no 405, still paired
   (no QR scan needed), `verify-pi` green. Outage: 2026-10-06 00:24 → 2026-10-10 10:08.
   Layers A–C above are still open; this issue stays needs-triage.
+
+- 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic): **Unit 2 (layer B) landed.** Bridge `/api/health` now reports `reason` (`client_outdated` | `logged_out` | `disconnected`) via `patches/radiobox_health.go` (+ test) and a hunk in `0001-radiobox-hooks.patch`; Containerfile copies it. Orchestrator reads the health reason on the failure path (`whatsapp.rs`); `client_outdated` speaks "WhatsApp needs a software update before I can send messages." (`http/errors.rs`, `http/shopping.rs`, span `whatsapp.failure="outdated"`); the unpaired sentinel wins over client_outdated; `health.rs` reports the bridge reason; skill.rs round-trips the outcome. Spec delta `openspec/changes/whatsapp-client-outdated-honest-error/` MODIFIES "Failure to deliver is spoken back, never silent" in full, with the generic-reply scenarios excluding client_outdated (critic finding fixed; `openspec validate --strict` passes). Tests: http_say_shopping_list (client_outdated notice, sentinel wins, plain disconnected keeps generic), errors.rs wording/round-trip tests, whatsapp.rs health 503 reason tests, http_tool_schemas health reason, radiobox_health_test.go. Mutation: 14 mutations all red. Gate: make test-local EXIT=0. A one-off failure of the sentinel test was a stale incremental build, not code. Deferred: unit 3 (alert).
 
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 

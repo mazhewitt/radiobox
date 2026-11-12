@@ -1,5 +1,5 @@
 diff --git a/whatsapp-bridge/main.go b/whatsapp-bridge/main.go
-index 0c52c6c..4c094a5 100644
+index 0c52c6c..c1d369c 100644
 --- a/whatsapp-bridge/main.go
 +++ b/whatsapp-bridge/main.go
 @@ -1170,6 +1170,18 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
@@ -31,7 +31,16 @@ index 0c52c6c..4c094a5 100644
  	// Health check endpoint
  	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
  		w.Header().Set("Content-Type", "application/json")
-@@ -1708,6 +1723,10 @@ func main() {
+@@ -1402,6 +1417,8 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
+ 		}
+ 		if !client.IsConnected() {
+ 			status["status"] = "disconnected"
++			// Radiobox: why it is disconnected (see radiobox_health.go).
++			status["reason"] = radioboxHealth.Reason(false)
+ 			w.WriteHeader(http.StatusServiceUnavailable)
+ 		}
+ 		_ = json.NewEncoder(w).Encode(status)
+@@ -1708,6 +1725,13 @@ func main() {
  	// Channel to signal reconnection needs
  	reconnectChan := make(chan bool, 1)
  
@@ -39,10 +48,13 @@ index 0c52c6c..4c094a5 100644
 +	// on a 405 (see radiobox_version.go).
 +	versionRefresher := newRadioboxVersionRefresher()
 +
++	// Radiobox: record the disconnect cause for /api/health's `reason`.
++	client.AddEventHandler(radioboxHealth.OnEvent)
++
  	// Setup event handling for messages and history sync
  	client.AddEventHandler(func(evt interface{}) {
  		switch v := evt.(type) {
-@@ -1804,6 +1823,8 @@ func main() {
+@@ -1804,6 +1828,8 @@ func main() {
  
  		case *events.ClientOutdated:
  			logger.Errorf("❌ Client outdated - please update whatsmeow library")
@@ -51,7 +63,7 @@ index 0c52c6c..4c094a5 100644
  		}
  	})
  
-@@ -1814,6 +1835,9 @@ func main() {
+@@ -1814,6 +1840,9 @@ func main() {
  	maxRetries := 3
  	var connErr error
  

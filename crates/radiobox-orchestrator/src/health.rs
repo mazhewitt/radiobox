@@ -114,7 +114,13 @@ pub(crate) async fn dependency_health_whatsapp(state: &Arc<ServerState>) -> What
             base_url: state.whatsapp_client.base_url().to_string(),
             last_check: now_rfc3339(),
             enabled: None,
-            reason: (!report.connected).then(|| "bridge HTTP up but not authenticated".to_string()),
+            // whatsapp-bridge-stability/06: prefer the bridge's own reason.
+            reason: (!report.connected).then(|| {
+                report
+                    .reason
+                    .clone()
+                    .unwrap_or_else(|| "bridge HTTP up but not authenticated".to_string())
+            }),
         },
         Err(err) => DependencyHealth {
             reachable: false,

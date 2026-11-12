@@ -68,6 +68,10 @@ pub enum AppError {
         /// built (whatsapp-bridge-stability/03): speak the re-pair notice.
         /// Same wire kind / status either way.
         unpaired: bool,
+        /// The bridge's `/api/health` reported `reason=client_outdated` when
+        /// the failure was built (whatsapp-bridge-stability/06): speak the
+        /// software-update notice. `unpaired` wins when both are set.
+        outdated: bool,
     },
     WhatsAppSendFailed {
         tool: Option<String>,
@@ -180,6 +184,7 @@ pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure
         AppError::PlaybackFailed { .. } => K::PlaybackFailed,
         AppError::Internal { .. } => K::Internal,
         AppError::WhatsAppUnreachable { unpaired: true, .. } => K::WhatsAppUnpaired,
+        AppError::WhatsAppUnreachable { outdated: true, .. } => K::WhatsAppOutdated,
         AppError::WhatsAppUnreachable { .. } => K::WhatsAppUnreachable,
         AppError::WhatsAppSendFailed { .. } => K::WhatsAppSendFailed,
     };
@@ -212,11 +217,19 @@ pub fn skill_failure_to_app_error(f: radiobox_voice::SkillFailure) -> AppError {
             tool,
             message,
             unpaired: false,
+            outdated: false,
         },
         K::WhatsAppUnpaired => AppError::WhatsAppUnreachable {
             tool,
             message,
             unpaired: true,
+            outdated: false,
+        },
+        K::WhatsAppOutdated => AppError::WhatsAppUnreachable {
+            tool,
+            message,
+            unpaired: false,
+            outdated: true,
         },
         K::WhatsAppSendFailed => AppError::WhatsAppSendFailed { tool, message },
     }
@@ -341,6 +354,9 @@ pub fn spoken_error_message(error: &AppError) -> &'static str {
         AppError::Internal { .. } => "Sorry, something went wrong.",
         AppError::WhatsAppUnreachable { unpaired: true, .. } => {
             "WhatsApp is logged out and needs re-pairing."
+        }
+        AppError::WhatsAppUnreachable { outdated: true, .. } => {
+            "WhatsApp needs a software update before I can send messages."
         }
         AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
         AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
@@ -505,6 +521,51 @@ mod tests {
             ResolverError::BrowserUnavailable("browser down".to_string()),
         );
         assert!(matches!(mapped, AppError::ResolverUnreachable { .. }));
+    }
+
+    fn wa_unreachable(unpaired: bool, outdated: bool) -> AppError {
+        AppError::WhatsAppUnreachable {
+            tool: Some("add_to_shopping_list".to_string()),
+            message: "bridge POST /api/send returned HTTP 500 Internal Server Error: \
+                      {\"success\":false,\"message\":\"Not connected to WhatsApp\"}"
+                .to_string(),
+            unpaired,
+            outdated,
+        }
+    }
+
+    // whatsapp-bridge-stability/06 unit 2 (decision 2026-11-11, Maz).
+    #[test]
+    fn whatsapp_outdated_speaks_software_update_without_try_again() {
+        let spoken = spoken_error_message(&wa_unreachable(false, true));
+        assert_eq!(
+            spoken,
+            "WhatsApp needs a software update before I can send messages."
+        );
+        assert!(!spoken.contains("try again"));
+    }
+
+    #[test]
+    fn whatsapp_unpaired_and_down_wording_pinned() {
+        assert_eq!(
+            spoken_error_message(&wa_unreachable(true, false)),
+            "WhatsApp is logged out and needs re-pairing."
+        );
+        assert_eq!(
+            spoken_error_message(&wa_unreachable(false, false)),
+            "I couldn't reach WhatsApp, please try again."
+        );
+    }
+
+    #[test]
+    fn whatsapp_outdated_survives_skill_failure_round_trip() {
+        let back =
+            skill_failure_to_app_error(app_error_to_skill_failure(wa_unreachable(false, true)));
+        assert_eq!(
+            spoken_error_message(&back),
+            "WhatsApp needs a software update before I can send messages."
+        );
+        assert_eq!(back.kind(), "whatsapp_unreachable");
     }
 }
 

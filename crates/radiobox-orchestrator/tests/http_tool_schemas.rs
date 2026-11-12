@@ -144,6 +144,38 @@ async fn health_includes_whatsapp_block() {
     }
 }
 
+// whatsapp-bridge-stability/06 unit 2: a 503 bridge health carrying `reason`
+// surfaces that reason instead of the generic "not authenticated" text.
+#[tokio::test]
+async fn health_whatsapp_block_reports_bridge_reason() {
+    let _guard = env_guard();
+    let (bridge, _calls) = spawn_whatsapp_bridge_stub_with_health(
+        BridgeMode::NotConnected500,
+        Some("client_outdated"),
+    )
+    .await;
+    let cfg = config_with_bridge(&bridge.base_url, "fam-jid@g.us");
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let json: Value = serde_json::from_slice(&body).expect("json");
+    assert_eq!(json["whatsapp"]["reachable"], Value::Bool(true));
+    assert_eq!(
+        json["whatsapp"]["reason"],
+        Value::String("client_outdated".into())
+    );
+}
+
 #[tokio::test]
 async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
     // A revoked/missing Spotify token must be *visible* on /health (the

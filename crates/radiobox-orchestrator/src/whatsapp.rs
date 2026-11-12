@@ -1,7 +1,8 @@
 //! WhatsApp bridge client and item normalization for `add_to_shopping_list`.
 //!
 //! Bridge surface (verygoodplugins/whatsapp-mcp + Radiobox patches, Go bridge):
-//!     GET  /api/health  → { status, connected, timestamp }   (200 ok / 503 disconnected)
+//!     GET  /api/health  → { status, connected, timestamp, reason? }   (200 ok / 503 disconnected;
+//!                         `reason` on 503 is a Radiobox patch)
 //!     POST /api/send    → body { recipient, message }, returns { success, message }
 //!     POST /api/react   → body { message_id, chat_jid, sender_jid, emoji },
 //!                         returns { success, message }. `sender_jid` is the
@@ -90,11 +91,13 @@ impl BridgeClient {
                 connected: true,
                 status_code: 200,
                 body,
+                reason: None,
             })
         } else if status.as_u16() == 503 {
             Ok(HealthReport {
                 connected: false,
                 status_code: 503,
+                reason: parse_health_reason(&body),
                 body,
             })
         } else {
@@ -199,6 +202,17 @@ pub struct HealthReport {
     pub connected: bool,
     pub status_code: u16,
     pub body: String,
+    /// `reason` from a 503 body (Radiobox bridge patch:
+    /// `client_outdated` | `logged_out` | `disconnected`); `None` when absent.
+    pub reason: Option<String>,
+}
+
+fn parse_health_reason(body: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()?
+        .get("reason")?
+        .as_str()
+        .map(str::to_string)
 }
 
 #[derive(Debug, Clone)]
@@ -544,6 +558,63 @@ mod tests {
         assert!(!report.connected);
         assert_eq!(report.status_code, 503);
 
+        task.abort();
+    }
+
+    // whatsapp-bridge-stability/06 unit 2: the Radiobox bridge patch adds
+    // `reason` to the 503 health body. Real body from the issue.
+    async fn health_503_with_body(body: Value) -> HealthReport {
+        use axum::http::StatusCode;
+        let app = Router::new().route(
+            "/api/health",
+            axum::routing::get(move || {
+                let body = body.clone();
+                async move { (StatusCode::SERVICE_UNAVAILABLE, Json(body)) }
+            }),
+        );
+        let (base, task) = spawn_stub(app).await;
+        let report = BridgeClient::new(base).health().await.expect("503 parses");
+        task.abort();
+        report
+    }
+
+    #[tokio::test]
+    async fn health_503_parses_bridge_reason() {
+        let report = health_503_with_body(json!({
+            "connected": false, "status": "disconnected", "reason": "client_outdated"
+        }))
+        .await;
+        assert!(!report.connected);
+        assert_eq!(report.reason.as_deref(), Some("client_outdated"));
+    }
+
+    #[tokio::test]
+    async fn health_503_without_reason_has_none() {
+        let report =
+            health_503_with_body(json!({ "connected": false, "status": "disconnected" })).await;
+        assert_eq!(report.reason, None);
+    }
+
+    #[tokio::test]
+    async fn send_not_connected_500_is_unreachable() {
+        use axum::http::StatusCode;
+        let app = Router::new().route(
+            "/api/send",
+            post(|| async {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"success": false, "message": "Not connected to WhatsApp"})),
+                )
+            }),
+        );
+        let (base, task) = spawn_stub(app).await;
+        let err = BridgeClient::new(base)
+            .send("fam@g.us", "milk")
+            .await
+            .expect_err("500");
+        assert!(
+            matches!(err, BridgeError::Unreachable(ref m) if m.contains("Not connected to WhatsApp"))
+        );
         task.abort();
     }
 }
