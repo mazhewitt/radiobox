@@ -1,6 +1,6 @@
 # Dev-VM PipeWire engine stops draining playback after hours up — Z7 and ZW6 go red for an environment reason
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
+Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
 Reported: 2026-09-20
 Reporter: Claude (scratch-loop batch gate)
 
@@ -35,6 +35,18 @@ of a hang — good — but the probe still cannot say *engine stall*.
   pw-play/mpv in trixie vs the engine — noted, probably unrelated.
 
 ## Comments
+
+### 2026-11-12 scratch-loop escalation (two attempts failed, changes reverted)
+
+Attempt 1: critic blockers/majors.
+- Inert test: transport-failure branch (probe returns no result, PW0 'transport failure') had no test; mutating pipewire_silent_play_rc `|| return 1` to `|| true` stayed green.
+- Blocker: silent-WAV generator mis-quoted for dash. `printf %q` of the multi-line Python emits a bash-only `$'...'` literal; the container's /bin/sh (dash) cannot parse it, so the probe returns rc=3 on every host (PW0 "failed (rc=3)" on every verify; a real wedge returns 3 not 124, so ENGINE_STALL stays 0 and the heal never fires). Fix idea: make the inner script dash-safe (single line with `;`, bash -c, stdin), or drop in-container Python (ship a silent WAV in tts/Containerfile, or printf + head /dev/zero). Prove against the real piper image.
+- Major: the podman stub returned PLAY_RC for any `sh -c` payload without running it, so quoting/python3/dash defects were invisible (29 checks green while the probe was rc=3 everywhere). Stub should execute the payload via /bin/sh and stub only pw-play/timeout; mutation of a reintroduced `$'...'` quote must be caught.
+
+Attempt 2: done, but mutation testing found inert tests.
+- `_pipewire_engine_present` verify_manifest_has_unit branch: replacing `verify_manifest_has_unit radiobox-pipewire` with `true` stayed green (33 pass); the harness never defines that function so the branch is dead.
+- Hung pw-dump: removing `timeout 15` from the pw-dump capture stayed green because the test stubs timeout as a passthrough.
+Each test must be rewritten to observe its defect.
 
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 
