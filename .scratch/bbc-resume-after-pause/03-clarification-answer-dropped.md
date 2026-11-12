@@ -1,6 +1,6 @@
 # Bug: answer to "what would you like to play?" is dropped silently
 
-Status: ready-for-agent (code landed 2026-11-12; Pi deploy + human check outstanding) — was: ready-for-agent (refined 2026-11-11, Maz — **rule 1: a reply to an open question is its answer; rule 2 (narrowed): an answer or confident route that then fails speaks, unplaceable replies stay a silent discard**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: code landed 2026-11-12; Pi deploy + human check outstanding — was: ready-for-agent (refined 2026-11-11, Maz — **rule 1: a reply to an open question is its answer; rule 2 (narrowed): an answer or confident route that then fails speaks, unplaceable replies stay a silent discard**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium
 Reported: 2026-10-10
 Reporter: mazda (prod incident, turns `5bf83b24-1568-4e0c-bb59-ed0f8a950f02` → follow-up `526a94ac-31ce-4585-b470-b9bac03d733d`)

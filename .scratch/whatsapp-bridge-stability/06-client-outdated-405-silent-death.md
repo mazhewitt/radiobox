@@ -1,6 +1,6 @@
 # Bridge goes permanently dead on "Client outdated (405)"; user hears "please try again"
 
-Status: ready-for-agent (code landed 2026-11-12, all three units; Pi deploy + NAS rule import outstanding, then close on next real 405 self-heal or drill) — was: ready-for-agent (units 1 and 2 landed 2026-11-12; remaining: unit 3 (layer C)) — was: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: code landed 2026-11-12, all three units; Pi deploy + NAS rule import outstanding, then close on next real 405 self-heal or drill — was: ready-for-agent (units 1 and 2 landed 2026-11-12; remaining: unit 3 (layer C)) — was: ready-for-agent (refined 2026-11-11, Maz — **all three layers A + B + C**, as three serial loop units; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: high
 Reported: 2026-10-10
 Reporter: mazda (prod: "the Pi cannot reach WhatsApp")
