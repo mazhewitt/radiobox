@@ -289,6 +289,34 @@ def choose_follow_up_signal(
     return SIGNAL_CLARIFICATION
 
 
+@dataclass(frozen=True)
+class FollowUpCuePlan:
+    """What the follow-up window enacts BEFORE its first capture, in order:
+    optional warm-up gate wait, optional cue, drain sleep."""
+
+    wait_for_warmup_gate: bool
+    cue: str | None
+    drain_ms: int
+
+
+def plan_follow_up_cue(*, prompt_spoken: bool) -> FollowUpCuePlan:
+    """Cue for a clarification-kind follow-up window.
+
+    A window the orchestrator armed after SPEAKING a prompt needs no cue —
+    the prompt was the cue. A window armed with no ``tts`` (the continuation
+    window for a truncated "put eggs on the...",
+    `.scratch/satellite-post-wake-endpointing/02`) is cued by the listening
+    boop, sequenced exactly like the after-boop second window: warm-up gate
+    wait, boop, then the drain so the tone does not pollute the capture's
+    leading edge (Whisper has transcribed it as "(beep)").
+    """
+    if prompt_spoken:
+        return FollowUpCuePlan(wait_for_warmup_gate=False, cue=None, drain_ms=0)
+    return FollowUpCuePlan(
+        wait_for_warmup_gate=True, cue=LATE_BOOP_CUE, drain_ms=SECOND_WINDOW_DRAIN_MS
+    )
+
+
 def declines_reprompt(is_reprompt_signal: bool, allow_reprompt: bool) -> bool:
     """One hop: a dispatch made FROM a re-prompt window must not earn another
     re-prompt arm. A clarification signal is never declined here."""

@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::confirmation::{dispatch_confirmation, dispatch_confirmation_hinted, speak_error};
 use crate::server::ServerState;
 
-use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics, AppError};
+use super::errors::{skill_failure_to_app_error, take_skill_failure_tts_diagnostics};
 use super::listening::finalize_listen_error;
 use super::{
     attach_follow_up_signal, attach_reprompt_signal, attach_tts_diagnostic, extract_turn_id, ok,
@@ -24,6 +24,8 @@ use super::{
 
 mod activation;
 mod asr;
+mod continuation;
+mod endings;
 mod follow_up;
 mod ingest;
 mod turn_decision;
@@ -37,6 +39,7 @@ mod turn_decision_tests;
 
 use self::activation::{intent_via_for_skill, outcome_for_listen, record_listen_activation};
 use self::asr::{try_asr_fast_path, AsrOutcome};
+use self::endings::{end_listen, validation_failure};
 use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
 use self::turn_decision::{
@@ -44,21 +47,6 @@ use self::turn_decision::{
     should_reprompt, turn_ending, EndListen, NoRouteResponse, NonSpeechDecision, OkSpeech,
     StripDecision, TurnEndingKind, INVENTED_TRANSCRIPT_DISCARDED,
 };
-
-/// Enact a [`turn_ending`]'s `end_listen`: `WithToken` / `Untokened`
-/// `complete` the conversation here; `ByErrorFinalizer` (the finalizer
-/// completes) and `Deferred` do nothing.
-async fn end_listen(
-    state: &Arc<ServerState>,
-    end: EndListen,
-    listen_token: Option<crate::conversation::ListenToken>,
-) {
-    match end {
-        EndListen::WithToken => state.conversation.complete(state, listen_token).await,
-        EndListen::Untokened => state.conversation.complete(state, None).await,
-        EndListen::ByErrorFinalizer | EndListen::Deferred => {}
-    }
-}
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
 /// content: plays the late-boop canned ack, then either RE-PROMPTS (holds
@@ -146,46 +134,6 @@ async fn short_circuit_empty_turn(
         attach_reprompt_signal(&mut result);
     }
     ok(None, result).into_response()
-}
-
-/// Render a pre-router validation failure (bad multipart, missing WAV):
-/// end the span, return the spoken validation error, and record an
-/// `Error` activation.
-async fn validation_failure(
-    state: &Arc<ServerState>,
-    turn_id: Uuid,
-    started_at: Instant,
-    recv_span: SpanGuard,
-    err_msg: String,
-    wake_confidence: Option<f32>,
-) -> Response {
-    let ending = turn_ending(TurnEndingKind::ValidationFailure);
-    debug_assert!(ending.mark.is_none(), "no epoch bookkeeping here");
-    debug_assert_eq!(ending.end_listen, EndListen::ByErrorFinalizer);
-    recv_span.end(false);
-    // `finalize_listen_error` ends the listen window (`EndListen::ByErrorFinalizer`).
-    let error = AppError::validation(None, err_msg.clone());
-    let response = finalize_listen_error(state, error, None, None, true).await;
-    record_listen_activation(
-        state,
-        turn_id,
-        Some(Vec::new()),
-        None,
-        None,
-        crate::activations::IntentVia::None,
-        None,
-        None,
-        ending.activation,
-        started_at,
-        Some(err_msg),
-        crate::skills::RoutePath::AggregatorFallthrough,
-        None,
-        false,
-        None,
-        wake_confidence,
-    )
-    .await;
-    response
 }
 
 pub(super) async fn post_listen(
@@ -307,7 +255,7 @@ pub(super) async fn post_listen(
         // "hey jarvis" inside the follow-up window and the retained prefix
         // skews the picker (prod incident 2026-07-08, see
         // `.scratch/voice-turn-mixup/01-followup-wake-prefix-not-stripped.md`).
-        let (asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
+        let (mut asr_info, utterance) = match try_asr_fast_path(&state, &bytes, turn_id).await {
                 AsrOutcome::Transcribed(mut info) => {
                     let raw_transcript = info.transcript.clone();
                     // For source=wakeword, try the fuzzy wake-prefix table
@@ -536,7 +484,10 @@ pub(super) async fn post_listen(
             .await
             {
                 FollowUpFlow::Respond(response) => return response,
-                FollowUpFlow::Run { route, recv_span: span } => {
+                FollowUpFlow::Run { route, recv_span: span, joined } => {
+                    if let (Some(joined), Some(info)) = (joined, asr_info.as_mut()) {
+                        info.transcript = joined;
+                    }
                     follow_up_route = Some(route);
                     recv_span = span;
                 }
@@ -604,18 +555,25 @@ pub(super) async fn post_listen(
                     return ok(None, json!({"coalesced": true})).into_response();
                 }
                 // Mark this turn as resolving so a near-immediate re-ask can
-                // coalesce with it rather than superseding it. Only
-                // epoch-stamped turns participate in the coalesce protocol; an
-                // unstamped (CLI/old-satellite, epoch 0) turn must not write a
-                // `Resolving` echo that a later real wake could falsely
-                // coalesce into.
+                // coalesce with it. Only epoch-stamped turns participate: an
+                // unstamped (epoch 0) turn must not write a `Resolving` echo.
                 if turn_epoch > 0 {
-                    state
-                        .conversation
-                        .begin_resolving(&utterance.text, turn_epoch)
-                        .await;
+                    state.conversation.begin_resolving(&utterance.text, turn_epoch).await;
                 }
-                state.skill_router.route(&ctx, utterance).await
+                // A truncated "put eggs on the..." opens a continuation window.
+                let routed = continuation::route_or_open_continuation(
+                    &state, &ctx, utterance, turn_epoch, listen_token, recv_span,
+                );
+                let (rr, span) = match routed.await {
+                    continuation::ContinuationRoute::Routed(rr, span) => (rr, span),
+                    continuation::ContinuationRoute::Held(held) => {
+                        return held
+                            .finish(&state, turn_id, wav_for_record, asr_info, started_at, wake_confidence_f32)
+                            .await;
+                    }
+                };
+                recv_span = span;
+                rr
             }
         };
         let crate::skills::RouteResult {

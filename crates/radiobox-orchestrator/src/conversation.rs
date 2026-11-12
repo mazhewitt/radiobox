@@ -545,7 +545,9 @@ impl Conversation {
         // carry candidates — otherwise every in-context answer is silently
         // discarded by `classify`. Catch the skill bug at the open site.
         debug_assert!(
-            clarification.kind.is_open() || !clarification.candidates.is_empty(),
+            clarification.kind.is_open()
+                || clarification.kind == ClarificationKind::Continuation
+                || !clarification.candidates.is_empty(),
             "a closed clarification ({:?}) must carry candidates",
             clarification.kind
         );

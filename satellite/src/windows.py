@@ -39,6 +39,7 @@ try:
         decide_after_second_window,
         follow_up_start,
         follow_up_step,
+        plan_follow_up_cue,
         plan_second_window,
     )
 except ImportError:
@@ -54,6 +55,7 @@ except ImportError:
         decide_after_second_window,
         follow_up_start,
         follow_up_step,
+        plan_follow_up_cue,
         plan_second_window,
     )
 
@@ -271,6 +273,19 @@ def _run_follow_up_window(
     orchestrator-side (the `rounds_used` cap).
     """
     LOG.info("follow_up.window_open epoch=%d", arm.epoch)
+    # A window armed with no spoken prompt (the continuation window,
+    # `.scratch/satellite-post-wake-endpointing/02`) is cued by the boop, then
+    # drained — see `turn_policy.plan_follow_up_cue`.
+    cue_plan = plan_follow_up_cue(prompt_spoken=arm.prompt_spoken)
+    if cue_plan.wait_for_warmup_gate:
+        gate_wait_ns = warmup.warmup_gate_wait_ns()
+        if gate_wait_ns > 0:
+            LOG.info("follow_up.boop_gated wait_ms=%d", gate_wait_ns // 1_000_000)
+            time.sleep(gate_wait_ns / 1_000_000_000)
+    if cue_plan.cue == LATE_BOOP_CUE:
+        canned.play_late_boop()
+    if cue_plan.drain_ms:
+        time.sleep(cue_plan.drain_ms / 1000)
     # The decisions live in `turn_policy.follow_up_step`; this loop feeds it
     # clock/capture/dispatch events and enacts its actions in order.
     state = follow_up_start(

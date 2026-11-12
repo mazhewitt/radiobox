@@ -336,25 +336,64 @@ impl SkillRouter {
     /// impl returns that cached result.
     pub async fn route(&self, ctx: &OrchestratorContext, utt: Utterance) -> RouteResult {
         let started_at = Instant::now();
+        if let Some(claimed) = self.route_claimed_at(ctx, &utt, started_at).await {
+            return claimed;
+        }
+        self.route_unclaimed_at(ctx, utt, started_at).await
+    }
 
+    /// Phase 1 only — the deterministic pre-claims (regex `claim`s). `Some`
+    /// when a skill claimed and dispatched; `None` when nothing claimed, and
+    /// the caller may then finish with [`Self::route_unclaimed`]. Splitting
+    /// `route` this way lets `/listen` check a truncated transcript against
+    /// the pre-claims BEFORE deciding to open a continuation window
+    /// (`.scratch/satellite-post-wake-endpointing/02`).
+    pub async fn route_claimed(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<RouteResult> {
+        self.route_claimed_at(ctx, utt, Instant::now()).await
+    }
+
+    /// Phases 1.5–3 (index probe, picker, aggregator) for an utterance no
+    /// skill claimed. `route_claimed` + `route_unclaimed` ≡ `route`.
+    pub async fn route_unclaimed(&self, ctx: &OrchestratorContext, utt: Utterance) -> RouteResult {
+        self.route_unclaimed_at(ctx, utt, Instant::now()).await
+    }
+
+    async fn route_claimed_at(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        started_at: Instant,
+    ) -> Option<RouteResult> {
         // Phase 1: claim. First Some wins; no LLM call.
         for skill in &self.skills {
-            if let Some(claim) = skill.claim(ctx, &utt).await {
-                let result = skill.dispatch(ctx, &utt, claim).await;
+            if let Some(claim) = skill.claim(ctx, utt).await {
+                let result = skill.dispatch(ctx, utt, claim).await;
                 let skill_id = attributed_id(&result, skill.id());
                 let route_path = RoutePath::Claimed;
                 self.log_route(route_path, None, None, started_at, skill_id);
-                return RouteResult {
+                return Some(RouteResult {
                     skill_id,
                     result,
                     route_path,
                     picker_pick: None,
                     picker_invalid_response: false,
                     picker_kind: None,
-                };
+                });
             }
         }
+        None
+    }
 
+    async fn route_unclaimed_at(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: Utterance,
+        started_at: Instant,
+    ) -> RouteResult {
         // Phase 1.5: index probe (provider-routing-index-probe §3.2). Only
         // for utterances shaped like a play command — anything else skips
         // the probe entirely, no network call. A confident hit (score >=

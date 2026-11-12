@@ -10,7 +10,7 @@ use radiobox_common::span::SpanGuard;
 use serde_json::json;
 
 use crate::confirmation::dispatch_confirmation;
-use crate::conversation::Clarification;
+use crate::conversation::{Clarification, ClarificationKind};
 use crate::server::ServerState;
 
 use super::super::{attach_follow_up_signal, ok};
@@ -29,6 +29,10 @@ pub(super) enum FollowUpFlow {
     Run {
         route: crate::skills::RouteResult,
         recv_span: SpanGuard,
+        /// The joined command a continuation reply routed
+        /// (`.scratch/satellite-post-wake-endpointing/02`): the turn's
+        /// activation records it as the transcript, not the bare reply.
+        joined: Option<String>,
     },
 }
 
@@ -83,6 +87,18 @@ pub(super) async fn resolve_follow_up(
     turn_epoch: &mut u64,
     mut recv_span: SpanGuard,
 ) -> FollowUpFlow {
+    if pending.kind == ClarificationKind::Continuation {
+        return resolve_continuation(
+            state,
+            ctx,
+            utterance_text,
+            &pending,
+            listen_token,
+            turn_epoch,
+            recv_span,
+        )
+        .await;
+    }
     let pre = crate::follow_up::precheck_in_window(&pending, utterance_text);
     let decider = crate::follow_up::GemmaDecider {
         voice_config: (*state.voice_config).clone(),
@@ -115,21 +131,7 @@ pub(super) async fn resolve_follow_up(
         crate::follow_up::FollowUpAction::Stop
         | crate::follow_up::FollowUpAction::Dismiss
         | crate::follow_up::FollowUpAction::Courtesy => {
-            let close = decide_follow_up_close(&action)
-                .expect("stop/dismiss/courtesy always close the window");
-            if close.note_user_stopped {
-                state.conversation.note_user_stopped().await;
-            }
-            if let Some(ack) = close.ack {
-                dispatch_confirmation(state, ack).await;
-            }
-            state.conversation.close_follow_up().await;
-            state.conversation.complete(state, listen_token).await;
-            if let Some(outcome) = close.outcome_attr {
-                recv_span.set_attr("outcome", outcome);
-            }
-            recv_span.end(true);
-            FollowUpFlow::Respond(ok(None, json!({"follow_up": close.body_label})).into_response())
+            close_window(state, &action, listen_token, recv_span).await
         }
         crate::follow_up::FollowUpAction::Discard => {
             // Cross-talk / unparseable / unrelated: keep the window
@@ -172,6 +174,7 @@ pub(super) async fn resolve_follow_up(
                 Some(rr) => FollowUpFlow::Run {
                     route: rr,
                     recv_span,
+                    joined: None,
                 },
                 // Originating skill vanished — restore the duck (the
                 // window is already closed by begin_follow_up_turn) and
@@ -249,8 +252,87 @@ pub(super) async fn resolve_follow_up(
             FollowUpFlow::Run {
                 route: voice_acted_on_failure(state, route).await,
                 recv_span,
+                joined: None,
             }
         }
+    }
+}
+
+/// Stop / dismissal / courtesy: close the window without a turn (`complete`
+/// restores the ducked playback, except after a stop).
+async fn close_window(
+    state: &Arc<ServerState>,
+    action: &crate::follow_up::FollowUpAction,
+    listen_token: Option<u64>,
+    mut recv_span: SpanGuard,
+) -> FollowUpFlow {
+    let close =
+        decide_follow_up_close(action).expect("stop/dismiss/courtesy always close the window");
+    if close.note_user_stopped {
+        state.conversation.note_user_stopped().await;
+    }
+    if let Some(ack) = close.ack {
+        dispatch_confirmation(state, ack).await;
+    }
+    state.conversation.close_follow_up().await;
+    state.conversation.complete(state, listen_token).await;
+    if let Some(outcome) = close.outcome_attr {
+        recv_span.set_attr("outcome", outcome);
+    }
+    recv_span.end(true);
+    FollowUpFlow::Respond(ok(None, json!({"follow_up": close.body_label})).into_response())
+}
+
+/// A capture spoken into a continuation window
+/// (`.scratch/satellite-post-wake-endpointing/02`): stop / dismissal /
+/// courtesy drop the held prefix; anything else is JOINED to it and routed
+/// through the FULL router as a new same-session turn — never the
+/// follow-up decider (joined text is a command, not an answer).
+async fn resolve_continuation(
+    state: &Arc<ServerState>,
+    ctx: &crate::skills::OrchestratorContext,
+    utterance_text: &str,
+    pending: &Clarification,
+    listen_token: Option<u64>,
+    turn_epoch: &mut u64,
+    mut recv_span: SpanGuard,
+) -> FollowUpFlow {
+    recv_span.set_attr("source", "follow_up".to_string());
+    recv_span.set_attr("pending_kind", pending.kind.as_str());
+    let joined = match crate::continuation::resolve_continuation_reply(
+        &pending.original_query,
+        utterance_text,
+    ) {
+        crate::continuation::ContinuationReply::Close(action) => {
+            recv_span.set_attr(
+                "follow_up_action",
+                follow_up_action_label(&action).to_string(),
+            );
+            return close_window(state, &action, listen_token, recv_span).await;
+        }
+        crate::continuation::ContinuationReply::Join(joined) => joined,
+    };
+    tracing::info!(
+        joined_len = joined.chars().count(),
+        "continuation_joined: routing the joined command"
+    );
+    recv_span.set_attr("continuation", "joined".to_string());
+    let new_epoch = state.conversation.begin_follow_up_turn().await;
+    crate::conversation::set_turn_epoch(new_epoch);
+    *turn_epoch = new_epoch;
+    recv_span.set_attr("epoch", new_epoch as i64);
+    state.conversation.begin_resolving(&joined, new_epoch).await;
+    // One hop: the joined turn may not open a further window.
+    let mut ctx_fu = ctx.clone();
+    ctx_fu.is_follow_up = true;
+    let route = state
+        .skill_router
+        .route(&ctx_fu, radiobox_voice::Utterance::text(joined.clone()))
+        .await;
+    FollowUpFlow::Run {
+        route,
+        recv_span,
+        joined: Some(joined),
     }
 }
 

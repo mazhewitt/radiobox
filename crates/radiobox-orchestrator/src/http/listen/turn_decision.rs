@@ -329,6 +329,10 @@ pub(super) enum TurnEndingKind {
         complete_listen: bool,
         activation: Outcome,
     },
+    /// A truncated command held for its continuation window
+    /// (`.scratch/satellite-post-wake-endpointing/02`); `opened` is false
+    /// when a newer wake superseded the turn and the prefix was dropped.
+    ContinuationHeld { opened: bool },
     /// The aggregator picked no tool (graceful non-event).
     NoRoute,
     /// A real routed failure.
@@ -384,6 +388,15 @@ pub(super) fn turn_ending(kind: TurnEndingKind) -> TurnEnding {
             },
             Some(TurnOutcome::Resolved),
             activation,
+        ),
+        TurnEndingKind::ContinuationHeld { opened } => (
+            if opened {
+                EndListen::Deferred
+            } else {
+                EndListen::WithToken
+            },
+            Some(TurnOutcome::Resolved),
+            Outcome::Success,
         ),
         TurnEndingKind::NoRoute => (
             EndListen::Untokened,

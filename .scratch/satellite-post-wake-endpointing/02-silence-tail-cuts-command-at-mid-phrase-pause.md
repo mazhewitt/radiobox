@@ -1,6 +1,6 @@
 # Window-1 silence tail (300 ms) cuts a command at a mid-phrase pause: "put eggs on the..."
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option C: a trailing-ellipsis transcript with no deterministic pre-claim opens a continuation window (boop only), and the joined text is routed; the window-1 tail change is decided later from 01's clip-tail data**; see "## Refined 2026-11-11") — was: needs-triage
+Status: code landed 2026-11-12, human Pi check (task 1.6: say 'hey jarvis, put eggs on the...', pause, 'shopping list') outstanding — was: ready-for-agent (refined 2026-11-11, Maz — **option C: a trailing-ellipsis transcript with no deterministic pre-claim opens a continuation window (boop only), and the joined text is routed; the window-1 tail change is decided later from 01's clip-tail data**; see "## Refined 2026-11-11") — was: needs-triage
 Priority: low–medium (one observed occurrence. The user re-woke and the retry failed for a separate reason, `.scratch/deferred-ack-then-silence/01`.)
 Reported: 2026-10-19
 Reporter: Claude (post-deploy check for wake-warmup-boop-race/02. Live turn by Maz.)
@@ -149,3 +149,18 @@ confirmation, and eggs land on the WhatsApp list. Loki shows `continuation_opene
 About 2 weeks after `01` (clip tail) is on the Pi, compare how often speech resumes within
 300–700 ms after a window-1 endpoint against the clip tails. Then decide whether to raise
 `RADIOBOX_WAKE_VAD_TAIL_MS`.
+
+## Comments
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic)
+
+Option C continuation window landed (retry; all four confirmed critic findings fixed). `make test-local` EXIT=0; `make test-all` (Fusion VM leg) not run.
+
+- Activations: `route_or_open_continuation` returns `ContinuationRoute::{Routed, Held(HeldTurn)}`; `HeldTurn::finish` records the opened/superseded truncated capture (intent.skill=continuation) via new `TurnEndingKind::ContinuationHeld { opened }`; the joined turn records the joined transcript.
+- Spec deltas: continued-conversation MODIFIES the bounded-window and layered-order requirements; speech-understanding MODIFIES the command-first requirement. `openspec validate --strict` passes. follow-up-open-prompt-answer must be archived first.
+- Boop: orchestrator `play_canned("boop")` removed; satellite cues a tts-less follow-up arm via pure `turn_policy.plan_follow_up_cue(prompt_spoken)` (warm-up gate, late-boop, 250 ms drain); envelope unchanged.
+- new_wake test rewritten (/listening/start + source=follow_up); mutation-checked (8 mutations, all red).
+- Size gate: extracted `http/listen/endings.rs` (mod.rs 928 -> 875).
+- Tests: tests/http_listen_continuation.rs (truncated_capture_and_joined_turn_each_record_an_activation, new_wake_drops_the_prefix), turn_decision_tests.rs::turn_ending_table, satellite test_turn_policy.py / test_wakeword_follow_up.py cue and arm tests.
+- Rebutted: wake_phrase_with_ellipsis_is_not_a_continuation takes the stripped-empty short-circuit at /listen level, as the decision requires; the guard is unit-tested in continuation_tests.rs.
+- Outstanding: human Pi check (task 1.6); window-1 tail decision stays deferred to 01's data.

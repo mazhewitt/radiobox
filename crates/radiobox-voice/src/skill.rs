@@ -102,6 +102,12 @@ pub enum ClarificationKind {
     PickFrom,
     /// "What would you like to play?" — open; no candidate set.
     RepeatThat,
+    /// The transcript ended in whisper's truncation marker ("put eggs on
+    /// the…"): the window holds the cut-off prefix (`original_query`) and
+    /// the next capture is JOINED to it and routed as a normal command —
+    /// never through the follow-up decider (it is joined text, not an
+    /// answer). No candidates, no spoken prompt (the cue is the boop).
+    Continuation,
 }
 
 impl ClarificationKind {
@@ -119,6 +125,7 @@ impl ClarificationKind {
             ClarificationKind::WhichProgramme => "which_programme",
             ClarificationKind::PickFrom => "pick_from",
             ClarificationKind::RepeatThat => "repeat_that",
+            ClarificationKind::Continuation => "continuation",
         }
     }
 }

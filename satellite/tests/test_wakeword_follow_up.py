@@ -121,9 +121,38 @@ def _far_arm(epoch: int = 7) -> FollowUpArm:
 
 def test_parse_signal_present():
     sig = follow_up.parse_follow_up_signal(
-        {"ok": True, "result": {"expecting_followup": True, "followup_window_ms": 8000}}
+        {
+            "ok": True,
+            "result": {
+                "expecting_followup": True,
+                "followup_window_ms": 8000,
+                "tts": {"success": True},
+            },
+        }
     )
     assert sig == FollowUpSignal(expecting_followup=True, window_ms=8000)
+    assert sig.prompt_spoken is True
+
+
+def test_parse_signal_without_tts_is_a_tts_less_arm():
+    # satellite-post-wake-endpointing/02: a continuation window arms with no
+    # spoken prompt — the satellite must cue it with the boop.
+    sig = follow_up.parse_follow_up_signal(
+        {"ok": True, "result": {"expecting_followup": True, "followup_window_ms": 10000}}
+    )
+    assert sig == FollowUpSignal(
+        expecting_followup=True, window_ms=10000, prompt_spoken=False
+    )
+
+
+def test_arm_carries_prompt_spoken():
+    follow_up.take_pending_follow_up()
+    follow_up.arm_follow_up(
+        FollowUpSignal(expecting_followup=True, window_ms=5000, prompt_spoken=False),
+        epoch=4,
+    )
+    arm = follow_up.take_pending_follow_up()
+    assert arm is not None and arm.prompt_spoken is False
 
 
 def test_parse_signal_absent_is_none():
@@ -475,3 +504,42 @@ def test_run_loop_drives_follow_up_window_when_armed(monkeypatch, tmp_path):
     assert len(disp.calls) == 2, f"expected wake + follow-up dispatch, got {disp.calls}"
     assert disp.calls[0]["source"] == "wakeword"
     assert disp.calls[1]["source"] == "follow_up", "the second dispatch is the no-wake reply"
+
+
+# --- satellite-post-wake-endpointing/02: tts-less arm is cued by the boop ---
+
+
+def _window_with_cue_recording(monkeypatch, arm):
+    events: list[str] = []
+    monkeypatch.setattr(windows.canned, "play_late_boop", lambda: events.append("boop"))
+    monkeypatch.setattr(windows.warmup, "warmup_gate_wait_ns", lambda: 0)
+    monkeypatch.setattr(
+        windows.time, "sleep", lambda s: events.append(f"sleep:{round(s * 1000)}")
+    )
+
+    def capture(*args, **kwargs):
+        events.append("capture")
+        return _speech_capture()
+
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", capture)
+    monkeypatch.setattr(dispatch, "dispatch", _ScriptedDispatch([None]))
+    windows._run_follow_up_window(
+        _cfg(), iter([]), _dummy_vad(), capture_frames=50, arm=arm, listen_token="tok"
+    )
+    return events
+
+
+def test_tts_less_follow_up_window_boops_and_drains_before_capturing(monkeypatch):
+    arm = FollowUpArm(
+        deadline_ns=wakeword.time.monotonic_ns() + 10_000_000_000,
+        epoch=7,
+        prompt_spoken=False,
+    )
+    events = _window_with_cue_recording(monkeypatch, arm)
+    assert events[:3] == ["boop", "sleep:250", "capture"], events
+
+
+def test_spoken_prompt_follow_up_window_plays_no_cue(monkeypatch):
+    events = _window_with_cue_recording(monkeypatch, _far_arm(epoch=7))
+    assert "boop" not in events
+    assert events[0] == "capture", events

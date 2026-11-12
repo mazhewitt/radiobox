@@ -51,6 +51,9 @@ class FollowUpSignal:
     expecting_followup: bool
     window_ms: int = 0
     kind: str = KIND_CLARIFICATION
+    # False ⇒ the response armed the window WITHOUT speaking a prompt (no
+    # `tts`): the window is cued by the boop (`turn_policy.plan_follow_up_cue`).
+    prompt_spoken: bool = True
 
 
 def parse_follow_up_signal(payload: object) -> FollowUpSignal | None:
@@ -83,7 +86,11 @@ def parse_follow_up_signal(payload: object) -> FollowUpSignal | None:
         )
     if choice is None:
         return None
-    return FollowUpSignal(expecting_followup=True, window_ms=window_ms)
+    return FollowUpSignal(
+        expecting_followup=True,
+        window_ms=window_ms,
+        prompt_spoken=bool(result.get("tts")),
+    )
 
 
 # No-wake follow-up arm. A wake-initiated dispatch whose `/listen` response
@@ -116,6 +123,7 @@ class FollowUpArm:
     kind: str = KIND_CLARIFICATION
     turn_id: str = ""
     confidence: float = 0.0
+    prompt_spoken: bool = True
 
 
 def arm_follow_up(
@@ -144,12 +152,14 @@ def arm_follow_up(
             kind=signal.kind,
             turn_id=turn_id,
             confidence=confidence,
+            prompt_spoken=signal.prompt_spoken,
         )
     LOG.info(
-        "follow_up.armed kind=%s window_ms=%d epoch=%d",
+        "follow_up.armed kind=%s window_ms=%d epoch=%d prompt_spoken=%s",
         signal.kind,
         signal.window_ms,
         epoch,
+        signal.prompt_spoken,
     )
 
 

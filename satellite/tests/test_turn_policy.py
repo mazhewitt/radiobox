@@ -424,3 +424,27 @@ def test_silent_no_route_quiets_a_pending_ack():
 def test_spoken_or_window_arming_reply_keeps_the_pending_ack():
     assert not quiets_pending_ack(silent_no_route=False, arms_follow_up=False)
     assert not quiets_pending_ack(silent_no_route=True, arms_follow_up=True)
+
+
+# --- satellite-post-wake-endpointing/02: tts-less follow-up arm boops -------
+#
+# A continuation window (the orchestrator held a truncated "put eggs on
+# the..." and armed a follow-up with NO spoken prompt) is cued by the
+# satellite's listening boop, gated + drained exactly like the after-boop
+# second window. A clarification whose prompt WAS spoken gets no cue.
+
+from turn_policy import plan_follow_up_cue  # noqa: E402
+
+
+def test_follow_up_without_a_spoken_prompt_boops_then_drains():
+    plan = plan_follow_up_cue(prompt_spoken=False)
+    assert plan.cue == "late_boop"
+    assert plan.wait_for_warmup_gate is True
+    assert plan.drain_ms == 250
+
+
+def test_follow_up_after_a_spoken_prompt_has_no_cue_and_no_drain():
+    plan = plan_follow_up_cue(prompt_spoken=True)
+    assert plan.cue is None
+    assert plan.wait_for_warmup_gate is False
+    assert plan.drain_ms == 0

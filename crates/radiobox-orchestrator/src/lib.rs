@@ -4,6 +4,7 @@ pub mod canned_lookup;
 pub mod chime;
 pub mod config;
 pub mod confirmation;
+pub mod continuation;
 pub mod conversation;
 pub mod courtesy;
 pub(crate) mod episode_selector;

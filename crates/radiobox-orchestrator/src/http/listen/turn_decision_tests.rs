@@ -421,6 +421,26 @@ fn turn_ending_table() {
                 activation: Outcome::Refused,
             },
         ),
+        // A truncated command held for its continuation: the window (and
+        // duck) stays held for the follow-up capture
+        // (`.scratch/satellite-post-wake-endpointing/02`).
+        (
+            TurnEndingKind::ContinuationHeld { opened: true },
+            TurnEnding {
+                end_listen: EndListen::Deferred,
+                mark: Some(TurnOutcome::Resolved),
+                activation: Outcome::Success,
+            },
+        ),
+        // Superseded by a newer wake while resolving: prefix dropped, window ends.
+        (
+            TurnEndingKind::ContinuationHeld { opened: false },
+            TurnEnding {
+                end_listen: EndListen::WithToken,
+                mark: Some(TurnOutcome::Resolved),
+                activation: Outcome::Success,
+            },
+        ),
         (
             TurnEndingKind::NoRoute,
             TurnEnding {
