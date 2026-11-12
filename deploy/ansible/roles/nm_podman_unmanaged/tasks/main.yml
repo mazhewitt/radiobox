@@ -1,0 +1,52 @@
+---
+# nm_podman_unmanaged — keep NetworkManager's hands off Podman container links.
+#
+# Raspberry Pi OS ships a catch-all NetworkManager profile, `netplan-eth0`
+# (netplan `match: {}`, so the profile has no interface name), with autoconnect
+# on. It matches every ethernet-type device, which includes the host end of a
+# Podman container link (`veth0`, `veth1`, ...).
+#
+# NetworkManager normally "assumes" a new veth as externally managed and leaves
+# it alone. When it loses that race (seen 2026-11-12 on a gluetun restart during
+# `make update-pi`) it activates `netplan-eth0` on the veth instead, runs DHCP,
+# and on every 45 s DHCP timeout detaches the veth from `podman0`. The gluetun
+# container, and the resolver sharing its network namespace, are then cut off
+# from the host ("No route to host" on 127.0.0.1:3000) and from the VPN server
+# until the gluetun healthcheck kills the container.
+#
+# Marking `veth*` unmanaged makes that activation impossible. Only veth links
+# are listed: the catch-all profile is ethernet-type, so it cannot match the
+# `podman0` bridge.
+#
+# Cross-host safety: the dev VM runs systemd-networkd and has no NetworkManager,
+# so every task below is gated on /etc/NetworkManager existing. This role is in
+# update.yml as well as bootstrap.yml because bootstrap is never re-run on an
+# existing host.
+
+- name: Detect NetworkManager on this host
+  ansible.builtin.stat:
+    path: /etc/NetworkManager
+  register: _nm_config_dir
+
+- name: Mark Podman veth links as unmanaged by NetworkManager
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/90-radiobox-podman-unmanaged.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (radiobox role nm_podman_unmanaged). Do not edit.
+      # Stops the catch-all netplan-eth0 profile from activating on Podman
+      # container links and detaching them from the podman0 bridge.
+      [keyfile]
+      unmanaged-devices=interface-name:veth*
+  register: _nm_podman_unmanaged_conf
+  when: _nm_config_dir.stat.exists
+
+# `reload conf` re-reads the drop-in and re-evaluates existing devices without
+# restarting NetworkManager, so the WiFi link the deploy runs over stays up.
+- name: Reload NetworkManager configuration
+  ansible.builtin.command:
+    cmd: nmcli general reload conf
+  changed_when: true
+  when: _nm_config_dir.stat.exists and _nm_podman_unmanaged_conf is changed

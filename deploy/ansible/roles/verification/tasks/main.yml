@@ -466,6 +466,20 @@
     executable: /bin/bash
   changed_when: false
 
+# NetworkManager must not manage Podman container links: its catch-all
+# netplan-eth0 profile can activate on a veth and detach it from podman0,
+# cutting gluetun and the resolver off (role nm_podman_unmanaged). Hosts without
+# NetworkManager (the dev VM) pass.
+- name: Check NetworkManager leaves Podman veth links unmanaged
+  ansible.builtin.shell: |
+    set -o pipefail
+    command -v nmcli >/dev/null 2>&1 || { echo "no NetworkManager on this host"; exit 0; }
+    managed="$(nmcli -t -f DEVICE,STATE device | awk -F: '$1 ~ /^veth/ && $2 != "unmanaged"')"
+    [ -z "$managed" ] || { echo "NetworkManager manages Podman veth links: ${managed}" >&2; exit 1; }
+  args:
+    executable: /bin/bash
+  changed_when: false
+
 # Probe U
 - name: Check the orchestrator runs with host networking
   ansible.builtin.command:

@@ -20,6 +20,7 @@
   roles:
     - role: base_packages
     - role: podman_systemd
+    - role: nm_podman_unmanaged
     - role: gluetun_netns
     - role: image_delivery
     - role: env_rendering

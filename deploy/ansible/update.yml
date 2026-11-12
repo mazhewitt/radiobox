@@ -18,6 +18,10 @@
       when: "'REPLACE_WITH_OLLAMA_LAN_IP' in ollama_base_url"
 
   roles:
+    # Host network guard, not a service: it must be in place before
+    # service_lifecycle (re)starts gluetun, and bootstrap never re-runs on an
+    # existing host. Self-skips where NetworkManager is absent (the dev VM).
+    - role: nm_podman_unmanaged
     - role: env_rendering
     - role: image_delivery
     - role: quadlet_install
