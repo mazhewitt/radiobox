@@ -8,6 +8,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
 source "$REPO_ROOT/deploy/lib/vm_selfheal.sh"
+source "$REPO_ROOT/deploy/lib/capture_mute.sh"
 
 MODE="${1:-all}"
 SKIP_VM_E2E="${SKIP_VM_E2E:-0}"
@@ -88,6 +89,9 @@ stop_vm_resolver_tunnel() {
 on_exit() {
   local rc=$?
   stop_vm_resolver_tunnel
+  # Restore the VM capture source if the e2e block exited mid-way with it
+  # muted; a failed restore turns the run red (.scratch/vm-test-suite-gaps/04).
+  capture_restore_on_exit || { [ "$rc" = 0 ] && rc=1; }
   exit "$rc"
 }
 
@@ -187,6 +191,9 @@ run_local() {
     bash scripts/tests/test_wakeword_fixture_env_swap.sh
     # ...and the VM stage heals a leaked fixture env on the dev VM only.
     bash scripts/tests/test_vm_selfheal_fixture_env.sh
+    # VM capture source muted for the e2e block, restored + asserted on every
+    # exit path (.scratch/vm-test-suite-gaps/04 unit 1).
+    bash scripts/tests/test_capture_mute.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
@@ -258,6 +265,14 @@ run_vm() {
   # RADIOBOX_VERIFY_INVASIVE derived from `verify_invasive`
   # (.scratch/archive/architecture-debt-survey/11-deploy-duplication.md, 11-C).
   (cd "$REPO_ROOT/deploy/ansible" && ansible-playbook verify.yml -e target=laptop_vms -e verify_invasive=true --limit radiobox-vm)
+  # Mute the VM capture source for the e2e legs: they post their own WAVs to
+  # /listen, and a live wake from the room would supersede the turn under
+  # test. Armed after verify.yml (whose capture-muted probe would otherwise
+  # trip on our own mute); on_exit restores it on any exit path
+  # (.scratch/vm-test-suite-gaps/04 unit 1).
+  # Globals, not a call prefix: on_exit reaches the guest after run_vm returns.
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user"
+  capture_mute || die "VM stage: could not mute the VM capture source for the e2e block"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/wakeword-stop-fixture-e2e.sh"
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/play-stop-fixture-e2e.sh"
@@ -281,6 +296,8 @@ run_vm() {
   # Topic phrase + spoken list (bbc-episode-topic-and-list): confident topic
   # auto-play, ambiguous topic ask + "the second one", spoken list + "the first one".
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" bash "$REPO_ROOT/deploy/satellite/tests/episode-topic-e2e.sh"
+  capture_unmute
+  capture_assert_unmuted || die "VM capture left muted after the e2e block"
 
   section "Resolver Tier 1 RSS live integration against VM resolver"
   start_vm_resolver_tunnel "$vm_host" "$vm_port" "$vm_user"

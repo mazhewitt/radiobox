@@ -268,6 +268,10 @@ radiobox_image_cache_keep: 2
 # off-subnet hosts. Validated on UTM 2026-06-08: the containerized daemon comes
 # up, the WP0.5 config parses, and the pipe-sink + sockets + FIFO publish.
 pipewire_enabled: false
+# .scratch/vm-test-suite-gaps/04: the verification role fails on a muted (or
+# unreadable) `kitchen_mic` capture source. On only where test-all's e2e block
+# mutes it (laptop_vms); off on the Pi.
+capture_mute_guard: false
 pipewire_image_repository: "localhost/radiobox-pipewire"
 pipewire_image_tag: "trixie-{{ pipewire_source_rev }}"
 # In-container mount points for the shared runtime (named volumes below).

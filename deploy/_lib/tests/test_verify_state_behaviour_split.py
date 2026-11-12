@@ -322,3 +322,37 @@ class WakewordEnvFixtureModeStateCheckTests(unittest.TestCase):
                       "wakeword service is active", "wakeword /health"):
             idx = names.index(next(n for n in names if other in n))
             self.assertLess(first, idx, other)
+
+
+class CaptureSourceMutedStateCheckTests(unittest.TestCase):
+    """.scratch/vm-test-suite-gaps/04: test-all mutes the VM's kitchen_mic for
+    its e2e block; a restore that never ran leaves the guest deaf. The guard is
+    a read-only role state check (11-C), runs before the verify.sh bridge, and
+    is gated on an inventory flag that is on for laptop_vms only."""
+
+    NAME = "Check kitchen_mic capture source is not muted"
+
+    def test_named_check_reads_wpctl_and_names_both_reds(self):
+        body = task(self.NAME)
+        self.assertIn("podman exec radiobox-pipewire wpctl status", body)
+        self.assertIn("wpctl get-volume", body)
+        self.assertIn("✗ capture source muted", body)
+        self.assertIn("✗ capture source mute unreadable", body)
+        self.assertIn("changed_when: false", body)
+        self.assertRegex(body, r"(?m)^  when: capture_mute_guard \| default\(false\) \| bool$")
+
+    def test_named_check_runs_before_the_verify_sh_bridge(self):
+        names = list(role_tasks())
+        idx = names.index(self.NAME)
+        bridge = next(i for i, n in enumerate(names) if "verify.sh" in n and n.startswith("Run"))
+        self.assertLess(idx, bridge)
+
+    def test_guard_is_on_for_laptop_vms_only(self):
+        all_yml = INVENTORY / "group_vars/all.yml"
+        pi = [all_yml, INVENTORY / "group_vars/pi.yml", INVENTORY / "host_vars/radiobox-pi.yml"]
+        vm = [all_yml, INVENTORY / "group_vars/laptop_vms.yml", INVENTORY / "host_vars/radiobox-vm.yml"]
+        ci = [all_yml, INVENTORY / "group_vars/ci_vms.yml"]
+        self.assertEqual(_resolve("capture_mute_guard", [all_yml]), "false")
+        self.assertEqual(_resolve("capture_mute_guard", vm), "true")
+        self.assertEqual(_resolve("capture_mute_guard", pi), "false")
+        self.assertEqual(_resolve("capture_mute_guard", ci), "false")

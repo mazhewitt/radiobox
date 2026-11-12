@@ -1,6 +1,6 @@
 # A live false wake on the dev VM supersedes an e2e turn mid-test — episode-topic leg (b) reds for an environment reason
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **A + B: mute the VM capture source for the e2e block (trap-restored, asserted) + name the supersede cause in `_e2e_lib.sh`; no auto-retry**; see "## Refined 2026-11-11") — was: needs-triage
+Status: unit 1 landed 2026-11-12; remaining: unit 2 (name the supersede cause in `_e2e_lib.sh`); ready-for-agent — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: mute the VM capture source for the e2e block (trap-restored, asserted) + name the supersede cause in `_e2e_lib.sh`; no auto-retry**; see "## Refined 2026-11-11") — was: needs-triage
 Priority: low (one occurrence; the leg passed on an immediate re-run)
 Reported: 2026-10-18
 Reporter: Claude (VM gate for the A10 gate-nudge change, wake-warmup-boop-race/02)
@@ -115,3 +115,20 @@ difference.
   unmuted, also after a forced mid-stage failure (`kill` one leg).
 - Saying "hey jarvis" into the headset during the e2e stage starts no turn: there is no
   `wake detected` line in the VM's wakeword log for that window.
+
+## Comments
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic) - Unit 1 landed
+
+Unit 1 is done and `make test-local` passes (EXIT=0).
+
+- `deploy/lib/capture_mute.sh`: capture_mute, capture_unmute, capture_is_muted (0 muted, 1 not, 2 unreadable), capture_assert_unmuted, capture_restore_on_exit. Resolves kitchen_mic by name under "Sources:" on every call; remote exec is overridable for stubs.
+- `deploy/test-all.sh`: sources the lib; the existing on_exit gains the restore (still the only EXIT trap; a failed restore turns green into red). Mute armed after verify.yml and before the first e2e leg; after episode-topic-e2e it unmutes and asserts, dying with `✗ VM capture left muted`. New test registered in run_local.
+- Guard (critic finding 1): read-only state task "Check kitchen_mic capture source is not muted" in `deploy/ansible/roles/verification/tasks/main.yml`, after the 02 fixture-mode check and before the verify.sh bridge (11-C split). verify.sh untouched; `make verify-vm` covers it via verify.yml. Gated on inventory flag `capture_mute_guard` (false in all.yml, true in laptop_vms.yml), so laptop_vms only.
+- Unreadable state (critic finding 2): wpctl failure, missing kitchen_mic or unexpected get-volume output fails with exit 2 `✗ capture source mute unreadable`; muted fails exit 1 `✗ capture source muted`.
+- Tests: `scripts/tests/test_capture_mute.sh` (30 checks; stubs as exported bash functions, podman double; runs the real on_exit extracted via sed and the role task's real shell body). `deploy/_lib/tests/test_verify_state_behaviour_split.py::CaptureSourceMutedStateCheckTests`. 18 mutations run, all caught (8 inside the diff red).
+- Step 3: live proof not re-run this round; earlier live proof showed `wpctl set-mute` silences kitchen_mic (pw-record --raw peak 6 -> 0 -> 6) and was restored, so the volume-0 fallback is not needed. Probe must use `--raw`.
+- Step 5: no e2e script reads the live mic level; `capture_ms` hits are only /listen form fields.
+- Spec: "UTM is not mutated" covers VM lifecycle; a trap-restored guest audio mute is outside it, so no openspec delta.
+- No rebuttals: all critic findings and inert mutants were fixed. The restore_on_exit ARMED guard was not equivalent (unarmed exit would contact the guest on local-only runs); covered by "unarmed EXIT restore makes no remote call".
+- Still owed (human): `wpctl status` drill during a real `make test-all`, forced mid-stage failure drill, spoken-wake check. test-all must run on the Studio to exercise the role task against the real VM.

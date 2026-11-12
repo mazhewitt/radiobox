@@ -177,6 +177,36 @@
       fi
   changed_when: false
 
+# .scratch/vm-test-suite-gaps/04: test-all mutes the VM's capture source for its
+# e2e block and restores it on exit; a restore that never ran leaves the guest
+# deaf with every other check green. Named, read-only, state check. Unreadable
+# state is its own named red, never a pass. Gated on capture_mute_guard
+# (inventory: laptop_vms only -- the hosts test-all mutes; the Pi's XVF-renamed
+# source is not proven addressable by this name). The awk program is the one in
+# deploy/lib/capture_mute.sh (pinned equal by scripts/tests/test_capture_mute.sh).
+- name: Check kitchen_mic capture source is not muted
+  ansible.builtin.shell:
+    cmd: |
+      st="$(podman exec radiobox-pipewire wpctl status)" || { echo '✗ capture source mute unreadable: wpctl status failed in radiobox-pipewire' >&2; exit 2; }
+      id="$(printf '%s\n' "$st" | awk -v n=kitchen_mic '
+        /Sources:/ { s = 1; next }
+        /(Sinks|Filters|Streams|Devices|Video|Settings|Default Configured).*:/ { s = 0 }
+        s {
+          for (i = 1; i < NF; i++)
+            if ($i ~ /^[0-9]+\.$/ && $(i + 1) == n) { sub(/\.$/, "", $i); print $i; exit }
+        }')"
+      [ -n "$id" ] || { echo '✗ capture source mute unreadable: no kitchen_mic under Sources in wpctl status' >&2; exit 2; }
+      vol="$(podman exec radiobox-pipewire wpctl get-volume "$id")" || { echo "✗ capture source mute unreadable: wpctl get-volume $id failed" >&2; exit 2; }
+      case "$vol" in
+        *MUTED*) echo "✗ capture source muted: kitchen_mic (id $id) is muted (left by an interrupted test-all e2e block?) — run: podman exec radiobox-pipewire wpctl set-mute $id 0" >&2; exit 1 ;;
+        *Volume:*) exit 0 ;;
+      esac
+      echo "✗ capture source mute unreadable: unexpected get-volume output: $vol" >&2
+      exit 2
+    executable: /bin/bash
+  changed_when: false
+  when: capture_mute_guard | default(false) | bool
+
 # Second-stage wake verifier (05): when enabled, the weights must be on disk
 # and wakeword.env must point at them -- a missing file silently turns the
 # verifier off (wake_verifier.load logs and returns None, by design).

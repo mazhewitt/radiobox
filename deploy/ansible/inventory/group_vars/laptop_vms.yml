@@ -83,3 +83,7 @@ resolver_debug_routes: "1"
 
 # Unpaired WhatsApp bridge is a WARN, not a failure, on dev VMs (see all.yml).
 whatsapp_pairing_required: false
+
+# test-all mutes this VM's `kitchen_mic` for its e2e block; the verification
+# role fails if it was left muted (.scratch/vm-test-suite-gaps/04).
+capture_mute_guard: true
