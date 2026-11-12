@@ -1,0 +1,41 @@
+# Push delivery for EVERY provisioned Radiobox alert rule:
+# Grafana webhook -> self-hosted ntfy on this NAS (compose service `ntfy`),
+# LAN-only. See .scratch/pi-wifi-dropoff-and-silence-alert/README.md
+# (refined 2026-11-11) and README.md §"Push alerts (ntfy)".
+#
+# Delivery is via the DEFAULT (root) notification policy, so every rule file in
+# this directory — and any rule added later — is delivered with no per-rule
+# wiring. Do not add `notification_settings` to a rule; the provisioning test
+# (deploy/_lib/tests/test_ntfy_contact_point_provisioned.py) fails if you do.
+#
+# `?template=grafana` makes ntfy (>= v2.14.0; pinned v2.37.2) render Grafana's webhook JSON as
+# a readable title + summary for firing AND resolved alerts, not raw JSON.
+# The URL uses the compose service name, not the LAN IP: Grafana and ntfy share
+# the project network and ntfy listens on :80 inside it.
+#
+# NTFY_GRAFANA_TOKEN is interpolated by Grafana from its container env (set in
+# the project .env, never committed); without it ntfy refuses the publish
+# (auth-default-access: deny-all).
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: radiobox-ntfy
+    receivers:
+      - uid: radiobox-ntfy-webhook
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://ntfy/radiobox-alerts?template=grafana
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $NTFY_GRAFANA_TOKEN
+
+policies:
+  - orgId: 1
+    receiver: radiobox-ntfy
+    group_by: ['grafana_folder', 'alertname']
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

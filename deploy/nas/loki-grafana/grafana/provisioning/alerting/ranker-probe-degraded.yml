@@ -35,9 +35,9 @@
 # raw line — escape codes sit around the `=`. Match the stable message text
 # instead, which is emitted as one uncoloured run.
 #
-# No contact point is configured in this stack (LAN-only, no SMTP), so the
-# delivery surface is Grafana alert state: the Alerting page and any dashboard
-# alert-list panel. If a push channel is ever added, wire this rule to it.
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# this rule (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
 
 apiVersion: 1
 

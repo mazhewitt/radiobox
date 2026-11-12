@@ -31,6 +31,7 @@
 #   NAS_PATH   (default /volume1/docker/radiobox-loki-grafana)
 #   LOKI_URL   (default http://192.168.1.9:3100)
 #   GRAFANA_URL(default http://192.168.1.9:3000)
+#   NTFY_URL   (default http://192.168.1.9:3300)
 set -euo pipefail
 
 # Defaults match the deployed NAS: SSH as adukiman@192.168.1.9, the same host the
@@ -41,6 +42,7 @@ NAS_USER="${NAS_USER:-adukiman}"
 NAS_PATH="${NAS_PATH:-/volume1/docker/radiobox-loki-grafana}"
 LOKI_URL="${LOKI_URL:-http://192.168.1.9:3100}"
 GRAFANA_URL="${GRAFANA_URL:-http://192.168.1.9:3000}"
+NTFY_URL="${NTFY_URL:-http://192.168.1.9:3300}"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/loki-grafana" && pwd)"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SSH="ssh -o ConnectTimeout=8 ${NAS_USER}@${NAS_HOST}"
@@ -184,6 +186,11 @@ curl -fsS --max-time 4 "$GRAFANA_URL/api/health" >/dev/null 2>&1 \
 
 curl -fsS --max-time 4 "$LOKI_URL/ready" >/dev/null 2>&1 \
   && ok "Loki is ready" || warn "Loki not ready at $LOKI_URL"
+
+# ntfy is the push hop for every provisioned alert (contact-point-ntfy.yml).
+# Probe only: this script never edits compose.yml or creates the service.
+curl -fsS --max-time 4 "$NTFY_URL/v1/health" >/dev/null 2>&1 \
+  && ok "ntfy is healthy" || warn "ntfy not answering at $NTFY_URL/v1/health"
 
 # The alert file as it now sits on the NAS must name the label the code emits.
 remote_rule="$($SSH "cat '$NAS_PATH/grafana/provisioning/alerting/rank-fallback.yml' 2>/dev/null" || true)"

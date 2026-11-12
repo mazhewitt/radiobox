@@ -48,14 +48,9 @@
 # Do NOT turn either of these into a container healthcheck: that violates D1
 # and restart-loops the resolver on every VPN blip.
 #
-# Known blocker — notification delivery. Alert *delivery* is unresolved
-# repo-wide: the channel was decided (ntfy) in
-# .scratch/pi-wifi-dropoff-and-silence-alert/README.md but no ntfy instance
-# exists anywhere in the repo for a Grafana webhook to point at. These rules
-# inherit that blocker for the notification hop. The rules themselves are
-# still worth provisioning — they are visible in Grafana and become wired up
-# for free once the channel lands. "No contact point" is not a reason to skip
-# the rule.
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# these rules (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
 
 apiVersion: 1
 

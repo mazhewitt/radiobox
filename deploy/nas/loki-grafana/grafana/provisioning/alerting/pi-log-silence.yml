@@ -17,10 +17,9 @@
 # after an outage, so silence self-heals retroactively when the Pi returns.
 # 15 m of literally zero lines has no benign explanation.
 #
-# No contact point is configured in this stack (LAN-only, no SMTP), so the
-# delivery surface is Grafana alert state: the Alerting page and any
-# dashboard alert-list panel. If a push channel is ever added (ntfy /
-# WhatsApp control group), this rule should be first on it.
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# this rule (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
 
 apiVersion: 1
 

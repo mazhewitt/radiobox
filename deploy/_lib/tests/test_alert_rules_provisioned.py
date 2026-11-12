@@ -35,7 +35,12 @@ VPN_RULE = ALERTING_DIR / "vpn-geo-blocked.yml"
 
 
 def rule_files() -> list[Path]:
-    return sorted(ALERTING_DIR.glob("*.yml"))
+    # Rule files only: contact-point/policy provisioning (contact-point-ntfy.yml)
+    # shares the directory but declares no `groups:`.
+    return sorted(
+        p for p in ALERTING_DIR.glob("*.yml")
+        if re.search(r"(?m)^groups:", p.read_text())
+    )
 
 
 def logql_of(path: Path) -> str:

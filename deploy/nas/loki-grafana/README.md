@@ -20,18 +20,24 @@ deploy/nas/loki-grafana/
 └── span-export/                     # NAS-side span -> NDJSON archive + DuckDB recipe
 ```
 
-## Ports & posture (LAN-only, no auth)
+## Ports & posture (LAN-only; Loki unauthenticated, ntfy deny-all)
 
 | Service | Port | Who connects |
 |---|---|---|
 | Loki    | `192.168.1.9:3100` | the Pi's Alloy (push) + Grafana (query) |
 | Grafana | `192.168.1.9:3000` | the operator (browser) |
 | Wake-clips receiver | `192.168.1.9:3200` | the Pi's wakeword service (PUT one WAV per wake) |
+| ntfy    | `192.168.1.9:3300` | Grafana (publish, in-project as `http://ntfy`) + the phone (subscribe, over WireGuard) |
 
 Loki runs with `auth_enabled: false` and **no TLS** — acceptable on the trusted
 home LAN, where the only sender is the Pi. The Grafana login is the only gate on
 the UI. **This is an explicit non-goal to revisit before any off-LAN exposure**
-(see the change's `design.md`). Do not port-forward 3100/3000 to the internet.
+(see the change's `design.md`). Do not port-forward 3100/3000/3300 to the internet.
+
+ntfy is the one service with auth: `auth-default-access: deny-all`, a
+write-only `grafana` publisher and a read-only `phone` subscriber on topic
+`radiobox-alerts`. No `upstream-base-url` (no ntfy.sh relay) — see
+§"Push alerts (ntfy)".
 
 ## Import on aduki-nas (Container Manager)
 
@@ -188,11 +194,10 @@ Two provisioned surfaces make it visible (openspec:
   stats, per-outcome `rank_path` breakdown over time, raw decision lines, and
   an alert-list panel showing the rule's state.
 
-**Delivery surface:** this stack has no contact point configured (LAN-only,
-no SMTP), so delivery is Grafana **alert state** — the dashboard's alert-list
-panel and the Alerting page — not a push notification. If a notifier is ever
-added to the stack, this rule inherits it via the default notification
-policy; do not build a new channel just for this rule.
+**Delivery surface:** pushed to the phone via the default notification policy
+(see §"Push alerts (ntfy)"), and visible as Grafana alert state — the
+dashboard's alert-list panel and the Alerting page. Do not wire a per-rule
+receiver.
 
 > **LogQL matching gotcha:** the orchestrator's tracing output is
 > ANSI-coloured, so `rank_path="x"` is *not* a contiguous string in the raw
@@ -316,8 +321,8 @@ on-demand traffic*. The orchestrator's synthetic probe closes that gap: every
 > Same ANSI gotcha as above: the rule matches the message text, never
 > `reason=…`.
 
-**Delivery surface:** Grafana alert state only — see the note under the
-on-demand ranking alert.
+**Delivery surface:** ntfy push via the default policy plus Grafana alert
+state — see §"Push alerts (ntfy)".
 
 ## VPN exit alerts (geo-block / tunnel down)
 
@@ -353,13 +358,8 @@ the ANSI gotcha applies to the orchestrator only.
 Do **not** promote either rule into a container healthcheck: that violates D1
 and restart-loops the resolver on every VPN blip.
 
-**Delivery surface — known blocker:** alert delivery is unresolved repo-wide.
-The channel was decided (ntfy) in
-`.scratch/pi-wifi-dropoff-and-silence-alert/README.md` but no ntfy instance
-exists anywhere in the repo for a Grafana webhook to point at. These rules
-inherit that blocker for the notification hop; they are still visible in
-Grafana and become wired up for free once the channel lands. "No contact
-point" is not a reason to skip a rule.
+**Delivery surface:** ntfy push via the default policy plus Grafana alert
+state — see §"Push alerts (ntfy)".
 
 **Reloading:** provisioned alert rules load at Grafana startup — restart the
 `grafana` container (or POST `/api/admin/provisioning/alerting/reload` as
@@ -390,8 +390,8 @@ The absence rules use the replace-NoData-with-0 reduce (like `pi-log-silence`)
 so Loki's empty result fires instead of sitting in NoData. The exporter also
 touches `/tmp/span-export.alive` every tick and compose healthchecks it
 (unhealthy after 15 min); Docker does not restart on unhealthy — it is a
-`docker ps` signal only. Delivery is Grafana alert state (same ntfy blocker as
-the VPN alerts above).
+`docker ps` signal only. Delivery is ntfy push via the default policy plus
+Grafana alert state (§"Push alerts (ntfy)").
 
 **Rebuild the exporter when `span-export/` changes.** `export-spans.sh` is
 baked into the `radiobox-loki-span-export:local` image, and
@@ -416,6 +416,46 @@ the liveness file, so the container goes `unhealthy`.
 3. Clips: confirm Normal on real data; do not stage a 48 h outage — duplicate
    the rule in the UI with a 30 m window, watch it fire in a quiet stretch,
    delete the copy.
+
+## Push alerts (ntfy)
+
+Every provisioned rule is delivered by **one** default notification policy
+(`grafana/provisioning/alerting/contact-point-ntfy.yml`) to the webhook
+contact point `radiobox-ntfy` → `http://ntfy/radiobox-alerts?template=grafana`
+(compose service name; ntfy's built-in `grafana` template renders title +
+summary for firing **and** resolved alerts instead of raw JSON). New rule files
+need no wiring — do not add `notification_settings` to a rule.
+`deploy/_lib/tests/test_ntfy_contact_point_provisioned.py` (in `make
+test-local`) checks receiver → contact point → compose `ntfy` service, the
+pinned image tag, and the deny-all server config.
+
+ntfy (`binwiederhier/ntfy:v2.37.2`, current stable at implementation; declarative
+auth and the `grafana` template exist since v2.14.0) reads `ntfy/server.yml`
+read-only; the auth DB and message cache live on the `ntfy-data` volume.
+LAN-only: the phone reaches it over WireGuard; no port forward, no ntfy.sh. If the NAS itself is down, Synology's
+own email alerts are the backstop.
+
+**Human set-up (once, not done by any script):** add to the Container Manager
+project `.env` (never commit these):
+
+```sh
+# bcrypt hashes: docker run --rm -it binwiederhier/ntfy:v2.37.2 user hash
+# token:         docker run --rm binwiederhier/ntfy:v2.37.2 token generate
+#                ('tk_' + 29 chars; any other shape is rejected at startup)
+NTFY_AUTH_USERS='grafana:<bcrypt>:user,phone:<bcrypt>:user'
+NTFY_AUTH_TOKENS='grafana:tk_<29 chars>:grafana-contact-point'
+NTFY_GRAFANA_TOKEN=tk_<same 29 chars>
+```
+
+Compose interpolation eats `$`: write each `$` in a bcrypt hash as `$$`, or
+keep the single-quoted form above in the `.env`. The ACL
+(`grafana:radiobox-alerts:wo`, `phone:radiobox-alerts:ro`) is declared in
+`server.yml`. Re-import/redeploy the project, then subscribe the phone's ntfy app
+to `http://192.168.1.9:3300/radiobox-alerts` as user `phone`. Check:
+`curl -fsS http://192.168.1.9:3300/v1/health`, and an unauthenticated
+`curl -d test http://192.168.1.9:3300/radiobox-alerts` must be refused (403).
+Fire drill: use the ranker-probe drill or the archive-freshness drill below and
+confirm the firing and the resolved message both arrive as readable text.
 
 ## Wake-clip corpus (wake-model evaluation surface)
 

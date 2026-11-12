@@ -19,9 +19,9 @@
 #   uploads failing, or the receiver wedged. ~15-18 clips/day when healthy.
 # Both thresholds ride out a day away from home; a week away fires once.
 #
-# No contact point is configured in this stack (LAN-only), so delivery is
-# Grafana alert state; these rules join the ntfy list in
-# .scratch/pi-wifi-dropoff-and-silence-alert/README.md ("Blocker (2026-08-03)").
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# this rule (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
 
 apiVersion: 1
 

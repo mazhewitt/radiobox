@@ -30,9 +30,9 @@
 # quoting and the `fallback_` prefix are what keep the failure regex from
 # matching `confirm_trigger="no_opinion"` — do not loosen either.
 #
-# No contact point is configured in this stack (LAN-only, no SMTP), so the
-# delivery surface is Grafana alert state: the alert list panel on the
-# "Radiobox — On-demand Ranking" dashboard and the Alerting page.
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# this rule (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
 
 apiVersion: 1
 

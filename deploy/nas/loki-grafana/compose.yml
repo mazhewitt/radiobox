@@ -54,6 +54,10 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Publish token for the provisioned ntfy contact point
+      # (grafana/provisioning/alerting/contact-point-ntfy.yml). Set in the
+      # project .env; empty = ntfy refuses the publish (deny-all).
+      NTFY_GRAFANA_TOKEN: ${NTFY_GRAFANA_TOKEN:-}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -136,12 +140,40 @@ services:
       retries: 5
       start_period: 10s
 
+  # Push channel for every provisioned Grafana alert (contact point
+  # radiobox-ntfy -> http://ntfy/radiobox-alerts). LAN-only: no port forward,
+  # no ntfy.sh relay; the phone subscribes over WireGuard. deny-all by default;
+  # users + tokens come from the project .env (README §"Push alerts (ntfy)").
+  ntfy:
+    image: binwiederhier/ntfy:v2.37.2
+    container_name: radiobox-ntfy
+    restart: unless-stopped
+    command: serve
+    ports:
+      - "3300:80"
+    environment:
+      # Comma-separated declarative lists (ntfy >= v2.14.0; pinned v2.37.2). Secret: bcrypt
+      # hashes and the tk_ token live only in the NAS project .env.
+      NTFY_AUTH_USERS: ${NTFY_AUTH_USERS:-}
+      NTFY_AUTH_TOKENS: ${NTFY_AUTH_TOKENS:-}
+    volumes:
+      - ./ntfy/server.yml:/etc/ntfy/server.yml:ro
+      - ntfy-data:/var/lib/ntfy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 http://127.0.0.1:80/v1/health -O - | grep -Eo '\"healthy\"\\s*:\\s*true' || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
 volumes:
   # Loki chunk + index + WAL store. Retention (~90d) is enforced inside Loki by
   # the compactor (see loki/loki-config.yml); size this volume on the NAS with
   # headroom over the steady-state (~3-4 GB/month observed journal volume).
   loki-data:
   grafana-data:
+  # ntfy auth DB (user.db) + message cache (cache.db).
+  ntfy-data:
   # NOTE: the span archive is a host bind-mount (Synology shared folder), not a
   # named volume — see the loki-span-export service. That keeps it reachable by
   # DuckDB on other LAN hosts over SMB/NFS.

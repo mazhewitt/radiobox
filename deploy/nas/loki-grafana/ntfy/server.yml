@@ -1,0 +1,28 @@
+# ntfy server config — LAN-only push channel for Radiobox Grafana alerts.
+# Mounted read-only into the ntfy container (compose.yml). Pinned image:
+# binwiederhier/ntfy:v2.37.2 (current stable, 2026-11-04). Relies on declarative
+# users/ACL/tokens and the pre-defined `grafana` webhook template (both since
+# v2.14.0; keys re-checked against the v2.37.2 source).
+#
+# Posture: reachable only on the home LAN (the phone reaches it over
+# WireGuard). No port forward, no ntfy.sh, so NO upstream-base-url (that relays
+# poll requests via ntfy.sh, which only iOS needs; the only subscriber is
+# Android).
+
+base-url: "http://192.168.1.9:3300"
+listen-http: ":80"
+
+# Auth DB + message cache live on the ntfy-data named volume.
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "72h"
+
+# ACL is not secret, so it is declared here. The users (bcrypt hashes) and
+# Grafana's publish token ARE secret and come from the project .env through
+# NTFY_AUTH_USERS / NTFY_AUTH_TOKENS (see compose.yml and README §Push alerts).
+#   grafana — write-only publisher, used by the Grafana contact point
+#   phone   — read-only subscriber (Maz's Android ntfy app)
+auth-access:
+  - "grafana:radiobox-alerts:wo"
+  - "phone:radiobox-alerts:ro"

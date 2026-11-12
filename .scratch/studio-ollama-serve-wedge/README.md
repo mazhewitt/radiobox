@@ -56,6 +56,13 @@ kill both.)
    bridge's silent-logout failure mode. Shared with
    [[pi-wifi-dropoff-and-silence-alert]] — the contact point is one piece of
    work serving both, so do them together.
+   **2026-11-12: companion rule DROPPED; contact point landed.** No separate
+   `ollama.reachable=false` rule is provisioned: `ranker-probe-degraded.yml`
+   already fires within ~15 min of Studio Ollama not answering. The ntfy
+   contact point + default policy (`contact-point-ntfy.yml`, compose service
+   `ntfy`) now delivers it with every other rule. Remaining human steps
+   (NAS import, `.env`, phone, fire drill) live on
+   [[pi-wifi-dropoff-and-silence-alert]].
 
 2. **Why did serve wedge?** Unknown. serve restarted ~07:00 (what
    triggered it — crash? macOS update? memory pressure?) and the new

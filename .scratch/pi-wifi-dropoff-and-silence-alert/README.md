@@ -1,6 +1,6 @@
 # Pi dropped off Wi-Fi for 4+ h with zero signal — add a log-silence alert + rejoin resilience
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **self-hosted ntfy on the NAS, LAN-only**;
+Status: code landed 2026-11-12, NAS import + phone fire drill outstanding — was: ready-for-agent (refined 2026-11-11, Maz — **self-hosted ntfy on the NAS, LAN-only**;
 see "## Refined 2026-11-11" at the bottom, which supersedes the Blocker section) — was:
 needs-info (downgraded 2026-08-03 from ready-for-agent: channel decided, mechanism not).
 Fixes 2 and 3 (Wi-Fi rejoin resilience) remain DEFERRED — wait and see whether
@@ -201,3 +201,15 @@ Reasons, from Maz's answers:
   Synology Container Manager notifications, or an external dead-man heartbeat.
 - The phone loses alerts while WireGuard is down; the ntfy message cache only replays what
   arrived while it was away, not alerts Grafana failed to send.
+
+**2026-11-12 — scratch-loop (opus-implementer + adversarial-critic): ntfy + Grafana contact point landed.**
+Self-hosted ntfy service, server.yml, ntfy contact point and default policy, comment updates and the
+provisioning test (`deploy/_lib/tests/test_ntfy_contact_point_provisioned.py`) are in. Critic finding fixed:
+the ntfy pin moved from v2.14.0 to v2.37.2 (current stable) everywhere (compose, server.yml, contact-point
+comment, README incl. the `user hash` command). Checked against v2.37.2 source (read-only): declarative
+auth-users/access/tokens, auth-file, cache-file, auth-default-access, base-url, upstream-base-url unchanged;
+the Grafana template still renders title/message for firing and resolved; tokens are `tk_` + 29 chars;
+`ntfy user hash` exists; alpine image so the wget healthcheck works. README now says to mint the token with
+`ntfy:v2.37.2 token generate`. Added `test_ntfy_tag_is_the_same_everywhere_in_the_stack` (mutation: v2.14.0 in
+the README hash line reds it). 1 mutation, all red. Gate: `make test-local` exit 0. No deploys, no NAS contact.
+Outstanding (human): the "Human steps" and fire drill above. Nothing deferred by the agent.
