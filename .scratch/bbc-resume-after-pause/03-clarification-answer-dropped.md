@@ -1,6 +1,6 @@
 # Bug: answer to "what would you like to play?" is dropped silently
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **rule 1: a reply to an open question is its answer; rule 2 (narrowed): an answer or confident route that then fails speaks, unplaceable replies stay a silent discard**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (code landed 2026-11-12; Pi deploy + human check outstanding) — was: ready-for-agent (refined 2026-11-11, Maz — **rule 1: a reply to an open question is its answer; rule 2 (narrowed): an answer or confident route that then fails speaks, unplaceable replies stay a silent discard**; see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: medium
 Reported: 2026-10-10
 Reporter: mazda (prod incident, turns `5bf83b24-1568-4e0c-bb59-ed0f8a950f02` → follow-up `526a94ac-31ce-4585-b470-b9bac03d733d`)
@@ -41,6 +41,16 @@ Evidence: Loki `{unit=~"radiobox-(orchestrator|wakeword).service"}`,
 archive.
 
 ## Comments
+
+### 2026-11-12 (scratch-loop, opus-implementer + adversarial-critic)
+
+Implemented rule 1 and rule 2. An open-prompt reply re-enters the asking skill (`decide_command_arm` -> AnswerOpenPrompt) and acted-on failures speak once.
+
+Critic's major finding (fixed): rule 1 retried any failed first pass. A bare reply the bbc skill extracted, sent to the resolver and lost on a 404 was re-entered as "play <reply>", making two resolver `/play` calls and speaking the failure twice. Now `follow_up::RoutedDispatch { Ran, NoTool, Failed }` sorts the first result. NoTool is only a silent `Internal` failure with no tool, no `existing_error_tts` and no `confirmation_tts`. Everything else is Failed. `decide_command_arm(pending, reply, routed: Option<(&str, RoutedDispatch)>)` maps only `(asking skill, NoTool)` on an open prompt to AnswerOpenPrompt; Failed maps to FailAloud, which keeps the skill's own spoken error. The executor in `http/listen/follow_up.rs` passes `RoutedDispatch::of(&rr.result)`. Stale executor-contract doc comment in `skills/mod.rs` updated.
+
+Tests (failing first): tests/http_listen_follow_up.rs::an_open_prompt_answer_extracted_first_time_that_is_not_found_is_not_retried (was red with two `/play` calls, now one `/play` and one spoken failure); src/follow_up_tests.rs::an_open_prompt_answer_that_failed_for_real_is_not_re_entered; src/follow_up_tests.rs::routed_dispatch_no_tool_is_only_a_silent_toolless_internal_failure; existing decide_command_arm tests moved to the new signature. Spec delta (openspec/changes/follow-up-open-prompt-answer) says a reply the skill already acted on and that then failed is never re-entered, with a scenario; `openspec validate --strict` passes.
+
+Mutation test: 3 mutations inside the diff, all red. Gate: `make test-local` exit 0. Critic findings rebutted: none. Deferred: Spotify `resume.rs` open prompt not widened; Pi deploy and the human check below.
 
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 

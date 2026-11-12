@@ -195,37 +195,84 @@ pub(super) async fn resolve_follow_up(
         }
         crate::follow_up::FollowUpAction::RunCommand { utterance: cmd } => {
             // Class 2: route the raw utterance through the picker ONLY
-            // (no aggregator net). Picker-confident-or-discard.
+            // (no aggregator net). Picker-confident-or-discard, plus the
+            // open-prompt answer (rule 1) and fail-aloud (rule 2) arms.
             let routed = state
                 .skill_router
                 .route_picker_only(&ctx_fu, radiobox_voice::Utterance::text(cmd.clone()))
                 .await;
             let arm = crate::follow_up::decide_command_arm(
-                routed.is_some(),
-                routed.as_ref().map(|rr| rr.result.is_ok()).unwrap_or(false),
-            );
-            match arm {
-                crate::follow_up::CommandArmAction::Run => {
-                    let new_epoch = state.conversation.begin_follow_up_turn().await;
-                    crate::conversation::set_turn_epoch(new_epoch);
-                    *turn_epoch = new_epoch;
-                    // Same session, advanced epoch: re-stamp the span's
-                    // epoch; `session_id` stays the conversation anchor.
-                    recv_span.set_attr("epoch", new_epoch as i64);
-                    state.conversation.begin_resolving(&cmd, new_epoch).await;
-                    FollowUpFlow::Run {
-                        route: routed.expect("Run ⇒ routed is Some"),
-                        recv_span,
-                    }
-                }
-                crate::follow_up::CommandArmAction::Discard => {
-                    // Could not confidently route — keep listening
-                    // (window stays open, round NOT consumed).
-                    FollowUpFlow::Respond(
-                        follow_up_keep_listening(state, deadline, listen_token, recv_span).await,
+                &pending,
+                &cmd,
+                routed.as_ref().map(|rr| {
+                    (
+                        rr.skill_id,
+                        crate::follow_up::RoutedDispatch::of(&rr.result),
                     )
+                }),
+            );
+            let route = match arm {
+                crate::follow_up::CommandArmAction::Discard => {
+                    // Could not place it — keep listening, silently
+                    // (window stays open, round NOT consumed).
+                    return FollowUpFlow::Respond(
+                        follow_up_keep_listening(state, deadline, listen_token, recv_span).await,
+                    );
                 }
+                crate::follow_up::CommandArmAction::AnswerOpenPrompt { request } => {
+                    // Rule 1: the reply is the open question's answer —
+                    // re-enter the asking skill with it as its request.
+                    recv_span.set_attr("follow_up_action", "run_answer".to_string());
+                    state
+                        .skill_router
+                        .dispatch_to_skill(
+                            &ctx_fu,
+                            &pending.skill,
+                            radiobox_voice::Utterance::text(request),
+                        )
+                        .await
+                        .or(routed)
+                        .expect("AnswerOpenPrompt ⇒ the picker routed to a registered skill")
+                }
+                crate::follow_up::CommandArmAction::Run
+                | crate::follow_up::CommandArmAction::FailAloud => {
+                    routed.expect("Run/FailAloud ⇒ routed is Some")
+                }
+            };
+            let new_epoch = state.conversation.begin_follow_up_turn().await;
+            crate::conversation::set_turn_epoch(new_epoch);
+            *turn_epoch = new_epoch;
+            // Same session, advanced epoch: re-stamp the span's
+            // epoch; `session_id` stays the conversation anchor.
+            recv_span.set_attr("epoch", new_epoch as i64);
+            state.conversation.begin_resolving(&cmd, new_epoch).await;
+            FollowUpFlow::Run {
+                route: voice_acted_on_failure(state, route).await,
+                recv_span,
             }
         }
     }
 }
+
+/// Rule 2 (`.scratch/bbc-resume-after-pause/03`): a follow-up reply the box
+/// ACTED ON never fails silently. If the dispatch failed and no lower layer
+/// already voiced it, speak "Sorry, I couldn't find that." now and hand the
+/// diagnostic to the shared Err path as already-spoken (so it neither stays
+/// silent nor double-speaks). A success, or a failure the skill voiced
+/// itself, passes through unchanged.
+async fn voice_acted_on_failure(
+    state: &Arc<ServerState>,
+    mut route: crate::skills::RouteResult,
+) -> crate::skills::RouteResult {
+    if let Err(failure) = route.result.as_mut() {
+        if failure.existing_error_tts.is_none() {
+            let diag = crate::confirmation::speak_error(state, ACTED_ON_FAILURE_SPEECH).await;
+            failure.existing_error_tts = diag.and_then(|d| serde_json::to_value(d).ok());
+        }
+        failure.speak_error_on_failure = false;
+    }
+    route
+}
+
+/// What a failed, acted-on follow-up says (rule 2).
+const ACTED_ON_FAILURE_SPEECH: &str = "Sorry, I couldn't find that.";

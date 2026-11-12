@@ -518,9 +518,10 @@ impl SkillRouter {
     ///
     /// EXECUTOR CONTRACT (so the command arm is unambiguous): the caller does
     /// NOT need to distinguish a regex claim from a picker route. Compute
-    ///   `decide_command_arm(routed.is_some(), routed.map(|rr| rr.result.is_ok()).unwrap_or(false))`
-    /// — i.e. `None` → discard; `Some(Err)` → discard (scoped dispatch
-    /// produced no tool); `Some(Ok)` → run. A regex claim IS treated as a
+    ///   `decide_command_arm(&pending, &reply, routed.map(|rr| (rr.skill_id, RoutedDispatch::of(&rr.result))))`
+    /// — i.e. `None` → discard; `Some(Ok)` → run; `Some(Err)` → the open-
+    /// prompt answer re-entry (no tool, on the asking skill) or a voiced
+    /// failure (`follow_up::decide_command_arm`). A regex claim IS treated as a
     /// confident route (anchored + deterministic, at least as reliable as a
     /// picker LLM pick), and the `result.is_ok()` (tool-produced ⇒ all
     /// required args resolved) check is the resolution guard that enforces

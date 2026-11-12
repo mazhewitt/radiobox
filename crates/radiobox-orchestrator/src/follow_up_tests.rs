@@ -384,7 +384,11 @@ fn classify_unrelated_falls_through_to_the_command_arm_with_the_raw_utterance() 
     );
     // …and the cross-talk protection the old discard provided now lives in
     // the guardrail: an unroutable one is dropped, window left OPEN.
-    let arm = decide_command_arm(false, false);
+    let arm = decide_command_arm(
+        &closed(&[("radio4", "Radio 4")]),
+        "the weather is nice",
+        None,
+    );
     assert_eq!(arm, CommandArmAction::Discard);
     assert_eq!(command_arm_window_effect(arm), WindowEffect::Leave);
 }
@@ -405,10 +409,126 @@ fn classify_decider_error_fails_safe_to_discard() {
 
 #[test]
 fn command_arm_runs_only_when_picked_and_tool_produced() {
-    assert_eq!(decide_command_arm(true, true), CommandArmAction::Run); // 9.4
-    assert_eq!(decide_command_arm(true, false), CommandArmAction::Discard); // 9.5
-    assert_eq!(decide_command_arm(false, false), CommandArmAction::Discard); // 9.6
-    assert_eq!(decide_command_arm(false, true), CommandArmAction::Discard);
+    let p = closed(&[("radio4", "Radio 4")]);
+    assert_eq!(
+        decide_command_arm(&p, "x", Some(("bbc", RoutedDispatch::Ran))),
+        CommandArmAction::Run
+    ); // 9.4
+    assert_eq!(decide_command_arm(&p, "x", None), CommandArmAction::Discard); // 9.6
+}
+
+fn open_bbc_prompt() -> Clarification {
+    Clarification {
+        skill: "bbc".into(),
+        kind: ClarificationKind::RepeatThat,
+        candidates: Vec::new(),
+        original_query: "play".into(),
+        prompt_spoken: "What would you like to play?".into(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
+}
+
+// ---- .scratch/bbc-resume-after-pause/03: rules 1 + 2 ----
+
+#[test]
+fn an_open_prompt_reply_routed_back_to_the_asking_skill_is_its_answer() {
+    assert_eq!(
+        decide_command_arm(
+            &open_bbc_prompt(),
+            "from our own correspondent.",
+            Some(("bbc", RoutedDispatch::NoTool))
+        ),
+        CommandArmAction::AnswerOpenPrompt {
+            request: "play from our own correspondent.".into()
+        }
+    );
+}
+
+/// A bare answer the asking skill ACTED on and failed for real (not found,
+/// LLM/resolver down, or already voiced) is never re-entered: re-entry would
+/// hit the resolver and speak a second time. Voiced once (rule 2).
+#[test]
+fn an_open_prompt_answer_that_failed_for_real_is_not_re_entered() {
+    assert_eq!(
+        decide_command_arm(
+            &open_bbc_prompt(),
+            "the quizzical hour.",
+            Some(("bbc", RoutedDispatch::Failed))
+        ),
+        CommandArmAction::FailAloud
+    );
+}
+
+#[test]
+fn routed_dispatch_no_tool_is_only_a_silent_toolless_internal_failure() {
+    use radiobox_voice::{SkillFailure, SkillFailureKind, SkillOutcome};
+    let no_tool: Result<SkillOutcome, SkillFailure> = Err(SkillFailure::new(
+        SkillFailureKind::Internal,
+        "model did not pick any tool",
+    ));
+    assert_eq!(RoutedDispatch::of(&no_tool), RoutedDispatch::NoTool);
+
+    let not_found: Result<SkillOutcome, SkillFailure> =
+        Err(
+            SkillFailure::new(SkillFailureKind::UnknownEntity, "not found").with_tool("play_audio"),
+        );
+    assert_eq!(RoutedDispatch::of(&not_found), RoutedDispatch::Failed);
+
+    let unreachable: Result<SkillOutcome, SkillFailure> = Err(SkillFailure::new(
+        SkillFailureKind::OllamaUnreachable,
+        "ollama unreachable",
+    ));
+    assert_eq!(RoutedDispatch::of(&unreachable), RoutedDispatch::Failed);
+
+    let mut voiced = SkillFailure::new(SkillFailureKind::Internal, "x");
+    voiced.existing_error_tts = Some(serde_json::json!({ "attempted": true }));
+    assert_eq!(RoutedDispatch::of(&Err(voiced)), RoutedDispatch::Failed);
+
+    let tooled = SkillFailure::new(SkillFailureKind::Internal, "x").with_tool("play_audio");
+    assert_eq!(RoutedDispatch::of(&Err(tooled)), RoutedDispatch::Failed);
+}
+
+#[test]
+fn a_placed_reply_that_fails_is_voiced_not_discarded() {
+    // 9.5 FLIPPED by rule 2: picked + failed speaks, closes the window.
+    let closed_p = closed(&[("radio4", "Radio 4")]);
+    assert_eq!(
+        decide_command_arm(&closed_p, "x", Some(("bbc", RoutedDispatch::NoTool))),
+        CommandArmAction::FailAloud
+    );
+    // Open prompt, a DIFFERENT skill failed: no re-entry, voiced.
+    assert_eq!(
+        decide_command_arm(
+            &open_bbc_prompt(),
+            "what's the weather",
+            Some(("weather", RoutedDispatch::NoTool))
+        ),
+        CommandArmAction::FailAloud
+    );
+    // Already in request shape: re-entering would repeat the failure.
+    assert_eq!(
+        decide_command_arm(
+            &open_bbc_prompt(),
+            "Play the zorblax hour",
+            Some(("bbc", RoutedDispatch::NoTool))
+        ),
+        CommandArmAction::FailAloud
+    );
+    assert_eq!(
+        command_arm_window_effect(CommandArmAction::FailAloud),
+        WindowEffect::ResolveNewTurn
+    );
+}
+
+#[test]
+fn only_bbc_frames_an_open_prompt_answer() {
+    assert_eq!(frame_open_prompt_answer("spotify", "abba"), None);
+    assert_eq!(frame_open_prompt_answer("bbc", "  "), None);
+    assert_eq!(
+        frame_open_prompt_answer("bbc", "Radio 4."),
+        Some("play Radio 4.".to_string())
+    );
 }
 
 // ---- window/round effect ----

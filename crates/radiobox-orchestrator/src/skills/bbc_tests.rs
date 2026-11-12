@@ -789,7 +789,10 @@ fn bbc_prompts_do_not_offer_retired_search_tool() {
             .expect("serialise");
     for (label, text) in [
         ("scoped prompt", BBC_SCOPED_SYSTEM_PROMPT),
-        ("bbc fragment", radiobox_common::skill_prompts::BBC_PROMPT_FRAGMENT),
+        (
+            "bbc fragment",
+            radiobox_common::skill_prompts::BBC_PROMPT_FRAGMENT,
+        ),
         ("aggregator prompt", aggregator.as_str()),
         ("aggregator tools", aggregator_tools.as_str()),
     ] {
@@ -2019,7 +2022,7 @@ mod episode_offer_window {
                 utterance: "the cat wants feeding".to_string()
             }
         );
-        let arm = crate::follow_up::decide_command_arm(false, false);
+        let arm = crate::follow_up::decide_command_arm(&pending(), "the cat wants feeding", None);
         assert_eq!(arm, crate::follow_up::CommandArmAction::Discard);
         assert_eq!(
             crate::follow_up::command_arm_window_effect(arm),

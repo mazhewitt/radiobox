@@ -117,13 +117,26 @@ pub enum FollowUpAction {
 /// certainty bar than a wake-initiated turn (no wake word = weaker evidence
 /// the user addressed the device), so anything short of a confident route
 /// is dropped rather than guessed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// `.scratch/bbc-resume-after-pause/03` (decided 2026-11-11) adds two arms on
+/// top of run-or-discard: a reply the picker hands BACK to the skill that
+/// asked an OPEN question is that question's answer (rule 1), and a reply the
+/// box confidently acted on never fails silently (rule 2). Only a reply the
+/// picker cannot place stays a silent discard.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandArmAction {
     /// Picker confidently routed AND scoped dispatch produced a tool — run.
     Run,
-    /// Picker unsure (InvalidResponse) OR scoped dispatch produced no tool
-    /// (NoToolCall / low-confidence) — DISCARD. Never the aggregator net.
+    /// Picker unsure (InvalidResponse / aggregator id) — DISCARD, silently,
+    /// window held. Never the aggregator net.
     Discard,
+    /// Rule 1: the picker routed the reply to the skill that asked an OPEN
+    /// question, but the skill could not use it as a bare command — re-enter
+    /// that skill with the reply framed as its request (`request`).
+    AnswerOpenPrompt { request: String },
+    /// Rule 2: the picker confidently routed the reply (or it was answered)
+    /// and the skill then failed — close the window and say so.
+    FailAloud,
 }
 
 /// Effect of an action on the conversation window + the one-round counter.
@@ -439,16 +452,97 @@ pub fn classify(
     }
 }
 
-/// The open-mic guardrail for the class-2 command arm. `picked` is true iff
-/// the picker returned `Picked` (vs `InvalidResponse`); `scoped_produced_tool`
-/// is true iff the originating scoped dispatch produced a tool (vs
-/// `NoToolCall` / low-confidence). Anything short of both → DISCARD.
-pub fn decide_command_arm(picked: bool, scoped_produced_tool: bool) -> CommandArmAction {
-    if picked && scoped_produced_tool {
-        CommandArmAction::Run
-    } else {
-        CommandArmAction::Discard
+/// How the picker-only route's dispatch of a class-2 reply went — the input
+/// rule 1 needs to tell "the skill could not read this as a command" (re-enter
+/// it as the open question's answer) from "the skill acted on it and failed"
+/// (a real not-found / infra failure: voice it once, never retry it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoutedDispatch {
+    /// The dispatch succeeded.
+    Ran,
+    /// The skill extracted no usable tool (no tool call / missing or bad
+    /// argument): it did nothing and said nothing.
+    NoTool,
+    /// The skill acted and failed (not found, resolver/LLM unreachable, …),
+    /// or already voiced its failure.
+    Failed,
+}
+
+impl RoutedDispatch {
+    /// Classify a routed dispatch result. `NoTool` only for a silent,
+    /// tool-less `Internal` failure — the shape bbc's scoped extraction maps
+    /// `NoToolCall` / `MissingArgument` / `BadArgument` to. Anything that
+    /// named a tool, spoke, or carries another kind (`UnknownEntity`,
+    /// `OllamaUnreachable`, …) is `Failed`.
+    pub fn of(result: &Result<radiobox_voice::SkillOutcome, radiobox_voice::SkillFailure>) -> Self {
+        match result {
+            Ok(_) => RoutedDispatch::Ran,
+            Err(f)
+                if f.kind == radiobox_voice::SkillFailureKind::Internal
+                    && f.tool.is_none()
+                    && f.existing_error_tts.is_none()
+                    && f.confirmation_tts.is_none() =>
+            {
+                RoutedDispatch::NoTool
+            }
+            Err(_) => RoutedDispatch::Failed,
+        }
     }
+}
+
+/// The open-mic guardrail for the class-2 command arm. `routed` is the skill
+/// the picker-only route dispatched to and how that dispatch went (`None`
+/// when the picker was unsure or picked the aggregator).
+///
+/// - not placed → [`CommandArmAction::Discard`] (silent, window held);
+/// - placed and ran → [`CommandArmAction::Run`];
+/// - placed on the skill that asked an OPEN prompt, which could not read it
+///   as a command (no tool) → [`CommandArmAction::AnswerOpenPrompt`]
+///   (rule 1), unless the reply is already in that skill's request shape
+///   (re-entering would only repeat the same failure);
+/// - otherwise placed and failed → [`CommandArmAction::FailAloud`] (rule 2)
+///   — including a skill that acted on the bare reply and failed for real,
+///   which is never retried.
+pub fn decide_command_arm(
+    pending: &Clarification,
+    reply: &str,
+    routed: Option<(&str, RoutedDispatch)>,
+) -> CommandArmAction {
+    match routed {
+        None => CommandArmAction::Discard,
+        Some((_, RoutedDispatch::Ran)) => CommandArmAction::Run,
+        Some((skill, RoutedDispatch::NoTool))
+            if pending.kind.is_open() && skill == pending.skill =>
+        {
+            match frame_open_prompt_answer(&pending.skill, reply) {
+                Some(request) => CommandArmAction::AnswerOpenPrompt { request },
+                None => CommandArmAction::FailAloud,
+            }
+        }
+        Some(_) => CommandArmAction::FailAloud,
+    }
+}
+
+/// Frame a bare answer to an OPEN prompt as the asking skill's request:
+/// "From Our Own Correspondent." answering bbc's "what would you like to
+/// play?" is "play From Our Own Correspondent.". `None` when the skill has
+/// no answer framing (only bbc today — Spotify's open prompt is not wired)
+/// or the reply already carries the verb.
+pub fn frame_open_prompt_answer(skill: &str, reply: &str) -> Option<String> {
+    let reply = reply.trim();
+    if skill != "bbc" || reply.is_empty() {
+        return None;
+    }
+    let first = reply
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    if first == "play" {
+        return None;
+    }
+    Some(format!("play {reply}"))
 }
 
 /// What an action does to the conversation window + round counter.
@@ -474,12 +568,15 @@ pub fn window_effect(action: &FollowUpAction) -> WindowEffect {
 }
 
 /// The window effect for a `RunCommand` AFTER the command arm is decided:
-/// `Run` resolves (close + new turn + consume the round), `Discard` leaves
+/// `Run` / `AnswerOpenPrompt` / `FailAloud` resolve (close + new turn +
+/// consume the round), `Discard` leaves
 /// the window open and does NOT consume the round. The executor uses this
 /// for every `RunCommand`, never the provisional [`window_effect`] value.
 pub fn command_arm_window_effect(arm: CommandArmAction) -> WindowEffect {
     match arm {
-        CommandArmAction::Run => WindowEffect::ResolveNewTurn,
+        CommandArmAction::Run
+        | CommandArmAction::AnswerOpenPrompt { .. }
+        | CommandArmAction::FailAloud => WindowEffect::ResolveNewTurn,
         CommandArmAction::Discard => WindowEffect::Leave,
     }
 }

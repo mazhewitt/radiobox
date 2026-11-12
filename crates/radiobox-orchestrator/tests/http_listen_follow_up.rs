@@ -1531,3 +1531,417 @@ fn episode_offer_clarification() -> Clarification {
         on_dismiss: None,
     }
 }
+
+// ---------------------------------------------------------------------------
+// `.scratch/bbc-resume-after-pause/03` — an answer to an OPEN prompt.
+//
+// Rule 1: in an open (`RepeatThat`) window, a reply the picker routes to the
+// skill that asked — but which that skill cannot use as a bare command — is
+// the ANSWER: it re-enters `pending.skill` framed as its request ("play
+// <reply>" for bbc). Rule 2: a reply the box acted on (answered, or
+// confidently routed) that then fails speaks "Sorry, I couldn't find that.";
+// a reply the box cannot place stays a silent discard with the window held.
+// ---------------------------------------------------------------------------
+
+/// The BBC clarify-on-failure prompt, exactly as `bbc_clarify_outcome` builds it.
+fn bbc_open_prompt() -> Clarification {
+    Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::RepeatThat,
+        candidates: Vec::new(),
+        original_query: "play".to_string(),
+        prompt_spoken: "I didn't find that BBC content. What would you like to play?".to_string(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
+}
+
+/// What the open-prompt resolver stub saw: every `/play` body.
+#[derive(Clone, Default)]
+struct PlayProbe {
+    plays: Arc<Mutex<Vec<Value>>>,
+}
+
+impl PlayProbe {
+    fn names(&self) -> Vec<String> {
+        self.plays
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|b| b["name"].as_str().unwrap_or("<none>").to_string())
+            .collect()
+    }
+}
+
+/// Resolver stub whose `/play` answers with CONTRACT bodies (never hand-typed):
+/// `play/tier1` on success, or `errors/unknown_entity` as a 404 when `found`
+/// is false. Records every `/play` request body.
+async fn spawn_contract_play_resolver(found: bool) -> (TestServer, PlayProbe) {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    let probe = PlayProbe::default();
+    let play_probe = probe.clone();
+    let router = Router::new()
+        .route(
+            "/play",
+            post(move |Json(body): Json<Value>| {
+                let probe = play_probe.clone();
+                async move {
+                    probe
+                        .plays
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(body);
+                    if found {
+                        (StatusCode::OK, Json(contract("play/tier1")))
+                    } else {
+                        (
+                            StatusCode::NOT_FOUND,
+                            Json(contract("errors/unknown_entity")),
+                        )
+                    }
+                }
+            }),
+        )
+        .route("/state", get(|| async { Json(contract("state/idle")) }));
+    (spawn_server(router).await, probe)
+}
+
+/// One Ollama stub for every LLM call an open-prompt reply can make, told
+/// apart by request shape:
+///
+/// - follow-up decider (no `tools`, prompt carries the verdict menu) →
+///   `unrelated` (the incident's verdict);
+/// - skill picker (no `tools`) → `weather` for a weather utterance, an
+///   invalid token for the cross-talk line (picker unsure), else `bbc`;
+/// - scoped extraction (`tools`) → a `play_audio` tool when the utterance
+///   starts with "play " (models the incident: a verb-less programme name
+///   extracts no tool) or names "quizzical" (a bare name the model DOES
+///   extract), `weather_query` for weather, else prose with no tool call.
+async fn spawn_open_prompt_ollama() -> TestServer {
+    fn user_text(body: &Value) -> String {
+        body["messages"]
+            .as_array()
+            .and_then(|msgs| msgs.iter().rev().find(|m| m["role"] == "user"))
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    }
+    let reply = |content: &str| {
+        Json(json!({
+            "message": { "role": "assistant", "content": content },
+            "done": true,
+            "done_reason": "stop"
+        }))
+    };
+    let tool = |name: &str, args: Value| {
+        Json(json!({
+            "message": {
+                "role": "assistant",
+                "tool_calls": [{ "function": { "name": name, "arguments": args } }]
+            },
+            "done": true,
+            "done_reason": "stop"
+        }))
+    };
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| async move {
+                let text = user_text(&body);
+                let lower = text.to_lowercase();
+                if body.get("tools").is_some() {
+                    if lower.contains("mumble") {
+                        return reply("I'm not sure what you mean.");
+                    }
+                    if lower.contains("quizzical") {
+                        // A bare name the model DOES extract on the first pass.
+                        let name = lower.strip_prefix("play ").unwrap_or(&lower);
+                        return tool(
+                            "play_audio",
+                            json!({ "name": name.trim_end_matches('.'), "heard_text": text }),
+                        );
+                    }
+                    if let Some(name) = lower.strip_prefix("play ") {
+                        return tool(
+                            "play_audio",
+                            json!({ "name": name.trim_end_matches('.'), "heard_text": text }),
+                        );
+                    }
+                    if lower.contains("weather") {
+                        return tool(
+                            "weather_query",
+                            json!({ "horizon": "today", "heard_text": text }),
+                        );
+                    }
+                    return reply("I'm not sure what you mean.");
+                }
+                let is_decider = body
+                    .to_string()
+                    .contains("unrelated — the reply is none of the above");
+                if is_decider {
+                    reply("unrelated")
+                } else if lower.contains("weather") {
+                    reply("weather")
+                } else if lower.contains("cat") {
+                    reply("not_a_skill")
+                } else {
+                    reply("bbc")
+                }
+            }),
+        );
+    spawn_server(app).await
+}
+
+/// Drive one `source=follow_up` reply into an open BBC prompt. Returns the
+/// response body, the state, the resolver probe and every spoken TTS text.
+async fn answer_open_prompt(
+    transcript: &'static str,
+    found: bool,
+) -> (Value, Arc<ServerState>, PlayProbe, Vec<String>) {
+    let (resolver, probe) = spawn_contract_play_resolver(found).await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let (piper, spoken) = spawn_piper_capturing_text().await;
+    let asr_url = spawn_asr_stub(transcript).await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_WEATHER_NOW_HHMM", "12:00");
+
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+    cfg.subsystems.open_meteo_base_url = "http://127.0.0.1:1".to_string();
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            bbc_open_prompt(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-open-prompt",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+    let texts = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    (body, state, probe, texts)
+}
+
+/// THE incident: "What would you like to play?" → "From Our Own
+/// Correspondent." The picker routes it to bbc, bbc's scoped extraction finds
+/// no tool in a verb-less name — and the reply used to be silently dropped.
+/// It is the answer: bbc plays it as "play from our own correspondent".
+#[tokio::test]
+async fn an_open_prompt_answer_re_enters_the_asking_skill_as_its_request() {
+    let _guard = env_guard();
+    let (body, state, probe, _spoken) =
+        answer_open_prompt("from our own correspondent.", true).await;
+
+    assert_ne!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "body: {body}"
+    );
+    assert_eq!(
+        probe.names(),
+        vec!["from our own correspondent".to_string()],
+        "the answer must reach the resolver as bbc's play request, once: {body}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "an answered open prompt closes its window"
+    );
+}
+
+/// The same answer spoken as a full command runs through the command arm.
+#[tokio::test]
+async fn an_open_prompt_full_play_command_still_plays() {
+    let _guard = env_guard();
+    let (body, state, probe, _spoken) =
+        answer_open_prompt("play from our own correspondent", true).await;
+    assert_eq!(
+        probe.names(),
+        vec!["from our own correspondent".to_string()],
+        "body: {body}"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// A full command for ANOTHER skill still goes to that skill, not to bbc.
+#[tokio::test]
+async fn an_open_prompt_command_for_another_skill_goes_to_that_skill() {
+    let _guard = env_guard();
+    let (body, state, probe, _spoken) = answer_open_prompt("what's the weather", true).await;
+    assert_eq!(body["tool"], json!("weather_query"), "body: {body}");
+    assert!(
+        probe.names().is_empty(),
+        "bbc must not be re-entered: {body}"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Rule 2: an answer that then fails speaks, and the window closes. The
+/// resolver's 404 is voiced by bbc itself (its unknown-entity wording), so
+/// the turn speaks exactly once rather than twice.
+#[tokio::test]
+async fn an_open_prompt_answer_that_is_not_found_speaks_and_closes() {
+    let _guard = env_guard();
+    let (body, state, probe, spoken) = answer_open_prompt("the zorblax hour.", false).await;
+    assert_eq!(
+        probe.names(),
+        vec!["the zorblax hour".to_string()],
+        "body: {body}"
+    );
+    assert_eq!(
+        spoken.len(),
+        1,
+        "the failure is voiced exactly once: {spoken:?} {body}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "a failed answer still resolves (closes) the window"
+    );
+}
+
+/// A bare answer the FIRST pass already extracts and sends to the resolver
+/// is not re-entered when it then fails: that failure was real (not found),
+/// bbc voiced it, and a second "play <reply>" pass would hit the resolver
+/// and speak again. Exactly one `/play`, exactly one spoken failure.
+#[tokio::test]
+async fn an_open_prompt_answer_extracted_first_time_that_is_not_found_is_not_retried() {
+    let _guard = env_guard();
+    let (body, state, probe, spoken) = answer_open_prompt("the quizzical hour.", false).await;
+    assert_eq!(
+        probe.names(),
+        vec!["the quizzical hour".to_string()],
+        "one resolver call, not a re-entry retry: {body}"
+    );
+    assert_eq!(
+        spoken.len(),
+        1,
+        "the failure is voiced exactly once: {spoken:?} {body}"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Rule 2 when nothing usable comes out of the answer at all (re-entered
+/// as "play mumble mumble", bbc still extracts no tool): the box acted on the
+/// reply, so it says so rather than going quiet, and the window closes.
+#[tokio::test]
+async fn an_open_prompt_answer_with_no_usable_request_says_sorry() {
+    let _guard = env_guard();
+    let (body, state, probe, spoken) = answer_open_prompt("mumble mumble.", true).await;
+    assert!(probe.names().is_empty(), "nothing to play: {body}");
+    assert_eq!(
+        spoken,
+        vec!["Sorry, I couldn't find that.".to_string()],
+        "body: {body}"
+    );
+    assert_ne!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "body: {body}"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// The open-mic guardrail stays: a reply the picker cannot place is a silent
+/// discard and the window is held — even on an open prompt.
+#[tokio::test]
+async fn open_prompt_cross_talk_the_picker_cannot_place_is_a_silent_discard() {
+    let _guard = env_guard();
+    let (body, state, probe, spoken) =
+        answer_open_prompt("did you remember to feed the cat", true).await;
+    assert_eq!(
+        body["result"]["follow_up"],
+        json!("discarded"),
+        "body: {body}"
+    );
+    assert!(probe.names().is_empty(), "cross-talk plays nothing: {body}");
+    assert!(spoken.is_empty(), "cross-talk is never voiced: {spoken:?}");
+    assert!(
+        state.conversation.is_awaiting_follow_up().await,
+        "window held"
+    );
+}
+
+/// Pre-checks are unchanged on an open prompt: "stop" and "no thanks" never
+/// re-enter bbc.
+#[tokio::test]
+async fn open_prompt_stop_and_dismissal_are_unchanged() {
+    for (reply, label) in [("stop", "stopped"), ("no thanks", "dismissed")] {
+        let _guard = env_guard();
+        let (body, state, probe, _spoken) = answer_open_prompt(reply, true).await;
+        assert_eq!(body["result"]["follow_up"], json!(label), "{reply}: {body}");
+        assert!(probe.names().is_empty(), "{reply} must not play: {body}");
+        assert!(!state.conversation.is_awaiting_follow_up().await);
+    }
+}
+
+/// Closed prompts get NO rule-1 re-entry: a bare reply that is not an offered
+/// candidate, routed to bbc and extracting no tool, is never replayed as
+/// "play <reply>". The box did place it (the picker routed it), so rule 2
+/// voices the failure and the window closes.
+#[tokio::test]
+async fn closed_prompt_reply_routed_to_bbc_without_a_tool_is_not_re_entered() {
+    for pending in [closed_clarification(), pick_from_clarification()] {
+        let _guard = env_guard();
+        let (resolver, probe) = spawn_contract_play_resolver(true).await;
+        let ollama = spawn_open_prompt_ollama().await;
+        let (piper, spoken) = spawn_piper_capturing_text().await;
+        let asr_url = spawn_asr_stub("from our own correspondent.").await;
+        let mut env = EnvVars::default();
+        env.set("OLLAMA_BASE_URL", &ollama.base_url);
+        let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+        cfg.skill_picker_enabled = true;
+        cfg.tts_enabled = true;
+        cfg.tts_url = piper.base_url.clone();
+        let state = ServerState::new(cfg).expect("server state");
+        let kind = pending.kind;
+        state
+            .conversation
+            .open_follow_up(pending, Instant::now() + Duration::from_secs(30), 0)
+            .await;
+        let response = router(state.clone())
+            .oneshot(multipart_listen_request(
+                "rb-fu-closed",
+                "RIFFfakeWAVE",
+                Some("follow_up"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("listen response");
+        let body = result_json(response).await;
+        assert!(
+            probe.names().is_empty(),
+            "{kind:?}: closed prompt must not re-enter: {body}"
+        );
+        let spoken = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(
+            spoken,
+            vec!["Sorry, I couldn't find that.".to_string()],
+            "{kind:?}: {body}"
+        );
+        assert!(
+            !state.conversation.is_awaiting_follow_up().await,
+            "{kind:?}"
+        );
+    }
+}
