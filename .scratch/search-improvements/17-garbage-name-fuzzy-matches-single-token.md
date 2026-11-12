@@ -1,6 +1,6 @@
 # A garbage audio name resolves to a real podcast on one shared token ("brand")
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: low (re-rated 2026-11-11: no longer reds the gate, and prod voice doesn't use this path; see Refined) — was: medium
 Reported: 2026-10-10
 Reporter: Claude, during the whatsmeow hotfix VM gate
@@ -99,3 +99,16 @@ trustworthy on the path it actually exercises.
 
 `make test-local` green with the new tests; `make test-all` (VM leg, ranking off) green including
 the restored probe. No Pi check needed (the Pi's voice path does not use this floor).
+
+
+## Comments
+
+### 2026-11-12 scratch-loop escalation (two attempts failed; changes reverted)
+
+Attempt 1 failed critic review:
+- Inert tests: the live podcast.integration.test.ts case ("returns 404 when only one real word of a longer garbage name fuzzy-matches") was not run (gated on RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL; VM unavailable), so its sensitivity is unverified. Rewrite so it observes its defect.
+- Major: the "archers omnibus" -> The Archers test from the decision targets the wrong title. The decision's case is query {archers, omnibus} vs title {archers}, coverage exactly 1/2, the only test of the floor boundary. The implementation used 'The Archers Omnibus' (coverage 1.0); every it.each row had coverage 1.0 except Russell Brand (0.25). Surviving mutations: MIN_QUERY_COVERAGE = 1.0, `<` to `<=` at cascade.ts:144, MIN_QUERY_COVERAGE = 0.3. Fix: add the case as written (must resolve at 0.5), a negative row just under the floor (3-token query sharing 1 token, 0.33, must 404), and drop the misleading score column.
+- Major: the relevance_gate log line in searchAudio.ts no longer describes the gate. It still computes kept from relevanceScore > 0, so for the Russell Brand case it logs dropped:0 kept:1 while the resolver 404s. Fix: compute kept with queryCoverage(name, c.title) >= MIN_QUERY_COVERAGE, move MIN_QUERY_COVERAGE next to queryCoverage in candidatePick.ts, delete or fix relevanceScore's stale docstring, and add a searchAudioLog.test.ts case (one shared token, coverage < 0.5, counts as dropped).
+- Major: the decision's claim that the floor cannot hurt resume is wrong. resume.rs:227 sends last.station_or_title (the play envelope title, often '<programme> — <episode>' or the bare episode title; see server.rs:354-390, http/playback/mod.rs:568-590), run on the Pi for every Tier 3 item and older memories. E.g. 'In Our Time — The Battle of Hastings and the Norman Conquest' vs 'In Our Time' has coverage 0.33, so the new floor 404s where the old >=1 shared token floor resolved, surfacing as ResolverSeekFailed on "resume the BBC". Fix: send programme_label (already computed at resume.rs:180) as a separate small orchestrator unit with a resume_tests case, landed first; or correct "Facts checked" and record the regression as an accepted trade.
+
+Attempt 2: finished, but again the live podcast.integration.test.ts case was not run (same gate, env unset), so its sensitivity under mutation is unverified. Rewrite so it observes its defect.
