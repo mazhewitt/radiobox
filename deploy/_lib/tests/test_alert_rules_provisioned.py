@@ -247,3 +247,195 @@ class NasArchiveFreshnessRules(unittest.TestCase):
         self.assertIn("from: 172800", block)
         self.assertIn("mode: replaceNN", block)
         self.assertRegex(block, r"expression: \$FA == 0")
+
+
+WHATSAPP_RULE = ALERTING_DIR / "whatsapp-client-outdated.yml"
+WHATSAPP_VERSION_SRC = REPO_ROOT / "deploy/whatsapp/patches/radiobox_version.go"
+WHATSAPP_HOOKS_PATCH = REPO_ROOT / "deploy/whatsapp/patches/0001-radiobox-hooks.patch"
+WHATSAPP_SELECTOR = '{job="systemd-journal", unit="radiobox-whatsapp.service"}'
+# The bridge's own handler line: exactly one per events.ClientOutdated.
+WHATSAPP_OUTDATED_LITERAL = "Client outdated - please update"
+LAST_TS_PIPELINE = "| label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts"
+
+# Journal lines the unit writes, verbatim shapes (incident journal in the issue
+# file + radiobox_version.go + the hooks patch + upstream main.go).
+J_WHATSMEOW_405 = "Client outdated (405) connect failure (client version: 2.3000.1040847988)"
+J_BRIDGE_405 = "❌ Client outdated - please update whatsmeow library"
+J_REFRESHED = "radiobox whatsapp client_outdated refreshed=2.3000.1040847988→2.3000.1049558099"
+J_FAILED = "radiobox whatsapp client_outdated refresh_failed reason=context deadline exceeded"
+J_SKIPPED = "radiobox whatsapp client_outdated refresh_skipped reason=rate_limited"
+J_UNCHANGED = "radiobox whatsapp client_outdated refresh_unchanged version=2.3000.1 latest=2.3000.1"
+J_CONNECTED = "✓ Successfully connected to WhatsApp servers"
+J_STARTUP_FAILED = "radiobox whatsapp startup refresh_failed reason=dial tcp: no route to host"
+J_STARTUP_UNCHANGED = "radiobox whatsapp startup refresh_unchanged version=2.3000.1 latest=2.3000.1"
+
+
+def _rule_data(path: Path) -> dict[str, dict[str, str]]:
+    """refId -> {datasourceUid, expr, type, expression} from the rule's data list."""
+    lines = path.read_text().splitlines()
+    out: dict[str, dict[str, str]] = {}
+    current: dict[str, str] | None = None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r"^\s+- refId: (\w+)$", line)
+        if m:
+            current = {}
+            out[m.group(1)] = current
+        elif current is not None:
+            st = line.strip()
+            for key in ("datasourceUid", "type", "expression"):
+                if st.startswith(key + ":"):
+                    current[key] = st.split(":", 1)[1].strip()
+            if st.startswith("expr:"):
+                indent = len(line) - len(line.lstrip())
+                body: list[str] = []
+                for cont in lines[i + 1:]:
+                    if not cont.strip() or len(cont) - len(cont.lstrip()) <= indent:
+                        break
+                    body.append(cont.strip())
+                current["expr"] = " ".join(body)
+        i += 1
+    return out
+
+
+def _evaluate_whatsapp_rule(journal: list[tuple[float, str]]) -> bool:
+    """Evaluate the provisioned rule against one 24 h journal, as Loki+Grafana would.
+
+    Supports exactly the two leg shapes the rule may use; anything else fails
+    loudly instead of being silently approximated:
+      sum(count_over_time(SEL |= `lit` [24h]))                -> match count
+      max(max_over_time(SEL |= `lit` <LAST_TS_PIPELINE> [24h])) -> last match, unix s
+    NoData (no match) becomes 0, as the replaceNN reduce does.
+    """
+    data = _rule_data(WHATSAPP_RULE)
+    values: dict[str, float] = {}
+    for ref, d in data.items():
+        if d.get("datasourceUid") != "radiobox-loki":
+            continue
+        expr = d["expr"]
+        lits = re.findall(r"\|= `([^`]*)`", expr)
+        assert len(lits) == 1, f"leg {ref}: expected one line filter, got {lits}"
+        assert WHATSAPP_SELECTOR in expr, f"leg {ref}: wrong selector"
+        hits = [t for t, line in journal if lits[0] in line]
+        if expr.startswith("sum(count_over_time(") and LAST_TS_PIPELINE not in expr:
+            values[ref] = float(len(hits))
+        elif expr.startswith("max(max_over_time(") and LAST_TS_PIPELINE in expr:
+            values[ref] = float(int(max(hits))) if hits else 0.0
+        else:
+            raise AssertionError(f"leg {ref}: unsupported shape {expr!r}")
+    for ref, d in data.items():
+        if d.get("type") == "reduce":
+            values[ref] = values.get(d["expression"], 0.0)
+    cond = data["C"]["expression"]
+    py = re.sub(r"\$(\w+)", lambda m: repr(values[m.group(1)]), cond)
+    py = py.replace("||", " or ").replace("&&", " and ")
+    return bool(eval(py, {"__builtins__": {}}, {}))
+
+
+T0 = 1_794_490_000.0  # an arbitrary epoch second
+
+
+class WhatsappClientOutdatedRule(unittest.TestCase):
+    """`.scratch/whatsapp-bridge-stability/06-client-outdated-405-silent-death.md` unit 3"""
+
+    def test_rule_file_exists(self) -> None:
+        self.assertTrue(WHATSAPP_RULE.exists(), f"missing {WHATSAPP_RULE}")
+
+    def test_matched_literals_are_what_the_bridge_logs(self) -> None:
+        src = WHATSAPP_VERSION_SRC.read_text()
+        self.assertIn('"radiobox whatsapp %s refresh_failed reason=', src)
+        self.assertIn('"radiobox whatsapp %s refreshed=%s', src)
+        self.assertIn('"client_outdated"', src)
+        hooks = WHATSAPP_HOOKS_PATCH.read_text()
+        # Exactly one handler line per ClientOutdated event, right next to the refresh.
+        self.assertEqual(hooks.count(WHATSAPP_OUTDATED_LITERAL), 1)
+        self.assertIn(J_BRIDGE_405.split("❌ ")[1], hooks)
+
+    def test_legs_on_the_whatsapp_unit(self) -> None:
+        q = logql_of(WHATSAPP_RULE)
+        self.assertEqual(q.count(WHATSAPP_SELECTOR), 3)
+        self.assertIn(f"|= `{WHATSAPP_OUTDATED_LITERAL}`", q)
+        self.assertIn("|= `client_outdated refresh_failed`", q)
+        self.assertIn("|= `client_outdated refreshed=`", q)
+        self.assertEqual(q.count("[24h]"), 3)
+
+    def test_does_not_match_the_bare_client_outdated_substring(self) -> None:
+        # whatsmeow's own "Client outdated (405) connect failure" line shares the
+        # unit; the bare substring would count every 405 twice.
+        self.assertNotIn("|= `Client outdated`", logql_of(WHATSAPP_RULE))
+
+    def test_window_and_nodata_reduce(self) -> None:
+        text = WHATSAPP_RULE.read_text()
+        froms = re.findall(r"(?m)^\s+from: (\d+)$", text)
+        self.assertTrue(froms)
+        self.assertEqual(set(froms), {"86400"})
+        self.assertEqual(text.count("mode: replaceNN"), 3)
+        self.assertIn("noDataState: OK", text)
+
+    def test_labels_and_runbook(self) -> None:
+        text = WHATSAPP_RULE.read_text()
+        self.assertRegex(text, r"(?m)^\s+surface: whatsapp$")
+        self.assertRegex(text, r"(?m)^\s+runbook:")
+        self.assertRegex(text, r"(?m)^\s+- uid: whatsapp-client-outdated-24h$")
+
+    # --- realistic per-episode journals --------------------------------------
+
+    def test_quiet_when_nothing_happened(self) -> None:
+        self.assertFalse(_evaluate_whatsapp_rule([]))
+
+    def test_quiet_on_routine_startup_refresh_lines(self) -> None:
+        # Boot with no network yet: the startup refresh fails open, bridge connects.
+        self.assertFalse(_evaluate_whatsapp_rule([
+            (T0, J_STARTUP_FAILED), (T0 + 1, J_CONNECTED),
+            (T0 + 600, J_STARTUP_UNCHANGED), (T0 + 601, J_CONNECTED),
+        ]))
+
+    def test_quiet_after_a_healed_episode_including_the_whatsmeow_line(self) -> None:
+        self.assertFalse(_evaluate_whatsapp_rule([
+            (T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405),
+            (T0 + 0.05, J_REFRESHED), (T0 + 5.1, J_CONNECTED),
+        ]))
+
+    def test_quiet_when_a_second_405_lands_while_the_refresh_is_fetching(self) -> None:
+        # Two reconnect sources raced in the incident (lla 00:24:45, atn 00:24:51);
+        # a second event during the fetch is rate-limited, then the refresh lands.
+        self.assertFalse(_evaluate_whatsapp_rule([
+            (T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405),
+            (T0 + 1.2, J_WHATSMEOW_405), (T0 + 1.2, J_BRIDGE_405), (T0 + 1.2, J_SKIPPED),
+            (T0 + 2.5, J_REFRESHED), (T0 + 8, J_CONNECTED),
+        ]))
+
+    def test_fires_on_a_405_with_no_refresh_at_all(self) -> None:
+        self.assertTrue(_evaluate_whatsapp_rule([(T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405)]))
+
+    def test_fires_on_a_failed_refresh(self) -> None:
+        self.assertTrue(_evaluate_whatsapp_rule([
+            (T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405), (T0 + 5, J_FAILED),
+        ]))
+
+    def test_fires_on_any_failed_refresh_even_without_the_405_line(self) -> None:
+        # Recorded decision: any refresh_failed line fires on its own (e.g. the
+        # handler line was lost to journald rate limiting or a shipping gap).
+        self.assertTrue(_evaluate_whatsapp_rule([
+            (T0, J_BRIDGE_405), (T0 + 0.05, J_REFRESHED), (T0 + 3600, J_FAILED),
+        ]))
+
+    def test_fires_when_no_newer_version_exists(self) -> None:
+        self.assertTrue(_evaluate_whatsapp_rule([
+            (T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405), (T0 + 0.1, J_UNCHANGED),
+        ]))
+
+    def test_fires_when_the_refreshed_version_is_rejected_too(self) -> None:
+        # Reconnect with the new version gets a 405 again; its refresh is
+        # rate-limited and the bridge stays dead.
+        self.assertTrue(_evaluate_whatsapp_rule([
+            (T0, J_WHATSMEOW_405), (T0, J_BRIDGE_405), (T0 + 0.05, J_REFRESHED),
+            (T0 + 5.2, J_WHATSMEOW_405), (T0 + 5.2, J_BRIDGE_405), (T0 + 5.2, J_SKIPPED),
+        ]))
+
+    def test_fires_on_a_later_405_after_an_earlier_healed_one(self) -> None:
+        self.assertTrue(_evaluate_whatsapp_rule([
+            (T0, J_BRIDGE_405), (T0 + 0.05, J_REFRESHED), (T0 + 6, J_CONNECTED),
+            (T0 + 7200, J_WHATSMEOW_405), (T0 + 7200, J_BRIDGE_405), (T0 + 7200.1, J_UNCHANGED),
+        ]))

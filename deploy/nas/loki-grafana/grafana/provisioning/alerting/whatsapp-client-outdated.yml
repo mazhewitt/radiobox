@@ -1,0 +1,171 @@
+# Provisioned alert: the WhatsApp bridge is rejected as an outdated client.
+#
+# WhatsApp hard-rejects stale whatsmeow versions with a 405. Upstream then
+# stops reconnecting: the unit stays active, /api/health answers 503, and
+# every send fails ("please try again"). Each 405 writes TWO lines to this
+# unit: whatsmeow's own "Client outdated (405) connect failure (client
+# version: ...)" and the bridge handler's "❌ Client outdated - please update
+# whatsmeow library" (0001-radiobox-hooks.patch). Only the second is matched
+# here: it is exactly one line per events.ClientOutdated, logged right where
+# the Radiobox refresher (deploy/whatsapp/patches/radiobox_version.go) is
+# started, which then logs exactly one of
+#   radiobox whatsapp client_outdated refreshed=<old>→<new>      (healed)
+#   radiobox whatsapp client_outdated refresh_failed reason=<..> (still dead)
+#   radiobox whatsapp client_outdated refresh_skipped ...        (rate-limited)
+#   radiobox whatsapp client_outdated refresh_unchanged ...      (no newer one)
+# Origin: .scratch/whatsapp-bridge-stability/06-client-outdated-405-silent-death.md
+#
+# Firing condition: any client_outdated refresh_failed line, OR the newest
+# 405 is LATER than the newest refreshed= line. Counts cannot express "no
+# later refreshed=": one episode can carry several 405s (the incident had two
+# reconnect sources racing, lla 00:24:45 and atn 00:24:51; a second event
+# during the fetch is refresh_skipped, then the first refresh lands). So legs
+# O and R take the timestamp of the newest matching line (label_format
+# __timestamp__ | unixEpoch, unwrap, max_over_time; checked against Loki
+# 3.4.2) and C compares them:
+#   healed (405s, then refreshed=)            O <= R  quiet
+#   no newer version (refresh_unchanged)      R = 0   fires
+#   new version rejected too (405 after the
+#   refreshed= line, its refresh skipped)     O > R   fires
+# Same-second ties count as healed: refreshed= always follows the 405 that
+# triggered it (~50 ms fetch). Startup refresh lines (prefix "startup") are
+# not matched: a boot-time fetch failure keeps the baked version and connects
+# exactly as before the patch, so it is not this outage.
+#
+# Window 24 h: once stuck, the bridge logs NOTHING further (no reconnect
+# loop), so the evidence is a single line from the moment of failure. The
+# window decides how long that one line keeps the alert firing; 24 h
+# comfortably exceeds the 10-min refresh rate limit and a night's sleep, so
+# an overnight 405 is still firing (and re-notifying via ntfy) in the
+# morning. Longer would keep a since-fixed episode (human bumped the pin and
+# redeployed) red for days. An unpaired bridge (ExecCondition-skipped, issue
+# 01) is silent, so it never matches here: logout and 405 stay distinct.
+#
+# Delivery: the default notification policy in contact-point-ntfy.yml pushes
+# this rule (firing + resolved) to the LAN-only ntfy topic radiobox-alerts;
+# Grafana alert state (Alerting page, alert-list panels) remains visible too.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-whatsapp
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: whatsapp-client-outdated-24h
+        title: WhatsApp bridge rejected as outdated client (405)
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            WhatsApp rejected the bridge's client version (405) and the
+            runtime version refresh either failed or did not stick. The bridge
+            is up but cannot send or receive; voice WhatsApp commands will
+            answer that a software update is needed.
+          runbook: >-
+            Check `journalctl -u radiobox-whatsapp` on the Pi for the
+            refresh_failed reason; if WhatsApp still rejects the newest web
+            version, bump the whatsmeow pin in deploy/whatsapp/Containerfile
+            and redeploy. See
+            .scratch/whatsapp-bridge-stability/06-client-outdated-405-silent-death.md
+        labels:
+          service: radiobox
+          surface: whatsapp
+        data:
+          # O: unix time of the newest ClientOutdated event (the bridge's handler line), last 24 h.
+          - refId: O
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: O
+              queryType: instant
+              expr: >-
+                max(max_over_time({job="systemd-journal", unit="radiobox-whatsapp.service"}
+                |= `Client outdated - please update`
+                | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts
+                [24h]))
+          # F: refreshes that failed, last 24 h.
+          - refId: F
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: F
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="systemd-journal", unit="radiobox-whatsapp.service"}
+                |= `client_outdated refresh_failed`
+                [24h]))
+          # R: unix time of the newest refresh that adopted a newer version, last 24 h.
+          - refId: R
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: R
+              queryType: instant
+              expr: >-
+                max(max_over_time({job="systemd-journal", unit="radiobox-whatsapp.service"}
+                |= `client_outdated refreshed=`
+                | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts
+                [24h]))
+          # Loki returns NoData, not 0, when nothing matches (the healthy
+          # case for every leg). Replace NoData with 0 so the math always
+          # has numbers (for O/R, 0 = "never in the window").
+          - refId: FO
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FO
+              type: reduce
+              expression: O
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: FF
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FF
+              type: reduce
+              expression: F
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: FR
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FR
+              type: reduce
+              expression: R
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          # C: any failed refresh, or a 405 with no later successful refresh.
+          - refId: C
+            relativeTimeRange:
+              from: 86400
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: ($FF >= 1) || ($FO > $FR)
