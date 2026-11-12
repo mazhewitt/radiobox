@@ -48,6 +48,10 @@ Attempt 2: done, but mutation testing found inert tests.
 - Hung pw-dump: removing `timeout 15` from the pw-dump capture stayed green because the test stubs timeout as a passthrough.
 Each test must be rewritten to observe its defect.
 
+### 2026-11-12 scratch-loop escalation (later attempt blocked, no changes to revert)
+
+Implementer returned blocked: the task says unit 1 is available to build on, but it is not on main. Unit 2 (the VM-only self-heal) cannot call or re-run a probe that does not exist, and the interface for passing a stall result to test-all.sh has not been chosen. Needs a human to land unit 1 first (or merge units 1 and 2) and to pick the stall-result interface. The working tree was clean (`jj diff --stat` empty), so nothing was restored.
+
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 
 ### Decisions (Maz)
