@@ -1,6 +1,6 @@
 # A garbage audio name resolves to a real podcast on one shared token ("brand")
 
-Status: code landed 2026-11-13 (both units); Pi deploy + human check outstanding: "resume the BBC" after a cold Tier 3 session — was: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2, the resolver coverage floor, plus the Pi check) — was: ready-for-agent (re-queued 2026-11-13, Maz — **"resume the BBC" must keep working: the resume fallback sends the programme label first (new unit 1, orchestrator), then the coverage floor lands (unit 2, resolver)**; two serial units, read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-human (deployed to the Pi 2026-11-13 20:00 CET; machine check of cold Tier 3 resume passed on the Pi, see Comments; one spoken "resume the BBC" by Maz closes it) — was: code landed 2026-11-13 (both units); Pi deploy + human check outstanding: "resume the BBC" after a cold Tier 3 session — was: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2, the resolver coverage floor, plus the Pi check) — was: ready-for-agent (re-queued 2026-11-13, Maz — **"resume the BBC" must keep working: the resume fallback sends the programme label first (new unit 1, orchestrator), then the coverage floor lands (unit 2, resolver)**; two serial units, read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: low (re-rated 2026-11-11: no longer reds the gate, and prod voice doesn't use this path; see Refined) — was: medium
 Reported: 2026-10-10
 Reporter: Claude, during the whatsmeow hotfix VM gate
@@ -174,6 +174,25 @@ the restored probe. No Pi check needed (the Pi's voice path does not use this fl
 
 
 ## Comments
+
+### 2026-11-13 Pi deploy and check (Claude, in Maz's deploy window)
+
+- `make update-pi` from a clean tree at `de2ecd03`, exit 0, 19:33-20:00 CET; image freshness OK.
+- Floor live on the Pi resolver (`POST /resolve`, no playback):
+  - `nonexistent-brand-12345-xyzzy` -> 404 `unknown_entity`;
+  - `In Our Time` -> 200 tier1; `archers omnibus` -> 200 (The Archers Omnibus);
+  - `In Our Time — The Battle of Hastings and the Norman Conquest` -> 404. This is the title shape
+    the old resume fallback sent, so unit 1 was needed.
+- End-to-end on the Pi through the orchestrator's `/mcp/tools` (audible, about 20 s in total):
+  `play_audio` "Pick of the Pops" (tier3) -> playing; `playback_control stop` -> resolver idle;
+  `playback_control resume` -> legacy `POST /play` with query **"Pick of the Pops"** (the programme
+  label, not the envelope title "Pick of the Pops — 1992"), `relevance_gate dropped:4 kept:17`,
+  200, playing the same episode; then stopped, resolver idle.
+- A cold Tier 3 resume starts the episode from the beginning. That is the existing behaviour of
+  this arm (no episode identity is recorded for tier3), not a change.
+- `make verify-pi` afterwards: exit 0, failed=0.
+- Still owed: one spoken "resume the BBC" by Maz.
+
 
 ### 2026-11-13 scratch-loop (opus-implementer + adversarial-critic): unit 1 landed
 
