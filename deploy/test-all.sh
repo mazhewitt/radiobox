@@ -8,6 +8,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck disable=SC1091
 source "$REPO_ROOT/deploy/lib/remote.sh"
 source "$REPO_ROOT/deploy/lib/vm_selfheal.sh"
+source "$REPO_ROOT/deploy/lib/pipewire_stall.sh"
 source "$REPO_ROOT/deploy/lib/capture_mute.sh"
 
 MODE="${1:-all}"
@@ -203,6 +204,9 @@ run_local() {
     # Silent pw-play pre-probe names a PipeWire engine stall, captures
     # diagnostics first, skips Z7/ZW6 (.scratch/vm-test-suite-gaps/03 unit 1).
     bash scripts/tests/test_pipewire_stall_probe.sh
+    # ...and the VM stage heals a stalled engine on the dev VM only: restart,
+    # re-probe, HEALED + heal log; Pi = named red, no restart (03 unit 2).
+    bash scripts/tests/test_vm_selfheal_pipewire_stall.sh
     # VM capture source muted for the e2e block, restored + asserted on every
     # exit path (.scratch/vm-test-suite-gaps/04 unit 1).
     bash scripts/tests/test_capture_mute.sh
@@ -279,6 +283,17 @@ run_vm() {
   VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" \
     heal_fixture_wakeword_env radiobox-vm \
     || die "VM stage: wakeword.env in fixture mode and the self-heal did not clear it"
+
+  # VM-only self-heal of a wedged PipeWire engine (healthcheck green, but
+  # pw-play hangs; it would red Z7/ZW6 as code): the silent pw-play probe from
+  # deploy/lib/pipewire_stall.sh, diagnostics first, then restart pipewire,
+  # piper, resolver, wakeword, re-probe, HEALED + log to
+  # /var/lib/radiobox/pipewire-stall-heals.log. Before verify.yml and before
+  # the capture mute (a pipewire restart recreates kitchen_mic)
+  # (.scratch/vm-test-suite-gaps/03 unit 2).
+  VM_PROVIDER="$vm_provider" VM_HOST="$vm_host" VM_PORT="$vm_port" VM_USER="$vm_user" \
+    heal_pipewire_engine_stall radiobox-vm \
+    || die "VM stage: PipeWire engine stall (environment, not code) and the self-heal did not clear it"
 
   # The VM gate keeps the invasive probes (J/K/L gluetun restart, ZW6 fixture
   # wake round-trip, S9/S11/ZW4/Z7 playback and speech, XVF2/XVF3 triggers):

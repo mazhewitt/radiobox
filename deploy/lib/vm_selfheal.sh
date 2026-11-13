@@ -173,3 +173,50 @@ heal_vm_tmp_mode() {
     | sed 's/^/  audit: /' || true
   return 0
 }
+
+# heal_pipewire_engine_stall <inventory-host> (.scratch/vm-test-suite-gaps/03
+# unit 2). Runs the unit-1 silent pw-play probe (deploy/lib/pipewire_stall.sh,
+# which the caller sources) over selfheal_run_root. No stall -> no-op. A stall
+# (124/137) captures diagnostics FIRST; on the dev VM it then restarts
+# pipewire, piper, resolver, wakeword (in that order), re-probes once, prints
+# HEALED and logs to /var/lib/radiobox/pipewire-stall-heals.log. Elsewhere it
+# only names the stall and restarts nothing. No result / other rc = red.
+heal_pipewire_engine_stall() {
+  local host="$1" rc diag unit
+  # shellcheck disable=SC2034  # read by pipewire_stall.sh
+  local PIPEWIRE_RUN_ROOT=selfheal_run_root
+  if ! pipewire_silent_play_rc; then
+    echo "✗ PipeWire silent pw-play probe on $host got no result (transport failure) — engine state unknown" >&2
+    return 1
+  fi
+  case "$PIPEWIRE_PROBE_RC" in
+    0) return 0 ;;
+    124|137) ;;
+    *) echo "✗ PipeWire silent pw-play probe on $host failed (rc=$PIPEWIRE_PROBE_RC) — check: podman logs radiobox-piper" >&2
+       return 1 ;;
+  esac
+  if pipewire_stall_capture; then diag="$PIPEWIRE_DIAG_PATH"; else diag="capture failed"; fi
+  if ! is_dev_vm_host "$host"; then
+    echo "✗ PipeWire engine stall (environment, not code) on $host — diagnostics: $diag — not a dev VM, no self-heal" >&2
+    return 1
+  fi
+  for unit in radiobox-pipewire radiobox-piper radiobox-resolver radiobox-wakeword; do
+    selfheal_run_root "systemctl restart $unit.service"; rc=$?
+    if [ "$rc" != 0 ]; then
+      echo "✗ PipeWire engine stall (environment, not code) on $host: $unit.service failed to restart ($(_selfheal_rc_cause "$rc")) — diagnostics: $diag" >&2
+      return 1
+    fi
+  done
+  if ! pipewire_silent_play_rc; then  # post-heal re-probe
+    echo "✗ PipeWire engine stall (environment, not code) on $host: re-probe after restart got no result — diagnostics: $diag" >&2
+    return 1
+  fi
+  if [ "$PIPEWIRE_PROBE_RC" != 0 ]; then
+    echo "✗ PipeWire engine stall (environment, not code) on $host: still stalls after restart (rc=$PIPEWIRE_PROBE_RC) — diagnostics: $diag" >&2
+    return 1
+  fi
+  echo "⚠ HEALED: PipeWire engine stall — restarted (diagnostics: $diag)"
+  selfheal_record pipewire-stall "PipeWire engine stall on $host; restarted pipewire piper resolver wakeword (diagnostics: $diag)" \
+    || echo "⚠ could not append to /var/lib/radiobox/pipewire-stall-heals.log" >&2
+  return 0
+}

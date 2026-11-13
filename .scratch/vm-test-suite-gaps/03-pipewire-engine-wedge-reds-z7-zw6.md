@@ -1,6 +1,6 @@
 # Dev-VM PipeWire engine stops draining playback after hours up — Z7 and ZW6 go red for an environment reason
 
-Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 VM-only self-heal in deploy/test-all.sh, plus the human stall drill) — was: ready-for-agent (re-queued 2026-11-13, Maz approved the re-run — **decisions A + B unchanged; the silent WAV is built with `printf` + `head` from `/dev/zero`, no Python and no image change; the test stub runs the real payload**; read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
+Status: ready-for-human (code landed 2026-11-13, units 1 and 2 on main; outstanding: VM stall drill `podman pause radiobox-pipewire` then `make test-vm` expecting HEALED, and `make test-all` on the Studio) — was: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 VM-only self-heal in deploy/test-all.sh, plus the human stall drill) — was: ready-for-agent (re-queued 2026-11-13, Maz approved the re-run — **decisions A + B unchanged; the silent WAV is built with `printf` + `head` from `/dev/zero`, no Python and no image change; the test stub runs the real payload**; read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
 Reported: 2026-09-20
 Reporter: Claude (scratch-loop batch gate)
 
@@ -35,6 +35,19 @@ of a hang — good — but the probe still cannot say *engine stall*.
   pw-play/mpv in trixie vs the engine — noted, probably unrelated.
 
 ## Comments
+
+### 2026-11-13 scratch-loop (opus-implementer + adversarial-critic): unit 2 landed
+
+Unit 2 of .scratch/vm-test-suite-gaps/03 is done. The VM stage of test-all.sh now heals a stalled PipeWire engine, but only on the dev VM. Unit 1 was already on main (5f0d42f6), so the "return blocked" condition did not apply.
+
+What changed:
+- `heal_pipewire_engine_stall <host>` in deploy/lib/vm_selfheal.sh runs unit 1's real `pipewire_silent_play_rc` and `pipewire_stall_capture` via `selfheal_run_root`. rc 0: nothing. rc 124/137: capture diagnostics first; on a non-dev-VM host fail red with the named cause and restart nothing; on the dev VM restart radiobox-pipewire, piper, resolver, wakeword in order and re-probe once (healed: `HEALED` warning plus `selfheal_record pipewire-stall`; still stalled or no result: red). No result or other rc: red, never restart.
+- deploy/test-all.sh sources pipewire_stall.sh, calls the heal in `run_vm()` after the fixture-env heal and before verify.yml and the capture mute (a pipewire restart recreates kitchen_mic), and registers the new test in `run_local`. verify.sh/verify.yml untouched.
+- OpenSpec delta openspec/changes/pipewire-engine-stall-preprobe/specs/test-harness/spec.md (ADDED requirement); task 2.1 ticked. openspec/specs/ untouched.
+
+Tests: scripts/tests/test_vm_selfheal_pipewire_stall.sh, 17 decision-table checks plus 3 wiring checks, stubbing only `selfheal_run_root`. Mutation: all 10 mutants red. test_pipewire_stall_probe.sh still 34/34; shellcheck clean. Gate: `make test-local` exit 0.
+
+Still to do (human): VM drill (`podman pause radiobox-pipewire`, `make test-vm`, expect HEALED and a line in /var/lib/radiobox/pipewire-stall-heals.log) and `make test-all` on the Studio. Nothing deployed, no ansible run.
 
 ### 2026-11-13 scratch-loop (opus-implementer + adversarial-critic): unit 1 landed
 

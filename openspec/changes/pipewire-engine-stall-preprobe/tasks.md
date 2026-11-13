@@ -5,6 +5,6 @@
 
 ## 2. Unit 2 and proof
 
-- [ ] 2.1 VM-only self-heal in `deploy/test-all.sh` (`.scratch/vm-test-suite-gaps/03` unit 2)
+- [x] 2.1 VM-only self-heal in `deploy/test-all.sh` (`.scratch/vm-test-suite-gaps/03` unit 2)
 - [ ] 2.2 VM drill: `podman pause radiobox-pipewire`, `make verify-vm` gives one named stall + diagnostics file (human)
 - [ ] 2.3 Archive (diff `openspec/specs/` after archiving)
