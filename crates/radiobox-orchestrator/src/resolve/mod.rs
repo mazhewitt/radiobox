@@ -21,7 +21,7 @@ mod volume;
 mod zone;
 
 pub use candidates::{fetch_candidates, play_chosen, resolve_chosen};
-pub use catalog_probe::{catalog_match, CatalogMatch};
+pub use catalog_probe::{catalog_match, CatalogMatch, CatalogMatchSource};
 #[cfg(any(test, feature = "contract-fixtures"))]
 pub use contracts::{contract, ContractExt};
 pub use envelopes::{PlaybackEnvelope, PlaybackErrorDetails};

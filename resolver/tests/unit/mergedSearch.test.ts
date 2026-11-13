@@ -831,9 +831,10 @@ describe('mergedAudioSearch — programmes index leg (tasks 4.1-4.3)', () => {
     expect(counting.scans).toBeGreaterThan(0)
   })
 
-  // 4.2 — the index is NOT written into catalogCache. `catalogMatch` is the
-  // read-only probe over that cache, so an index-only title must not be
-  // findable through it.
+  // 4.2 — the index is NOT written into catalogCache. Since
+  // search-improvements/11 unit 2 `catalogMatch` scores BOTH corpora, so the
+  // invariant is now observed through `source`: an index-only title comes back
+  // labelled `programmes_index`, never `directory`.
   it('4.2: setProgrammesIndex does not write to the directory catalog', async () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
     setProgrammesIndex(indexMap(
@@ -841,10 +842,9 @@ describe('mergedAudioSearch — programmes index leg (tasks 4.1-4.3)', () => {
       makeIndexEntry('b006qptc', 'The World at One'),
     ))
 
-    // Still exactly the one directory entry: the index title is invisible here.
-    expect(catalogMatch('today')).toBeNull()
-    expect(catalogMatch('the world at one')).toBeNull()
-    expect(catalogMatch('in our time')!.pid).toBe('b006qykl')
+    expect(catalogMatch('today')!.source).toBe('programmes_index')
+    expect(catalogMatch('the world at one')!.source).toBe('programmes_index')
+    expect(catalogMatch('in our time')).toMatchObject({ pid: 'b006qykl', source: 'directory' })
   })
 
   // D7 — merge order: the directory (RSS-playable) entry must win the PID

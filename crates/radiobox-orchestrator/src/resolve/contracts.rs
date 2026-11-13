@@ -24,6 +24,14 @@ use serde_json::Value;
 /// from this file (`src/resolve` -> `src` -> crate -> `crates` -> repo root).
 const CONTRACTS: &[(&str, &str)] = &[
     (
+        "catalog-match/directory",
+        include_str!("../../../../contracts/resolver/catalog-match/directory.json"),
+    ),
+    (
+        "catalog-match/programmes-index",
+        include_str!("../../../../contracts/resolver/catalog-match/programmes-index.json"),
+    ),
+    (
         "errors/unknown_entity",
         include_str!("../../../../contracts/resolver/errors/unknown_entity.json"),
     ),
@@ -377,6 +385,18 @@ mod tests {
         expected: Option<String>,
     }
 
+    /// Mirror of the `GET /catalog/match` hit body (`CatalogMatchBody` in
+    /// resolve/catalog_probe.rs). `source` is optional on the production type
+    /// only so an older resolver still routes; every current case carries it.
+    #[derive(Debug, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CatalogMatchMirror {
+        pid: String,
+        title: String,
+        score: f32,
+        source: String,
+    }
+
     fn split(name: &str) -> (&str, &str) {
         name.split_once('/')
             .unwrap_or_else(|| panic!("contract name {name:?} is not <route>/<case>"))
@@ -406,6 +426,7 @@ mod tests {
                 "resolve-chosen" => check::<ResolveResponseMirror>(name, raw),
                 "errors" => check::<ResolverErrorBodyMirror>(name, raw),
                 "state" => check::<StateMirror>(name, raw),
+                "catalog-match" => check::<CatalogMatchMirror>(name, raw),
                 other => panic!("contract {name}: no mirror registered for route {other:?}"),
             }
         }
@@ -434,6 +455,13 @@ mod tests {
                 "programmes-episodes" => serde_json::from_str::<EpisodeListing>(raw)
                     .map(|_| ())
                     .map_err(|e| e.to_string()),
+                // A hit must parse to `Some` WITH a known `source`: a body the
+                // probe cannot read silently collapses to "no match".
+                "catalog-match" => match super::super::catalog_probe::parse_catalog_match_body(raw) {
+                    Some(m) if m.source.is_some() => Ok(()),
+                    Some(_) => Err("hit parsed without a known `source`".to_string()),
+                    None => Err("hit body did not parse as a catalog match".to_string()),
+                },
                 "resolve-candidates" => serde_json::from_str::<ProdCandidates>(raw)
                     .map(|_| ())
                     .map_err(|e| e.to_string()),

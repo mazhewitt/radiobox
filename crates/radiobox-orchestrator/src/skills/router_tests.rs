@@ -1350,6 +1350,192 @@ mod index_probe_tests {
         assert_eq!(result.skill_id, "llm-fallthrough");
         assert_eq!(fallthrough_probe.dispatches(), 1);
     }
+
+    // ── search-improvements/11 unit 2 ───────────────────────────────────
+
+    /// A router over the real `BbcSkill` plus a picker whose LLM answers
+    /// "other", so a turn that reaches the picker is `PickerRouted` to the
+    /// counting `other` skill. Returns the router, the ollama mock (for
+    /// request counts) and the picker-dispatch counter.
+    async fn bbc_router_with_counting_picker() -> (SkillRouter, MockServer, Arc<AtomicUsize>) {
+        let ollama = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/chat"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "message": { "content": "other" }
+            })))
+            .mount(&ollama)
+            .await;
+        let dispatch_count = Arc::new(AtomicUsize::new(0));
+        let skills: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![
+            Box::new(BbcSkill::new()),
+            Box::new(PickedSkill {
+                id: "other",
+                dispatch_count: dispatch_count.clone(),
+            }),
+        ];
+        let advertised: Vec<Box<dyn Skill<OrchestratorContext>>> = vec![Box::new(PickedSkill {
+            id: "other",
+            dispatch_count: Arc::new(AtomicUsize::new(0)),
+        })];
+        let fallthrough = CountingFallthrough {
+            dispatch_count: Arc::new(AtomicUsize::new(0)),
+        };
+        let router = SkillRouter::new(skills, Box::new(fallthrough))
+            .with_picker(&advertised, picker_cfg(ollama.uri(), "llm-fallthrough"));
+        (router, ollama, dispatch_count)
+    }
+
+    /// A programmes-index hit (the widened probe corpus) routes exactly like a
+    /// directory hit: BBC `Audio { name: <title> }`, `IndexProbed`, no picker.
+    #[tokio::test]
+    async fn programmes_index_hit_dispatches_bbc_audio_and_skips_picker() {
+        use crate::resolve::contracts::contract;
+
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .and(query_param("q", "the world at one"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(contract("catalog-match/programmes-index")),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play"))
+            .and(body_partial_json(json!({ "kind": "audio", "name": "World at One" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "title": "World at One",
+                "source": "tier3",
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = test_ctx(&dir, resolver.uri());
+        let (router, ollama, picked) = bbc_router_with_counting_picker().await;
+        let result = router
+            .route(&ctx, Utterance::text("play the world at one"))
+            .await;
+
+        assert_eq!(result.route_path, RoutePath::IndexProbed);
+        assert_eq!(result.skill_id, "bbc");
+        assert_eq!(ollama.received_requests().await.unwrap().len(), 0);
+        assert_eq!(picked.load(Ordering::SeqCst), 0);
+    }
+
+    /// Mounts a `/catalog/match` stub that WOULD route "the next episode" to
+    /// the real programme "The Next Episode" (p0781wkb) at 1.0, and expects it
+    /// is never called.
+    async fn next_episode_probe_stub() -> MockServer {
+        use crate::resolve::contracts::{contract, ContractExt};
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    contract("catalog-match/programmes-index")
+                        .with_field("pid", json!("p0781wkb"))
+                        .with_field("title", json!("The Next Episode")),
+                ),
+            )
+            .expect(0)
+            .mount(&resolver)
+            .await;
+        resolver
+    }
+
+    async fn assert_bare_stepping_phrase_never_probes(ctx: &OrchestratorContext, resolver: &MockServer) {
+        assert_stepping_utterance_never_probes(ctx, resolver, "play the next episode").await;
+    }
+
+    async fn assert_stepping_utterance_never_probes(
+        ctx: &OrchestratorContext,
+        resolver: &MockServer,
+        text: &str,
+    ) {
+        let (router, _ollama, picked) = bbc_router_with_counting_picker().await;
+        let result = router.route(ctx, Utterance::text(text)).await;
+
+        let probes = resolver
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.url.path() == "/catalog/match")
+            .count();
+        assert_eq!(probes, 0, "a bare stepping phrase must never issue the catalog probe");
+        assert_ne!(result.route_path, RoutePath::IndexProbed);
+        // Where it goes today when BbcSkill does not claim it: the picker.
+        assert_eq!(result.route_path, RoutePath::PickerRouted);
+        assert_eq!(picked.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn bare_stepping_phrase_skips_probe_with_nothing_remembered() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = next_episode_probe_stub().await;
+        let ctx = test_ctx(&dir, resolver.uri());
+        assert_bare_stepping_phrase_never_probes(&ctx, &resolver).await;
+    }
+
+    /// The guard tests the probe SUBJECT, not the utterance: STEP_PATTERNS
+    /// only allow a `play` / `put on` prefix, but the probe also extracts a
+    /// subject after `listen to` / `stick on`, which would otherwise hit
+    /// "The Next Episode" (p0781wkb).
+    #[tokio::test]
+    async fn stepping_subject_after_listen_to_skips_probe() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = next_episode_probe_stub().await;
+        let ctx = test_ctx(&dir, resolver.uri());
+        assert_stepping_utterance_never_probes(&ctx, &resolver, "listen to the next episode").await;
+    }
+
+    #[tokio::test]
+    async fn stepping_subject_after_stick_on_skips_probe() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = next_episode_probe_stub().await;
+        let ctx = test_ctx(&dir, resolver.uri());
+        assert_stepping_utterance_never_probes(&ctx, &resolver, "stick on the next episode").await;
+    }
+
+    #[tokio::test]
+    async fn bare_stepping_phrase_skips_probe_while_spotify_is_current() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = next_episode_probe_stub().await;
+        let ctx = test_ctx(&dir, resolver.uri());
+        ctx.state
+            .playback
+            .switch_provider(crate::spotify::Provider::Spotify)
+            .await;
+        assert_bare_stepping_phrase_never_probes(&ctx, &resolver).await;
+    }
+
+    #[tokio::test]
+    async fn bare_stepping_phrase_skips_probe_while_bbc_live_is_current() {
+        use crate::server::{BbcContentKind, LastBbc};
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = next_episode_probe_stub().await;
+        let ctx = test_ctx(&dir, resolver.uri());
+        ctx.state
+            .playback
+            .switch_provider(crate::spotify::Provider::Bbc)
+            .await;
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::Live,
+                station_or_title: "bbc_radio_fourfm".to_string(),
+                programme_id: None,
+                episode_pid: None,
+                programme_title: None,
+            })
+            .await;
+        assert_bare_stepping_phrase_never_probes(&ctx, &resolver).await;
+    }
 }
 
 /// Channel discriminator on `OrchestratorContext` (weather-skill-followups §2):

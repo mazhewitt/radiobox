@@ -1,6 +1,6 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: ready-for-agent (re-queued 2026-11-14, Maz — **a bare stepping phrase such as "play the next episode" never takes a probe hit; losing the programme "The Next Episode" by name is accepted**; remaining: unit 2; see "## Re-queued 2026-11-14" at the bottom) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (probe sees the programmes index)) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
+Status: done (implemented 2026-11-14) — was: ready-for-agent (re-queued 2026-11-14, Maz — **a bare stepping phrase such as "play the next episode" never takes a probe hit; losing the programme "The Next Episode" by name is accepted**; remaining: unit 2; see "## Re-queued 2026-11-14" at the bottom) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (probe sees the programmes index)) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
 recorded decision is not implementable: both station vocabularies are already/clear
 anchored closed sets, so there is nothing to anchor. Needs a re-decision on
 which layer fixes it. See "Finding 2026-08-02" below.
@@ -316,3 +316,11 @@ Unit 2 is as specified under "### Unit 2" above, plus this guard:
   - Mutation check: removing the guard makes the "next episode" test red.
 - Regression sweep as before. The nine other new >=0.9 hits listed in the escalation are correct
   and expected. Stop only on a wrong hit that is not a stepping phrase.
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic) - Unit 2 landed
+
+Unit 2: the phase-1.5 index probe now sees the programmes index (resolver `/catalog/match` widened; orchestrator `catalog_probe` consumes `programmes-index` / `directory` contract cases; span source recorded). Bare-stepping guard: the probe is skipped when the extracted subject matches the shared stepping predicate.
+
+Critic finding (confirmed, fixed): the guard first ran the stepping pattern over the whole utterance, which only allows a `play` / `put on` prefix, so "listen to the next episode" and "stick on the next episode" still probed and could route to "The Next Episode" (p0781wkb). The guard now checks the extracted subject, still one shared predicate: in crates/radiobox-orchestrator/src/skills/mod.rs (~line 413) `bbc::extract_play_subject(&utt.text).filter(|s| bbc_step::step_selector_token(s).is_none())`. The pattern's verb is optional, so "the next episode" matches alone. Probe, hit routing and fall-through are otherwise unchanged.
+
+Tests (failing first): skills::router_tests::index_probe_tests::stepping_subject_after_listen_to_skips_probe and ::stepping_subject_after_stick_on_skips_probe (nothing remembered; p0781wkb contract stub expects zero /catalog/match requests; turn goes to the picker). Shared assertion helper now takes the utterance text. Mutation: removing the filter reds all five guard tests (three "play the next episode" states + two new); restored. `cargo test --lib skills::` 791 pass. Spec: added a scenario to the skill-routing delta (guard tests the probed subject); `openspec validate --strict` passes. Gate: `make test-local` exit 0. Critic findings rebutted: none. Deferred: none.

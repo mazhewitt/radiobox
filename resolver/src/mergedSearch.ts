@@ -276,20 +276,43 @@ function tier1Search(name: string): Candidate[] {
   return searchCorpus(catalogCache, name, { compare: compareCatalogEntries, toCandidate })
 }
 
+/** Which in-memory corpus a `catalogMatch` hit came from. */
+export type CatalogMatchSource = 'directory' | 'programmes_index'
+
+export interface CatalogMatchResult {
+  pid: string
+  title: string
+  score: number
+  source: CatalogMatchSource
+}
+
 /**
- * Read-only, no-I/O probe over the already-loaded catalog cache: the highest
- * `scoreTitle` match (freshness tie-break, same as `tier1Search`'s token
- * pass — both share `bestTokenMatch`). Returns null when the catalog is empty
- * or the best score is 0 (no title scored above zero against the query).
+ * Read-only, no-I/O probe over the two already-loaded in-memory corpora: the
+ * podcast-directory catalog AND the supplementary programmes index
+ * (search-improvements/11 unit 2). Each corpus is scored SEPARATELY with the
+ * canonical `scoreTitle` and its own tie-break (directory: freshness via
+ * `bestTokenMatch`; index: `compareIndexEntries`), then the higher score wins.
+ * An equal score across corpora goes to the directory entry — the same
+ * directory-first rule `mergeAndDedupe` applies (its entries are
+ * RSS-playable). The two stores are never merged. `source` names the corpus
+ * the winner came from. Returns null when nothing scored above zero.
  *
  * Does NOT apply HIGH_CONFIDENCE or any other threshold — the raw score is
- * always returned on a hit; the caller (e.g. the orchestrator's index probe)
- * owns the threshold decision.
+ * always returned on a hit; the caller (the orchestrator's index probe) owns
+ * the threshold decision.
  */
-export function catalogMatch(query: string): { pid: string; title: string; score: number } | null {
-  const best = bestTokenMatch(query)
-  if (!best || best.score === 0) return null
-  return { pid: best.entry.programme_id, title: best.entry.title, score: best.score }
+export function catalogMatch(query: string): CatalogMatchResult | null {
+  const dir = bestTokenMatch(query)
+  const idx = bestTokenIn(programmesIndex, query, compareIndexEntries)
+  const dirScore = dir?.score ?? 0
+  const idxScore = idx?.score ?? 0
+  if (dir && dirScore > 0 && dirScore >= idxScore) {
+    return { pid: dir.entry.programme_id, title: dir.entry.title, score: dirScore, source: 'directory' }
+  }
+  if (idx && idxScore > 0) {
+    return { pid: idx.entry.programme_id, title: idx.entry.title, score: idxScore, source: 'programmes_index' }
+  }
+  return null
 }
 
 /**

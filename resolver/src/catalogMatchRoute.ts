@@ -3,7 +3,8 @@ import { catalogMatch } from './mergedSearch.js'
 
 /**
  * Register `GET /catalog/match?q=<text>` — a read-only, no-I/O probe against
- * the already-loaded in-memory podcast-directory catalog. It sits on the
+ * the already-loaded in-memory podcast-directory catalog and programmes index
+ * (the body carries `source`). It sits on the
  * latency-critical voice routing path: it never starts a browser and never
  * issues an outbound HTTP request.
  *

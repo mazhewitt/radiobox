@@ -34,12 +34,36 @@ use super::{resolver_base, resolver_request};
 /// fast-path optimization.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 
-/// A confident catalog match for a bare-play utterance.
+/// Which in-memory resolver corpus a catalog match came from
+/// (search-improvements/11 unit 2). Recorded on the `orch.catalog_probe` span;
+/// routing does not branch on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogMatchSource {
+    /// The podcast-directory catalog (RSS-playable).
+    Directory,
+    /// The supplementary `/programmes` A–Z index.
+    ProgrammesIndex,
+}
+
+impl CatalogMatchSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CatalogMatchSource::Directory => "directory",
+            CatalogMatchSource::ProgrammesIndex => "programmes_index",
+        }
+    }
+}
+
+/// A catalog match for a bare-play utterance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogMatch {
     pub pid: String,
     pub title: String,
     pub score: f32,
+    /// `None` only from an older resolver that predates the field; such a hit
+    /// still routes exactly as before.
+    pub source: Option<CatalogMatchSource>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +71,21 @@ struct CatalogMatchBody {
     pid: String,
     title: String,
     score: f32,
+    #[serde(default)]
+    source: Option<CatalogMatchSource>,
+}
+
+/// Parse a 200 body: `Some` for a hit, `None` for `null` or anything
+/// unparseable (an unknown `source` value included — it falls through to the
+/// picker like every other unreadable body).
+pub(crate) fn parse_catalog_match_body(raw: &str) -> Option<CatalogMatch> {
+    let parsed: Option<CatalogMatchBody> = serde_json::from_str(raw).ok()?;
+    parsed.map(|m| CatalogMatch {
+        pid: m.pid,
+        title: m.title,
+        score: m.score,
+        source: m.source,
+    })
 }
 
 /// Probe the resolver's catalog-match index for `query`.
@@ -79,13 +118,7 @@ pub async fn catalog_match(cfg: &Config, query: &str) -> Option<CatalogMatch> {
     }
 
     let body = resp.text().await.ok()?;
-    let parsed: Option<CatalogMatchBody> = serde_json::from_str(&body).ok()?;
-
-    parsed.map(|m| CatalogMatch {
-        pid: m.pid,
-        title: m.title,
-        score: m.score,
-    })
+    parse_catalog_match_body(&body)
 }
 
 #[cfg(test)]
@@ -98,7 +131,8 @@ mod tests {
 
     use crate::config::Config;
 
-    use super::{catalog_match, CatalogMatch};
+    use super::{catalog_match, CatalogMatch, CatalogMatchSource};
+    use crate::resolve::contracts::{contract, ContractExt};
 
     fn test_config(resolver_url: String) -> Config {
         Config {
@@ -136,26 +170,61 @@ mod tests {
         let mock = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/catalog/match"))
-            .and(query_param("q", "the archers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "pid": "b006qpgr",
-                "title": "The Archers",
-                "score": 0.97
-            })))
+            .and(query_param("q", "more or less"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(contract("catalog-match/directory").with_field("score", json!(0.97))),
+            )
             .mount(&mock)
             .await;
 
         let cfg = test_config(mock.uri());
-        let result = catalog_match(&cfg, "the archers").await;
+        let result = catalog_match(&cfg, "more or less").await;
 
         assert_eq!(
             result,
             Some(CatalogMatch {
-                pid: "b006qpgr".to_string(),
-                title: "The Archers".to_string(),
+                pid: "b006qshd".to_string(),
+                title: "More or Less".to_string(),
                 score: 0.97,
+                source: Some(CatalogMatchSource::Directory),
             })
         );
+    }
+
+    #[tokio::test]
+    async fn programmes_index_hit_carries_its_source() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(contract("catalog-match/programmes-index")),
+            )
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let result = catalog_match(&cfg, "the world at one").await.expect("hit");
+        assert_eq!(result.pid, "b006qptc");
+        assert_eq!(result.source, Some(CatalogMatchSource::ProgrammesIndex));
+    }
+
+    /// An older resolver that predates `source` still yields a routable hit.
+    #[tokio::test]
+    async fn hit_without_source_still_parses() {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/catalog/match"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(contract("catalog-match/directory").without_field("source")),
+            )
+            .mount(&mock)
+            .await;
+
+        let cfg = test_config(mock.uri());
+        let result = catalog_match(&cfg, "more or less").await.expect("hit");
+        assert_eq!(result.source, None);
     }
 
     #[tokio::test]
@@ -256,7 +325,7 @@ mod tests {
             .and(path("/catalog/match"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_body_json(json!({"pid": "b1", "title": "x", "score": 1.0}))
+                    .set_body_json(contract("catalog-match/directory"))
                     .set_delay(Duration::from_secs(5)),
             )
             .mount(&mock)
@@ -290,7 +359,9 @@ mod tests {
             .and(query_param("q", "woman's hour"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(
-                    json!({"pid": "b007qlvb", "title": "Woman's Hour", "score": 1.0}),
+                    contract("catalog-match/directory")
+                        .with_field("pid", json!("b007qlvb"))
+                        .with_field("title", json!("Woman's Hour")),
                 ),
             )
             .mount(&mock)
@@ -311,6 +382,7 @@ mod tests {
                 pid: "b007qlvb".to_string(),
                 title: "Woman's Hour".to_string(),
                 score: 1.0,
+                source: Some(CatalogMatchSource::Directory),
             })
         );
     }

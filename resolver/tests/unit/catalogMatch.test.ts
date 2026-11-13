@@ -18,7 +18,8 @@ vi.mock('../../src/resolver/vpidExtraction.js', () => ({
 // ── Imports after mocks ─────────────────────────────────────────────────────────
 
 import Fastify from 'fastify'
-import { setCatalogCache, catalogMatch } from '../../src/mergedSearch.js'
+import { setCatalogCache, setProgrammesIndex, catalogMatch } from '../../src/mergedSearch.js'
+import type { ProgrammesIndexEntry } from '../../src/catalog/programmesIndex.js'
 import { registerCatalogMatchRoute } from '../../src/catalogMatchRoute.js'
 import { phoneticEncode } from '../../src/catalog/directory.js'
 
@@ -45,9 +46,30 @@ function makeEntry(pid: string, title: string, lastPublishDate = ''): CatalogEnt
 
 // ── Tests ────────────────────────────────────────────────────────────────────────
 
+function makeIndexEntry(
+  pid: string,
+  title: string,
+  kind: 'brand' | 'series' = 'brand',
+  firstBroadcastDate = '',
+): ProgrammesIndexEntry {
+  return {
+    programme_id: pid,
+    title,
+    kind,
+    network_id: 'radio4',
+    first_broadcast_date: firstBroadcastDate,
+    title_phonetic: phoneticEncode(title),
+  }
+}
+
+function indexMap(...entries: ProgrammesIndexEntry[]): Map<string, ProgrammesIndexEntry> {
+  return new Map(entries.map(e => [e.programme_id, e]))
+}
+
 describe('catalogMatch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setProgrammesIndex(new Map())
   })
 
   // 1. Exact catalog title match returns the entry with a valid score
@@ -111,6 +133,70 @@ describe('catalogMatch', () => {
   })
 })
 
+// ── search-improvements/11 unit 2: the probe also scores the programmes index ──
+//
+// The 2026-11-12 finding: same scorer, different corpora. "the world at one"
+// scored "World War One" 0.667 because b006qptc lives only in the /programmes
+// index. Both corpora are scored separately (never merged) and the best wins;
+// `source` names the corpus the winner came from.
+
+describe('catalogMatch over the directory AND the programmes index', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setProgrammesIndex(new Map())
+  })
+
+  it('finds an index-only title with source programmes_index at score >= 0.9', () => {
+    setCatalogCache(new Map([['p0wwone1', makeEntry('p0wwone1', 'World War One')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
+
+    const result = catalogMatch('the world at one')
+
+    expect(result).toMatchObject({ pid: 'b006qptc', title: 'World at One', source: 'programmes_index' })
+    expect(result!.score).toBeGreaterThanOrEqual(0.9)
+  })
+
+  it('a directory-only title still returns source directory', () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
+
+    expect(catalogMatch('in our time')).toEqual({
+      pid: 'b006qykl', title: 'In Our Time', score: 1, source: 'directory',
+    })
+  })
+
+  it('a nonsense query against both corpora returns null', () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
+
+    expect(catalogMatch('zxqv blorp')).toBeNull()
+  })
+
+  it('an equal score across corpora goes to the directory (RSS-playable) entry', () => {
+    setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b0zzzzzz', 'Farming Today')))
+
+    expect(catalogMatch('farming today')).toMatchObject({ pid: 'b006qj8q', source: 'directory' })
+  })
+
+  it('a strictly better index score beats a weaker directory score', () => {
+    setCatalogCache(new Map([['p0wwone1', makeEntry('p0wwone1', 'World War One')]]))
+    setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
+
+    expect(catalogMatch('world at one')!.source).toBe('programmes_index')
+  })
+
+  it('index ties resolve brand over series (the existing index tie-break)', () => {
+    setCatalogCache(new Map())
+    setProgrammesIndex(indexMap(
+      makeIndexEntry('b0series', 'The News Quiz', 'series', '2024-01-01'),
+      makeIndexEntry('b006qp6p', 'The News Quiz', 'brand', '1977-01-01'),
+    ))
+
+    expect(catalogMatch('the news quiz')).toMatchObject({ pid: 'b006qp6p', source: 'programmes_index' })
+  })
+})
+
 // ── Route over the REAL catalogMatch ──────────────────────────────────────────
 //
 // catalogMatchRoute.test.ts mocks `catalogMatch` to pin the HTTP contract in
@@ -134,7 +220,7 @@ describe('GET /catalog/match over the real catalog', () => {
     const res = await app.inject({ method: 'GET', url: '/catalog/match?q=in%20our%20time' })
 
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ pid: 'b006qykl', title: 'In Our Time', score: 1 })
+    expect(res.json()).toEqual({ pid: 'b006qykl', title: 'In Our Time', score: 1, source: 'directory' })
     expect(fetchStub).not.toHaveBeenCalled()
   })
 

@@ -88,6 +88,9 @@ import { seekPlayback } from '../../src/playback.js'
 import { registerPlayRoute } from '../../src/playRoute.js'
 import { registerProgrammesRoute } from '../../src/programmesRoute.js'
 import { registerResolveRoute } from '../../src/resolveRoute.js'
+import { registerCatalogMatchRoute } from '../../src/catalogMatchRoute.js'
+import { setCatalogCache, setProgrammesIndex } from '../../src/mergedSearch.js'
+import { phoneticEncode } from '../../src/catalog/directory.js'
 import { EpisodeMemory } from '../../src/episodeMemory.js'
 import { resetFeedCacheForTests } from '../../src/tiers/tier1Rss.js'
 import { ResolverError, type Resolved } from '../../src/types.js'
@@ -567,6 +570,58 @@ describe('contract: resolve', () => {
     })
     expect(res.statusCode).toBe(200)
     await snapshot('resolve-chosen/tier1', res.json())
+    await app.close()
+  })
+})
+
+// ── GET /catalog/match ───────────────────────────────────────────────────────
+
+describe('contract: catalog-match', () => {
+  async function catalogMatchApp() {
+    setCatalogCache(new Map([
+      ['b006qshd', {
+        programme_id: 'b006qshd',
+        title: 'More or Less',
+        feed_url: 'https://podcasts.files.bbci.co.uk/b006qshd.rss',
+        network_id: 'radio4',
+        last_publish_date: '2026-09-11T00:00:00Z',
+        title_phonetic: phoneticEncode('More or Less'),
+      }],
+    ]))
+    setProgrammesIndex(new Map([
+      ['b006qptc', {
+        programme_id: 'b006qptc',
+        title: 'World at One',
+        kind: 'brand' as const,
+        network_id: 'radio4',
+        first_broadcast_date: '',
+        title_phonetic: phoneticEncode('World at One'),
+      }],
+    ]))
+    const app = Fastify()
+    registerCatalogMatchRoute(app)
+    await app.ready()
+    return app
+  }
+
+  afterEach(() => {
+    setCatalogCache(new Map())
+    setProgrammesIndex(new Map())
+  })
+
+  it('directory hit', async () => {
+    const app = await catalogMatchApp()
+    const res = await app.inject({ method: 'GET', url: '/catalog/match?q=more%20or%20less' })
+    expect(res.statusCode).toBe(200)
+    await snapshot('catalog-match/directory', res.json())
+    await app.close()
+  })
+
+  it('programmes-index hit', async () => {
+    const app = await catalogMatchApp()
+    const res = await app.inject({ method: 'GET', url: '/catalog/match?q=the%20world%20at%20one' })
+    expect(res.statusCode).toBe(200)
+    await snapshot('catalog-match/programmes-index', res.json())
     await app.close()
   })
 })

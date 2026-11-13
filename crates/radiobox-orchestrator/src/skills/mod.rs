@@ -402,7 +402,17 @@ impl SkillRouter {
         // 2 byte-identically to today; D6 gates any Spotify-elimination
         // default on a separate issue, so this must not alter any
         // non-confident turn.
-        if let Some(subject) = bbc::extract_play_subject(&utt.text) {
+        //
+        // A bare stepping phrase ("play the next episode") is a cursor command,
+        // never a title: it skips the probe in every playback state, so it can
+        // never hit the real programme "The Next Episode" (search-improvements/11
+        // unit 2, decision 2026-11-14). Same predicate BbcSkill's stepping
+        // claim uses — one pattern list, not a copy. It tests the extracted
+        // SUBJECT, not the utterance: STEP_PATTERNS only allow a `play` /
+        // `put on` prefix, while the probe also takes `listen to` / `stick on`.
+        if let Some(subject) = bbc::extract_play_subject(&utt.text)
+            .filter(|s| bbc_step::step_selector_token(s).is_none())
+        {
             // Span so the up-to-300ms probe latency shows up in the
             // /listen waterfall like every other leg (latency-observability),
             // instead of being an invisible cost on turns that miss and
@@ -417,13 +427,19 @@ impl SkillRouter {
             // because `catalog_match` collapses every failure (timeout,
             // 4xx/5xx, unparseable body, connection refused) to `None` by
             // contract — indistinguishable here from a confident "no match".
+            // `source` names the corpus a match came from (directory or
+            // programmes index); absent only from an older resolver.
+            let with_source = |span: SpanGuard, m: &crate::resolve::CatalogMatch| match m.source {
+                Some(src) => span.attr("source", src.as_str()),
+                None => span,
+            };
             match &probe_result {
-                Some(m) if m.score >= INDEX_PROBE_CONFIDENCE_THRESHOLD => probe_span
-                    .attr("outcome", "routed")
-                    .attr("score", m.score as f64)
-                    .end(true),
-                Some(m) => probe_span
-                    .attr("outcome", "below_threshold")
+                Some(m) if m.score >= INDEX_PROBE_CONFIDENCE_THRESHOLD => {
+                    with_source(probe_span.attr("outcome", "routed"), m)
+                        .attr("score", m.score as f64)
+                        .end(true)
+                }
+                Some(m) => with_source(probe_span.attr("outcome", "below_threshold"), m)
                     .attr("score", m.score as f64)
                     .end(true),
                 None => probe_span.attr("outcome", "miss_or_error").end(true),
