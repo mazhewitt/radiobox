@@ -1,6 +1,6 @@
 # A garbage audio name resolves to a real podcast on one shared token ("brand")
 
-Status: ready-for-agent (re-queued 2026-11-13, Maz — **"resume the BBC" must keep working: the resume fallback sends the programme label first (new unit 1, orchestrator), then the coverage floor lands (unit 2, resolver)**; two serial units, read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2, the resolver coverage floor, plus the Pi check) — was: ready-for-agent (re-queued 2026-11-13, Maz — **"resume the BBC" must keep working: the resume fallback sends the programme label first (new unit 1, orchestrator), then the coverage floor lands (unit 2, resolver)**; two serial units, read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: low (re-rated 2026-11-11: no longer reds the gate, and prod voice doesn't use this path; see Refined) — was: medium
 Reported: 2026-10-10
 Reporter: Claude, during the whatsmeow hotfix VM gate
@@ -174,6 +174,14 @@ the restored probe. No Pi check needed (the Pi's voice path does not use this fl
 
 
 ## Comments
+
+### 2026-11-13 scratch-loop (opus-implementer + adversarial-critic): unit 1 landed
+
+Unit 1 of item 17: the cold BBC resume fallback with no episode identity (the "Legacy / Tier 3" arm in resume.rs) now sends `&programme_label` to resolver /play instead of `&last.station_or_title`. Three tests added to resume_tests.rs through a shared helper, `cold_tier3_resume_sends`. Its /play mock uses `body_partial_json({kind:"audio", name})` with `.expect(1)`; every response comes from `contract("play/tier1")` and `contract("state/idle")`; /play/chosen and /seek are `.expect(0)`. Each test also asserts the spoken outcome, `BbcOnDemand { title }`.
+- Tests: playback_ops::resume::tests::cold_tier3_resume_sends_programme_half_of_composed_title (sends "In Our Time"), ::cold_tier3_resume_sends_recorded_programme_title, ::cold_tier3_resume_sends_bare_title_unchanged (known residual: pre-upgrade memory holding only an episode title).
+- Red first: tests 1 and 2 failed against the old `&last.station_or_title`; test 3 passed. Mutation check: 3 mutations inside the diff, all red.
+- Gate: make test-local exit 0 (it ran before cargo-fmt churn on 17 unrelated files was reverted; the diff is only resume.rs and resume_tests.rs).
+- Deferred: unit 2 (resolver coverage floor) and the Pi check (Tier 3 programme, stop, go cold, "resume the BBC").
 
 ### 2026-11-12 scratch-loop escalation (two attempts failed; changes reverted)
 

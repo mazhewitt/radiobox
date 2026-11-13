@@ -267,8 +267,13 @@ async fn live_resume_after_spotify_took_over_rejoins_live_edge() {
 #[tokio::test]
 async fn live_resume_after_stop_rejoins_live_edge() {
     for state_case in ["state/idle", "state/stopped"] {
-        let resolver =
-            live_resolver(ok(contract(state_case)), ok(contract("unpause/playing")), 0, 1).await;
+        let resolver = live_resolver(
+            ok(contract(state_case)),
+            ok(contract("unpause/playing")),
+            0,
+            1,
+        )
+        .await;
         resume_live(resolver, Provider::Bbc).await;
     }
 }
@@ -614,6 +619,108 @@ async fn cold_bbc_on_demand_without_episode_pid_re_resolves_by_title() {
     let outcome = resume_provider(&state, ResumeTarget::Bbc)
         .await
         .expect("ok");
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::BbcOnDemand {
+            title: "More or Less".to_string()
+        }
+    );
+}
+
+/// Cold Tier 3 resume (no episode identity): mounts `/play` matching the
+/// expected `name` (`.expect(1)`), returns the outcome. A wrong name means no
+/// mock matches and the expectation fails on drop.
+async fn cold_tier3_resume_sends(
+    station_or_title: &str,
+    programme_title: Option<&str>,
+    expected_name: &str,
+) -> ResumeProviderOutcome {
+    use wiremock::matchers::body_partial_json;
+    let resolver = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/play"))
+        .and(body_partial_json(
+            json!({"kind": "audio", "name": expected_name}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("play/tier1")))
+        .expect(1)
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/play/chosen"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/seek"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&resolver)
+        .await;
+
+    let state = state_with_resolver(resolver.uri());
+    state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::OnDemand,
+            station_or_title: station_or_title.to_string(),
+            programme_id: None,
+            episode_pid: None,
+            programme_title: programme_title.map(str::to_string),
+        })
+        .await;
+    let outcome = resume_provider(&state, ResumeTarget::Bbc).await;
+    resolver.verify().await;
+    outcome.expect("ok")
+}
+
+/// A composed "<programme> — <episode>" envelope title re-resolves by the
+/// programme name, not the full title (which a coverage floor would refuse).
+#[tokio::test]
+async fn cold_tier3_resume_sends_programme_half_of_composed_title() {
+    let outcome = cold_tier3_resume_sends(
+        "In Our Time \u{2014} The Battle of Hastings and the Norman Conquest",
+        None,
+        "In Our Time",
+    )
+    .await;
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::BbcOnDemand {
+            title: "In Our Time".to_string()
+        }
+    );
+}
+
+/// A recorded programme title wins over a bare episode envelope title.
+#[tokio::test]
+async fn cold_tier3_resume_sends_recorded_programme_title() {
+    let outcome = cold_tier3_resume_sends(
+        "The Battle of Hastings and the Norman Conquest",
+        Some("In Our Time"),
+        "In Our Time",
+    )
+    .await;
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::BbcOnDemand {
+            title: "In Our Time".to_string()
+        }
+    );
+}
+
+/// Known residual: a pre-upgrade memory holding only a bare (possibly
+/// episode) title cannot be recovered to the programme name — it is sent
+/// unchanged.
+#[tokio::test]
+async fn cold_tier3_resume_sends_bare_title_unchanged() {
+    let outcome = cold_tier3_resume_sends("More or Less", None, "More or Less").await;
     assert_eq!(
         outcome,
         ResumeProviderOutcome::BbcOnDemand {

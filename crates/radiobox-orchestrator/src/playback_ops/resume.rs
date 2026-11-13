@@ -222,9 +222,10 @@ async fn resume_bbc(
                     }
                 }
                 // Legacy / Tier 3: no episode identity recorded — fall back to
-                // the title re-resolve, from the start.
+                // a re-resolve by the PROGRAMME name (not the envelope title,
+                // which may be "<programme> — <episode>"), from the start.
                 _ => {
-                    crate::resolve::play(&state.config, ContentType::Audio, &last.station_or_title)
+                    crate::resolve::play(&state.config, ContentType::Audio, &programme_label)
                         .await
                         .map_err(|err| PlaybackOpsError::ResolverSeekFailed(format!("{err}")))?;
                 }
