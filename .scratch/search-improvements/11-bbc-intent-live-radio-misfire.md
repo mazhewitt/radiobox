@@ -1,6 +1,6 @@
 # "Play the world at one" plays BBC World Service — intent extraction misfires to live radio
 
-Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (probe sees the programmes index)) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
+Status: ready-for-agent (re-queued 2026-11-14, Maz — **a bare stepping phrase such as "play the next episode" never takes a probe hit; losing the programme "The Next Episode" by name is accepted**; remaining: unit 2; see "## Re-queued 2026-11-14" at the bottom) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (unit 1 landed 2026-11-12; remaining: unit 2 (probe sees the programmes index)) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: the index probe sees the programmes index; a hit from either source means "BBC on-demand programme"; Spotify elimination stays off**; two serial units, see "## Refined 2026-11-11" at the bottom) — was: needs-info — **downgraded 2026-08-02 from ready-for-agent.** The
 recorded decision is not implementable: both station vocabularies are already/clear
 anchored closed sets, so there is nothing to anchor. Needs a re-decision on
 which layer fixes it. See "Finding 2026-08-02" below.
@@ -289,3 +289,30 @@ Implementer returned pushback: the regression sweep found a clearly wrong new >=
 Proposed fix, needing a decision: skip the probe, or refuse a hit, when the subject matches the bare-stepping pattern (reuse the bbc_step regex). Alternatively, accept the risk. The other nine new >=0.9 hits are all correct: BBC News for "news" and "the news" (as decision D14 says), PM, The News Quiz, World at One, Today, and The World This Weekend.
 
 The uncommitted unit 2 changes were reverted with `jj restore`; the tree is back at main (unit 1 stays landed).
+
+## Re-queued 2026-11-14 (Maz + Claude) — unit 2
+
+### Decision (Maz)
+
+Asked about "play the next episode" matching the real programme "The Next Episode" (`p0781wkb`),
+Maz answered: "i wont listen to a program called 'the next episode' so it's ok."
+
+Claude's reading of that (not Maz's words): take the fix proposed in the 2026-11-12 escalation.
+The phrase stays a stepping command. That the programme "The Next Episode" can then not be
+played by that bare name is accepted.
+
+### What changes in unit 2
+
+Unit 2 is as specified under "### Unit 2" above, plus this guard:
+
+- When the subject matches the bare-stepping pattern (reuse the regex in `skills/bbc_step.rs`
+  ~40; one predicate, not a copy), the phase-1.5 probe is skipped, or its hit is refused. The
+  turn then goes where it goes today (picker / stepping), in every playback state.
+- Tests, failing first:
+  - "play the next episode" with live radio current, with Spotify current, and with nothing
+    remembered: no probe route to `p0781wkb`; the turn reaches the same place as on main (the
+    existing pins at `bbc_tests.rs` ~3686 and ~3702 stay green).
+  - "play the world at one" still routes `index_probed` to `b006qptc`.
+  - Mutation check: removing the guard makes the "next episode" test red.
+- Regression sweep as before. The nine other new >=0.9 hits listed in the escalation are correct
+  and expected. Stop only on a wrong hit that is not a stepping phrase.
