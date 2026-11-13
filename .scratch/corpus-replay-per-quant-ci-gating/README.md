@@ -1,6 +1,6 @@
 # Corpus-replay harness needs per-quant CI gating
 
-Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
+Status: ready-for-agent (re-queued 2026-11-13, Maz — **an Ollama version or model digest change alone also reds the `test-all` leg, with no drifted row needed: stop and fix by re-capturing**; unit 1 is re-run with the two bug fixes from the 2026-11-12 escalation comment; see "### Decision 2026-11-13 (Maz)") — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
 Reported: 2026-05-18
 Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget` design.md and surfaced concretely by the laptop-vs-Mac-Studio nondeterminism observed at deploy time)
 
@@ -76,6 +76,26 @@ corpus rows (`sounds/picker_aug.csv`) in the same change.
 - The routing matrix (`corpus_routing_matrix.rs`, 10–30 min) **stays manual**.
 - The scope note's claim → picker → aggregator replay is **not** in scope here. It stays a
   follow-up.
+
+### Decision 2026-11-13 (Maz)
+
+This settles finding 3 of the 2026-11-12 escalation (see Comments).
+
+- **A stamp mismatch alone is red.** If the live Ollama version or model digest differs from the
+  baseline's `meta`, the `test-all` leg fails with `ENVIRONMENT CHANGED: <old> → <new>`, even when
+  no routing row moved. Maz: "yes it should go red and cause a stop and fix."
+- The fix for that red is a re-capture (`RADIOBOX_CAPTURE_CORPUS_BASELINE=1`) committed with the
+  new stamp. The failure message must say so, and `deploy/TESTING.md` must describe the leg as
+  failing on drift **or** on an environment change.
+- So the first attempt's `failure_message` behaviour and its
+  `digest_change_is_environment_changed_even_without_drift` test were right. Decision 1 above
+  ("fails on drift") is widened by this.
+- Still to fix in the re-run of unit 1 (plain bugs, findings 1 and 2 in Comments):
+  - the gate shell test must clear the caller's `RADIOBOX_CORPUS_REPLAY` (and
+    `RADIOBOX_VOICE_MODEL`), and gain a case that runs the suite with the variable exported;
+  - `live_stamp` must use a `reqwest` client with a timeout for both GETs.
+- Not decided here (Claude's reading, not Maz's words): whether unit 2's nightly alert also fires
+  on `env_changed` alone. Unit 2's text still says `drifted > 0`; settle it when unit 2 is queued.
 
 ### Facts checked 2026-11-11 (on the Studio)
 
@@ -174,3 +194,9 @@ Changes reverted with jj restore. Attempt 1 was rejected by the critic with thre
 1. The documented RADIOBOX_CORPUS_REPLAY=0/1 override fails test-all's local phase. scripts/tests/test_corpus_replay_gate.sh run() calls `env "$@" bash -c "source '$lib'; run_corpus_replay"` without clearing RADIOBOX_CORPUS_REPLAY, so the caller's value leaks into every case. With =0, five cases fail; with =1, two fail. The override breaks `make test-all`/`test-local` before the skip switch is reached. Fix: `env -u RADIOBOX_CORPUS_REPLAY -u RADIOBOX_VOICE_MODEL` in the harness, plus a case that runs the suite with the var exported.
 2. live_stamp in corpus_replay.rs uses `reqwest::get` for /api/version and /api/tags with no timeout (production Ollama calls all set one; run_corpus_replay has no outer bound). A wedged Ollama hangs test-all. Fix: a reqwest Client with a timeout for both GETs.
 3. failure_message goes red on Ollama version/model digest change alone, even with zero drifted rows, contradicting Decision 1 (fail on drift; the stamp only names the cause) and unit 2 (alert on drifted > 0). Every Studio Ollama update would redden test-all and abort before run_vm. Fix: return None when drifts is empty; use the stamp only to pick the header; print an informational line on green; change the `..._even_without_drift` test. Alternatively record that Maz accepts red-on-upgrade.
+
+### 2026-11-13 - re-queued after Maz's decision on finding 3
+
+Maz decided finding 3 the other way from the critic's proposed fix: a version or digest change
+alone reds the leg (see "### Decision 2026-11-13 (Maz)"). Findings 1 and 2 stand as bugs to fix.
+Relabelled `ready-for-agent` for unit 1.
