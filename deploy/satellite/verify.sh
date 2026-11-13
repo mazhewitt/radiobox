@@ -8,6 +8,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_ROOT/deploy/lib/remote.sh"
 # shellcheck source=deploy/lib/wakeword_env.sh
 source "$REPO_ROOT/deploy/lib/wakeword_env.sh"
+# shellcheck source=deploy/lib/pipewire_stall.sh
+source "$REPO_ROOT/deploy/lib/pipewire_stall.sh"
 
 failures=0
 GLUETUN_CONTAINER_NAME="radiobox-gluetun"
@@ -427,12 +429,19 @@ else
   probe_fail "Probe Z3: Piper /health was reachable on the guest LAN at http://${VM_HOST}:${PIPER_PORT}/health"
 fi
 
+# Probe PW0: silent pw-play pre-probe, read-only and so non-invasive too. A
+# wedged PipeWire engine is named once (diagnostics captured, nothing
+# restarted) and Z7/ZW6 skip instead of adding code-looking reds
+# (.scratch/vm-test-suite-gaps/03).
+pipewire_stall_preprobe
+
 # Z7 speaks aloud through the room speaker (⚑1b, 11-C).
 run_piper_speak_probe() {
   if [[ "${RADIOBOX_VERIFY_INVASIVE:-0}" != "1" ]]; then
     probe_pass "Probe Z7: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1); /speak plays audio aloud"
     return 0
   fi
+  pipewire_stall_skip Z7 && return 0
 
   if piper_speak_smoke; then
     probe_pass "Probe Z7: Piper /speak smoke completed (${PIPER_SPEAK_LATENCY})"
@@ -602,6 +611,7 @@ run_wakeword_fixture_probe() {
     probe_pass "Probe ZW6: skipped — invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)"
     return 0
   fi
+  pipewire_stall_skip ZW6 && return 0
   [[ "$WAKEWORD_ENV_IN_FIXTURE" == "1" ]] && return 0
 
   set +e

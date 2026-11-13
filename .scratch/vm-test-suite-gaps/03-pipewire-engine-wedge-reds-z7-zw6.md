@@ -1,6 +1,6 @@
 # Dev-VM PipeWire engine stops draining playback after hours up — Z7 and ZW6 go red for an environment reason
 
-Status: ready-for-agent (re-queued 2026-11-13, Maz approved the re-run — **decisions A + B unchanged; the silent WAV is built with `printf` + `head` from `/dev/zero`, no Python and no image change; the test stub runs the real payload**; read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
+Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 VM-only self-heal in deploy/test-all.sh, plus the human stall drill) — was: ready-for-agent (re-queued 2026-11-13, Maz approved the re-run — **decisions A + B unchanged; the silent WAV is built with `printf` + `head` from `/dev/zero`, no Python and no image change; the test stub runs the real payload**; read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
 Reported: 2026-09-20
 Reporter: Claude (scratch-loop batch gate)
 
@@ -35,6 +35,27 @@ of a hang — good — but the probe still cannot say *engine stall*.
   pw-play/mpv in trixie vs the engine — noted, probably unrelated.
 
 ## Comments
+
+### 2026-11-13 scratch-loop (opus-implementer + adversarial-critic): unit 1 landed
+
+Unit 1 of vm-test-suite-gaps/03 is done: the silent PipeWire engine-stall pre-probe (PW0), in `deploy/lib/pipewire_stall.sh` and `deploy/satellite/verify.sh`. This run fixed all four retry findings.
+
+1. Transport rc check was untested. A `255marker` transport case prints `pwprobe rc=0` then exits 255; dropping `rc == 0 &&` now turns the test red.
+2. Plain verify-pi plays a stream, which the spec forbade. Added OpenSpec change `openspec/changes/pipewire-engine-stall-preprobe/` (proposal, tasks, MODIFIED pi-deployment delta): one bounded silent PW0 `pw-play` in a bare run, plus the diagnostics write under `/var/lib/radiobox/diag` on a stall. `openspec validate` passes.
+3. Z7/ZW6 skip was tested on a stand-in. The shell test now extracts the real `run_piper_speak_probe` and `run_wakeword_fixture_probe` from verify.sh with awk and runs them. Moving either skip below its call goes red. `test_verify_invasive_flag.py` stubs `pipewire_stall_skip` and asserts no `command not found`.
+4. No host-side time limit. Host runs `timeout -k 2 15 podman exec radiobox-piper ...`, the container runs `timeout -k 2 5 pw-play`; 137 counts as a stall like 124. Tests: `HANG_EXEC`, `PLAY_RC=137`.
+
+Tests added: `scripts/tests/test_pipewire_stall_probe.sh` (34 checks: dash-executed payload with a well-formed WAV, both timeout bounds with -k, host exec expiry, pw-dump expiry, 137 kill, transport 255/empty/255marker, manifest gate, real Z7/ZW6 wrappers skip on stall, bare-run behaviour, capture-before-fail ordering).
+
+Mutation sweep, 11 mutations inside the diff, all red: dropped rc check; `return 1` to `true` on transport; dropped host bound, `-k` fallback, pw-dump `timeout 15`; manifest check replaced with `true`; dropped pw-cli capture or whole capture; removed 137 case; reintroduced bash-only `$'...'`; removed either Z7/ZW6 skip or moved it below its call.
+
+Proof against the real image (dev VM, over ssh): the exact probe command returned `pwprobe rc=0`. The container `/bin/sh` is dash, `timeout` is GNU coreutils 8.32 (`-k` supported), no temp WAV left in `/tmp`. Nothing changed on the VM.
+
+Gate: `make test-local` EXIT=0. Afterwards only shellcheck-disable comments were added; focused test still 34/34, shellcheck clean.
+
+Critic findings rebutted: none; all four were real and fixed. The ssh transport (`run_remote_root`) is still unbounded as for every verify.sh probe, but the new podman exec has a host-side bound so a hung exec reads as a stall.
+
+Still owed (human): the stall drill (`podman pause radiobox-pipewire`, then `make verify-vm`). Remaining: unit 2, the VM-only self-heal in `deploy/test-all.sh`.
 
 ### 2026-11-12 scratch-loop escalation (two attempts failed, changes reverted)
 

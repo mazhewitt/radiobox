@@ -264,6 +264,8 @@ class SideEffectProbeGateTests(unittest.TestCase):
         stubs.add("pipewire_active_enter_monotonic", "echo $RANDOM$RANDOM")
         stubs.add("xvf_pcm_restore_target", "echo 42")
         stubs.add("xvf_pcm_value", "echo 42")
+        # PW0 found no engine stall (.scratch/vm-test-suite-gaps/03).
+        stubs.add("pipewire_stall_skip", "return 1")
         helpers = ""
         for helper in ("piper_speak_smoke", "orchestrator_listening_start_ready"):
             if f"{helper}() {{" in text:
@@ -296,6 +298,7 @@ class SideEffectProbeGateTests(unittest.TestCase):
                 self.assertNotIn(SKIP_MESSAGE, out, out)
                 self.assertIn(f"PASS: Probe {probe}:", out, out)
                 self.assertNotIn("FAIL:", out, out)
+                self.assertNotIn("command not found", out, out)
 
     def test_verify_sh_calls_every_gated_wrapper_and_no_raw_block(self):
         text = VERIFY_SH.read_text()
@@ -352,6 +355,7 @@ class WakewordEnvFixturePrecheckTests(unittest.TestCase):
         stubs.add("read_remote_env_value", f"echo {wake_input}")
         stubs.add("orchestrator_listening_start_ready", "return 1")
         stubs.add("wakeword_fixture_roundtrip_probe", "return 1")
+        stubs.add("pipewire_stall_skip", "return 1")
         script = (
             "set -euo pipefail; failures=0; "
             "probe_pass() { printf 'PASS %s\\n' \"$1\"; }; "
@@ -400,6 +404,7 @@ class WakewordEnvFixturePrecheckTests(unittest.TestCase):
         stubs.add("wait_for_resolver_vpn_ready", "return 0")
         stubs.add("asr_reachable", "return 0")
         stubs.add("best_effort_remote_stop_playback", "return 0")
+        stubs.add("pipewire_stall_skip", "return 1")
         stubs.add("run_remote_root",
                   'case "$1" in "test -f"*) return 0;; esac; '
                   "echo remote-stdout; "
