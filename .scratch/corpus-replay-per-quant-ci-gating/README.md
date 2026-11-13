@@ -1,6 +1,6 @@
 # Corpus-replay harness needs per-quant CI gating
 
-Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 (nightly ntfy alert)) — was: ready-for-agent (re-queued 2026-11-13, Maz — **an Ollama version or model digest change alone also reds the `test-all` leg, with no drifted row needed: stop and fix by re-capturing**; unit 1 is re-run with the two bug fixes from the 2026-11-12 escalation comment; see "### Decision 2026-11-13 (Maz)") — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
+Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 (nightly ntfy alert), decided 2026-11-14, Maz — **the nightly alert fires only when rows drift, not on an environment change alone**; see "### Decision 2026-11-14 (Maz)") — was: ready-for-agent (re-queued 2026-11-13, Maz — **an Ollama version or model digest change alone also reds the `test-all` leg, with no drifted row needed: stop and fix by re-capturing**; unit 1 is re-run with the two bug fixes from the 2026-11-12 escalation comment; see "### Decision 2026-11-13 (Maz)") — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
 Reported: 2026-05-18
 Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget` design.md and surfaced concretely by the laptop-vs-Mac-Studio nondeterminism observed at deploy time)
 
@@ -95,7 +95,20 @@ This settles finding 3 of the 2026-11-12 escalation (see Comments).
     `RADIOBOX_VOICE_MODEL`), and gain a case that runs the suite with the variable exported;
   - `live_stamp` must use a `reqwest` client with a timeout for both GETs.
 - Not decided here (Claude's reading, not Maz's words): whether unit 2's nightly alert also fires
-  on `env_changed` alone. Unit 2's text still says `drifted > 0`; settle it when unit 2 is queued.
+  on `env_changed` alone. Settled on 2026-11-14, see below.
+
+### Decision 2026-11-14 (Maz)
+
+"Environment change" here means only this: the live Ollama version or the model digest differs
+from the baseline's `meta` stamp.
+
+- **The nightly alert fires only when rows drift.** Maz chose: "Alert only when rows drift: the
+  phone stays quiet for harmless updates, and you find out about the stamp at the next test-all
+  run."
+- An environment change with no drifted row sends **no** phone alert. The `test-all` leg still
+  goes red on it (decision 2026-11-13, unchanged).
+- The Loki line keeps `env_changed=<bool>` so the change is visible in Grafana; it is not an alert
+  condition.
 
 ### Facts checked 2026-11-11 (on the Studio)
 
@@ -161,6 +174,8 @@ This settles finding 3 of the 2026-11-12 escalation (see Comments).
    the same Loki URL the turn audit uses.
 3. **Add a Grafana rule** `corpus-replay-drift.yml`:
    - it fires on `drifted > 0`;
+   - it does **not** fire on `env_changed=true` with `drifted=0` (decision 2026-11-14); the
+     provisioning test pins this with a line of that shape;
    - it also fires when **no line arrived in 36 h**, so a dead nightly job is itself an alert;
    - it routes through the ntfy contact point that `pi-wifi-dropoff-and-silence-alert` adds.
 
