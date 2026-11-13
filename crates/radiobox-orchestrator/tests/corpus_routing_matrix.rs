@@ -5,7 +5,7 @@
 //! with the picker flag OFF (baseline arm), once with the picker flag ON
 //! (spike arm) — and records per-utterance: expected_tool, actual_tool,
 //! pass/fail, route_path, picker_pick, wall-clock latency. Persists the
-//! matrix to `openspec/changes/skill-claim-router-weather-spike/eval-matrix.md`
+//! matrix to `target/evals/eval-matrix-weather-spike.md`
 //! and computes the three subset accuracies per arm (overall, weather,
 //! non-weather) used by the §5.5 decision rule.
 //!
@@ -51,22 +51,38 @@ fn manifest_path() -> PathBuf {
         .join("manifest.toml")
 }
 
+/// Directory for generated eval reports: `RADIOBOX_EVAL_OUT_DIR`, else the
+/// gitignored `<workspace>/target/evals/`. The source changes these matrices
+/// were written for are archived, so reports never land under `openspec/`.
+fn eval_out_dir() -> PathBuf {
+    let dir = resolve_eval_out_dir(std::env::var_os("RADIOBOX_EVAL_OUT_DIR"));
+    std::fs::create_dir_all(&dir).expect("create eval output dir");
+    dir
+}
+
+/// Pure resolution of the eval output dir (no filesystem side effects), so
+/// the default and the override are both observable from a plain unit test.
+fn resolve_eval_out_dir(override_dir: Option<std::ffi::OsString>) -> PathBuf {
+    override_dir.map(PathBuf::from).unwrap_or_else(|| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("crates dir")
+            .parent()
+            .expect("workspace root")
+            .join("target/evals")
+    })
+}
+
+const MATRIX_FILE_WEATHER_SPIKE: &str = "eval-matrix-weather-spike.md";
+const MATRIX_FILE_S36: &str = "eval-matrix-s36.md";
+const MATRIX_FILE_S37: &str = "eval-matrix-s37.md";
+
 fn matrix_output_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .parent()
-        .expect("workspace root")
-        .join("openspec/changes/skill-claim-router-weather-spike/eval-matrix.md")
+    eval_out_dir().join(MATRIX_FILE_WEATHER_SPIKE)
 }
 
 fn matrix_output_path_s36() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .parent()
-        .expect("workspace root")
-        .join("openspec/changes/scoped-dispatch-bbc-timer-shopping/eval-matrix.md")
+    eval_out_dir().join(MATRIX_FILE_S36)
 }
 
 fn test_config() -> Config {
@@ -423,7 +439,7 @@ async fn corpus_routing_matrix() {
 //
 // Drives arms A/B/C plus bisection sub-arms per design.md §D4 of the
 // `scoped-dispatch-bbc-timer-shopping` change. Output lands at
-// `openspec/changes/scoped-dispatch-bbc-timer-shopping/eval-matrix.md`.
+// `target/evals/eval-matrix-s36.md`.
 
 async fn run_arm_advertised(
     label: &str,
@@ -664,15 +680,10 @@ async fn corpus_routing_matrix_s36() {
 //   Hybrid-{0.6, 0.7, 0.8} — kind=Hybrid, three threshold candidates
 //
 // Output lands at
-// `openspec/changes/router-cleanup-and-classifier-picker/eval-matrix.md`.
+// `target/evals/eval-matrix-s37.md`.
 
 fn matrix_output_path_s37() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .parent()
-        .expect("workspace root")
-        .join("openspec/changes/router-cleanup-and-classifier-picker/eval-matrix.md")
+    eval_out_dir().join(MATRIX_FILE_S37)
 }
 
 fn picker_weights_path() -> PathBuf {
@@ -959,6 +970,59 @@ fn maths_picker_corpus_phrasings_parse_to_commands() {
         assert!(
             result.is_some(),
             "maths parser must match picker-corpus phrasing: {phrasing:?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Eval-matrix output paths (no Ollama required)
+// ---------------------------------------------------------------------------
+//
+// The `#[ignore]` matrix runs above are skipped by `make test-local`, so these
+// plain tests pin where each run writes its report: the gitignored
+// `target/evals/` (or `RADIOBOX_EVAL_OUT_DIR`), never the archived
+// `openspec/changes/<change>/` dirs whose absence made the writes panic.
+
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+#[test]
+fn eval_out_dir_defaults_to_gitignored_target_evals() {
+    assert_eq!(resolve_eval_out_dir(None), workspace_root().join("target/evals"));
+}
+
+#[test]
+fn eval_out_dir_honours_env_override() {
+    assert_eq!(
+        resolve_eval_out_dir(Some("/tmp/radiobox-evals-x".into())),
+        PathBuf::from("/tmp/radiobox-evals-x")
+    );
+}
+
+#[test]
+fn matrix_reports_land_in_eval_out_dir_with_distinct_names() {
+    let dir = resolve_eval_out_dir(std::env::var_os("RADIOBOX_EVAL_OUT_DIR"));
+    let cases = [
+        (matrix_output_path(), "eval-matrix-weather-spike.md"),
+        (matrix_output_path_s36(), "eval-matrix-s36.md"),
+        (matrix_output_path_s37(), "eval-matrix-s37.md"),
+    ];
+    for (path, name) in &cases {
+        assert_eq!(path, &dir.join(name), "report path for {name}");
+        assert!(
+            !path.components().any(|c| c.as_os_str() == "openspec"),
+            "eval report must not be written under openspec/: {}",
+            path.display()
+        );
+        assert!(
+            path.parent().is_some_and(|p| p.is_dir()),
+            "eval output dir must exist before the matrix writes: {}",
+            path.display()
         );
     }
 }

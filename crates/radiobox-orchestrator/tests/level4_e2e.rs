@@ -1,7 +1,7 @@
 //! Level-4 regression test: snapshot integrity for the WAV → intent fixtures.
 //!
 //! Asserts the on-disk snapshots are well-formed and that each golden WAV is
-//! present. The live-pipeline driver that fed WAVs directly to the LLM was
+//! present. The live driver that fed WAVs directly to the LLM was
 //! removed when the voice intent path went text-only — `radiobox_voice::intent`
 //! no longer accepts audio. End-to-end coverage now lives in `make test-vm`
 //! (ASR + orchestrator + resolver).
@@ -33,7 +33,7 @@ fn golden_set() -> Vec<Golden> {
         },
         // Spotify entries (add-spotify-playback tasks 10.4 / 10.5).
         // Routed via the regex-claimed SpotifySkill, NOT the aggregator
-        // — so the `live-pipeline` test below skips them. The mocked-
+        // — so the removed live driver skipped them. The mocked-
         // tool-call offline test asserts (tool, entity) extraction.
         Golden {
             wav: "play-charli-xcx-on-spotify.wav",
@@ -69,7 +69,7 @@ fn golden_set() -> Vec<Golden> {
 }
 
 /// True iff this WAV is a Spotify fixture. Used to skip the
-/// `live-pipeline` path — Spotify needs a live token + device
+/// live path — Spotify needs a live token + device
 /// (separate suite), even though the aggregator now exposes
 /// `play_spotify` via the union.
 fn is_spotify_golden(wav: &str) -> bool {

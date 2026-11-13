@@ -1,5 +1,4 @@
-# Snapshot for level4_e2e regression test. Regenerate with:
-#   RADIOBOX_UPDATE_SNAPSHOTS=1 cargo test -p radiobox-orchestrator --test level4_e2e --features live-pipeline -- --ignored
+# Snapshot for level4_e2e regression test. Hand-edited; no regeneration driver.
 expected_tool = "play_live_radio"
 expected_entity = "bbc_radio_four_extra"
 expects_stream_url = true

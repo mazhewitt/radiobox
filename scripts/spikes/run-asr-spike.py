@@ -6,7 +6,7 @@ Backend-agnostic version of the original Moonshine spike. Supports:
     --backend whisper-mlx   (mlx-whisper from Apple, runs on Metal)
     --backend sensevoice    (FunAudioLLM SenseVoice-Small via funasr + PyTorch MPS)
 
-Reads /Users/mazdahewitt/projects/Radiobox/sounds/manifest.toml, transcribes
+Reads <repo>/sounds/manifest.toml, transcribes
 each WAV, computes per-file WER vs the ground-truth `transcript` field, runs
 the closed-set regex pre-parser, and writes a markdown report to
 /tmp/radiobox-baseline/moonshine-spike.md.
@@ -44,7 +44,7 @@ import librosa
 import numpy as np
 import tomli
 
-REPO_SOUNDS = Path("/Users/mazdahewitt/projects/Radiobox/sounds")
+REPO_SOUNDS = Path(__file__).resolve().parents[2] / "sounds"
 MANIFEST = REPO_SOUNDS / "manifest.toml"
 REPORT_DIR = Path("/tmp/radiobox-baseline")
 REPORT = REPORT_DIR / "moonshine-spike.md"

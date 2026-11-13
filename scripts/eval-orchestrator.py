@@ -13,7 +13,7 @@ right harness to gate task 8.3 — verifying the ASR rollout against UTM
 end-to-end.
 
 Usage:
-  ORCH_URL=http://192.168.64.5:8080 python3 scripts/eval-orchestrator.py
+  ORCH_URL=http://radiobox-vm:8080 python3 scripts/eval-orchestrator.py
 
 Optional env:
   PLAY_GAP_SECS=10   sleep between turns that started playback (default 10)
@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-ORCH_URL = os.environ.get("ORCH_URL", "http://192.168.64.5:8080")
+ORCH_URL = os.environ.get("ORCH_URL", "http://radiobox-vm:8080")
 PLAY_GAP_SECS = int(os.environ.get("PLAY_GAP_SECS", "10"))
 SOUNDS_DIR = Path(__file__).resolve().parent.parent / "sounds"
 MANIFEST_PATH = SOUNDS_DIR / "manifest.toml"

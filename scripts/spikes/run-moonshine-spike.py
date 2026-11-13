@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Moonshine-tiny / -base spike: measure latency + WER on the Radiobox voice corpus.
 
-Reads /Users/mazdahewitt/projects/Radiobox/sounds/manifest.toml, transcribes each
+Reads <repo>/sounds/manifest.toml, transcribes each
 WAV with Moonshine ONNX, computes per-file WER vs the ground-truth `transcript`
 field, and writes a markdown report to /tmp/radiobox-baseline/moonshine-spike.md.
 
@@ -44,7 +44,7 @@ def _patched_session(path_or_bytes, *args, **kwargs):
 
 ort.InferenceSession = _patched_session
 
-REPO_SOUNDS = Path("/Users/mazdahewitt/projects/Radiobox/sounds")
+REPO_SOUNDS = Path(__file__).resolve().parents[2] / "sounds"
 MANIFEST = REPO_SOUNDS / "manifest.toml"
 REPORT_DIR = Path("/tmp/radiobox-baseline")
 REPORT = REPORT_DIR / "moonshine-spike.md"

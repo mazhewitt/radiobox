@@ -256,7 +256,7 @@ Representative commands:
 1. `deploy/satellite/verify.sh` for deployed service and network-shape checks
 2. `cd resolver && RADIOBOX_LIVE_INTEGRATION=1 RESOLVER_URL=... npm run test:integration:live`
 3. `RESOLVER_URL=... OLLAMA_BASE_URL=... cargo test --test integration -- --nocapture --test-threads=1`
-4. `cargo test -p radiobox-orchestrator --test level4_e2e --features live-pipeline -- --ignored`
+4. `cargo test -p radiobox-orchestrator --test level4_e2e` (snapshot integrity only; the snapshots are hand-edited, there is no regeneration driver)
 5. `deploy/satellite/tests/play-stop-fixture-e2e.sh`
 6. `deploy/satellite/tests/wakeword-fixture-e2e.sh`
 7. `deploy/satellite/tests/wakeword-stop-fixture-e2e.sh`

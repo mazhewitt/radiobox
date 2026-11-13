@@ -1,6 +1,6 @@
 # Improving evals (incl. assessing Microsoft Vally)
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **drop Vally; staleness clean-up + Option B (JSONL results, `RADIOBOX_EVAL_RUNS`, compare script)**; runs after corpus-replay-per-quant-ci-gating unit 1) — was: needs-triage
+Status: unit 1 landed 2026-11-13; remaining: unit 2 (Option B: JSONL results, RADIOBOX_EVAL_RUNS, eval-compare.py) — was: ready-for-agent (refined 2026-11-11, Maz — **drop Vally; staleness clean-up + Option B (JSONL results, `RADIOBOX_EVAL_RUNS`, compare script)**; runs after corpus-replay-per-quant-ci-gating unit 1) — was: needs-triage
 Reported: 2026-10-10
 Reporter: mazda (asked for an analysis of moving our evals to Microsoft's Vally framework)
 
@@ -215,3 +215,13 @@ so in Comments.
 - No new framework and no CI wiring here. The gate lives in the corpus-replay issue.
 
 ## Comments
+
+### 2026-11-13 (scratch-loop, opus-implementer + adversarial-critic) — unit 1 landed
+
+- Dropped: `corpus_replay.rs` header row count (already fixed by the corpus-replay unit). `grep mazdahewitt scripts` and `grep 'live-pipeline\|RADIOBOX_UPDATE_SNAPSHOTS'` over `TEST_STRATEGY.md` and `crates/` now find nothing.
+- Eval matrix output: `corpus_routing_matrix.rs` splits `eval_out_dir()` into a pure `resolve_eval_out_dir(Option<OsString>)` plus an env/`create_dir_all` wrapper. Reports go to gitignored `target/evals/` (override `RADIOBOX_EVAL_OUT_DIR`); the three report names are consts.
+- Level-4 snapshot headers, `level4_e2e.rs` comments and `TEST_STRATEGY.md` corrected. `prompt_growth_smoke.rs` deleted, with its unused deps dropped from radiobox-voice Cargo.toml and Cargo.lock updated. `eval-orchestrator.py` defaults to `radiobox-vm`. Spike scripts use repo-relative `sounds` paths.
+- Tests added (plain `#[test]`, run in `make test-local`): `corpus_routing_matrix::eval_out_dir_defaults_to_gitignored_target_evals`, `eval_out_dir_honours_env_override`, `matrix_reports_land_in_eval_out_dir_with_distinct_names`.
+- Mutation check: 3 mutations inside the diff, all red. Critic retry finding (output path change not covered by a test in test-local) was fixed, not rebutted: mutating the s37 path to `join("MUTATED.md")` fails the new test (exit 101); file restored.
+- Run: live s37 run against local Ollama wrote `target/evals/eval-matrix-s37.md` (48 KB). Focused test 5 passed, 3 ignored. Gate: `make test-local` exit 0.
+- Deferred: unit 2.
