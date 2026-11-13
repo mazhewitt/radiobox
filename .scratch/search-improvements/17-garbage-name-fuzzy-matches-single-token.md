@@ -1,6 +1,6 @@
 # A garbage audio name resolves to a real podcast on one shared token ("brand")
 
-Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
+Status: ready-for-agent (re-queued 2026-11-13, Maz — **"resume the BBC" must keep working: the resume fallback sends the programme label first (new unit 1, orchestrator), then the coverage floor lands (unit 2, resolver)**; two serial units, read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: query-coverage floor on the legacy auto-play path**; priority lowered to low, see "## Refined 2026-11-11" at the bottom) — was: needs-triage
 Priority: low (re-rated 2026-11-11: no longer reds the gate, and prod voice doesn't use this path; see Refined) — was: medium
 Reported: 2026-10-10
 Reporter: Claude, during the whatsmeow hotfix VM gate
@@ -47,6 +47,78 @@ to query length). A 1-of-4 token hit should be a miss.
 
 - `resolver/` tier1 catalog / RSS matcher (locate the scorer first)
 - `resolver/tests/integration/podcast.integration.test.ts:184`
+
+## Re-queued 2026-11-13 (Maz's decision; the unit detail is Claude's sharper spec)
+
+### Decision (Maz, 2026-11-13)
+
+"I need resume the bbc, we need to make that work." The coverage floor must not cost
+"resume the BBC". So the escalation's first option is taken: the resume fallback is fixed
+**first**, as its own orchestrator unit, and the floor lands after it. Recording the regression as
+an accepted trade is rejected.
+
+This corrects "Facts checked 2026-11-11" below: the claim that the resume fallback "re-resolves by
+the recorded canonical title, so a coverage floor can't hurt it" is **wrong**. It sends the play
+envelope title (see Comments, attempt 1, last finding). Where this section differs from the
+Refined section, this section wins.
+
+### Unit 1 — resume fallback sends the programme label (orchestrator; lands first)
+
+- In `crates/radiobox-orchestrator/src/playback_ops/resume.rs`, the on-demand arm with no episode
+  identity (the `_ =>` arm commented "Legacy / Tier 3", about line 225) calls
+  `resolve::play(.., ContentType::Audio, &last.station_or_title)`. Change it to send
+  `programme_label`, which that function already computes from `LastBbc::programme_label()`
+  (`server.rs:384`: the recorded `programme_title`, else the left half of a
+  "<programme> — <episode>" title, else the title unchanged).
+- **Failing tests first**, in `playback_ops/resume_tests.rs`. Assert on the body of the resolver
+  `/play` request, and load every resolver response with `resolve::contracts::contract(...)`
+  (never a hand-typed body):
+  - a cold memory with no `programme_id`/`episode_pid`, no `programme_title`, and
+    `station_or_title` = "In Our Time — The Battle of Hastings and the Norman Conquest" sends
+    the name "In Our Time";
+  - a cold memory with `programme_title` = "In Our Time" and a bare episode title in
+    `station_or_title` sends "In Our Time";
+  - a bare title with no `programme_title` is sent unchanged. This is the known residual: a
+    pre-upgrade memory that holds only an episode title. Say so in the test's comment.
+  - The spoken confirmation is unchanged (it already uses the programme label).
+- Mutation check: putting `&last.station_or_title` back turns the first two tests red.
+- Live radio and the episode-identity arm (`play_chosen`) are not touched.
+
+### Unit 2 — the coverage floor (resolver; only after unit 1 is on main)
+
+The Refined section's scope stands, with these corrections from the two failed attempts:
+
+- **Check first** that unit 1 is on main (`resume.rs` sends the programme label). If it is not,
+  return blocked.
+- **Boundary tests, exactly as the decision wrote them:**
+  - query "archers omnibus" against the title "The Archers" (query coverage exactly 0.5) **must
+    resolve**. The earlier attempt used the title "The Archers Omnibus" (coverage 1.0), which
+    tests nothing at the boundary;
+  - a three-token query that shares one token with the title (0.33) **must 404**;
+  - the mutations `MIN_QUERY_COVERAGE = 1.0`, `= 0.3`, and `<` → `<=` at the comparison must each
+    turn a test red. Drop the misleading score column from the test table.
+- **Resume shape:** add rows showing "In Our Time" against the title "In Our Time" resolves, and
+  that "In Our Time — The Battle of Hastings and the Norman Conquest" against "In Our Time" is
+  refused. The second row documents why unit 1 had to land first.
+- **One predicate, one place.** Put `MIN_QUERY_COVERAGE` next to `queryCoverage` in
+  `candidatePick.ts`. The `relevance_gate` log line in `searchAudio.ts` must count kept/dropped
+  with the same predicate as the gate, so it cannot log `kept:1` for a request the resolver then
+  404s. Add a `searchAudioLog.test.ts` case (one shared token, coverage below 0.5, counted as
+  dropped). Fix or delete `relevanceScore`'s stale docstring.
+- **The VM integration case is gate-only.** The restored probe in
+  `resolver/tests/integration/podcast.integration.test.ts` runs only with
+  `RADIOBOX_LIVE_INTEGRATION=1` against the deployed VM image, in the final `make test-all`. It
+  cannot be mutation-tested inside the unit, and attempt 2 failed on that alone. Add the case,
+  but **do not list it in the tests handed to the mutation stage**; name it in the summary as
+  "gate-only, proven by the final test-all". The offline vitest tests are the mutation surface.
+
+### Done when
+
+- `make test-local` is green after each unit; `make test-all` on the Studio is green, including
+  the restored VM probe.
+- **A Pi check is now needed** (this replaces "No Pi check needed" below): after the Pi deploy,
+  play an on-demand programme that has no feed (a Tier 3 item), say "stop", leave it until the
+  session is cold, then "resume the BBC" plays the programme again.
 
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 
