@@ -41,6 +41,7 @@
 //! for regression checks; laptop is fine for sanity-of-shape checks but
 //! will likely fail the strict baseline comparison.
 
+use radiobox_voice::results::{self, git_rev, live_stamp, Case, Stamp};
 use radiobox_voice::{ollama, Input, VoiceConfig};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -75,16 +76,6 @@ fn fixture_path() -> PathBuf {
         .join("tests")
         .join("fixtures")
         .join("corpus_replay_nvfp4.json")
-}
-
-/// Environment the baseline was captured under (or the live one it is
-/// compared against). A difference in either field is an environment
-/// change: red on its own, fixed by re-capturing (Decision 2026-11-13).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct Stamp {
-    ollama_version: String,
-    model: String,
-    digest: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -156,67 +147,34 @@ fn short(digest: &str) -> &str {
     &digest[..digest.len().min(12)]
 }
 
-fn parse_version(body: &str) -> Result<String, String> {
-    let v: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("/api/version: {e}"))?;
-    v["version"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| format!("/api/version: no version in {body}"))
-}
-
-fn parse_digest(body: &str, model: &str) -> Result<String, String> {
-    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("/api/tags: {e}"))?;
-    v["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|m| m["name"].as_str() == Some(model) || m["model"].as_str() == Some(model))
-        .and_then(|m| m["digest"].as_str())
-        .map(str::to_string)
-        .ok_or_else(|| format!("/api/tags: model {model} not present"))
-}
-
-/// Live stamp from Ollama. Both GETs share a bounded client so a wedged
-/// Ollama fails the leg instead of hanging `test-all`.
-async fn live_stamp(base_url: &str, model: &str, timeout: Duration) -> Result<Stamp, String> {
-    let client = reqwest::Client::builder()
-        .timeout(timeout)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let base = base_url.trim_end_matches('/');
-    let get = |path: &'static str| {
-        let req = client.get(format!("{base}{path}"));
-        async move {
-            req.send()
-                .await
-                .and_then(|r| r.error_for_status())
-                .map_err(|e| format!("GET {path}: {e}"))?
-                .text()
-                .await
-                .map_err(|e| format!("GET {path}: {e}"))
-        }
-    };
-    let ollama_version = parse_version(&get("/api/version").await?)?;
-    let digest = parse_digest(&get("/api/tags").await?, model)?;
-    Ok(Stamp {
-        ollama_version,
-        model: model.to_string(),
-        digest,
-    })
-}
-
 const STAMP_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn git_rev() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string())
+/// One aggregator-path routing: the tool name, or `(no tool call)`.
+/// Replayed under the SAME `think` regime prod uses
+/// (`ollama::AGGREGATOR_THINK`), so flipping that constant re-runs this
+/// gate under the new regime.
+async fn route(
+    idx: usize,
+    utt: &str,
+    cfg: &VoiceConfig,
+    system_prompt: &str,
+    tools: &[serde_json::Value],
+) -> String {
+    let input = Input::text(utt.to_string());
+    match ollama::chat(&input, cfg, system_prompt, tools, ollama::AGGREGATOR_THINK).await {
+        Ok(tc) => tc.name,
+        Err(err) => {
+            // Match the fixture's sentinel for utterances that don't
+            // route to any tool.
+            if err.to_string().contains("did not pick any tool")
+                || err.to_string().contains("NoToolCall")
+            {
+                "(no tool call)".to_string()
+            } else {
+                panic!("row {idx} '{utt}' errored: {err}");
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -248,37 +206,54 @@ async fn replay_aggregator_path_matches_fixture() {
         .as_deref()
         == Some("1");
 
-    let mut mismatches: Vec<(String, String, String)> = Vec::new();
-    for (idx, row) in rows.iter_mut().enumerate() {
-        let input = Input::text(row.utt.clone());
-        // Aggregator path replayed under the SAME `think` regime prod
-        // uses (`ollama::AGGREGATOR_THINK`), so flipping that constant
-        // re-runs this gate under the new regime. `expected_tool` stays
-        // the desired routing regardless of regime.
-        let result = ollama::chat(
-            &input,
-            &cfg,
-            &system_prompt,
-            &tools,
-            ollama::AGGREGATOR_THINK,
-        )
-        .await;
-        let observed = match result {
-            Ok(tc) => tc.name,
-            Err(err) => {
-                // Match the fixture's sentinel for utterances that don't
-                // route to any tool.
-                if err.to_string().contains("did not pick any tool")
-                    || err.to_string().contains("NoToolCall")
-                {
-                    "(no tool call)".to_string()
-                } else {
-                    panic!("row {idx} '{}' errored: {err}", row.utt);
+    if !capture_mode {
+        // `RADIOBOX_EVAL_RUNS=N` repeats the corpus; the verdict below is
+        // run 0's, the extra runs only feed the flakiness summary.
+        let runs = results::eval_runs(std::env::var("RADIOBOX_EVAL_RUNS").ok().as_deref());
+        let corpus: Vec<(String, String)> = rows
+            .iter()
+            .map(|r| (r.utt.clone(), r.expected_tool.clone()))
+            .collect();
+        let rev = git_rev();
+        let result_rows = results::run_repeated(runs, &live, &rev, |_run| {
+            let (corpus, cfg, prompt, tools) = (&corpus, &cfg, &system_prompt, &tools);
+            async move {
+                let mut cases = Vec::with_capacity(corpus.len());
+                for (idx, (utt, expected)) in corpus.iter().enumerate() {
+                    let started = std::time::Instant::now();
+                    let actual = route(idx, utt, cfg, prompt, tools).await;
+                    cases.push(Case {
+                        case: idx,
+                        input: utt.clone(),
+                        expected: expected.clone(),
+                        pass: actual == *expected,
+                        actual,
+                        latency_ms: started.elapsed().as_millis(),
+                    });
                 }
+                cases
             }
-        };
-
-        if capture_mode {
+        })
+        .await;
+        let out = results::resolve_eval_out_dir(std::env::var_os("RADIOBOX_EVAL_OUT_DIR"));
+        match results::write_results(&out, "corpus_replay", &result_rows) {
+            Ok(path) => eprintln!("results written to {}", path.display()),
+            Err(e) => eprintln!("warning: writing eval results under {}: {e}", out.display()),
+        }
+        if runs > 1 {
+            eprintln!("{}", results::flakiness_summary(&result_rows, runs));
+        }
+        let mismatches: Vec<Drift> = result_rows
+            .iter()
+            .filter(|r| r.run == 0 && !r.pass)
+            .map(|r| (r.input.clone(), r.expected.clone(), r.actual.clone()))
+            .collect();
+        if let Some(msg) = failure_message(&fixture.meta.stamp, &live, &mismatches, rows.len()) {
+            panic!("{msg}");
+        }
+    } else {
+        for (idx, row) in rows.iter_mut().enumerate() {
+            let observed = route(idx, &row.utt, &cfg, &system_prompt, &tools).await;
             if observed != row.expected_tool {
                 eprintln!(
                     "capture: row {idx} {:?}  {} -> {}",
@@ -286,8 +261,6 @@ async fn replay_aggregator_path_matches_fixture() {
                 );
             }
             row.expected_tool = observed;
-        } else if observed != row.expected_tool {
-            mismatches.push((row.utt.clone(), row.expected_tool.clone(), observed));
         }
     }
 
@@ -310,10 +283,6 @@ async fn replay_aggregator_path_matches_fixture() {
             fixture.rows.len()
         );
         return;
-    }
-
-    if let Some(msg) = failure_message(&fixture.meta.stamp, &live, &mismatches, rows.len()) {
-        panic!("{msg}");
     }
 
     // Second pass: catch silent regressions vs the **pre-change v1**
@@ -503,41 +472,9 @@ mod verdict {
     }
 
     #[test]
-    fn parses_real_ollama_bodies() {
-        assert_eq!(
-            parse_version(r#"{"version":"0.40.15"}"#).unwrap(),
-            "0.40.15"
-        );
-        let tags = r#"{"models":[{"name":"qwen3:8b","model":"qwen3:8b","digest":"500a"},
-            {"name":"gemma4:e4b-nvfp4","model":"gemma4:e4b-nvfp4","digest":"64af8205368d99"}]}"#;
-        assert_eq!(
-            parse_digest(tags, "gemma4:e4b-nvfp4").unwrap(),
-            "64af8205368d99"
-        );
-        assert!(parse_digest(tags, "missing:model").is_err());
-    }
-
-    #[test]
     fn committed_fixture_is_stamped() {
         let f = load_fixture();
         assert!(!f.rows.is_empty());
         assert!(!f.meta.stamp.digest.is_empty() && !f.meta.stamp.ollama_version.is_empty());
-    }
-
-    #[tokio::test]
-    async fn live_stamp_times_out_on_a_wedged_ollama() {
-        // Bound but never accepted/answered: the kernel completes the
-        // handshake, nothing ever replies.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let started = std::time::Instant::now();
-        let res = live_stamp(&url, "gemma4:e4b-nvfp4", Duration::from_millis(300)).await;
-        assert!(res.is_err(), "wedged Ollama must error");
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "took {:?}",
-            started.elapsed()
-        );
-        drop(listener);
     }
 }

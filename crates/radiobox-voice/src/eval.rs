@@ -111,6 +111,31 @@ impl Report {
             .count()
     }
 
+    /// Map results to [`crate::results::Case`]s for the JSONL writer.
+    /// `entries` is the manifest the report was run from (same order);
+    /// the input is the entry's transcript, else its file name.
+    pub fn cases(&self, entries: &[Entry]) -> Vec<crate::results::Case> {
+        self.results
+            .iter()
+            .zip(entries)
+            .enumerate()
+            .map(|(case, (r, e))| crate::results::Case {
+                case,
+                input: e.transcript.clone().unwrap_or_else(|| e.file.clone()),
+                expected: r.expected_tool.clone(),
+                actual: match &r.outcome {
+                    Outcome::Error(msg) => format!("(error: {msg})"),
+                    _ => r
+                        .actual_tool
+                        .clone()
+                        .unwrap_or_else(|| "(no tool call)".to_string()),
+                },
+                pass: r.outcome == Outcome::Pass,
+                latency_ms: r.elapsed_ms,
+            })
+            .collect()
+    }
+
     pub fn per_tool(&self) -> Vec<(String, usize, usize)> {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, (usize, usize)> = BTreeMap::new();
@@ -512,6 +537,48 @@ mod tests {
             expected_tier: None,
             episode: episode.map(str::to_string),
         }
+    }
+
+    fn result(actual: Option<&str>, outcome: Outcome) -> FileResult {
+        FileResult {
+            file: "sounds/x.wav".into(),
+            expected_tool: "play_audio".into(),
+            actual_tool: actual.map(str::to_string),
+            expected_entity: None,
+            actual_entity: None,
+            heard_text: None,
+            transcript_divergence: None,
+            outcome,
+            elapsed_ms: 17,
+        }
+    }
+
+    #[test]
+    fn report_maps_to_result_cases() {
+        let mut with_transcript = audio_entry(None);
+        with_transcript.transcript = Some("play more or less".into());
+        let report = Report {
+            results: vec![
+                result(Some("play_audio"), Outcome::Pass),
+                result(Some("now_playing"), Outcome::ToolMismatch),
+                result(None, Outcome::Error("boom".into())),
+            ],
+        };
+        let entries = [with_transcript, audio_entry(None), audio_entry(None)];
+        let cases = report.cases(&entries);
+        assert_eq!(cases.len(), 3);
+        assert_eq!(cases[0].input, "play more or less");
+        assert_eq!(
+            cases.iter().map(|c| c.case).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+        assert!(cases[0].pass);
+        assert_eq!(cases[0].latency_ms, 17);
+        assert_eq!(cases[0].expected, "play_audio");
+        assert_eq!(cases[1].input, "play-the-previous-more-or-less.wav");
+        assert_eq!(cases[1].actual, "now_playing");
+        assert!(!cases[1].pass);
+        assert_eq!(cases[2].actual, "(error: boom)");
     }
 
     #[test]

@@ -7,8 +7,8 @@
 //! Run with:
 //!   cargo test -p radiobox-voice --test eval_corpus -- --ignored --nocapture
 
-use radiobox_voice::eval;
 use radiobox_voice::types::VoiceConfig;
+use radiobox_voice::{eval, results};
 use std::path::PathBuf;
 
 fn manifest_path() -> PathBuf {
@@ -33,8 +33,44 @@ async fn corpus_passes() {
             path.display()
         );
     }
-    let report = eval::run(&path, &cfg).await.expect("eval run");
+    let entries = eval::load_manifest(&path).expect("manifest loads").entries;
+    let runs = results::eval_runs(std::env::var("RADIOBOX_EVAL_RUNS").ok().as_deref());
+    let stamp = results::live_stamp(
+        &cfg.ollama_base_url,
+        &cfg.model,
+        std::time::Duration::from_secs(10),
+    )
+    .await
+    .unwrap_or_else(|e| {
+        eprintln!("warning: no live Ollama stamp ({e}); recording \"unknown\"");
+        results::Stamp {
+            ollama_version: "unknown".into(),
+            model: cfg.model.clone(),
+            digest: "unknown".into(),
+        }
+    });
+    // Run 0's report is the one asserted; extra runs feed flakiness only.
+    let first = std::cell::RefCell::new(None);
+    let rows = results::run_repeated(runs, &stamp, &results::git_rev(), |_run| {
+        let (path, cfg, entries, first) = (&path, &cfg, &entries, &first);
+        async move {
+            let report = eval::run(path, cfg).await.expect("eval run");
+            let cases = report.cases(entries);
+            first.borrow_mut().get_or_insert(report);
+            cases
+        }
+    })
+    .await;
+    let report = first.into_inner().expect("at least one run");
     report.print();
+    let out = results::resolve_eval_out_dir(std::env::var_os("RADIOBOX_EVAL_OUT_DIR"));
+    match results::write_results(&out, "eval_corpus", &rows) {
+        Ok(p) => eprintln!("results written to {}", p.display()),
+        Err(e) => eprintln!("warning: writing eval results under {}: {e}", out.display()),
+    }
+    if runs > 1 {
+        eprintln!("{}", results::flakiness_summary(&rows, runs));
+    }
 
     let total = report.total();
     let passed = report.passed();

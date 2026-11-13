@@ -1,6 +1,6 @@
 # Improving evals (incl. assessing Microsoft Vally)
 
-Status: unit 1 landed 2026-11-13; remaining: unit 2 (Option B: JSONL results, RADIOBOX_EVAL_RUNS, eval-compare.py) — was: ready-for-agent (refined 2026-11-11, Maz — **drop Vally; staleness clean-up + Option B (JSONL results, `RADIOBOX_EVAL_RUNS`, compare script)**; runs after corpus-replay-per-quant-ci-gating unit 1) — was: needs-triage
+Status: done (implemented 2026-11-13) — was: unit 1 landed 2026-11-13; remaining: unit 2 (Option B: JSONL results, RADIOBOX_EVAL_RUNS, eval-compare.py) — was: ready-for-agent (refined 2026-11-11, Maz — **drop Vally; staleness clean-up + Option B (JSONL results, `RADIOBOX_EVAL_RUNS`, compare script)**; runs after corpus-replay-per-quant-ci-gating unit 1) — was: needs-triage
 Reported: 2026-10-10
 Reporter: mazda (asked for an analysis of moving our evals to Microsoft's Vally framework)
 
@@ -225,3 +225,12 @@ so in Comments.
 - Mutation check: 3 mutations inside the diff, all red. Critic retry finding (output path change not covered by a test in test-local) was fixed, not rebutted: mutating the s37 path to `join("MUTATED.md")` fails the new test (exit 101); file restored.
 - Run: live s37 run against local Ollama wrote `target/evals/eval-matrix-s37.md` (48 KB). Focused test 5 passed, 3 ignored. Gate: `make test-local` exit 0.
 - Deferred: unit 2.
+
+### 2026-11-13 (scratch-loop, opus-implementer + adversarial-critic) — unit 2 landed
+
+- Added `crates/radiobox-voice/src/results.rs`: shared JSONL writer used by `eval_corpus` and `corpus_replay`. One row per case under gitignored `target/evals/<harness>/<timestamp>.jsonl` with case, input, expected, actual, pass, latency_ms, model, digest, Ollama version, git rev, run index.
+- `RADIOBOX_EVAL_RUNS=N` repeats the corpus N times; unset means one run. The summary prints `N flaky row(s)` and per row `row <case>: n/runs runs disagreed`.
+- `scripts/eval-compare.py a.jsonl b.jsonl` prints changed rows and pass counts.
+- Critic findings (duplicate inputs collapsing into one key) fixed, not rebutted: every row now carries a `case` index and flakiness and compare match on it. Old files without `case` fall back to (input, occurrence, run).
+- Tests: results::tests::duplicate_inputs_are_counted_per_row_not_per_string, writer_emits_one_row_per_case_with_all_fields, eval::tests::report_maps_to_result_cases, test_eval_compare duplicate-input and no-case-fallback tests.
+- Mutation check: 5 mutations, all red. Gate: `make test-local` exit 0. No live-model run. No pass/fail logic changed.

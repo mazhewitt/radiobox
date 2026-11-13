@@ -151,6 +151,11 @@ run_local() {
     python3 -m unittest scripts.tests.test_latency_waterfall
   )
   (
+    # Eval results compare script (scripts/eval-compare.py).
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_eval_compare
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
