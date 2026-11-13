@@ -1,6 +1,6 @@
 # Dev-VM PipeWire engine stops draining playback after hours up — Z7 and ZW6 go red for an environment reason
 
-Status: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
+Status: ready-for-agent (re-queued 2026-11-13, Maz approved the re-run — **decisions A + B unchanged; the silent WAV is built with `printf` + `head` from `/dev/zero`, no Python and no image change; the test stub runs the real payload**; read "## Re-queued 2026-11-13" before the Refined section) — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **A + B: silent `pw-play` pre-probe in verify.sh that names "engine stall" and captures diagnostics first + VM-only self-heal; no sink-exercising quadlet healthcheck**; see "## Refined 2026-11-11") — was: needs-info — one occurrence; reproduce or catch the next one with the engine's logs BEFORE restarting (they were empty of anything but `flatpak check failed` noise this time). If it recurs, the fix candidates are (a) a `verify.sh` pre-probe that runs `timeout 5 pw-play <silent wav>` from the piper container and names "engine stall" instead of letting Z7/ZW6 fail as code, and/or (b) a healthcheck on `radiobox-pipewire` that exercises a sink, not just the socket.
 Reported: 2026-09-20
 Reporter: Claude (scratch-loop batch gate)
 
@@ -51,6 +51,43 @@ Each test must be rewritten to observe its defect.
 ### 2026-11-12 scratch-loop escalation (later attempt blocked, no changes to revert)
 
 Implementer returned blocked: the task says unit 1 is available to build on, but it is not on main. Unit 2 (the VM-only self-heal) cannot call or re-run a probe that does not exist, and the interface for passing a stall result to test-all.sh has not been chosen. Needs a human to land unit 1 first (or merge units 1 and 2) and to pick the stall-result interface. The working tree was clean (`jj diff --stat` empty), so nothing was restored.
+
+## Re-queued 2026-11-13 (Maz approved; the detail below is Claude's sharper spec)
+
+Maz's decisions A and B in the Refined section stand. This section narrows *how*, from what the
+two failed attempts showed (see Comments). Where it differs from the Refined section, this wins.
+
+### Unit 1 — what must be different this time
+
+- **Silent WAV: no Python, no image change.** Build the ~0.3 s WAV inside `radiobox-piper` with
+  POSIX `sh` only: a 44-byte RIFF header from `printf` with octal escapes, then `head -c` from
+  `/dev/zero`. The container's `/bin/sh` is dash: no `$'...'`, no `printf %q` of a multi-line
+  string, no `\x` escapes in `printf`.
+- **Prove it against the real image.** Run the exact inner script once on the dev VM
+  (`podman exec radiobox-piper sh -c <inner>`; it is silent and changes nothing) and record the
+  exit code and `pw-play` result in Comments. If the VM is unreachable, say the proof is owed.
+- **The podman stub runs the payload.** For `exec radiobox-piper sh -c <payload>` the test stub
+  executes the payload through `/bin/sh` (use `dash` when it is installed). Only `pw-play` and
+  `timeout` are stubbed, as exported functions. The healthy case asserts rc 0 and that `pw-play`
+  was handed a readable, well-formed WAV.
+- **Every branch has a test that fails when the branch is broken.** The earlier attempts left
+  three inert:
+  - the transport-failure branch (the probe returns no result);
+  - the manifest check in `_pipewire_engine_present`: define `verify_manifest_has_unit` in the
+    harness so both outcomes are exercised, or remove the branch if it is not needed;
+  - the `timeout` on the `pw-dump` capture: the `timeout` stub must be able to simulate expiry,
+    so that removing the bound turns a test red. A passthrough stub cannot see it.
+
+### Unit 2 — the stall-result interface
+
+- Do **not** pass a result out of `verify.sh` or `verify.yml`. `deploy/test-all.sh`'s VM stage
+  calls the unit 1 probe function from the shared lib **itself**, before `verify`, the same way
+  the `02` and `/tmp` heals run (`deploy/lib/vm_selfheal.sh`: `is_dev_vm_host`,
+  `selfheal_run_root`, `selfheal_record`). On a stall it captures diagnostics, heals, re-probes,
+  and either continues or goes red with the named cause.
+- `verify.sh` keeps its own pre-probe from unit 1 for the Pi and for `verify` run alone. There it
+  only names the failure; it never restarts anything.
+- Unit 2 runs only if unit 1 is on main. If it is not, return blocked.
 
 ## Refined 2026-11-11 (Maz + Claude) — ready-for-agent
 
