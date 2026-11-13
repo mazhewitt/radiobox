@@ -16,6 +16,10 @@ thiserror = "1"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"
 
+[[bin]]
+name = "corpus-replay"
+path = "src/bin/corpus_replay.rs"
+
 [dev-dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -91,3 +91,19 @@ radiobox_turn_audit_minute: 30
 
 radiobox_turn_audit_launchd_label: "co.radiobox.turn-audit"
 radiobox_turn_audit_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_turn_audit_launchd_label }}.plist"
+
+# corpus-replay nightly (.scratch/corpus-replay-per-quant-ci-gating unit 2):
+# replays the aggregator corpus against the Studio's prod Ollama ~30 min
+# after the turn audit and pushes one line to the same Loki.
+radiobox_corpus_replay_user: "{{ radiobox_turn_audit_user }}"
+radiobox_corpus_replay_install_dir: "/usr/local/radiobox/corpus-replay"
+radiobox_corpus_replay_bin: "{{ radiobox_corpus_replay_install_dir }}/corpus-replay"
+radiobox_corpus_replay_path_dir: "/opt/homebrew/bin"
+radiobox_corpus_replay_ollama_url: "http://127.0.0.1:11434"
+radiobox_corpus_replay_model: "gemma4:e4b-nvfp4"
+radiobox_corpus_replay_loki_url: "{{ radiobox_turn_audit_loki_url }}"
+radiobox_corpus_replay_log_dir: "{{ radiobox_turn_audit_log_dir }}"
+radiobox_corpus_replay_hour: 7
+radiobox_corpus_replay_minute: 0
+radiobox_corpus_replay_launchd_label: "co.radiobox.corpus-replay"
+radiobox_corpus_replay_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_corpus_replay_launchd_label }}.plist"

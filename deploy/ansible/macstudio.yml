@@ -39,3 +39,22 @@
 
   roles:
     - role: macstudio_turn_audit
+
+# Own play for the same reason as turn-audit's (reload_service's end_play).
+- name: Deploy the nightly corpus-replay job to Mac Studio (LaunchDaemon)
+  hosts: "{{ target | default('mac_studios') }}"
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Confirm we can reach the host
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+
+    - name: Confirm we are running on macOS (otherwise launchctl is wrong)
+      ansible.builtin.fail:
+        msg: "macstudio.yml targets macOS hosts only (found: {{ ansible_system }})."
+      when: ansible_system != 'Darwin'
+
+  roles:
+    - role: macstudio_corpus_replay

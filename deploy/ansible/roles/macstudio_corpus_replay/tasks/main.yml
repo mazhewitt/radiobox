@@ -1,0 +1,12 @@
+---
+# Mac Studio nightly corpus-replay role (.scratch/corpus-replay-per-quant-ci-gating
+# unit 2). Mirrors macstudio_turn_audit: install, plist, reload only on change.
+
+- name: Install or update the corpus-replay binary
+  ansible.builtin.import_tasks: install_package.yml
+
+- name: Install or update the LaunchDaemon plist
+  ansible.builtin.import_tasks: install_plist.yml
+
+- name: Reload the LaunchDaemon if anything changed
+  ansible.builtin.import_tasks: reload_service.yml

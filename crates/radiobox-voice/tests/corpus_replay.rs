@@ -41,55 +41,19 @@
 //! for regression checks; laptop is fine for sanity-of-shape checks but
 //! will likely fail the strict baseline comparison.
 
+use radiobox_voice::corpus_replay::{
+    failure_message, CorpusRow, Drift, Fixture, Meta,
+};
 use radiobox_voice::results::{self, git_rev, live_stamp, Case, Stamp};
-use radiobox_voice::{ollama, Input, VoiceConfig};
-use serde::{Deserialize, Serialize};
+use radiobox_voice::VoiceConfig;
 use std::path::PathBuf;
 use std::time::Duration;
-
-/// Fixture row, preserving the spike's columns. We assert against
-/// `expected_tool` (= `thinkT_tool`) — the spike's projected baseline.
-/// In capture mode (see `RADIOBOX_CAPTURE_CORPUS_BASELINE=1`) we overwrite
-/// this column with whatever the production `ollama::chat` path currently
-/// returns, so future runs become a drift-detection harness against
-/// reproducible local behaviour rather than the spike's possibly-stale
-/// projection.
-#[derive(Debug, Deserialize, Serialize)]
-struct CorpusRow {
-    utt: String,
-    hist: Option<String>,
-    src: String,
-    v1_tool: String,
-    v1_ms: f64,
-    #[serde(rename = "thinkF_tool")]
-    think_false_tool: String,
-    #[serde(rename = "thinkF_ms")]
-    think_false_ms: f64,
-    #[serde(rename = "thinkT_tool")]
-    expected_tool: String,
-    #[serde(rename = "thinkT_ms")]
-    think_true_ms: f64,
-}
 
 fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")
         .join("corpus_replay_nvfp4.json")
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-struct Meta {
-    #[serde(flatten)]
-    stamp: Stamp,
-    captured_at: String,
-    git_rev: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-struct Fixture {
-    meta: Meta,
-    rows: Vec<CorpusRow>,
 }
 
 fn load_fixture() -> Fixture {
@@ -100,59 +64,10 @@ fn load_fixture() -> Fixture {
         .unwrap_or_else(|e| panic!("parsing corpus fixture {}: {e}", path.display()))
 }
 
-/// `(utterance, expected, observed)`.
-type Drift = (String, String, String);
-
-/// Pure verdict for a replay run: `None` = green. A stamp mismatch is red
-/// even with zero drifted rows; otherwise any drifted row is red.
-fn failure_message(
-    baseline: &Stamp,
-    live: &Stamp,
-    drifted: &[Drift],
-    total: usize,
-) -> Option<String> {
-    let detail = drifted
-        .iter()
-        .map(|(u, exp, got)| format!("  {u:?}\n    expected: {exp}\n    got:      {got}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    if baseline != live {
-        let fmt = |s: &Stamp| {
-            format!(
-                "ollama {} {}@{}",
-                s.ollama_version,
-                s.model,
-                short(&s.digest)
-            )
-        };
-        return Some(format!(
-            "ENVIRONMENT CHANGED: {} \u{2192} {}; if the drift is acceptable re-capture with \
-             RADIOBOX_CAPTURE_CORPUS_BASELINE=1 and commit the new stamp\n\
-             {}/{total} rows drifted:\n{detail}",
-            fmt(baseline),
-            fmt(live),
-            drifted.len()
-        ));
-    }
-    if drifted.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "ROUTING DRIFT: your change moved {} rows (of {total}):\n{detail}",
-        drifted.len()
-    ))
-}
-
-fn short(digest: &str) -> &str {
-    &digest[..digest.len().min(12)]
-}
-
 const STAMP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// One aggregator-path routing: the tool name, or `(no tool call)`.
-/// Replayed under the SAME `think` regime prod uses
-/// (`ollama::AGGREGATOR_THINK`), so flipping that constant re-runs this
-/// gate under the new regime.
+/// Shared routing (`radiobox_voice::corpus_replay::route`); an Ollama
+/// error fails the leg.
 async fn route(
     idx: usize,
     utt: &str,
@@ -160,21 +75,9 @@ async fn route(
     system_prompt: &str,
     tools: &[serde_json::Value],
 ) -> String {
-    let input = Input::text(utt.to_string());
-    match ollama::chat(&input, cfg, system_prompt, tools, ollama::AGGREGATOR_THINK).await {
-        Ok(tc) => tc.name,
-        Err(err) => {
-            // Match the fixture's sentinel for utterances that don't
-            // route to any tool.
-            if err.to_string().contains("did not pick any tool")
-                || err.to_string().contains("NoToolCall")
-            {
-                "(no tool call)".to_string()
-            } else {
-                panic!("row {idx} '{utt}' errored: {err}");
-            }
-        }
-    }
+    radiobox_voice::corpus_replay::route(utt, cfg, system_prompt, tools)
+        .await
+        .unwrap_or_else(|err| panic!("row {idx} '{utt}' errored: {err}"))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -199,7 +102,7 @@ async fn replay_aggregator_path_matches_fixture() {
     let tools = radiobox_common::skill_prompts::default_intent_tools();
 
     // Warm the model so the first utterance doesn't eat cold-load.
-    let _ = ollama::warmup(&cfg).await;
+    let _ = radiobox_voice::ollama::warmup(&cfg).await;
 
     let capture_mode = std::env::var("RADIOBOX_CAPTURE_CORPUS_BASELINE")
         .ok()
@@ -469,6 +372,29 @@ mod verdict {
             "{msg}"
         );
         assert!(msg.contains("got:      play_live_radio"), "{msg}");
+    }
+
+    /// The nightly Studio binary embeds the fixture at build time, so an
+    /// accepted re-capture keeps paging as drift until the Studio is
+    /// redeployed: every red verdict must say so.
+    #[test]
+    fn every_red_verdict_says_to_redeploy_the_studio_after_a_recapture() {
+        let reds = [
+            failure_message(&stamp("0.40.15", "aaa"), &stamp("0.40.15", "bbb"), &[], 64),
+            failure_message(&stamp("0.30.8", "abc"), &stamp("0.40.15", "abc"), &drift(), 64),
+            failure_message(&stamp("0.40.15", "abc"), &stamp("0.40.15", "abc"), &drift(), 64),
+        ];
+        for msg in reds {
+            let msg = msg.expect("red");
+            assert!(
+                msg.contains("re-capture with RADIOBOX_CAPTURE_CORPUS_BASELINE=1"),
+                "{msg}"
+            );
+            assert!(
+                msg.contains("make deploy-macstudio") && msg.contains("nightly"),
+                "{msg}"
+            );
+        }
     }
 
     #[test]

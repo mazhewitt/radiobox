@@ -1,0 +1,143 @@
+# Provisioned alerts: the nightly corpus replay on the Mac Studio.
+#
+# .scratch/corpus-replay-per-quant-ci-gating unit 2. Ollama upgrades and model
+# re-pulls happen outside commits, so the Studio replays the aggregator corpus
+# nightly (co.radiobox.corpus-replay, ~30 min after the turn audit) and pushes
+# one line per run to Loki:
+#
+#   {job="corpus-replay"} drifted=<N> env_changed=<bool> ollama=<ver> digest=<short>
+#
+# (format: crates/radiobox-voice/src/corpus_replay.rs push_line)
+#
+# - Drift: fires when the NEWEST line in 36 h has drifted > 0. A later clean
+#   line resolves it.
+# - env_changed is NOT an alert condition (decision 2026-11-14, Maz): an
+#   Ollama/digest change with no drifted row keeps the phone quiet; the
+#   test-all corpus-replay leg still goes red on it. env_changed stays in the
+#   line so it is visible in Grafana Explore.
+# - Silence: no line for 36 h = the nightly job is dead (or cannot reach
+#   Ollama, in which case it pushes nothing on purpose).
+#
+# Delivery: the default notification policy in contact-point-ntfy.yml.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: radiobox-corpus-replay
+    folder: Radiobox
+    interval: 5m
+    rules:
+      - uid: corpus-replay-drifted
+        title: Corpus replay drift — aggregator routing moved
+        condition: C
+        for: 0s
+        # No line at all is the silence rule's job.
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The nightly corpus replay on the Mac Studio routed some baseline
+            utterances to a different tool than the committed fixture. Voice
+            commands may now be mis-routed in prod.
+          runbook: >-
+            On the Studio, read /usr/local/var/log/radiobox-corpus-replay.err.log
+            for the drifted rows, check whether Ollama or the model changed
+            (ollama= / digest= in the line vs the fixture meta), then run
+            `make test-all` from a clean checkout and either roll Ollama back
+            or re-capture the baseline (RADIOBOX_CAPTURE_CORPUS_BASELINE=1),
+            commit it, then run `make deploy-macstudio` from a clean workspace
+            so the nightly binary embeds the new baseline (it is compiled in;
+            until the redeploy it keeps reporting the accepted rows as drift).
+        labels:
+          service: radiobox
+          surface: corpus-replay
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              # `| logfmt drifted` extracts ONLY drifted: a bare `| logfmt`
+              # would turn env_changed/ollama/digest into labels, split the
+              # lines into one series per stamp, and let max() keep a stale
+              # drifted series firing after a newer clean run.
+              expr: >-
+                max(last_over_time({job="corpus-replay"} | logfmt drifted | unwrap drifted [36h]))
+          - refId: B
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $B > 0
+
+      - uid: corpus-replay-silent-36h
+        title: Corpus replay silent — no nightly line for 36 h
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations:
+          summary: >-
+            The Mac Studio's nightly corpus replay has pushed no line to Loki
+            in 36 h. The job is not running, cannot reach Ollama, or cannot
+            reach Loki, so routing drift would go unnoticed.
+          runbook: >-
+            On the Studio: `sudo launchctl print system/co.radiobox.corpus-replay`,
+            then /usr/local/var/log/radiobox-corpus-replay.err.log; run it once
+            with `sudo launchctl kickstart -k system/co.radiobox.corpus-replay`.
+        labels:
+          service: radiobox
+          surface: corpus-replay
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: radiobox-loki
+            model:
+              refId: A
+              queryType: instant
+              expr: >-
+                sum(count_over_time({job="corpus-replay"}[36h]))
+          # Loki returns NoData, not 0, on silence — the firing case.
+          - refId: FA
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: FA
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: replaceNN
+                replaceWithValue: 0
+          - refId: C
+            relativeTimeRange:
+              from: 129600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: math
+              expression: $FA == 0

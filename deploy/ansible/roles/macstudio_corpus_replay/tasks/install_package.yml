@@ -1,0 +1,36 @@
+---
+# Built on the deploy host from the tree the deploy runs from (a clean
+# workspace, per CLAUDE.md "Prod deploys ship the working tree they run
+# from"), never from a dev checkout on the Studio. The fixture is embedded
+# in the binary (include_str!), so nothing else is copied. The deploy host
+# and the Studio are both arm64 macOS, so the binary runs as built.
+
+- name: Build the corpus-replay release binary on the deploy host
+  ansible.builtin.command:
+    cmd: cargo build -p radiobox-voice --release --bin corpus-replay
+    chdir: "{{ playbook_dir }}/../.."
+  become: false
+  delegate_to: localhost
+  run_once: true
+  changed_when: false
+
+- name: Ensure the corpus-replay install directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_corpus_replay_install_dir }}"
+    state: directory
+    owner: "{{ radiobox_corpus_replay_user }}"
+    group: staff
+    mode: "0755"
+
+- name: Install the corpus-replay binary
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../target/release/corpus-replay"
+    dest: "{{ radiobox_corpus_replay_bin }}"
+    owner: "{{ radiobox_corpus_replay_user }}"
+    group: staff
+    mode: "0755"
+  register: corpus_replay_bin_install
+
+- name: Record whether the binary changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_corpus_replay_package_changed: "{{ corpus_replay_bin_install.changed }}"

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Managed by deploy/ansible/roles/macstudio_corpus_replay/templates/co.radiobox.corpus-replay.plist.j2
+  (.scratch/corpus-replay-per-quant-ci-gating unit 2).
+
+  Nightly replay of the aggregator corpus against the Studio's prod Ollama;
+  pushes one {job="corpus-replay"} line to Loki. Alerting:
+  deploy/nas/loki-grafana/grafana/provisioning/alerting/corpus-replay-drift.yml.
+
+  The one-liner exports PATH itself: a login shell under launchd never
+  sources ~/.zprofile (where `brew shellenv` lives), see
+  co.radiobox.turn-audit.plist.j2 and
+  deploy/_lib/tests/test_corpus_replay_plist_path.py.
+
+  VERIFY AT DEPLOY TIME: `launchctl kickstart -k system/{{ radiobox_corpus_replay_launchd_label }}`
+  and confirm a drifted=0 line reaches Loki.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{ radiobox_corpus_replay_launchd_label }}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-lc</string>
+        <string>export PATH="{{ radiobox_corpus_replay_path_dir }}:$PATH" OLLAMA_BASE_URL="{{ radiobox_corpus_replay_ollama_url }}" RADIOBOX_VOICE_MODEL="{{ radiobox_corpus_replay_model }}" &amp;&amp; {{ radiobox_corpus_replay_bin }} --loki-url {{ radiobox_corpus_replay_loki_url }}</string>
+    </array>
+
+    <key>UserName</key>
+    <string>{{ radiobox_corpus_replay_user }}</string>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>{{ radiobox_corpus_replay_hour }}</integer>
+        <key>Minute</key>
+        <integer>{{ radiobox_corpus_replay_minute }}</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>{{ radiobox_corpus_replay_log_dir }}/radiobox-corpus-replay.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ radiobox_corpus_replay_log_dir }}/radiobox-corpus-replay.err.log</string>
+</dict>
+</plist>

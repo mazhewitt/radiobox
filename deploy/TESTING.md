@@ -116,7 +116,26 @@ RADIOBOX_CAPTURE_CORPUS_BASELINE=1 RADIOBOX_RUN_CORPUS_REPLAY=1 \
   cargo test -p radiobox-voice --test corpus_replay
 ```
 
+Then run `make deploy-macstudio` from a clean workspace. The nightly binary (below) has the fixture compiled in, so until the Studio is redeployed it keeps comparing against the old baseline and alerts every night on the rows you just accepted.
+
 The leg runs only on the prod Studio (`hostname -s` = `Mac-Studio`). Anywhere else it prints `SKIP corpus-replay (not on the prod Studio)`, and it also SKIPs loudly when Ollama on `127.0.0.1:11434` does not answer. `RADIOBOX_CORPUS_REPLAY=1` forces it and `RADIOBOX_CORPUS_REPLAY=0` skips it.
+
+### Nightly replay on the Studio
+
+Ollama upgrades happen outside commits, so the Studio also replays the corpus every night at 07:00. That is 30 minutes after the turn audit. The job is the LaunchDaemon `co.radiobox.corpus-replay`, installed by the role `deploy/ansible/roles/macstudio_corpus_replay`. It runs the `corpus-replay` release binary, which has the fixture embedded. The binary is built on the deploy host at deploy time. Each run pushes one line to Loki:
+
+```
+{job="corpus-replay"} drifted=<N> env_changed=<bool> ollama=<ver> digest=<short>
+```
+
+The rules in `grafana/provisioning/alerting/corpus-replay-drift.yml` alert through ntfy in two cases:
+
+- the newest line has `drifted > 0`;
+- no line has arrived in 36 h.
+
+`env_changed=true` with `drifted=0` does **not** alert, so the phone stays quiet. The next `make test-all` reports the stamp change. The drift rule reads only `drifted` from each line, so a clean run resolves it even when its `ollama=`/`digest=` differ from the drifted line's (an Ollama rollback, or a re-capture).
+
+After a re-capture is committed, redeploy the Studio (`make deploy-macstudio`, from a clean workspace) so the binary embeds the new baseline; otherwise the nightly run keeps reporting the accepted rows as drift. Build the binary locally with `cargo build -p radiobox-voice --release --bin corpus-replay`.
 
 ## Partial Run
 

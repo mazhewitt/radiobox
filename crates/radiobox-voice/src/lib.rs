@@ -7,6 +7,7 @@
 //! `radiobox-common`, and returns a [`ResolvedCommand`] ready for the
 //! orchestrator to execute.
 
+pub mod corpus_replay;
 pub mod eval;
 pub mod ollama;
 pub mod ranker;

@@ -1,0 +1,13 @@
+---
+- name: Template the LaunchDaemon plist
+  ansible.builtin.template:
+    src: co.radiobox.corpus-replay.plist.j2
+    dest: "{{ radiobox_corpus_replay_launchd_plist_path }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  register: corpus_replay_plist_install
+
+- name: Record whether the plist changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_corpus_replay_plist_changed: "{{ corpus_replay_plist_install.changed }}"

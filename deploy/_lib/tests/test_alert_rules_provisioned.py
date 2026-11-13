@@ -439,3 +439,169 @@ class WhatsappClientOutdatedRule(unittest.TestCase):
             (T0, J_BRIDGE_405), (T0 + 0.05, J_REFRESHED), (T0 + 6, J_CONNECTED),
             (T0 + 7200, J_WHATSMEOW_405), (T0 + 7200, J_BRIDGE_405), (T0 + 7200.1, J_UNCHANGED),
         ]))
+
+
+CORPUS_RULE = ALERTING_DIR / "corpus-replay-drift.yml"
+CORPUS_RUST_SRC = REPO_ROOT / "crates/radiobox-voice/src/corpus_replay.rs"
+CORPUS_SELECTOR = '{job="corpus-replay"}'
+# Real-shaped lines, exactly as push_line in CORPUS_RUST_SRC emits them
+# (its unit tests pin the same literals).
+C_CLEAN = "drifted=0 env_changed=false ollama=0.40.15 digest=64af8205368d"
+C_ENV_ONLY = "drifted=0 env_changed=true ollama=0.41.0 digest=64af8205368d"
+C_DRIFT = "drifted=2 env_changed=false ollama=0.40.15 digest=64af8205368d"
+WINDOW_36H = 129600
+
+
+def _corpus_rule_block(uid: str) -> str:
+    text = CORPUS_RULE.read_text()
+    m = re.search(rf"(?ms)^\s*-\s*uid:\s*{re.escape(uid)}\s*$(.*?)(?=^\s*-\s*uid:|\Z)", text)
+    assert m, f"no rule uid {uid}"
+    return m.group(1)
+
+
+def _block_data(block: str) -> dict[str, dict[str, str]]:
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as f:
+        f.write(block)
+    try:
+        return _rule_data(Path(f.name))
+    finally:
+        Path(f.name).unlink()
+
+
+def _evaluate_corpus_rule(uid: str, lines: list[tuple[float, str]], now: float) -> bool:
+    """Evaluate one corpus-replay rule as Loki+Grafana would, over a 36 h window.
+
+    Supported leg shapes (anything else fails loudly):
+      sum(count_over_time(SEL[36h]))                       -> line count
+      max(last_over_time(SEL | logfmt [K, ...] | unwrap F [36h]))
+          -> Loki series semantics: `| logfmt` with no keys turns EVERY key into
+             a label, `| logfmt K, ...` only the named keys; `unwrap F` drops F.
+             Lines group into one series per remaining label set,
+             last_over_time takes each series' newest F, max takes the largest.
+             So a stale drifted line under an older stamp stays visible for the
+             whole window unless the stamp keys are kept out of the labels.
+    NoData becomes 0 only where the rule's reduce says replaceNN; otherwise a
+    NoData condition is OK (not firing), matching noDataState: OK.
+    """
+    block = _corpus_rule_block(uid)
+    assert "noDataState: OK" in block
+    data = _block_data(block)
+    window = [(t, l) for t, l in lines if now - WINDOW_36H < t <= now]
+    values: dict[str, float | None] = {}
+    for ref, d in data.items():
+        if d.get("datasourceUid") != "radiobox-loki":
+            continue
+        expr = d["expr"]
+        assert CORPUS_SELECTOR in expr and "[36h]" in expr, expr
+        unwrap = re.fullmatch(
+            r"max\(last_over_time\(\{job=\"corpus-replay\"\} \| logfmt((?: \w+(?:, \w+)*)?)"
+            r" \| unwrap (\w+) \[36h\]\)\)",
+            expr,
+        )
+        if expr == 'sum(count_over_time({job="corpus-replay"}[36h]))':
+            values[ref] = float(len(window)) if window else None
+        elif unwrap:
+            keys = [k.strip() for k in unwrap.group(1).split(",") if k.strip()]
+            field = unwrap.group(2)
+            series: dict[tuple, tuple[float, float]] = {}
+            for t, line in window:
+                kv = dict(p.split("=", 1) for p in line.split())
+                labels = tuple(sorted(
+                    (k, v) for k, v in kv.items() if (not keys or k in keys) and k != field
+                ))
+                if labels not in series or t >= series[labels][0]:
+                    series[labels] = (t, float(kv[field]))
+            values[ref] = max(v for _, v in series.values()) if series else None
+        else:
+            raise AssertionError(f"leg {ref}: unsupported shape {expr!r}")
+    for ref, d in data.items():
+        if d.get("type") == "reduce":
+            v = values.get(d["expression"])
+            leg = re.search(rf"(?s)- refId: {ref}\n(.*?)(?=- refId:|\Z)", block)
+            if v is None and leg and "mode: replaceNN" in leg.group(1):
+                v = 0.0
+            values[ref] = v
+    cond = data["C"]["expression"]
+    refs = re.findall(r"\$(\w+)", cond)
+    if any(values.get(r) is None for r in refs):
+        return False  # noDataState: OK
+    py = re.sub(r"\$(\w+)", lambda m: repr(values[m.group(1)]), cond)
+    return bool(eval(py, {"__builtins__": {}}, {}))
+
+
+class CorpusReplayDriftRules(unittest.TestCase):
+    """`.scratch/corpus-replay-per-quant-ci-gating/README.md` unit 2"""
+
+    NOW = T0 + 10 * 86400
+
+    def drift(self, lines: list[tuple[float, str]]) -> bool:
+        return _evaluate_corpus_rule("corpus-replay-drifted", lines, self.NOW)
+
+    def silent(self, lines: list[tuple[float, str]]) -> bool:
+        return _evaluate_corpus_rule("corpus-replay-silent-36h", lines, self.NOW)
+
+    def test_rule_file_exists(self) -> None:
+        self.assertTrue(CORPUS_RULE.exists(), f"missing {CORPUS_RULE}")
+
+    def test_provisions_exactly_the_two_rules(self) -> None:
+        uids = re.findall(r"(?m)^\s*-\s*uid:\s*(\S+)\s*$", CORPUS_RULE.read_text())
+        self.assertEqual(uids, ["corpus-replay-drifted", "corpus-replay-silent-36h"])
+
+    def test_sample_lines_are_what_the_binary_pushes(self) -> None:
+        src = CORPUS_RUST_SRC.read_text()
+        self.assertIn('"drifted={} env_changed={} ollama={} digest={}"', src)
+        self.assertIn('pub const LOKI_JOB: &str = "corpus-replay";', src)
+        for line in (C_CLEAN, C_ENV_ONLY, C_DRIFT):
+            self.assertIn(f'"{line}"', src, "Rust push_line tests must pin the same literal")
+
+    def test_drift_fires_on_drifted_rows(self) -> None:
+        self.assertTrue(self.drift([(self.NOW - 3600, C_DRIFT)]))
+
+    def test_drift_quiet_on_env_change_alone(self) -> None:
+        # Decision 2026-11-14: env_changed=true with drifted=0 sends no alert.
+        self.assertFalse(self.drift([(self.NOW - 3600, C_ENV_ONLY)]))
+        self.assertNotIn("env_changed", logql_of(CORPUS_RULE))
+
+    def test_drift_quiet_on_a_clean_run(self) -> None:
+        self.assertFalse(self.drift([(self.NOW - 3600, C_CLEAN)]))
+
+    def test_drift_resolves_on_the_next_clean_run(self) -> None:
+        self.assertFalse(self.drift([(self.NOW - 90000, C_DRIFT), (self.NOW - 3600, C_CLEAN)]))
+
+    def test_drift_resolves_after_an_ollama_rollback(self) -> None:
+        # Drift under 0.41.0, roll back, next night clean under 0.40.15: the
+        # stamp keys must not split the lines into separate series, or the
+        # stale drifted series keeps the max at 2 for ~12 h more.
+        drifted_new = "drifted=3 env_changed=true ollama=0.41.0 digest=64af8205368d"
+        self.assertFalse(self.drift([(self.NOW - 90000, drifted_new), (self.NOW - 3600, C_CLEAN)]))
+
+    def test_drift_resolves_after_a_recapture(self) -> None:
+        # Re-capture + redeploy path: env_changed flips back to false.
+        drifted_env = "drifted=2 env_changed=true ollama=0.40.15 digest=64af8205368d"
+        self.assertFalse(self.drift([(self.NOW - 90000, drifted_env), (self.NOW - 3600, C_CLEAN)]))
+
+    def test_drift_quiet_when_no_line(self) -> None:
+        self.assertFalse(self.drift([]))
+
+    def test_silent_fires_when_no_line_in_36h(self) -> None:
+        self.assertTrue(self.silent([]))
+        self.assertTrue(self.silent([(self.NOW - WINDOW_36H - 60, C_CLEAN)]))
+
+    def test_silent_quiet_with_a_recent_line_of_any_shape(self) -> None:
+        for line in (C_CLEAN, C_ENV_ONLY, C_DRIFT):
+            with self.subTest(line=line):
+                self.assertFalse(self.silent([(self.NOW - 3600, line)]))
+
+    def test_window_and_nodata(self) -> None:
+        text = CORPUS_RULE.read_text()
+        self.assertEqual(set(re.findall(r"(?m)^\s+from: (\d+)$", text)), {str(WINDOW_36H)})
+        self.assertEqual(text.count("noDataState: OK"), 2)
+        self.assertEqual(text.count("execErrState: Error"), 2)
+        self.assertIn("mode: replaceNN", _corpus_rule_block("corpus-replay-silent-36h"))
+        self.assertNotIn("replaceNN", _corpus_rule_block("corpus-replay-drifted"))
+
+    def test_labels_and_runbook(self) -> None:
+        text = CORPUS_RULE.read_text()
+        self.assertEqual(len(re.findall(r"(?m)^\s+surface: corpus-replay$", text)), 2)
+        self.assertEqual(len(re.findall(r"(?m)^\s+runbook:", text)), 2)
