@@ -10,6 +10,7 @@ source "$REPO_ROOT/deploy/lib/remote.sh"
 source "$REPO_ROOT/deploy/lib/vm_selfheal.sh"
 source "$REPO_ROOT/deploy/lib/pipewire_stall.sh"
 source "$REPO_ROOT/deploy/lib/capture_mute.sh"
+source "$REPO_ROOT/deploy/lib/corpus_replay.sh"
 
 MODE="${1:-all}"
 SKIP_VM_E2E="${SKIP_VM_E2E:-0}"
@@ -215,6 +216,9 @@ run_local() {
     bash scripts/tests/test_e2e_supersede_cause.sh
     # Ansible remote temp off the guest /tmp (.scratch/dev-vm-tmp-perms-regress-on-boot/01).
     bash scripts/tests/test_ansible_remote_tmp_off_tmp.sh
+    # Corpus-replay leg gating: Studio-only, =1 force, =0 skip, loud SKIP
+    # elsewhere (.scratch/corpus-replay-per-quant-ci-gating unit 1).
+    bash scripts/tests/test_corpus_replay_gate.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
@@ -235,6 +239,18 @@ run_local() {
     bash scripts/tests/test_check_whatsapp_vendor.sh
   )
   ok "local isolated and mocked tests passed"
+}
+
+# Live aggregator corpus replay against the prod Studio Ollama. Local phase
+# of `test-all` only (never `test-local`): red on ROUTING DRIFT or on
+# ENVIRONMENT CHANGED (Ollama version / model digest differs from the
+# fixture's meta stamp); loud SKIP off the Studio or with Ollama down.
+run_corpus_replay_leg() {
+  section "Corpus replay (aggregator routing vs stamped baseline)"
+  (
+    cd "$REPO_ROOT"
+    run_corpus_replay
+  ) || die "corpus replay failed (re-capture with RADIOBOX_CAPTURE_CORPUS_BASELINE=1 only if the drift is acceptable)"
 }
 
 run_vm() {
@@ -354,6 +370,7 @@ run_vm() {
 case "$MODE" in
   all)
     run_local
+    run_corpus_replay_leg
     run_vm
     ;;
   local)

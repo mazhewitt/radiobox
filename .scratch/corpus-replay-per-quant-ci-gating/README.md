@@ -1,6 +1,6 @@
 # Corpus-replay harness needs per-quant CI gating
 
-Status: ready-for-agent (re-queued 2026-11-13, Maz — **an Ollama version or model digest change alone also reds the `test-all` leg, with no drifted row needed: stop and fix by re-capturing**; unit 1 is re-run with the two bug fixes from the 2026-11-12 escalation comment; see "### Decision 2026-11-13 (Maz)") — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
+Status: ready-for-agent (unit 1 landed 2026-11-13; remaining: unit 2 (nightly ntfy alert)) — was: ready-for-agent (re-queued 2026-11-13, Maz — **an Ollama version or model digest change alone also reds the `test-all` leg, with no drifted row needed: stop and fix by re-capturing**; unit 1 is re-run with the two bug fixes from the 2026-11-12 escalation comment; see "### Decision 2026-11-13 (Maz)") — was: ready-for-human (escalated 2026-11-12, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **`test-all` leg red on drift + stamped baseline + nightly ntfy alert; accept today's 2-row drift**; two serial units, see "## Refined 2026-11-11") — was: needs-info (deferred 2026-07-21, user decision) — runner choice (Mac Studio over LAN vs pinned-digest container) explicitly deferred until more data; note the risk stands: quant swaps / Ollama upgrades still reach the household with no automated signal (this class of drift has bitten twice — 0.30.9 tool-call regression, KV-cache nondeterminism)
 Reported: 2026-05-18
 Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget` design.md and surfaced concretely by the laptop-vs-Mac-Studio nondeterminism observed at deploy time)
 
@@ -200,3 +200,14 @@ Changes reverted with jj restore. Attempt 1 was rejected by the critic with thre
 Maz decided finding 3 the other way from the critic's proposed fix: a version or digest change
 alone reds the leg (see "### Decision 2026-11-13 (Maz)"). Findings 1 and 2 stand as bugs to fix.
 Relabelled `ready-for-agent` for unit 1.
+
+## Comments
+
+### 2026-11-13 (scratch-loop, opus-implementer + adversarial-critic) — unit 1 landed
+
+- Fixture `corpus_replay_nvfp4.json` is now `{meta, rows}` (Ollama 0.40.15, gemma4:e4b-nvfp4, digest 64af8205368d, rev cf4f6c98). Re-recorded: only rows 4 and 8 ("play radio for.") changed, (no tool call) -> play_live_radio; stale KNOWN_V1_DIVERGENCES entry removed.
+- `failure_message()` gives ENVIRONMENT CHANGED (red even with no drift) vs ROUTING DRIFT. Bug 2 fixed: live_stamp uses a timeout-bound reqwest client.
+- Tests in corpus_replay.rs: verdict::matching_stamp_and_no_drift_is_green, digest_change_is_environment_changed_even_without_drift, version_change_with_drift_names_environment_and_lists_rows, matching_stamp_with_drift_is_routing_drift, parses_real_ollama_bodies, committed_fixture_is_stamped, live_stamp_times_out_on_a_wedged_ollama; plus scripts/tests/test_corpus_replay_gate.sh (9 cases incl. RADIOBOX_CORPUS_REPLAY=0/1 exported; bug 1 fixed via env -u).
+- test-all leg: deploy/lib/corpus_replay.sh run_corpus_replay, Studio-only, called in `all` mode only. Docs in deploy/TESTING.md.
+- Mutation check: 14 mutations inside the diff, all red. Gate: make test-local exit 0.
+- Deferred: make test-all not run; live replay passed once after re-capture. Unit 2 untouched.

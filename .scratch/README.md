@@ -349,7 +349,7 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
   orchestrator span; query written, run it from the NAS (filed 2026-09-20).
 - `m5-ultra-studio-upgrade/01` — planning note for the October machine; its
   hardware-independent items were hoisted 2026-09-20.
-- `corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.
+- ~~`corpus-replay-per-quant-ci-gating/` — deferred, runner capacity.~~ unit 1 landed 2026-11-13; unit 2 remains.
 - `dev-vm-tmp-perms-regress-on-boot/` — `/tmp` flips back to 0755 at runtime;
   boot mechanisms all say 1777; next step is an audit watch, not a guess.
 

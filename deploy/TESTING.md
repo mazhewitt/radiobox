@@ -101,6 +101,23 @@ You can run only this stage with:
 make test-vm
 ```
 
+## Corpus Replay Leg
+
+`make test-all` (not `make test-local`) runs a corpus-replay leg right after the local stage. It replays the aggregator corpus (`crates/radiobox-voice/tests/fixtures/corpus_replay_nvfp4.json`) against the Ollama at `127.0.0.1:11434` and fails on either:
+
+- **routing drift** — `ROUTING DRIFT: your change moved N rows`, with the rows; or
+- **an environment change** — `ENVIRONMENT CHANGED: <old> → <new>` when the live Ollama version or model digest differs from the fixture's `meta` stamp, even if no row moved.
+
+The fix for an environment change (or accepted drift) is a re-capture, committed with the new stamp:
+
+```bash
+RADIOBOX_CAPTURE_CORPUS_BASELINE=1 RADIOBOX_RUN_CORPUS_REPLAY=1 \
+  OLLAMA_BASE_URL=http://127.0.0.1:11434 \
+  cargo test -p radiobox-voice --test corpus_replay
+```
+
+The leg runs only on the prod Studio (`hostname -s` = `Mac-Studio`). Anywhere else it prints `SKIP corpus-replay (not on the prod Studio)`, and it also SKIPs loudly when Ollama on `127.0.0.1:11434` does not answer. `RADIOBOX_CORPUS_REPLAY=1` forces it and `RADIOBOX_CORPUS_REPLAY=0` skips it.
+
 ## Partial Run
 
 To run the local stage only and skip Fusion VM full e2e:

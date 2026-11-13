@@ -1,6 +1,6 @@
 //! Corpus-replay regression test for the voice intent path.
 //!
-//! Replays the 55-utterance corpus captured in
+//! Replays the utterance corpus captured in
 //! [.scratch/tighten-voice-turn-latency-budget-spike/README.md] against the
 //! production `ollama::chat` entry point and asserts each tool name matches
 //! the fixture's `thinkT_tool` baseline (which the spike confirmed is 55/55
@@ -24,6 +24,13 @@
 //!         RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4 \
 //!         cargo test -p radiobox-voice --test corpus_replay -- --nocapture
 //!
+//! `make test-all` runs it on the Studio (deploy/lib/corpus_replay.sh). The
+//! fixture is `{ meta, rows }`: `meta` stamps the Ollama version and model
+//! digest the baseline was captured under. A live stamp that differs is red
+//! (`ENVIRONMENT CHANGED`) even with no drifted row; otherwise any drifted
+//! row is red (`ROUTING DRIFT`). Re-capture with
+//! `RADIOBOX_CAPTURE_CORPUS_BASELINE=1` rewrites rows and meta together.
+//!
 //! **Production target.** The fixture's `thinkT_tool` baseline was captured
 //! against the **deployed Mac Studio Ollama** (192.168.1.117:11434) on
 //! `gemma4:e4b-nvfp4` — that's the instance the Pi orchestrator actually
@@ -37,6 +44,7 @@
 use radiobox_voice::{ollama, Input, VoiceConfig};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Fixture row, preserving the spike's columns. We assert against
 /// `expected_tool` (= `thinkT_tool`) — the spike's projected baseline.
@@ -69,12 +77,146 @@ fn fixture_path() -> PathBuf {
         .join("corpus_replay_nvfp4.json")
 }
 
-fn load_corpus() -> Vec<CorpusRow> {
+/// Environment the baseline was captured under (or the live one it is
+/// compared against). A difference in either field is an environment
+/// change: red on its own, fixed by re-capturing (Decision 2026-11-13).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+struct Stamp {
+    ollama_version: String,
+    model: String,
+    digest: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Meta {
+    #[serde(flatten)]
+    stamp: Stamp,
+    captured_at: String,
+    git_rev: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Fixture {
+    meta: Meta,
+    rows: Vec<CorpusRow>,
+}
+
+fn load_fixture() -> Fixture {
     let path = fixture_path();
     let bytes = std::fs::read(&path)
         .unwrap_or_else(|e| panic!("reading corpus fixture {}: {e}", path.display()));
     serde_json::from_slice(&bytes)
         .unwrap_or_else(|e| panic!("parsing corpus fixture {}: {e}", path.display()))
+}
+
+/// `(utterance, expected, observed)`.
+type Drift = (String, String, String);
+
+/// Pure verdict for a replay run: `None` = green. A stamp mismatch is red
+/// even with zero drifted rows; otherwise any drifted row is red.
+fn failure_message(
+    baseline: &Stamp,
+    live: &Stamp,
+    drifted: &[Drift],
+    total: usize,
+) -> Option<String> {
+    let detail = drifted
+        .iter()
+        .map(|(u, exp, got)| format!("  {u:?}\n    expected: {exp}\n    got:      {got}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if baseline != live {
+        let fmt = |s: &Stamp| {
+            format!(
+                "ollama {} {}@{}",
+                s.ollama_version,
+                s.model,
+                short(&s.digest)
+            )
+        };
+        return Some(format!(
+            "ENVIRONMENT CHANGED: {} \u{2192} {}; if the drift is acceptable re-capture with \
+             RADIOBOX_CAPTURE_CORPUS_BASELINE=1 and commit the new stamp\n\
+             {}/{total} rows drifted:\n{detail}",
+            fmt(baseline),
+            fmt(live),
+            drifted.len()
+        ));
+    }
+    if drifted.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "ROUTING DRIFT: your change moved {} rows (of {total}):\n{detail}",
+        drifted.len()
+    ))
+}
+
+fn short(digest: &str) -> &str {
+    &digest[..digest.len().min(12)]
+}
+
+fn parse_version(body: &str) -> Result<String, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("/api/version: {e}"))?;
+    v["version"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("/api/version: no version in {body}"))
+}
+
+fn parse_digest(body: &str, model: &str) -> Result<String, String> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("/api/tags: {e}"))?;
+    v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|m| m["name"].as_str() == Some(model) || m["model"].as_str() == Some(model))
+        .and_then(|m| m["digest"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| format!("/api/tags: model {model} not present"))
+}
+
+/// Live stamp from Ollama. Both GETs share a bounded client so a wedged
+/// Ollama fails the leg instead of hanging `test-all`.
+async fn live_stamp(base_url: &str, model: &str, timeout: Duration) -> Result<Stamp, String> {
+    let client = reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let base = base_url.trim_end_matches('/');
+    let get = |path: &'static str| {
+        let req = client.get(format!("{base}{path}"));
+        async move {
+            req.send()
+                .await
+                .and_then(|r| r.error_for_status())
+                .map_err(|e| format!("GET {path}: {e}"))?
+                .text()
+                .await
+                .map_err(|e| format!("GET {path}: {e}"))
+        }
+    };
+    let ollama_version = parse_version(&get("/api/version").await?)?;
+    let digest = parse_digest(&get("/api/tags").await?, model)?;
+    Ok(Stamp {
+        ollama_version,
+        model: model.to_string(),
+        digest,
+    })
+}
+
+const STAMP_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn git_rev() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -87,10 +229,14 @@ async fn replay_aggregator_path_matches_fixture() {
         return;
     }
 
-    let mut rows = load_corpus();
+    let fixture = load_fixture();
+    let mut rows = fixture.rows;
     assert!(!rows.is_empty(), "corpus fixture is empty");
 
     let cfg = VoiceConfig::default();
+    let live = live_stamp(&cfg.ollama_base_url, &cfg.model, STAMP_TIMEOUT)
+        .await
+        .unwrap_or_else(|e| panic!("reading live Ollama stamp: {e}"));
     let system_prompt = radiobox_common::skill_prompts::default_intent_prompt();
     let tools = radiobox_common::skill_prompts::default_intent_tools();
 
@@ -147,28 +293,27 @@ async fn replay_aggregator_path_matches_fixture() {
 
     if capture_mode {
         let path = fixture_path();
-        let serialised = serde_json::to_vec_pretty(&rows).expect("serialise corpus");
+        let fixture = Fixture {
+            meta: Meta {
+                stamp: live,
+                captured_at: chrono::Utc::now().format("%Y-%m-%d").to_string(),
+                git_rev: git_rev(),
+            },
+            rows,
+        };
+        let serialised = serde_json::to_vec_pretty(&fixture).expect("serialise corpus");
         std::fs::write(&path, serialised)
             .unwrap_or_else(|e| panic!("writing {}: {e}", path.display()));
         eprintln!(
             "captured baseline written to {} ({} rows)",
             path.display(),
-            rows.len()
+            fixture.rows.len()
         );
         return;
     }
 
-    if !mismatches.is_empty() {
-        let n = mismatches.len();
-        let detail = mismatches
-            .iter()
-            .map(|(u, exp, got)| format!("  {u:?}\n    expected: {exp}\n    got:      {got}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        panic!(
-            "{n}/{} aggregator-path utterances drifted from the local baseline:\n{detail}",
-            rows.len()
-        );
+    if let Some(msg) = failure_message(&fixture.meta.stamp, &live, &mismatches, rows.len()) {
+        panic!("{msg}");
     }
 
     // Second pass: catch silent regressions vs the **pre-change v1**
@@ -238,11 +383,9 @@ const KNOWN_V1_DIVERGENCES: &[(&str, &str, &str, &str)] = &[
     // v1 picked now_playing (clearly wrong); new path declines.
     ("(beep) - way to go, four.", "now_playing", "(no tool call)",
         "v1 was hallucinating; declining is the safer outcome"),
-    // "play radio for." appears twice in the corpus — both rows route the
-    // same way and share the same justification: v1 over-eagerly mapped
-    // "for" to station "4"; new path declines on the malformed phrasing.
-    ("play radio for.", "play_live_radio", "(no tool call)",
-        "v1 guessed station=4 from a garbled transcript; new declines"),
+    // ("play radio for." carried an entry here while the aggregator
+    // declined it; the 2026-11-13 re-capture on Ollama 0.40.15 routes it to
+    // play_live_radio, matching v1, so the entry was removed.)
     // ASR fragment of a timer extension. v1 picked extend_timer; new
     // picks start_timer. Both arguably wrong on the bare phrasing —
     // accept the start_timer drift since households rarely say timer
@@ -277,3 +420,124 @@ const KNOWN_V1_DIVERGENCES: &[(&str, &str, &str, &str)] = &[
     ("play the news and weather.", "weather_query", "play_audio",
         "ambiguous; new path honours the 'play' verb cue"),
 ];
+
+#[cfg(test)]
+mod verdict {
+    use super::*;
+
+    fn stamp(v: &str, d: &str) -> Stamp {
+        Stamp {
+            ollama_version: v.into(),
+            model: "gemma4:e4b-nvfp4".into(),
+            digest: d.into(),
+        }
+    }
+    fn drift() -> Vec<Drift> {
+        vec![(
+            "play radio for.".into(),
+            "(no tool call)".into(),
+            "play_live_radio".into(),
+        )]
+    }
+
+    #[test]
+    fn matching_stamp_and_no_drift_is_green() {
+        assert_eq!(
+            failure_message(&stamp("0.40.15", "abc"), &stamp("0.40.15", "abc"), &[], 64),
+            None
+        );
+    }
+
+    #[test]
+    fn digest_change_is_environment_changed_even_without_drift() {
+        let msg = failure_message(
+            &stamp("0.40.15", "aaaaaaaaaaaaZZ"),
+            &stamp("0.40.15", "bbbbbbbbbbbbZZ"),
+            &[],
+            64,
+        )
+        .expect("stamp mismatch alone must be red");
+        assert!(msg.starts_with("ENVIRONMENT CHANGED: "), "{msg}");
+        assert!(
+            msg.contains("aaaaaaaaaaaa") && msg.contains("bbbbbbbbbbbb"),
+            "{msg}"
+        );
+        assert!(
+            msg.contains("re-capture with RADIOBOX_CAPTURE_CORPUS_BASELINE=1"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn version_change_with_drift_names_environment_and_lists_rows() {
+        let msg = failure_message(
+            &stamp("0.30.8", "abc"),
+            &stamp("0.40.15", "abc"),
+            &drift(),
+            64,
+        )
+        .unwrap();
+        assert!(
+            msg.starts_with("ENVIRONMENT CHANGED: ollama 0.30.8"),
+            "{msg}"
+        );
+        assert!(msg.contains("ollama 0.40.15"), "{msg}");
+        assert!(msg.contains("\"play radio for.\""), "{msg}");
+        assert!(!msg.contains("ROUTING DRIFT"), "{msg}");
+    }
+
+    #[test]
+    fn matching_stamp_with_drift_is_routing_drift() {
+        let msg = failure_message(
+            &stamp("0.40.15", "abc"),
+            &stamp("0.40.15", "abc"),
+            &drift(),
+            64,
+        )
+        .unwrap();
+        assert!(
+            msg.starts_with("ROUTING DRIFT: your change moved 1 rows"),
+            "{msg}"
+        );
+        assert!(msg.contains("got:      play_live_radio"), "{msg}");
+    }
+
+    #[test]
+    fn parses_real_ollama_bodies() {
+        assert_eq!(
+            parse_version(r#"{"version":"0.40.15"}"#).unwrap(),
+            "0.40.15"
+        );
+        let tags = r#"{"models":[{"name":"qwen3:8b","model":"qwen3:8b","digest":"500a"},
+            {"name":"gemma4:e4b-nvfp4","model":"gemma4:e4b-nvfp4","digest":"64af8205368d99"}]}"#;
+        assert_eq!(
+            parse_digest(tags, "gemma4:e4b-nvfp4").unwrap(),
+            "64af8205368d99"
+        );
+        assert!(parse_digest(tags, "missing:model").is_err());
+    }
+
+    #[test]
+    fn committed_fixture_is_stamped() {
+        let f = load_fixture();
+        assert!(!f.rows.is_empty());
+        assert!(!f.meta.stamp.digest.is_empty() && !f.meta.stamp.ollama_version.is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_stamp_times_out_on_a_wedged_ollama() {
+        // Bound but never accepted/answered: the kernel completes the
+        // handshake, nothing ever replies.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let started = std::time::Instant::now();
+        let res = live_stamp(&url, "gemma4:e4b-nvfp4", Duration::from_millis(300)).await;
+        assert!(res.is_err(), "wedged Ollama must error");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        drop(listener);
+    }
+}
