@@ -78,4 +78,25 @@ describe('searchAudio — relevance_gate on the merged audio search line', () =>
 
     expect(lines[0]).toMatchObject({ relevance_gate: 'dropped:1 kept:1' })
   })
+  it('counts a row sharing one token with a longer query (coverage below the floor) as dropped, matching the 404 the gate gives', async () => {
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(merged([
+      { programme_id: 'p000rb', title: 'Fame Under Fire: Russell Brand on Trial', href: '/sounds/brand/p000rb', source: 'tier1', score: 0.25 },
+    ]) as never)
+
+    const { lines, log } = capture()
+    await searchAudio(mockPage, 'brand zqxv xyzzy', log as never)
+
+    expect(lines[0]).toMatchObject({ relevance_gate: 'dropped:1 kept:0' })
+  })
+  it('counts only the floor-passing row as kept when the top symmetric scorer fails the coverage floor', async () => {
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(merged([
+      { programme_id: 'p000aaaa', title: 'Alpha', href: '/sounds/brand/p000aaaa', source: 'tier1', score: 0.33 },
+      { programme_id: 'p000bbbb', title: 'Alpha Bravo Delta Echo Foxtrot Golf Hotel', href: '/sounds/brand/p000bbbb', source: 'tier1', score: 0.29 },
+    ]) as never)
+
+    const { lines, log } = capture()
+    await searchAudio(mockPage, 'alpha bravo charlie', log as never)
+
+    expect(lines[0]).toMatchObject({ relevance_gate: 'dropped:1 kept:1' })
+  })
 })

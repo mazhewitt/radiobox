@@ -5,7 +5,7 @@ import { resolveBrandEpisodeVpid } from './brandEpisode.js'
 import { BRAND_HREF_RE } from '../soundsHref.js'
 import { ResolverError, type Resolved, type TriedTier } from '../types.js'
 import { pickBestCandidate } from './candidatePick.js'
-import { searchAudio, relevanceScore } from './searchAudio.js'
+import { searchAudio, passesRelevanceFloor } from './searchAudio.js'
 import type { ResolverDeps } from './index.js'
 import type { LiveFeedDecision } from '../liveFeedDecision.js'
 import { errorMessage } from '../fetchUtil.js'
@@ -115,9 +115,15 @@ export async function resolveAudioBySearch(
 
   const page = await deps.getPage()
   const result = await searchAudio(page, name, deps.log)
-  const chosen = pickBestCandidate(name, result.candidates)
-  // The relevance floor. `pickBestCandidate` starts at -1, so it returns the
-  // top of the list even when that candidate shares NO token with the query —
+  // Pick among the floor-passing candidates only, so the gate and the
+  // `relevance_gate` log line (which counts every candidate with the same
+  // `passesRelevanceFloor`) cannot disagree: a top symmetric scorer that
+  // fails the floor must not hide a lower-scoring candidate that passes it.
+  // When the overall best passes, it is still the one chosen.
+  const relevant = result.candidates.filter(c => passesRelevanceFloor(name, c))
+  const chosen = pickBestCandidate(name, relevant)
+  // The relevance floor. `pickBestCandidate` starts at -1, so on its own it
+  // returns the top of the list even when that candidate shares NO token with the query —
   // which is how a nonsense query got a playable 200 from a fuzzy Sounds
   // search (.scratch/search-improvements/15-unknown-brand-resolved-200-once).
   // Requiring at least one shared non-stop token turns that into the same 404
@@ -131,9 +137,15 @@ export async function resolveAudioBySearch(
   // candidate-list path (`/resolve/candidates` via `Resolver.searchAudio`) is
   // deliberately NOT gated — the orchestrator's ranker decides there.
   //
+  // Query-coverage floor (.scratch/search-improvements/17): one shared token
+  // is also not enough when it is a minority of the query's words — "nonexistent-
+  // brand-12345-xyzzy" must not auto-play "Russell Brand on Trial". See
+  // MIN_QUERY_COVERAGE in candidatePick.ts. Resume sends the programme label
+  // (not the "<programme> — <episode>" envelope title) so it passes.
+  //
   // Tier1 was searched and missed; tier2/tier3 skip, nothing is worth resolving.
-  if (!chosen || relevanceScore(name, chosen) <= 0) {
-    const reason = chosen ? 'no_relevant_candidate' : 'no_candidates'
+  if (!chosen) {
+    const reason = result.candidates.length > 0 ? 'no_relevant_candidate' : 'no_candidates'
     await runTiers([['tier1', miss(reason)], ['tier2', skip(reason)], ['tier3', skip(reason)]])
     throw new ResolverError('unknown_entity', 404, `No matching programme found for query: ${name}`)
   }

@@ -1,19 +1,28 @@
 import type { Page } from 'playwright'
 import { mergedAudioSearch, type MergedResult } from '../mergedSearch.js'
-import { scoreTitle } from './candidatePick.js'
+import { scoreTitle, queryCoverage, MIN_QUERY_COVERAGE } from './candidatePick.js'
 import type { ResolverLog } from './index.js'
 
 /**
- * The relevance floor shared by the log line below and the legacy auto-play
- * path in `resolveAudioBySearch`: a candidate is "kept" when it shares at
- * least one non-stop token with the query, i.e. its emitted score is strictly
- * above zero. Every candidate `mergedAudioSearch` returns already carries that
- * score (`mergeAndDedupe`'s `emittedScore`, and the short-circuit branch sets
- * it too); the `scoreTitle` fallback is defensive only, for a candidate
- * constructed without one.
+ * A candidate's emitted score: every candidate `mergedAudioSearch` returns
+ * already carries one; the `scoreTitle` fallback is defensive only, for a
+ * candidate constructed without it.
  */
 export function relevanceScore(query: string, candidate: { title: string; score?: number }): number {
   return candidate.score ?? scoreTitle(query, candidate.title)
+}
+
+/**
+ * The relevance floor of the legacy auto-play path, the ONE predicate shared by
+ * the gate in `resolveAudioBySearch` and the `relevance_gate` log line below,
+ * so the log can never report `kept` for a request the floor refuses: the gate
+ * picks among exactly the candidates counted as kept. A
+ * candidate passes when its score is above zero (refuses phonetic-only,
+ * no-overlap rows) AND at least `MIN_QUERY_COVERAGE` of the query's tokens
+ * appear in its title.
+ */
+export function passesRelevanceFloor(query: string, candidate: { title: string; score?: number }): boolean {
+  return relevanceScore(query, candidate) > 0 && queryCoverage(query, candidate.title) >= MIN_QUERY_COVERAGE
 }
 
 /**
@@ -39,7 +48,7 @@ export async function searchAudio(
   // line is shared with, NOTHING is dropped — the orchestrator's ranker owns
   // that decision — so there the field reports what the legacy auto-play path
   // WOULD have gated.
-  const kept = result.candidates.filter(c => relevanceScore(name, c) > 0).length
+  const kept = result.candidates.filter(c => passesRelevanceFloor(name, c)).length
   const dropped = result.candidates.length - kept
 
   log.info({

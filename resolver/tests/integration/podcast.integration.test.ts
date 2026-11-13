@@ -194,6 +194,20 @@ describeLive('POST /resolve (kind:audio) — unknown', () => {
     expect(body.error).toBeDefined()
     expect(body.error.kind).toBe('unknown_entity')
   }, 30_000)
+
+  it('returns 404 when only one real word of a longer garbage name fuzzy-matches', async () => {
+    // "brand" is a real word and the live catalogue does fuzzy-match it
+    // ("Russell Brand on Trial"). The query-coverage floor (MIN_QUERY_COVERAGE,
+    // .scratch/search-improvements/17), not this probe name, keeps this green.
+    const { status, body } = await post('/resolve', {
+      kind: 'audio',
+      name: 'nonexistent-brand-12345-xyzzy',
+    })
+
+    expect(status).toBe(404)
+    expect(body.error).toBeDefined()
+    expect(body.error.kind).toBe('unknown_entity')
+  }, 30_000)
 })
 
 // Stop after audio play (cleanup)

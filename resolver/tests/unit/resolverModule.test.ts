@@ -1073,4 +1073,90 @@ describe('Resolver.resolveContent — audio_search relevance floor', () => {
     expect(result.tier).toBe('tier1')
     expect(vi.mocked(resolvePodcast)).toHaveBeenCalledWith('b006qshd', 'More or Less', undefined)
   })
+
+  // ── Query-coverage floor (.scratch/search-improvements/17) ──────────────────
+  // Every candidate here carries a score > 0, so the old `score <= 0` floor
+  // would serve it: only the query-coverage floor can refuse these rows.
+  function oneRow(title: string, programmeId = 'p000test'): Candidate[] {
+    return [{ programme_id: programmeId, title, href: `/sounds/brand/${programmeId}`, source: 'tier1', score: 0.25 }]
+  }
+
+  async function serveOnce(title: string) {
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockResolvedValueOnce({
+      tier: 'tier1', title: `${title} — Latest`, stream_url: 'https://podcasts.files.bbci.co.uk/x.mp3',
+      programme_id: 'p000test', vpid: null, expires_at: null,
+    })
+    return vi.mocked(resolvePodcast)
+  }
+
+  it.each([
+    // [query, title] — query coverage noted per row
+    ['archers omnibus', 'The Archers'], // 1/2 = exactly the floor (0.5): must resolve
+    ['the archers', 'The Archers'],
+    ['more or less', 'More or Less'],
+    ['today', 'Today'],
+    ['in our time', 'In Our Time'],
+    ['today', 'Farming Today'], // single-token query vs longer title: coverage 1.0
+    // Resume shape: unit 1 sends the programme label, which resolves.
+    ['In Our Time', 'In Our Time'],
+  ])('resolves %j against the title %j (query coverage >= MIN_QUERY_COVERAGE)', async (query, title) => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged(oneRow(title)) as never)
+    const resolvePodcast = await serveOnce(title)
+
+    const { resolver } = await buildResolver()
+    const { result } = await captureSpans(() => resolver.resolveContent({ kind: 'audio_search', name: query }))
+
+    expect(result.tier).toBe('tier1')
+    expect(resolvePodcast).toHaveBeenCalledWith('p000test', title, undefined)
+  })
+
+  it.each([
+    // 4 query tokens, 1 shared ("brand"): coverage 0.25
+    ['nonexistent-brand-12345-xyzzy', 'Fame Under Fire: Russell Brand on Trial'],
+    // 3 query tokens, 1 shared: coverage 0.33, just under the floor
+    ['brand zqxv xyzzy', 'Fame Under Fire: Russell Brand on Trial'],
+    // Resume shape: the play-envelope title has coverage 3/9 against the
+    // programme. This is why unit 1 (resume sends the programme label) had to
+    // land before this floor.
+    ['In Our Time — The Battle of Hastings and the Norman Conquest', 'In Our Time'],
+  ])('refuses %j against the title %j with unknown_entity (query coverage below the floor)', async (query, title) => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged(oneRow(title)) as never)
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+
+    const { resolver } = await buildResolver()
+    const { error, spans } = await captureSpansAndError(() =>
+      resolver.resolveContent({ kind: 'audio_search', name: query }))
+
+    const err = error as { kind?: string; status?: number }
+    expect(err.kind).toBe('unknown_entity')
+    expect(err.status).toBe(404)
+    expect(vi.mocked(resolvePodcast)).not.toHaveBeenCalled()
+    expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'no_relevant_candidate' })
+  })
+
+  // The gate picks among the floor-passing candidates only, so it agrees with
+  // the `relevance_gate` log line (which counts B as kept): the top symmetric
+  // scorer A (score 1/3, coverage 1/3) fails the floor, B (score 2/7, coverage
+  // 2/3) passes it and is served instead of a 404.
+  it('serves the best floor-passing candidate when the top symmetric scorer fails the coverage floor', async () => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged([
+      { programme_id: 'p000aaaa', title: 'Alpha', href: '/sounds/brand/p000aaaa', source: 'tier1', score: 0.33 },
+      { programme_id: 'p000bbbb', title: 'Alpha Bravo Delta Echo Foxtrot Golf Hotel', href: '/sounds/brand/p000bbbb', source: 'tier1', score: 0.29 },
+    ]) as never)
+    const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
+    vi.mocked(resolvePodcast).mockResolvedValueOnce({
+      tier: 'tier1', title: 'Alpha Bravo — Latest', stream_url: 'https://podcasts.files.bbci.co.uk/x.mp3',
+      programme_id: 'p000bbbb', vpid: null, expires_at: null,
+    })
+
+    const { resolver } = await buildResolver()
+    const { result } = await captureSpans(() => resolver.resolveContent({ kind: 'audio_search', name: 'alpha bravo charlie' }))
+
+    expect(result.tier).toBe('tier1')
+    expect(vi.mocked(resolvePodcast)).toHaveBeenCalledWith('p000bbbb', 'Alpha Bravo Delta Echo Foxtrot Golf Hotel', undefined)
+  })
 })

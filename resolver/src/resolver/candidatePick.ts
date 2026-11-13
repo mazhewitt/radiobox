@@ -98,6 +98,30 @@ export function scoreTitle(query: string, title: string): number {
   return score
 }
 
+/**
+ * The legacy auto-play path's relevance floor: a candidate auto-plays only when
+ * at least this share of the QUERY's normalised tokens appears in its title
+ * (.scratch/search-improvements/17). One real word of a longer garbage name
+ * ("nonexistent-brand-12345-xyzzy" → "Russell Brand on Trial") is not enough.
+ *
+ * Deliberately one-sided, unlike `scoreTitle`'s symmetric min-coverage: a long
+ * title must not punish a short real query ("today" vs "Farming Today" is
+ * coverage 1.0 here). Only the query's own words are judged. This floor does
+ * not change the score carried on each candidate; the orchestrator's
+ * thresholds keep reading that.
+ */
+export const MIN_QUERY_COVERAGE = 0.5
+
+/** Share of the query's distinct normalised tokens found in the title (0 when either is empty). */
+export function queryCoverage(query: string, title: string): number {
+  const qTokens = new Set(normalizeTokens(query))
+  const tTokens = new Set(normalizeTokens(title))
+  if (qTokens.size === 0 || tTokens.size === 0) return 0
+  let shared = 0
+  for (const tok of qTokens) if (tTokens.has(tok)) shared++
+  return shared / qTokens.size
+}
+
 export function pickBestCandidate(query: string, candidates: Candidate[]): Candidate | null {
   if (candidates.length === 0) return null
   let best: Candidate | null = null
