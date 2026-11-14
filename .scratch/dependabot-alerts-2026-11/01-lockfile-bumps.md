@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
+Status: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -121,3 +121,12 @@ separate question: do not change the Containerfiles here.
 - **Studio** (`make deploy-macstudio`): the turn audit (`uv sync` from the new lock).
 
 ## Comments
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 1 landed
+
+Ran a plain `npm audit fix` in resolver/ with no `--force`; no `npm update` needed. `npm audit` went from 7 vulnerabilities (2 low, 3 moderate, 2 high) to 0. Every named package is now at or above its minimum: fast-xml-parser 5.12.1, fastify 5.12.8, fast-uri 3.1.9 top level and 4.2.3 under fast-json-stringify, vite 8.3.8, @vitest/mocker 4.1.12, source-map-js 1.2.2.
+- Files: resolver/package-lock.json only (+308/-214). package.json and contracts/ unchanged.
+- Tests added: none (lockfile-only).
+- Mutation test: 0 mutations inside the diff, all red.
+- Gate: `make test-local` exit 0 (includes test-contracts).
+- Deferred: did not re-list alerts with `gh api`. Residual risk: fast-xml-parser 5.7.2 to 5.12.1 is checked only by the canned-XML tests, no before/after parse of a real BBC feed. Units 2 and 3 remain.
