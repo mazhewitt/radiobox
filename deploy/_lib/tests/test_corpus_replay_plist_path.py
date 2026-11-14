@@ -21,6 +21,7 @@ PLIST = (
 )
 GROUP_VARS = REPO_ROOT / "deploy/ansible/inventory/group_vars/mac_studios.yml"
 PLAYBOOK = REPO_ROOT / "deploy/ansible/macstudio.yml"
+INSTALL_TASKS = REPO_ROOT / "deploy/ansible/roles/macstudio_corpus_replay/tasks/install_package.yml"
 
 
 def var(name: str) -> str:
@@ -58,6 +59,26 @@ class CorpusReplayPlistTests(unittest.TestCase):
         self.assertIn("<integer>{{ radiobox_corpus_replay_hour }}</integer>", self.plist)
         self.assertIn("<integer>{{ radiobox_corpus_replay_minute }}</integer>", self.plist)
         self.assertRegex(self.plist, r"<key>RunAtLoad</key>\s*<false/>")
+
+    def test_job_runs_as_root_so_macos_lets_it_reach_loki_on_the_lan(self):
+        # macOS local-network privacy refuses LAN connections (EHOSTUNREACH) from a
+        # freshly built, ad-hoc-signed binary run as a user; root daemons are
+        # exempt. Found at the 2026-11-14 Studio deploy: the replay ran clean
+        # but "loki push: error sending request". No UserName key = root.
+        self.assertNotIn("<key>UserName</key>", self.plist)
+        self.assertNotRegex(GROUP_VARS.read_text(), r"(?m)^radiobox_corpus_replay_user:")
+
+    def test_root_run_binary_is_root_owned_in_a_root_owned_directory(self):
+        # A root daemon must not execute a file a non-root user can replace.
+        # Same place and ownership as the ASR server binary.
+        self.assertEqual(var("radiobox_corpus_replay_bin"), "/usr/local/bin/radiobox-corpus-replay")
+        tasks = INSTALL_TASKS.read_text()
+        install = re.search(r"- name: Install the corpus-replay binary\n(.*?)(?=\n- name:|\Z)", tasks, re.S)
+        self.assertIsNotNone(install, tasks)
+        self.assertRegex(install.group(1), r"(?m)^\s+owner: root$")
+        self.assertRegex(install.group(1), r"(?m)^\s+group: wheel$")
+        self.assertRegex(install.group(1), r'(?m)^\s+mode: "0755"$')
+        self.assertNotIn("radiobox_corpus_replay_user", tasks)
 
     def test_role_is_wired_into_the_studio_playbook(self):
         self.assertRegex(PLAYBOOK.read_text(), r"(?m)^\s+- role: macstudio_corpus_replay$")

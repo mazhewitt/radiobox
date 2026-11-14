@@ -13,6 +13,12 @@
   co.radiobox.turn-audit.plist.j2 and
   deploy/_lib/tests/test_corpus_replay_plist_path.py.
 
+  No UserName key: the job runs as root, like co.radiobox.asr-server. macOS
+  local-network privacy refuses LAN connections (EHOSTUNREACH, "loki push:
+  error sending request") from this freshly built, ad-hoc-signed binary when
+  it runs as a user; root daemons are exempt (found at the 2026-11-14 deploy).
+  The binary is therefore root-owned in /usr/local/bin.
+
   VERIFY AT DEPLOY TIME: `launchctl kickstart -k system/{{ radiobox_corpus_replay_launchd_label }}`
   and confirm a drifted=0 line reaches Loki.
 -->
@@ -27,9 +33,6 @@
         <string>-lc</string>
         <string>export PATH="{{ radiobox_corpus_replay_path_dir }}:$PATH" OLLAMA_BASE_URL="{{ radiobox_corpus_replay_ollama_url }}" RADIOBOX_VOICE_MODEL="{{ radiobox_corpus_replay_model }}" &amp;&amp; {{ radiobox_corpus_replay_bin }} --loki-url {{ radiobox_corpus_replay_loki_url }}</string>
     </array>
-
-    <key>UserName</key>
-    <string>{{ radiobox_corpus_replay_user }}</string>
 
     <key>StartCalendarInterval</key>
     <dict>

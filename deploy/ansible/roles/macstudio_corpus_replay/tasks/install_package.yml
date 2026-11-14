@@ -14,20 +14,19 @@
   run_once: true
   changed_when: false
 
-- name: Ensure the corpus-replay install directory exists
+- name: Remove the user-owned install directory of the first deploy
   ansible.builtin.file:
-    path: "{{ radiobox_corpus_replay_install_dir }}"
-    state: directory
-    owner: "{{ radiobox_corpus_replay_user }}"
-    group: staff
-    mode: "0755"
+    path: "{{ radiobox_corpus_replay_legacy_install_dir }}"
+    state: absent
 
+# Root-owned in a root-owned directory: the LaunchDaemon runs it as root
+# (see the plist template), so no non-root user may be able to replace it.
 - name: Install the corpus-replay binary
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../target/release/corpus-replay"
     dest: "{{ radiobox_corpus_replay_bin }}"
-    owner: "{{ radiobox_corpus_replay_user }}"
-    group: staff
+    owner: root
+    group: wheel
     mode: "0755"
   register: corpus_replay_bin_install
 

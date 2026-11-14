@@ -122,7 +122,7 @@ The leg runs only on the prod Studio (`hostname -s` = `Mac-Studio`). Anywhere el
 
 ### Nightly replay on the Studio
 
-Ollama upgrades happen outside commits, so the Studio also replays the corpus every night at 07:00. That is 30 minutes after the turn audit. The job is the LaunchDaemon `co.radiobox.corpus-replay`, installed by the role `deploy/ansible/roles/macstudio_corpus_replay`. It runs the `corpus-replay` release binary, which has the fixture embedded. The binary is built on the deploy host at deploy time. Each run pushes one line to Loki:
+Ollama upgrades happen outside commits, so the Studio also replays the corpus every night at 07:00. That is 30 minutes after the turn audit. The job is the LaunchDaemon `co.radiobox.corpus-replay`, installed by the role `deploy/ansible/roles/macstudio_corpus_replay`. The job runs as root, because macOS local-network privacy stops this ad-hoc-signed binary reaching Loki on the NAS when it runs as a user; the binary is root-owned at `/usr/local/bin/radiobox-corpus-replay`. It runs the `corpus-replay` release binary, which has the fixture embedded. The binary is built on the deploy host at deploy time. Each run pushes one line to Loki:
 
 ```
 {job="corpus-replay"} drifted=<N> env_changed=<bool> ollama=<ver> digest=<short>

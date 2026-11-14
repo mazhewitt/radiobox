@@ -95,9 +95,12 @@ radiobox_turn_audit_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_turn
 # corpus-replay nightly (.scratch/corpus-replay-per-quant-ci-gating unit 2):
 # replays the aggregator corpus against the Studio's prod Ollama ~30 min
 # after the turn audit and pushes one line to the same Loki.
-radiobox_corpus_replay_user: "{{ radiobox_turn_audit_user }}"
-radiobox_corpus_replay_install_dir: "/usr/local/radiobox/corpus-replay"
-radiobox_corpus_replay_bin: "{{ radiobox_corpus_replay_install_dir }}/corpus-replay"
+# The job runs as root (no user var): macOS local-network privacy blocks this
+# ad-hoc-signed binary from the NAS when it runs as a user. So the binary is
+# root-owned next to the ASR server, not under the user-owned /usr/local/radiobox.
+radiobox_corpus_replay_bin: "/usr/local/bin/radiobox-corpus-replay"
+# Where the 2026-11-14 first deploy put it; removed by the role.
+radiobox_corpus_replay_legacy_install_dir: "/usr/local/radiobox/corpus-replay"
 radiobox_corpus_replay_path_dir: "/opt/homebrew/bin"
 radiobox_corpus_replay_ollama_url: "http://127.0.0.1:11434"
 radiobox_corpus_replay_model: "gemma4:e4b-nvfp4"
