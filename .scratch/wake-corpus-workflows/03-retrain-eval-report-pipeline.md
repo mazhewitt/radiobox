@@ -1,6 +1,6 @@
 # Retrain-eval-report pipeline: the recurring corpus-ops loop
 
-Status: units 1-2 landed 2026-11-14; remaining: unit 3 (sync) — was: unit 1 landed 2026-11-14; remaining: unit 2 (compare), unit 3 (sync) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
+Status: done (implemented 2026-11-14; agent stages adjudicate/memo deferred per option A) — was: units 1-2 landed; remaining: unit 3 (sync) — was: unit 1 landed 2026-11-14; remaining: unit 2 (compare), unit 3 (sync) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
 
 ## What recurs
 
@@ -182,3 +182,15 @@ Deferred: units 2 and 3.
 ### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 2 landed
 
 `radiobox-wake-verifier compare` (tools/turn_audit/src/wake_verifier_compare.py, wake_verifier_cli.py) with per-speaker gate. Retry round fixed all five critic items: non-saturating scorer test (random mean/scale, intercept 0.7); candidate threshold read from results.json `operating_point.threshold` (or --results / --candidate-threshold), never re-fit on held-out; voice-session rows keyed candidate/deployed with a `_session_replayer` seam and an end-to-end FLAGGED test; `load_split` fails loudly on missing held-out ids or empty eval set; candidate scored out-of-sample via unit 1's `wvt.fit` refit (new `--eval-after DATE`; needs `[train]` extra). Trade-off: candidate .npz is not in the offline table, only in voice-session replay. Gate: focused suite 15, turn_audit leg 227, `make test-local` exit 0. Eight mutants (drop /scale, drop intercept, refit threshold on held-out, swap roles, drop missing ids, in-sample scoring, remove per-speaker gate, `>` to `>=`) all red. No findings rebutted (critic's key name corrected: `operating_point`). Deferred: unit 3 (sync).
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 3 landed
+
+`radiobox-wake-verifier sync` (tools/turn_audit/src/wake_corpus_sync.py, nas_transport.py, wake_verifier_cli.py). Fixed all three critic findings:
+
+1. Late arrivals: one bounded remote listing per root (`find . -path './date=*' -type f -exec wc -c {} +`, parsed by `parse_remote_listing`); name+size per date dir compared with local; only differing days pulled. Late clips/backfilled spans in old days and truncated local files are re-pulled.
+2. Timeouts: `nas_transport.pull_dir(timeout=None)` bounds tar extraction and ssh wait; on expiry kills ssh and raises RuntimeError "timed out". Sync uses PULL_TIMEOUT_S=300, LIST_TIMEOUT_S=60.
+3. New reporting from clip filenames before/after pulls; `SyncResult.new_clips`, `new_days` include the boundary day; "nothing new" only when no day differed (zero pulls).
+
+High-water mark in `.sync-state.json` = newest local clip day, atomic write after all pulls succeed, never backwards. `span-labels.json` rebuilt after any pull.
+
+Tests: test_wake_corpus_sync.py::{test_late_clip_for_a_day_before_the_mark_is_pulled, test_new_clip_on_the_boundary_day_is_reported_as_new, test_partial_local_day_is_repulled, test_every_pull_is_bounded_by_a_timeout, test_parse_remote_listing_from_find_wc}, test_nas_transport.py::test_pull_dir_times_out_on_a_stalled_ssh. 6 mutations, all red. Gate: make test-local exit 0 (turn_audit 227 -> 239). Not verified: NAS `find -exec {} +` support (no NAS access allowed). No findings rebutted.

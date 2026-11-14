@@ -22,12 +22,16 @@ def pull_dir(
     local_dest: Path,
     nas_host: str = DEFAULT_NAS_HOST,
     ssh_cmd: str = "ssh",
+    timeout: float | None = None,
 ) -> None:
     """tar-over-ssh a remote subdir down to `local_dest` (created if absent).
 
     Equivalent to:
         ssh <nas_host> "cd <remote_root> && tar cf - <remote_subdir>" | tar xf -
     run with cwd=local_dest, so the subdir tree lands under local_dest.
+
+    `timeout` (seconds) bounds the whole transfer: on expiry both ends are
+    killed and RuntimeError("... timed out ...") is raised. None = unbounded.
     """
     local_dest.mkdir(parents=True, exist_ok=True)
     remote_cmd = f"cd {remote_root} && tar cf - {remote_subdir}"
@@ -35,14 +39,22 @@ def pull_dir(
         [ssh_cmd, nas_host, remote_cmd],
         stdout=subprocess.PIPE,
     )
-    tar_proc = subprocess.run(
-        ["tar", "xf", "-"],
-        stdin=ssh_proc.stdout,
-        cwd=local_dest,
-    )
-    if ssh_proc.stdout is not None:
-        ssh_proc.stdout.close()
-    ssh_rc = ssh_proc.wait()
+    try:
+        tar_proc = subprocess.run(
+            ["tar", "xf", "-"],
+            stdin=ssh_proc.stdout,
+            cwd=local_dest,
+            timeout=timeout,
+        )
+        if ssh_proc.stdout is not None:
+            ssh_proc.stdout.close()
+        ssh_rc = ssh_proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        ssh_proc.kill()
+        ssh_proc.wait()
+        raise RuntimeError(
+            f"nas_transport.pull_dir: {remote_subdir} timed out after {timeout}s"
+        ) from exc
     if ssh_rc != 0:
         raise RuntimeError(f"nas_transport.pull_dir: ssh exited {ssh_rc}")
     if tar_proc.returncode != 0:

@@ -74,3 +74,23 @@ def test_push_files_no_filenames_is_a_no_op(tmp_path):
         nas_host="ignored@host",
         ssh_cmd="/bin/false",
     )
+
+
+def test_pull_dir_times_out_on_a_stalled_ssh(tmp_path):
+    import time
+    import pytest
+
+    stalled = tmp_path / "stalled_ssh.sh"
+    stalled.write_text("#!/bin/sh\nexec sleep 60\n")
+    stalled.chmod(stalled.stat().st_mode | stat.S_IEXEC)
+    start = time.monotonic()
+    with pytest.raises(RuntimeError, match="timed out"):
+        nas_transport.pull_dir(
+            remote_root="/irrelevant",
+            remote_subdir="date=2026-07-24",
+            local_dest=tmp_path / "local",
+            nas_host="ignored@host",
+            ssh_cmd=str(stalled),
+            timeout=1,
+        )
+    assert time.monotonic() - start < 30

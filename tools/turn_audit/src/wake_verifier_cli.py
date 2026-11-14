@@ -1,6 +1,7 @@
 """`radiobox-wake-verifier`: rebuild the second-stage wake verifier.
 
     radiobox-wake-verifier features <corpus-dir> <features.npz>   # needs openwakeword
+    radiobox-wake-verifier sync <corpus-dir>   # NAS -> local, since the high-water mark
     radiobox-wake-verifier train <features.npz> <out-dir> [--date YYYY-MM-DD]  # needs [train]
     radiobox-wake-verifier compare <candidate.npz> <deployed.npz> <features.npz> <heldout.json> <out-dir>
         [--candidate-threshold T | --results results.json] [--eval-after YYYY-MM-DD]
@@ -36,7 +37,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="dir with session.wav + cues.csv for the per-speaker gate (needs openwakeword)")
     c.add_argument("--live-since", default=None, help="UTC date: live verifier_score separation from Loki")
     c.add_argument("--loki-url", default=None)
+    s = sub.add_parser("sync", help="pull new NAS clips + spans since the high-water mark")
+    s.add_argument("corpus", type=Path)
     a = p.parse_args(argv)
+
+    if a.cmd == "sync":
+        import wake_corpus_sync
+
+        print(wake_corpus_sync.sync(a.corpus.expanduser()).message)
+        return 0
 
     if a.cmd == "compare":
         import wake_verifier_compare
