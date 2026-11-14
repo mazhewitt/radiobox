@@ -197,6 +197,12 @@ is a lockfile-only bump, not reachable from our binaries.
 
 These are the ones the scratch-loop can pick up without a human first.
 
+**Filed 2026-11-14 (Maz: "include the github dependabot items"):**
+
+- `dependabot-alerts-2026-11/01` — 48 open Dependabot alerts on 11 packages in 5 lockfiles;
+  three serial lockfile-only units (resolver npm, `Cargo.lock` rustls, three `uv.lock` files).
+  Pi and Studio deploys owed afterwards.
+
 **Triage Q&A 2026-09-23 (Maz) — newly ready-for-agent:**
 
 - `librespot-connect-session-drift/01` — ~~auto-resume after a driftwatch restart: driftwatch
