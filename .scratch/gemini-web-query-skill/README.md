@@ -1,6 +1,6 @@
 # General knowledge / web-grounded questions via Gemini API
 
-Status: ready-for-human (escalated 2026-11-14, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
+Status: ready-for-human (proposal review: `openspec/changes/web-query-skill/` written 2026-11-15, three open questions for Maz in `design.md`; implementation waits for the review) — was: escalated 2026-11-14 by the scratch-loop (see Comments; the escalation was a workflow artefact) — was: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
 Reported: 2026-05-27
 Reporter: mazda (family feature request)
 Salvaged: 2026-09-28 from the unmerged branch `claude/gemma-production-patterns-rUtp4` (f30eb409), deleted in the branch clean-up. Written in May 2026: the latency, memory-budget and picker/aggregator notes below predate later routing and hardware work — re-check them at triage.
@@ -161,3 +161,36 @@ Attempt 1: critic finding (major). The skill-routing MODIFIED requirement in the
 Attempt 2: inert tests. `openspec validate gemini-web-query-skill --strict` stayed green under mutation (web-query/spec.md line 7, renaming '#### Scenario' to '#### Xcenario' on the only scenario of requirement 1). Validation only checks scenario presence, so the check needs rewriting to observe that defect.
 
 The working-tree changes under openspec/changes/gemini-web-query-skill/ were reverted with jj restore.
+
+### 2026-11-15 (Claude, after the run): proposal recovered and landed for review
+
+The escalation above was not a defect in the proposal. Attempt 2 fixed the major finding, and the
+loop's resolution checker confirmed it. The loop then rejected the unit because its mutation
+stage renamed a `#### Scenario` heading and `openspec validate --strict` stayed green. That shows
+a gap in the validator, and a document unit has no tests to mutate.
+
+- Recovered the attempt-2 files from the jj operation log (working-copy snapshot `23853cf1`).
+- Renamed the change to `openspec/changes/web-query-skill/`, the name unit 1 gives.
+- Fixed the critics' minor findings, each checked against the code first:
+  - the teaching line cap reads 30 words, matching its own scenario and the code test;
+  - the span is `orch.web_query` (every orchestrator stage is namespaced);
+  - the picker class is the skill id `web-query`; `web_query` is the tool only;
+  - `train_picker.rs` needs the class registered, or new rows silently train `llm_fallthrough`
+    (task 3.4);
+  - the negatives are gated by an offline classifier test (task 3.5); the live aggregator rows,
+    including "tell me a joke" still producing no tool call, are a by-hand run (task 3.6),
+    because `corpus_routing_matrix.rs` is `#[ignore]`;
+  - the timeout test runs on paused time, no real 6 s delay;
+  - the key renders like the Shelly credentials block, not like the Hue app key; `.env.example`
+    is in task 5.1.
+- `openspec validate web-query-skill --strict` passes. Nothing under `openspec/specs/` changed.
+
+**For Maz's review** (`design.md`, "Open Questions"):
+1. Should the dev VM get a key, so the VM `/say` check gets a real answer?
+2. Should Gemini "thought" steps be turned off for latency?
+3. `decision-ladder` D4/D5 recommend a regex claim for question shapes and a spoken
+   "Searching the web…" cue. This proposal has neither, per decision 4. In or out?
+
+Also worth a look: D1. Google's docs now describe a different API (the Interactions API) and
+newer model ids than the ones in this file. The agent read them from the public docs on
+2026-11-15; I have not checked them myself, and task 0.1 re-checks them before any code.
