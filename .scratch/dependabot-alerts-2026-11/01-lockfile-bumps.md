@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: units 1, 2 landed 2026-11-14; remaining: unit 3 (Python uv locks) — was: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
+Status: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz) — was: units 1, 2 landed 2026-11-14; remaining: unit 3 (Python uv locks) — was: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -139,3 +139,14 @@ Ran `cargo update -p rustls`; it moved rustls 0.23.40 to 0.23.46, so `--precise`
 - Mutation test: 0 mutations inside the diff, all red.
 - Gate: `make test-local` exit 0.
 - Deferred: offline tests never do a real TLS handshake, so green shows build and tests pass, not that TLS behaves the same. Unit 3 remains; Pi and Studio deploys owed.
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 3 landed
+
+Unit 3 (Python uv locks) is done, apart from the filelock alerts on the Python 3.10 branch. Only airplay/uv.lock, satellite/uv.lock and tools/turn_audit/uv.lock changed; no pyproject.toml or Containerfile touched.
+- Locked: airplay aiohttp 3.14.5, certifi 2026.10.23; satellite certifi 2026.10.23, Werkzeug 3.1.9; tools/turn_audit certifi 2026.10.23, setuptools 84.2.1, filelock 4.2.10 (Python >=3.11) and 4.1.0 (Python <3.11).
+- tools/turn_audit filelock: the >=3.11 branch is locked at 4.2.10. The py<3.11 branch is held at 4.1.0 because filelock 4.2.x itself requires Python >=3.11 (PyPI), against turn_audit's requires-python >=3.10 in pyproject.toml. Raising that floor is a manifest change, so it was not done. The 3.x to 4.1.0 major move on the 3.10 branch was accepted deliberately: it is what the uv lock run moved, and it carries no security fix. Expected result: alert 99 (<=4.0.8) closes. Alerts 83 (high), 84, 95, 97, 98 and 100-105 (<=4.2.0, patched in 4.2.1) probably stay open, because Dependabot sees the 4.1.0 entry. They stay with Maz until turn_audit drops 3.10. Studio `uv sync --extra transcribe` has no --python and no .python-version, so it uses the first Python it finds that is >=3.10; it gets 4.2.10 unless that is 3.10 (not checked on the Studio). After the push, re-list alerts and check which filelock alerts are still open.
+- Proof: frozen sync in a scratch copy on Python 3.13.14 exited 0; `import mlx_whisper, huggingface_hub, filelock` worked (filelock 4.2.10). Focused satellite test passed.
+- Tests added: none (lockfile-only). Mutation test: 0 mutations inside the diff, all red.
+- Gate: `make test-local` exit 0.
+- Critic finding on filelock 3.10 branch accepted; no lockfile remedy exists under the lockfile-only rule, so recorded here.
+- Deferred: Pi and Studio deploys; alert re-list after push.
