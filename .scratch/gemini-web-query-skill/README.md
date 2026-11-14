@@ -1,6 +1,6 @@
 # General knowledge / web-grounded questions via Gemini API
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
+Status: ready-for-human (escalated 2026-11-14, scratch-loop: two attempts failed) — was: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
 Reported: 2026-05-27
 Reporter: mazda (family feature request)
 Salvaged: 2026-09-28 from the unmerged branch `claude/gemma-production-patterns-rUtp4` (f30eb409), deleted in the branch clean-up. Written in May 2026: the latency, memory-budget and picker/aggregator notes below predate later routing and hardware work — re-check them at triage.
@@ -151,3 +151,13 @@ then stop for Maz's review. Status: `ready-for-human`, reason "proposal review".
 ### Out of scope (unchanged from the MVP list above)
 
 Multi-turn follow-ups, caching, citations, and German.
+
+## Comments
+
+### 2026-11-14 scratch-loop escalation (two attempts failed)
+
+Attempt 1: critic finding (major). The skill-routing MODIFIED requirement in the delta pinned a stale aggregator order ending "maths", "waste-collection", "web-query". It omitted help (slot 11, skills/help.rs:126) and control-lights (slot 10), so web-query's slot was ambiguous. The real test (assembly_snapshot_tests.rs:212-226) asserts [..., "waste-collection", "help"]. The dispatch list also omitted speaker-zone and reclaim-speaker. Because `openspec archive` replaces a MODIFIED requirement wholesale, the stale list would be pinned after archiving. design.md D6 did not say whether web_query goes before or after help. Needed: rewrite the dispatch, picker and aggregator lists from the current code, state web-query's exact slot and why, make design.md name the same number, and update the pinned test vector.
+
+Attempt 2: inert tests. `openspec validate gemini-web-query-skill --strict` stayed green under mutation (web-query/spec.md line 7, renaming '#### Scenario' to '#### Xcenario' on the only scenario of requirement 1). Validation only checks scenario presence, so the check needs rewriting to observe that defect.
+
+The working-tree changes under openspec/changes/gemini-web-query-skill/ were reverted with jj restore.
