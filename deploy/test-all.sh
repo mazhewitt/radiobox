@@ -142,7 +142,7 @@ run_local() {
     # Nightly turn-audit unit tests (span/log parsing, classifier,
     # metrics, report generation) — fixture-only, no network.
     cd "$REPO_ROOT/tools/turn_audit"
-    uv run pytest tests/ -q
+    uv run --extra train pytest tests/ -q
   )
   (
     # Offline latency waterfall (scripts/latency-waterfall.py), incl. the

@@ -20,12 +20,19 @@ dependencies = [
 transcribe = [
     "mlx-whisper>=0.4,<1",
 ]
+# Verifier retraining only (radiobox-wake-verifier train). The Pi scores the
+# exported .npz with numpy; sklearn must never become a base dependency.
+train = [
+    "numpy>=1.26",
+    "scikit-learn>=1.4",
+]
 
 [project.scripts]
 radiobox-turn-audit = "cli:main"
 radiobox-wake-labels = "wake_labels_cli:main"
 radiobox-asr-eval = "asr_eval_cli:main"
 radiobox-voice-replay = "voice_session_replay:main"
+radiobox-wake-verifier = "wake_verifier_cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -44,6 +51,9 @@ py-modules = [
     "wake_labels_cli",
     "wake_replay",
     "wake_verifier",
+    "wake_verifier_cli",
+    "wake_verifier_features",
+    "wake_verifier_train",
     "asr_eval",
     "asr_eval_cli",
     "asr_eval_label",

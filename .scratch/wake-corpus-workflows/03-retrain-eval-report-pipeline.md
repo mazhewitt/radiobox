@@ -1,6 +1,6 @@
 # Retrain-eval-report pipeline: the recurring corpus-ops loop
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
+Status: unit 1 landed 2026-11-14; remaining: unit 2 (compare), unit 3 (sync) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
 
 ## What recurs
 
@@ -154,3 +154,27 @@ skipped a month (the /loop reminder, not memory, owns the cadence).
 - The cadence reminder.
 - A real retrain for family voices: that needs `family-voice-recognition-gap/01` section B (the
   recording sessions, Maz's) to happen first.
+
+## Comments
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+Unit 1 is done: the new `radiobox-wake-verifier` CLI (`features`, `train`) lives in tools/turn_audit. On the 2026-10-01 training set it reproduces the experiment exactly, and `make test-local` passes (EXIT=0).
+
+What it does:
+- `wake_verifier_features.py` ports verifier-exp1/extract_features.py with the same seeding; openwakeword is imported only when it runs.
+- `wake_verifier_train.py` keeps only the winning recipe (B_mean96, C=0.1, class_weight=balanced, no aug): day-grouped 5-fold CV, temporal split at 2026-09-20, then a fit on all clips that re-fire, exported as a flat 1536-d `.npz` in the layout the satellite's numpy scorer reads.
+- `train` writes `verifier-hey_jarvis-<date>.npz`, `results.json` (CV and temporal metrics, operating point at 1.2% loss) and `heldout.json` (temporal test clip ids and CV folds).
+- scikit-learn and numpy sit in a new optional `[train]` extra. Modules are in py-modules; console script registered. `uv lock` only added packages.
+- The gate's turn_audit leg in deploy/test-all.sh now runs `uv run --extra train pytest`.
+
+Reproduction proof:
+- Every CV metric matches the experiment's results.json exactly (auc 0.99588; false rejects 0.9737 / 0.9842 / 0.9842 at 1/2/5% loss).
+- Temporal metrics match exactly (auc 0.99634; 0.9286 / 0.9643 / 0.9643).
+- Scoring the 194 held-out clips with the exported `.npz` vs the deployed verifier-hey_jarvis-2026-10-01.npz: max abs difference 1.7e-7 (< 1e-6, float rounding).
+- New 1.2%-loss operating point: threshold 0.676 (OOF true loss 1.16%, false rejected 97.9%). The Pi runs 0.62 (the 1% OOF threshold, 0.615); unit 2's compare report should show that gap.
+- `features` stage not run on the corpus (optional); reusing `features.npz` covers the train proof.
+
+Tests (tools/turn_audit/tests/test_wake_verifier_train.py): test_train_export_reload_scores_identically_in_satellite_scorer, test_results_and_heldout_written, test_threshold_at_loss_rejects_at_most_the_loss, test_cli_train. Mutation checks: 4 mutations inside the diff, all red (e.g. dropping the x16 on exported scale fails 3 tests). Gate: make test-local exit 0.
+
+Deferred: units 2 and 3.
