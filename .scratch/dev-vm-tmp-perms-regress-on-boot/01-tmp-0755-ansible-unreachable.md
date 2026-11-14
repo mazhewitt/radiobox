@@ -1,6 +1,6 @@
 # Dev VM `/tmp` comes up `0755 root:root` after boot; Ansible reports UNREACHABLE
 
-Status: ready-for-human (root cause found and fixed 2026-11-14: the e2e fixture upload helper reset `/tmp`, not boot; see Comments. Maz to confirm that unit 3 (auditd catch) is dropped; self-heal and remote-tmp change stay as defence) — was: ready-for-agent — units 1 and 2 landed 2026-11-12; remaining: unit 3 (auditd catch); human VM drill (`sudo chmod 755 /tmp` then `make test-vm`/`make deploy-vm`) outstanding; human `make deploy-vm` proof of unit 1 with /tmp at 0755 outstanding (refined 2026-11-11, Maz — **A + B + C: Ansible remote tmp off `/tmp`; VM-only preflight self-heal (`chmod 1777`, loud + counted); auditd catch on the dev VM**; see "## Refined 2026-11-11") — was: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
+Status: ready-for-human (root cause found and fixed 2026-11-14: the e2e fixture upload helper reset `/tmp`, not boot; **unit 3 (auditd catch) dropped 2026-11-14, Maz**; self-heal and remote-tmp change stay as defence; only the optional `make deploy-vm` proof of unit 1 with `/tmp` at 0755 is left) — was: ready-for-human (root cause found and fixed 2026-11-14; Maz to confirm that unit 3 is dropped) — was: ready-for-agent — units 1 and 2 landed 2026-11-12; remaining: unit 3 (auditd catch); human VM drill (`sudo chmod 755 /tmp` then `make test-vm`/`make deploy-vm`) outstanding; human `make deploy-vm` proof of unit 1 with /tmp at 0755 outstanding (refined 2026-11-11, Maz — **A + B + C: Ansible remote tmp off `/tmp`; VM-only preflight self-heal (`chmod 1777`, loud + counted); auditd catch on the dev VM**; see "## Refined 2026-11-11") — was: needs-info (triaged 2026-09-13) — reproduced again today and partially characterised, root cause still unknown (see Comments).
 Reported: 2026-09-11
 Reporter: agent (hit on the first `make deploy-vm` after booting the Fusion VM headless via `vmrun start … nogui`)
 
@@ -126,6 +126,8 @@ Workaround meanwhile stays `sudo chmod 1777 /tmp` before `make deploy-vm`.
 
 ### Unit 3 — auditd catch on the dev VM (C)
 
+> **Dropped 2026-11-14 (Maz):** "drop unit 3 and remove the preflight chmod line". The culprit this unit was meant to catch is found and fixed (see Comments, 2026-11-14). Do not implement.
+
 - In Ansible, for the `laptop_vms` group only:
   - install `auditd`;
   - add a persistent rule `-w /tmp -p a -k tmpmode` in `/etc/audit/rules.d/radiobox-tmpmode.rules`;
@@ -193,3 +195,10 @@ Outstanding (human step, not run here): `make deploy-vm` proof with the VM's /tm
     the `make deploy-vm` proof of unit 1 with `/tmp` at 0755, which was not run.
   - `.claude/workflows/scratch-loop.js` still has a preflight line that runs
     `ssh radiobox-vm sudo chmod 1777 /tmp`; it is no longer needed.
+
+### 2026-11-14 (Claude) — unit 3 dropped, workflow preflight chmod removed
+
+- Maz: "drop unit 3 and remove the preflight chmod line". Unit 3 is marked dropped above.
+- `.claude/workflows/scratch-loop.js`: the final-gate preflight no longer runs
+  `ssh radiobox-vm sudo chmod 1777 /tmp`. If `/tmp` is ever wrong again, the VM stage's own
+  self-heal (unit 2) resets it and prints HEALED, which is then a real signal.
