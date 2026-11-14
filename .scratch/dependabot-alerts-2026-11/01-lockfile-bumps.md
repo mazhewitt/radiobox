@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
+Status: units 1, 2 landed 2026-11-14; remaining: unit 3 (Python uv locks) — was: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -130,3 +130,12 @@ Ran a plain `npm audit fix` in resolver/ with no `--force`; no `npm update` need
 - Mutation test: 0 mutations inside the diff, all red.
 - Gate: `make test-local` exit 0 (includes test-contracts).
 - Deferred: did not re-list alerts with `gh api`. Residual risk: fast-xml-parser 5.7.2 to 5.12.1 is checked only by the canned-XML tests, no before/after parse of a real BBC feed. Units 2 and 3 remain.
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 2 landed
+
+Ran `cargo update -p rustls`; it moved rustls 0.23.40 to 0.23.46, so `--precise` was not needed. The only other crate that moved was rustls-webpki, 0.103.13 to 0.103.17. `cargo tree -i rustls` now shows a single rustls 0.23.46, reached through hyper-rustls 0.27.9 and reqwest 0.12.28.
+- Files: Cargo.lock only (+4/-4). No Cargo.toml touched, so reqwest's version and features are unchanged.
+- Tests added: none (lockfile-only).
+- Mutation test: 0 mutations inside the diff, all red.
+- Gate: `make test-local` exit 0.
+- Deferred: offline tests never do a real TLS handshake, so green shows build and tests pass, not that TLS behaves the same. Unit 3 remains; Pi and Studio deploys owed.
