@@ -52,6 +52,7 @@ py-modules = [
     "wake_replay",
     "wake_verifier",
     "wake_verifier_cli",
+    "wake_verifier_compare",
     "wake_verifier_features",
     "wake_verifier_train",
     "asr_eval",

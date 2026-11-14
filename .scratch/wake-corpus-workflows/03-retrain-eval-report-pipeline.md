@@ -1,6 +1,6 @@
 # Retrain-eval-report pipeline: the recurring corpus-ops loop
 
-Status: unit 1 landed 2026-11-14; remaining: unit 2 (compare), unit 3 (sync) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
+Status: units 1-2 landed 2026-11-14; remaining: unit 3 (sync) — was: unit 1 landed 2026-11-14; remaining: unit 2 (compare), unit 3 (sync) — was: ready-for-agent (refined 2026-11-11, Maz — **option A: build the deterministic stages now (train/export tool, per-speaker compare report, high-water sync); agent stages (adjudicate, memo+critic) wait for one manual cycle**; three serial units, see "## Refined 2026-11-11") — was: needs-info (re-triaged 2026-09-13) — still blocked on the verifier shipping (`wake-false-activation-reduction/03`, now `ready-for-agent`).
 
 ## What recurs
 
@@ -178,3 +178,7 @@ Reproduction proof:
 Tests (tools/turn_audit/tests/test_wake_verifier_train.py): test_train_export_reload_scores_identically_in_satellite_scorer, test_results_and_heldout_written, test_threshold_at_loss_rejects_at_most_the_loss, test_cli_train. Mutation checks: 4 mutations inside the diff, all red (e.g. dropping the x16 on exported scale fails 3 tests). Gate: make test-local exit 0.
 
 Deferred: units 2 and 3.
+
+### 2026-11-14 (scratch-loop, opus-implementer + adversarial-critic): unit 2 landed
+
+`radiobox-wake-verifier compare` (tools/turn_audit/src/wake_verifier_compare.py, wake_verifier_cli.py) with per-speaker gate. Retry round fixed all five critic items: non-saturating scorer test (random mean/scale, intercept 0.7); candidate threshold read from results.json `operating_point.threshold` (or --results / --candidate-threshold), never re-fit on held-out; voice-session rows keyed candidate/deployed with a `_session_replayer` seam and an end-to-end FLAGGED test; `load_split` fails loudly on missing held-out ids or empty eval set; candidate scored out-of-sample via unit 1's `wvt.fit` refit (new `--eval-after DATE`; needs `[train]` extra). Trade-off: candidate .npz is not in the offline table, only in voice-session replay. Gate: focused suite 15, turn_audit leg 227, `make test-local` exit 0. Eight mutants (drop /scale, drop intercept, refit threshold on held-out, swap roles, drop missing ids, in-sample scoring, remove per-speaker gate, `>` to `>=`) all red. No findings rebutted (critic's key name corrected: `operating_point`). Deferred: unit 3 (sync).
