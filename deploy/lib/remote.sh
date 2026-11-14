@@ -119,7 +119,11 @@ copy_guest_env_file() {
   run_remote "install -d -m 700 '$staging_dir'"
   scp -P "$VM_PORT" "$source_file" "$(remote_target):$transfer_path"
 
-  run_remote_root "destination_dir=\$(dirname '$destination_path') && install -d -m 755 -o '$owner' -g '$owner' \"\$destination_dir\" && install -m 600 -o '$owner' -g '$owner' '$transfer_path' '$destination_path' && rm -f '$transfer_path'"
+  # Create the destination directory only when it is missing. `install -d` on
+  # an EXISTING directory resets its mode and owner: the e2e fixtures land in
+  # /tmp, so this used to turn the guest /tmp into 0755 root:root on every
+  # upload (.scratch/dev-vm-tmp-perms-regress-on-boot/01).
+  run_remote_root "destination_dir=\$(dirname '$destination_path') && { [ -d \"\$destination_dir\" ] || install -d -m 755 -o '$owner' -g '$owner' \"\$destination_dir\"; } && install -m 600 -o '$owner' -g '$owner' '$transfer_path' '$destination_path' && rm -f '$transfer_path'"
 }
 
 best_effort_remote_stop_playback() {

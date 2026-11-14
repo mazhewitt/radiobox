@@ -207,6 +207,9 @@ run_local() {
     # ...and resets a non-1777 guest /tmp on the dev VM only, loud + logged
     # (.scratch/dev-vm-tmp-perms-regress-on-boot/01 unit 2).
     bash scripts/tests/test_vm_selfheal_tmp_mode.sh
+    # ...and the fixture upload helper never resets an existing directory's
+    # mode: it was what turned the guest /tmp into 0755 (same issue, root cause).
+    bash scripts/tests/test_remote_copy_keeps_dir_mode.sh
     # Silent pw-play pre-probe names a PipeWire engine stall, captures
     # diagnostics first, skips Z7/ZW6 (.scratch/vm-test-suite-gaps/03 unit 1).
     bash scripts/tests/test_pipewire_stall_probe.sh
