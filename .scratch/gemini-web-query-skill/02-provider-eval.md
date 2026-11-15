@@ -30,12 +30,12 @@ thinking more.
 | C-sonnet-med | `claude-sonnet-5-5` | `medium` | C-opus-low |
 | C-sonnet-low | `claude-sonnet-5-5` | `low` | C-haiku-med |
 | C-haiku-med | `claude-haiku-5-5` | `medium` (its default) | C-sonnet-low; also the floor |
-| G-big-low | `gemini-4-carbon` | `thinking_level: "low"` | G-flash-med |
-| G-flash-med | `gemini-3.8-flash` | `thinking_level: "medium"` (its default) | G-big-low; the proposal's current default |
+| G-carbon-low | `gemini-4-carbon` | `thinking_level: "low"` | G-hydrogen-med |
+| G-hydrogen-med | `gemini-4-hydrogen` | `thinking_level: "medium"` (its default is `high`) | G-carbon-low |
 
 - **Effort settings:** Claude takes `output_config.effort`. Gemini takes
-  `generation_config.thinking_level` (`low`, `medium`, `high`; Google's thinking page, read
-  2026-11-15). Neither Opus 5.5 nor these Gemini models can turn thinking off, so `low` is the
+  `generation_config.thinking_level` (`low`, `medium`, `high`, and `xhigh` on Hydrogen; Google's
+  thinking page, read 2026-11-15). Neither Opus 5.5 nor these Gemini models can turn thinking off, so `low` is the
   floor. That answers the proposal's open question about disabling Gemini's thought steps.
 - **Claude request:** `POST /v1/messages`, tool `{"type": "web_search_20250305", "name":
   "web_search", "max_uses": 2}` (the direct search, no code-execution filtering step),
@@ -45,8 +45,11 @@ thinking more.
 - **Gemini request:** as design D1 (Interactions API, `google_search` tool), plus the
   `thinking_level` from the table. **Not verified:**
   Google's models page does not say which models support search grounding. The first build step
-  is one live call per Gemini arm; if `gemini-4-carbon` refuses the tool, use the largest model
-  that accepts it and record the swap.
+  is one live call per Gemini arm; if either model refuses the tool, use the nearest model that
+  accepts it and record the swap.
+- **Gemini pair (Maz, 2026-11-15: "carbon vs hydrogen"):** Google's models page describes Carbon
+  as its strongest reasoning model and Hydrogen as the speed-and-efficiency Gemini 4 model.
+  `gemini-3.8-flash`, the proposal's current default, is not measured.
 - **System prompt, identical for every arm:** the D5 answer rule (at most two short spoken
   sentences, no lists, markdown or URLs, English), plus: "Search the web for anything local,
   current, or about a specific place, business or person. Answer stable general knowledge
@@ -173,7 +176,7 @@ Graded on pass 1 only (passes 2 and 3 are for timing).
 3. Within two questions of each other, prefer in order: more correct answers, the faster median,
    Claude (covered by the credits, one account fewer).
 4. The report shows each pair side by side (C-opus-low vs C-sonnet-med, C-sonnet-low vs
-   C-haiku-med, G-big-low vs G-flash-med): wrong answers, correct answers, median and 95th
+   C-haiku-med, G-carbon-low vs G-hydrogen-med): wrong answers, correct answers, median and 95th
    percentile. That answers "bigger and thinking less, or smaller and thinking more".
 5. If no big arm passes on speed, Maz chooses between the floor arm and a longer budget, with the
    numbers in front of them.
