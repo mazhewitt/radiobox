@@ -19,22 +19,31 @@ Maz's rule: prefer the bigger model; latency sets the ceiling.
 
 ## Arms
 
-Five arms, all with the same system prompt, the same questions, one request per question.
+Six arms, all with the same system prompt, the same questions, one request per question. Effort
+is part of the arm (Maz, 2026-11-15: "the low of the bigger one against the middle of the smaller
+one"), so each step down the ladder compares a bigger model thinking less with a smaller model
+thinking more.
 
-| Arm | Model | Role |
-|---|---|---|
-| C-opus | `claude-opus-5-5` | biggest Claude |
-| C-sonnet | `claude-sonnet-5-5` | middle Claude |
-| C-haiku | `claude-haiku-5-5` | floor: what the small model costs in quality |
-| G-big | `gemini-4-carbon` | biggest Gemini (id as read from Google's models page 2026-11-15) |
-| G-flash | `gemini-3.8-flash` | the proposal's current default |
+| Arm | Model | Effort | Compared with |
+|---|---|---|---|
+| C-opus-low | `claude-opus-5-5` | `low` | C-sonnet-med |
+| C-sonnet-med | `claude-sonnet-5-5` | `medium` | C-opus-low |
+| C-sonnet-low | `claude-sonnet-5-5` | `low` | C-haiku-med |
+| C-haiku-med | `claude-haiku-5-5` | `medium` (its default) | C-sonnet-low; also the floor |
+| G-big-low | `gemini-4-carbon` | `thinking_level: "low"` | G-flash-med |
+| G-flash-med | `gemini-3.8-flash` | `thinking_level: "medium"` (its default) | G-big-low; the proposal's current default |
 
+- **Effort settings:** Claude takes `output_config.effort`. Gemini takes
+  `generation_config.thinking_level` (`low`, `medium`, `high`; Google's thinking page, read
+  2026-11-15). Neither Opus 5.5 nor these Gemini models can turn thinking off, so `low` is the
+  floor. That answers the proposal's open question about disabling Gemini's thought steps.
 - **Claude request:** `POST /v1/messages`, tool `{"type": "web_search_20250305", "name":
   "web_search", "max_uses": 2}` (the direct search, no code-execution filtering step),
-  `output_config.effort: "low"`, `max_tokens: 1024` (thinking tokens count against it, so the
+  `output_config.effort` per the table, `max_tokens: 1024` (thinking tokens count against it, so the
   proposal's 120 would truncate), no sampling parameters. Checked against Anthropic's docs
   2026-11-15.
-- **Gemini request:** as design D1 (Interactions API, `google_search` tool). **Not verified:**
+- **Gemini request:** as design D1 (Interactions API, `google_search` tool), plus the
+  `thinking_level` from the table. **Not verified:**
   Google's models page does not say which models support search grounding. The first build step
   is one live call per Gemini arm; if `gemini-4-carbon` refuses the tool, use the largest model
   that accepts it and record the swap.
@@ -128,7 +137,7 @@ fragments because overheard speech will reach this route.
 
 ## What is recorded per call
 
-One JSON line: arm, question id, location variant, pass number, request start time, **total
+One JSON line: arm (model and effort), question id, location variant, pass number, request start time, **total
 time** (send to last byte), time to first answer text (streamed), HTTP status, stop reason,
 number of searches the model ran, input and output tokens, answer text, error class (the D4
 enum).
@@ -149,7 +158,7 @@ Graded on pass 1 only (passes 2 and 3 are for timing).
 
 - **Answer grade:** correct, partly, wrong, declined. Group C is graded automatically against the
   fixed truth. Everything else goes on a blind sheet: answers shuffled, arm names hidden, Maz
-  marks each against the truth written beforehand (about 200 short answers).
+  marks each against the truth written beforehand (about 240 short answers).
 - **Headline numbers:** wrong answers (the harmful case) and correct answers, per group.
 - **Search behaviour:** needless searches in C and E (wasted seconds), missed searches in A and B.
 - **Fit for speech, automatic:** at most two sentences and 40 words; no URL, markdown or list;
@@ -163,15 +172,19 @@ Graded on pass 1 only (passes 2 and 3 are for timing).
 2. Among the arms that pass, take the one with the **fewest wrong answers in A and B**.
 3. Within two questions of each other, prefer in order: more correct answers, the faster median,
    Claude (covered by the credits, one account fewer).
-4. If no big arm passes on speed, Maz chooses between the floor arm and a longer budget, with the
+4. The report shows each pair side by side (C-opus-low vs C-sonnet-med, C-sonnet-low vs
+   C-haiku-med, G-big-low vs G-flash-med): wrong answers, correct answers, median and 95th
+   percentile. That answers "bigger and thinking less, or smaller and thinking more".
+5. If no big arm passes on speed, Maz chooses between the floor arm and a longer budget, with the
    numbers in front of them.
-5. If group A is clearly better with the town, D2 changes to send the town and nothing more.
+6. If group A is clearly better with the town, D2 changes to send the town and nothing more.
 
 ## Cost
 
-About 670 calls (5 arms × 40 questions × 3 passes, plus the location variant and the Pi run). Claude: roughly $10 of credit by my estimate (three arms, searches at $10 per
-1,000 plus about 6,000 input tokens per search; Opus dominates). Gemini: about 250 grounded
-queries, inside the 5,000 a month the proposal says are free (not verified by me).
+About 800 calls (6 arms × 40 questions × 3 passes, plus the location variant and the Pi run).
+Claude: roughly $12 of credit by my estimate (four arms, searches at $10 per 1,000 plus about
+6,000 input tokens per search; Opus dominates). Gemini: about 250 grounded queries, inside the
+5,000 a month the proposal says are free (not verified by me).
 
 ## Needed from Maz
 

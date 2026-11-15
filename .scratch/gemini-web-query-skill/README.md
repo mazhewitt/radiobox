@@ -201,8 +201,9 @@ newer model ids than the ones in this file. The agent read them from the public 
   tool (not Claude Code). So Claude is a candidate alongside Gemini. At household volume both are
   free; cost does not decide it.
 - Maz: "I would rather go bigger and let the latency decide", and asked for a small eval of
-  effectiveness and speed for both. Design: `02-provider-eval.md` (five arms, 40 questions in
-  five groups, three timing passes, blind grading, a decision rule).
+  effectiveness and speed for both. Design: `02-provider-eval.md` (six arms, 40 questions in
+  five groups, three timing passes, blind grading, a decision rule). Effort is part of each arm
+  (Maz: "the low of the bigger one against the middle of the smaller one").
 - The eval also tests design D2. Claude's search cannot see the Pi's IP, and Gemini's use of it
   was assumed, so local questions run with and without the town.
 - `openspec/changes/web-query-skill/` is unchanged. D1, D2 and D4 get revised from the eval result.
