@@ -13,8 +13,10 @@ Design: .scratch/gemini-web-query-skill/02-provider-eval.md
     uv run scripts/web-query-eval.py sheet            # blind grading sheet from pass 1
     uv run scripts/web-query-eval.py report           # tables, after grading.csv is filled in
 
-Keys and location come from the environment and are never written to the repo:
-ANTHROPIC_API_KEY, GEMINI_API_KEY, RADIOBOX_EVAL_TOWN, RADIOBOX_EVAL_CANTON.
+Keys and location come from SOPS, like every other Radiobox secret (deploy/ansible/SOPS.md):
+`anthropic_api_key`, `gemini_api_key`, `radiobox_home_town` and `radiobox_home_canton` in
+deploy/ansible/inventory/group_vars/pi.sops.yml (--secrets to use another file). Add them with
+`sops deploy/ansible/inventory/group_vars/pi.sops.yml`. Environment variables are not read.
 Results go to --out (default ~/.local/share/radiobox/web-query-eval), outside the repo,
 because answers to the local questions name the town.
 
@@ -26,9 +28,9 @@ import csv
 import datetime
 import http.client
 import json
-import os
 import random
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -55,6 +57,9 @@ OVER_BUDGET_SHARE = 0.05  # decision rule 1
 GRADES = {"c": "correct", "p": "partly", "w": "wrong", "d": "declined"}
 QUESTIONS_FILE = Path(__file__).with_name("web-query-eval-questions.json")
 DEFAULT_OUT = Path.home() / ".local/share/radiobox/web-query-eval"
+SECRETS_FILE = Path(__file__).resolve().parent.parent / "deploy/ansible/inventory/group_vars/pi.sops.yml"
+SECRET_KEYS = {"anthropic": "anthropic_api_key", "gemini": "gemini_api_key",
+               "town": "radiobox_home_town", "canton": "radiobox_home_canton"}
 
 ANSWER_RULE = (
     "You answer questions for a voice assistant in a family kitchen; your reply is spoken aloud. "
@@ -63,6 +68,25 @@ ANSWER_RULE = (
     "Answer stable general knowledge directly. "
     "If you cannot find or know the answer, say so in one sentence."
 )
+
+
+def sops_extract(path, key, run=subprocess.run):
+    """One value from a SOPS file, or None when the key is not in it. Only the named key
+    is decrypted into this process; the rest of the file is never read out."""
+    try:
+        proc = run(["sops", "-d", "--extract", f'["{key}"]', str(path)],
+                   capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit("sops is not on PATH (brew install sops age; see deploy/ansible/SOPS.md)")
+    if proc.returncode != 0:
+        if "not found" in proc.stderr:
+            return None
+        raise SystemExit(f"sops could not read {path}: {proc.stderr.strip()[:200]}")
+    return proc.stdout.strip() or None
+
+
+def load_secrets(path=SECRETS_FILE, extract=sops_extract):
+    return {name: extract(path, key) for name, key in SECRET_KEYS.items()}
 
 
 def load_questions(path=QUESTIONS_FILE):
@@ -117,20 +141,21 @@ def parse_claude(resp):
 
 
 class ClaudeClient:
-    def __init__(self):
-        import anthropic  # lazy: only live runs need the SDK
-        self._sdk = anthropic
-        # No retries: a silent retry would hide a slow or failed call from the timing.
-        self._client = anthropic.Anthropic(timeout=CALL_TIMEOUT_S, max_retries=0)
+    def __init__(self, key=None):
+        self._sdk = self._client = None
+        if key:
+            import anthropic  # lazy: only live runs need the SDK
+            self._sdk = anthropic
+            # The key is passed in, so the SDK does not fall back to the environment.
+            # No retries: a silent retry would hide a slow or failed call from the timing.
+            self._client = anthropic.Anthropic(api_key=key, timeout=CALL_TIMEOUT_S, max_retries=0)
 
     def call(self, arm, question, system, town=None, canton=None):
+        if self._client is None:
+            return {"error": "no_key"}
         sdk = self._sdk
         try:
             resp = self._client.messages.create(**claude_request(arm, question, system, town, canton))
-        except TypeError as e:
-            if "authentication" not in str(e):  # the SDK's "no key" error; anything else is a bug
-                raise
-            return {"error": "no_key"}
         except sdk.APITimeoutError:
             return {"error": "timeout"}
         except sdk.RateLimitError as e:
@@ -183,7 +208,7 @@ class GeminiClient:
     """One keep-alive connection, like the orchestrator's client will hold."""
 
     def __init__(self, key=None):
-        self._key = key or os.environ.get("GEMINI_API_KEY", "")
+        self._key = key or ""
         self._conn = None
 
     def _post(self, payload):
@@ -275,7 +300,7 @@ def run_pass(out_dir, questions, arm_names, pass_no, clients, town=None, canton=
             if key in done:
                 continue
             if variant == "town" and not town:
-                raise SystemExit("the location variant needs RADIOBOX_EVAL_TOWN")
+                raise SystemExit("the location variant needs radiobox_home_town in the SOPS file")
             loc = (town, canton) if variant == "town" else (None, None)
             started = now()
             t0 = clock()
@@ -534,13 +559,13 @@ def build_report(calls, questions, grades):
 
 # ---------------------------------------------------------------- CLI
 
-def _clients(arm_names):
+def _clients(arm_names, secrets):
     providers = {ARMS[a]["provider"] for a in arm_names}
     clients = {}
     if "claude" in providers:
-        clients["claude"] = ClaudeClient()
+        clients["claude"] = ClaudeClient(secrets["anthropic"])
     if "gemini" in providers:
-        clients["gemini"] = GeminiClient()
+        clients["gemini"] = GeminiClient(secrets["gemini"])
     return clients
 
 
@@ -551,6 +576,7 @@ def main(argv=None):
     p.add_argument("--arms", default=",".join(ARMS), help="comma-separated arm names")
     p.add_argument("--pass", dest="pass_no", type=int, default=1)
     p.add_argument("--ids", default="", help="comma-separated question ids (default: all)")
+    p.add_argument("--secrets", default=str(SECRETS_FILE), help="SOPS file holding the keys and the town")
     args = p.parse_args(argv)
     out_dir = Path(args.out)
     arm_names = [a for a in args.arms.split(",") if a]
@@ -561,17 +587,17 @@ def main(argv=None):
     if args.ids:
         wanted = set(args.ids.split(","))
         questions = [q for q in questions if q["id"] in wanted]
-    town = os.environ.get("RADIOBOX_EVAL_TOWN") or None
-    canton = os.environ.get("RADIOBOX_EVAL_CANTON") or None
+    secrets = load_secrets(args.secrets) if args.command in ("probe", "run") else {}
+    town, canton = secrets.get("town"), secrets.get("canton")
 
     if args.command == "truth":
         print(f"wrote {write_truth_template(out_dir, questions)}: fill in the truth column before the run")
     elif args.command == "probe":
         probe = [q for q in load_questions() if q["id"] in ("B2", "C2")]
-        run_pass(out_dir / "probe", probe, arm_names, 0, _clients(arm_names), gap_s=0)
+        run_pass(out_dir / "probe", probe, arm_names, 0, _clients(arm_names, secrets), gap_s=0)
         print(f"raw responses: {out_dir / 'probe' / 'raw'}")
     elif args.command == "run":
-        made = run_pass(out_dir, questions, arm_names, args.pass_no, _clients(arm_names), town, canton)
+        made = run_pass(out_dir, questions, arm_names, args.pass_no, _clients(arm_names, secrets), town, canton)
         print(f"{made} calls made; log: {out_dir / 'calls.jsonl'}")
     elif args.command == "sheet":
         rows, key = build_sheet(read_calls(out_dir), load_questions(), read_truth(out_dir, load_questions()))

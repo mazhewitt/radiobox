@@ -155,10 +155,62 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(ev.parse_gemini({"steps": [{"type": "thought"}]})["answer"], "")
 
     def test_gemini_client_without_a_key_makes_no_request(self):
-        client = ev.GeminiClient(key="")
-        client._key = ""
+        client = ev.GeminiClient(key=None)
         self.assertEqual(client.call(ev.ARMS["G-carbon-low"], "Who?", "SYS"), {"error": "no_key"})
         self.assertIsNone(client._conn)
+
+    def test_claude_client_without_a_key_makes_no_request_and_needs_no_sdk(self):
+        client = ev.ClaudeClient(key=None)
+        self.assertEqual(client.call(ev.ARMS["C-opus-low"], "Who?", "SYS"), {"error": "no_key"})
+
+
+class SecretsTest(unittest.TestCase):
+    """Keys and the town come from SOPS; one named key per sops call, never the whole file."""
+
+    def fake_sops(self, values, stderr="error truncating tree: component ['x'] not found", missing_rc=1):
+        self.commands = []
+
+        def run(cmd, capture_output, text):
+            self.commands.append(cmd)
+            key = json.loads(cmd[cmd.index("--extract") + 1])[0]
+            if key in values:
+                return NS(returncode=0, stdout=values[key] + "\n", stderr="")
+            return NS(returncode=missing_rc, stdout="", stderr=stderr)
+        return run
+
+    def test_a_present_key_is_returned_without_its_newline(self):
+        run = self.fake_sops({"gemini_api_key": "g-123"})
+        self.assertEqual(ev.sops_extract("f.sops.yml", "gemini_api_key", run=run), "g-123")
+        self.assertEqual(self.commands, [["sops", "-d", "--extract", '["gemini_api_key"]', "f.sops.yml"]])
+
+    def test_a_key_that_is_not_in_the_file_is_none(self):
+        self.assertIsNone(ev.sops_extract("f.sops.yml", "anthropic_api_key", run=self.fake_sops({})))
+
+    def test_any_other_sops_failure_stops_the_run(self):
+        run = self.fake_sops({}, stderr="Failed to get the data key required to decrypt the SOPS file.")
+        with self.assertRaises(SystemExit):
+            ev.sops_extract("f.sops.yml", "anthropic_api_key", run=run)
+
+    def test_missing_sops_binary_stops_the_run_with_a_hint(self):
+        def run(cmd, capture_output, text):
+            raise FileNotFoundError("sops")
+        with self.assertRaises(SystemExit) as caught:
+            ev.sops_extract("f.sops.yml", "anthropic_api_key", run=run)
+        self.assertIn("brew install sops", str(caught.exception))
+
+    def test_load_secrets_reads_the_four_named_keys_from_the_pi_file(self):
+        asked = []
+
+        def extract(path, key):
+            asked.append((Path(path).name, key))
+            return {"radiobox_home_town": "Testwil"}.get(key)
+        secrets = ev.load_secrets(extract=extract)
+        self.assertEqual(secrets, {"anthropic": None, "gemini": None, "town": "Testwil", "canton": None})
+        self.assertEqual(asked, [("pi.sops.yml", k) for k in (
+            "anthropic_api_key", "gemini_api_key", "radiobox_home_town", "radiobox_home_canton")])
+
+    def test_the_script_does_not_read_keys_from_the_environment(self):
+        self.assertNotIn("os.environ", _SCRIPT.read_text())
 
 
 class RunTest(unittest.TestCase):

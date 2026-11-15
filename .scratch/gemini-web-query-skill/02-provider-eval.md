@@ -61,8 +61,8 @@ thinking more.
 
 ## Questions (40)
 
-Written as the ASR would deliver them. `{town}` stays a placeholder in the repo; the harness
-reads the real value from an environment variable.
+Written as the ASR would deliver them. The town is never in the repo in clear text; the harness reads it
+from SOPS.
 
 Search column: **must** = wrong not to search; **no** = a search is wasted time; **either**.
 
@@ -194,11 +194,10 @@ Claude: roughly $12 of credit by my estimate (four arms, searches at $10 per 1,0
 1. **Claude key:** on claude.ai, Settings > Billing > API credits, link a Console organization,
    then create an API key there.
 2. **Gemini key:** from Google AI Studio.
-3. **The home town and canton**, for the location variant. It is read from an environment
-   variable and never written to the repo.
+3. **The home town and canton**, for the location variant.
 4. **A look at the question list:** swap in what the family would really ask.
 
-Both keys go in environment variables on the Studio for the run. Nothing is deployed.
+Items 1 to 3 go into `pi.sops.yml` (see "How to run"). Nothing is deployed.
 
 ## Then (agent work once the above exists)
 
@@ -209,14 +208,20 @@ Both keys go in environment variables on the Studio for the run. Nothing is depl
 
 ## How to run
 
-In the terminal that will run it (keys stay in that shell, never in the repo):
+The keys and the town live in SOPS like every other secret (Maz, 2026-11-15; `deploy/ansible/SOPS.md`).
+Add four lines with `sops deploy/ansible/inventory/group_vars/pi.sops.yml`:
 
 ```
-export ANTHROPIC_API_KEY=...        # from the Console organization linked to the plan credits
-export GEMINI_API_KEY=...           # from Google AI Studio
-export RADIOBOX_EVAL_TOWN=...       # home town
-export RADIOBOX_EVAL_CANTON=...     # two letters, e.g. ZH
+anthropic_api_key: ...        # from the Console organization linked to the plan credits
+gemini_api_key: ...           # from Google AI Studio; the name design D8 already uses
+radiobox_home_town: ...
+radiobox_home_canton: ...     # two letters, e.g. ZH
+```
 
+Nothing on the Pi reads these yet, so adding them changes no deploy. The harness decrypts only
+these four keys, one `sops -d --extract` call each, and does not read keys from the environment.
+
+```
 uv run scripts/web-query-eval.py probe     # 12 calls: one search and one direct question per arm
 uv run scripts/web-query-eval.py truth     # writes truth.csv; fill in the truth column first
 uv run scripts/web-query-eval.py run --pass 1
@@ -258,3 +263,5 @@ A timeout or an empty answer is kept as a result.
     result instead of being answered by another model.
   - **Identical answers to one question share a grading row**, so the sheet is shorter than the
     240 estimated.
+- **Secrets moved to SOPS** (Maz: "like everywhere we need to put these in SOPS"). The first build
+  read environment variables; that is gone. 45 offline tests now.
