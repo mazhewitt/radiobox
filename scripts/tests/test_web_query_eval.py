@@ -228,9 +228,15 @@ class RunTest(unittest.TestCase):
         self.assertEqual(sorted((r["qid"], r["variant"]) for r in rows),
                          [("A2", "none")] * 2 + [("A2", "town")] * 2 + [("C5", "none")] * 2)
 
-    def test_later_passes_have_no_location_variant(self):
+    def test_timing_passes_ask_local_questions_once_with_the_town(self):
         made, _ = run(self.out, self.qs, self.arms, pass_no=2, town="Testwil")
         self.assertEqual(made, 4)
+        self.assertEqual(sorted({(r["qid"], r["variant"]) for r in ev.read_calls(self.out)}),
+                         [("A2", "town"), ("C5", "none")])
+
+    def test_timing_passes_without_a_configured_town_use_no_location(self):
+        made, _ = run(self.out, self.qs, self.arms, pass_no=2)
+        self.assertEqual({r["variant"] for r in ev.read_calls(self.out)}, {"none"})
 
     def test_the_town_reaches_the_provider_only_in_the_location_variant(self):
         _, client = run(self.out, self.qs, self.arms, town="Testwil", canton="ZH")
@@ -329,6 +335,32 @@ class SheetTest(unittest.TestCase):
         self.assertEqual(sorted(r["id"] for r in self.rows), ["A2", "A2", "A2", "C5"])
         self.assertEqual([r["answer"] for r in self.rows if r["id"] == "C5"], ["Sydney."])
 
+    def test_rows_that_decide_the_result_come_first_and_one_question_stays_together(self):
+        calls = [call("C-opus-low", "A2", "At eight."), call("C-opus-low", "A2", "At 8.", variant="town"),
+                 call("C-opus-low", "E1", "Sorry?"), call("C-opus-low", "B2", "0.93."),
+                 call("C-sonnet-med", "B2", "0.92."), call("C-opus-low", "B1", "Someone."),
+                 call("C-opus-low", "D1", "27.")]
+        rows, _ = ev.build_sheet(calls, QUESTIONS, {}, seed=3)
+        self.assertEqual([(r["id"], r["location_given"]) for r in rows],
+                         [("A2", "yes"), ("B1", "no"), ("B2", "no"), ("B2", "no"),
+                          ("D1", "no"), ("E1", "no"), ("A2", "no")])
+
+    def test_a_no_town_answer_that_only_asks_where_we_are_is_pre_marked_declined(self):
+        calls = [call("C-opus-low", "A2", "Which Migros do you mean? Tell me your town."),
+                 call("C-sonnet-med", "A2", "It closes at eight."),
+                 call("C-opus-low", "A2", "Which town are you in?", variant="town"),
+                 call("C-opus-low", "B2", "Which town are you in?")]
+        rows, _ = ev.build_sheet(calls, QUESTIONS, {}, seed=3)
+        self.assertEqual(sorted((r["id"], r["location_given"], r["grade"]) for r in rows),
+                         [("A2", "no", ""), ("A2", "no", "d"), ("A2", "yes", ""), ("B2", "no", "")])
+
+    def test_an_existing_sheet_is_not_replaced_without_force(self):
+        with tempfile.TemporaryDirectory() as d:
+            ev.write_sheet(d, self.rows, self.key)
+            with self.assertRaises(SystemExit):
+                ev.write_sheet(d, self.rows, self.key)
+            ev.write_sheet(d, self.rows, self.key, force=True)
+
     def test_truth_comes_from_the_day_file(self):
         self.assertEqual({r["truth"] for r in self.rows if r["id"] == "A2"}, {"20:00"})
 
@@ -385,8 +417,11 @@ class ReportTest(unittest.TestCase):
                  call("C-opus-low", "A2", "At nine.", pass_no=2)]
         grades = {("C-opus-low", "C4", "none", 1): "w", ("C-opus-low", "A2", "none", 1): "w"}
         counts = ev.grade_counts(calls, QUESTIONS, grades)
-        self.assertEqual(counts, {"C": {"correct": 1, "wrong": 1}, "A": {"wrong": 1, "ungraded": 1},
+        # the town variant was run, so group A is scored on it: one call, not yet graded
+        self.assertEqual(counts, {"C": {"correct": 1, "wrong": 1}, "A": {"ungraded": 1},
                                   "B": {"error": 1}})
+        no_town = [c for c in calls if c["variant"] == "none"]
+        self.assertEqual(ev.grade_counts(no_town, QUESTIONS, grades)["A"], {"wrong": 1, "ungraded": 1})
 
     def test_claude_cost_adds_tokens_and_searches(self):
         calls = [call("C-opus-low", "B2", searches=2), call("G-carbon-low", "B2", searches=2),
@@ -406,8 +441,8 @@ class ReportTest(unittest.TestCase):
         text = ev.build_report(calls, QUESTIONS, grades)
         for arm in ev.ARMS:
             self.assertEqual(len(re.findall(rf"^\| {arm} \|", text, re.M)), 4, arm)
-        # searched calls per arm: A2 at 3.0 s and C5 at 1.0 s
-        self.assertIn("| C-opus-low vs C-sonnet-med | 1 vs 1 | 1 vs 1 | 1.00 vs 1.00 | 3.00 vs 3.00 |", text)
+        # searched calls per arm: A2 at 3.0 s, A2 with the town at 2.0 s, C5 at 1.0 s
+        self.assertIn("| C-opus-low vs C-sonnet-med | 1 vs 1 | 1 vs 1 | 2.00 vs 2.00 | 3.00 vs 3.00 |", text)
         self.assertIn("| G-carbon-low vs G-hydrogen-med |", text)
         # one missed search (B2), one needless search (C5), per arm
         self.assertIn("| C-haiku-med | 1 | 1 | 0 | 0 |", text)

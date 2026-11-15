@@ -265,3 +265,35 @@ A timeout or an empty answer is kept as a result.
     240 estimated.
 - **Secrets moved to SOPS** (Maz: "like everywhere we need to put these in SOPS"). The first build
   read environment variables; that is gone. 45 offline tests now.
+
+### 2026-11-15 (claude, session): pass 1 run; two changes made from what it showed
+
+Live from 21:26 CET. `probe` confirmed both Gemini 4 models accept search grounding and that the
+D1 response shape is right (`steps[]` with `google_search_call`, `model_output`). Pass 1: 300
+calls, 5 errors, all `G-carbon-low` hitting the harness's 30 s cap. No rate limits.
+
+Timing and search counts only; answers are not graded yet.
+
+| Arm | Searched median | Searched 95th | Direct median | Over 6 s |
+|---|---|---|---|---|
+| C-opus-low | 4.06 s | 5.69 s | 1.85 s | 2 % |
+| C-sonnet-med | 3.61 s | 5.17 s | 1.73 s | 0 % |
+| C-sonnet-low | 3.49 s | 4.19 s | 1.72 s | 0 % |
+| C-haiku-med | 4.44 s | 7.10 s | 1.37 s | 10 % |
+| G-carbon-low | 10.88 s | 25.02 s | 5.72 s | 80 % |
+| G-hydrogen-med | 6.68 s | 13.00 s | 3.28 s | 47 % |
+
+- **The town is needed (design D2).** Local questions asked without it: the Claude arms searched
+  0, 2, 6 and 6 times out of 10 (Opus, Sonnet medium, Sonnet low, Haiku), and 50 of the 60 answers
+  across all arms only ask where the household is. With the town: 6, 10, 10 and 10 out of 10.
+- **Changed, timing passes:** passes 2 and 3 ask the local questions with the town instead of
+  without. Timing the no-town form would time a clarifying question, not a search.
+- **Changed, scoring:** answers and search behaviour for local questions are scored on the
+  with-town variant. The no-town rows stay on the sheet for the location table.
+- **Grading sheet:** 232 rows. Rows for one question now sit together, the deciding groups come
+  first (local with the town, then current), and the 50 "where are you?" replies are pre-marked
+  `d` for Maz to confirm.
+- **Claude cost:** pass 1 was $4.50 at list price. A search returns about 15,000 input tokens,
+  not the 6,000 assumed above, so a searched question costs about 7 cents on Opus, 4 on Sonnet
+  and 1 on Haiku.
+- Every group C answer from every arm (60 of 60) matched the fixed truth automatically.

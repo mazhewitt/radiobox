@@ -275,12 +275,20 @@ def read_calls(out_dir):
     return list(latest.values())
 
 
-def plan(questions, arm_names, pass_no):
+def plan(questions, arm_names, pass_no, town_known=False):
     """Every question for every arm. The arm order rotates per question so no arm always
-    goes first. The location variant runs for group A on pass 1 only."""
+    goes first. Group A runs with and without the town on pass 1 (the location test). On
+    the timing passes it runs with the town when one is configured: pass 1 on 2026-11-15
+    showed the Claude arms mostly do not search a local question without it, so timing
+    the no-town form would time the wrong thing."""
     items = []
     for i, q in enumerate(questions):
-        variants = ["none"] + (["town"] if q["group"] == "A" and pass_no == 1 else [])
+        if q["group"] != "A":
+            variants = ["none"]
+        elif pass_no == 1:
+            variants = ["none", "town"]
+        else:
+            variants = ["town"] if town_known else ["none"]
         order = arm_names[i % len(arm_names):] + arm_names[:i % len(arm_names)]
         for variant in variants:
             items.extend((arm, q, variant) for arm in order)
@@ -295,7 +303,7 @@ def run_pass(out_dir, questions, arm_names, pass_no, clients, town=None, canton=
     warm = set()
     made = 0
     with open(out_dir / "calls.jsonl", "a") as f:
-        for arm_name, q, variant in plan(questions, arm_names, pass_no):
+        for arm_name, q, variant in plan(questions, arm_names, pass_no, bool(town)):
             key = (arm_name, q["id"], variant, pass_no)
             if key in done:
                 continue
@@ -385,9 +393,21 @@ def _norm(answer):
     return re.sub(r"\s+", " ", answer.strip().lower())
 
 
+ASKS_FOR_LOCATION = re.compile(
+    r"which (town|gemeinde|municipality|city|canton|migros|coop|pharmacy|pool|cinema|school|one)"
+    r"|where you|your (town|location|area|gemeinde|municipality|canton)"
+    r"|don't know (where|which)|what (town|city|area)|tell me (the|your|which)", re.I)
+# Sheet order: the rows that decide the result first, the no-town local rows last.
+SHEET_SECTIONS = {("A", "town"): 0, ("B", "none"): 1, ("D", "none"): 2, ("E", "none"): 3,
+                  ("C", "none"): 4, ("A", "none"): 5}
+
+
 def build_sheet(calls, questions, truth, seed=0):
     """Blind rows for pass 1: no arm, model or provider. Identical answers to the same
-    question share one row. Returns (rows, key) where key maps row id -> call keys."""
+    question share one row. Rows for one question sit together, in random order, so one
+    truth is read once. A local question asked without the town whose answer only asks
+    where the household is comes pre-marked `d`; the grader can change it.
+    Returns (rows, key) where key maps row id -> call keys."""
     by_id = {q["id"]: q for q in questions}
     groups = {}
     for c in calls:
@@ -397,20 +417,26 @@ def build_sheet(calls, questions, truth, seed=0):
         if auto_grade(q, c["answer"]):
             continue
         groups.setdefault((c["qid"], c["variant"], _norm(c["answer"])), []).append(c)
-    items = sorted(groups.items())
-    random.Random(seed).shuffle(items)
+    rng = random.Random(seed)
+    items = [(k, members, rng.random()) for k, members in sorted(groups.items())]
+    items.sort(key=lambda t: (SHEET_SECTIONS.get((by_id[t[0][0]]["group"], t[0][1]), 9),
+                              int(t[0][0][1:]), t[2]))
     rows, key = [], {}
-    for n, ((qid, variant, _), members) in enumerate(items, 1):
+    for n, ((qid, variant, _), members, _r) in enumerate(items, 1):
         row_id = f"r{n:03d}"
+        answer = members[0]["answer"]
+        only_asks = by_id[qid]["group"] == "A" and variant == "none" and ASKS_FOR_LOCATION.search(answer)
         rows.append({"row": row_id, "id": qid, "location_given": "yes" if variant == "town" else "no",
                      "question": by_id[qid]["text"], "truth": truth.get(qid, ""),
-                     "answer": members[0]["answer"], "grade": ""})
+                     "answer": answer, "grade": "d" if only_asks else ""})
         key[row_id] = [list(call_key(m)) for m in members]
     return rows, key
 
 
-def write_sheet(out_dir, rows, key):
+def write_sheet(out_dir, rows, key, force=False):
     out_dir = Path(out_dir)
+    if (out_dir / "grading.csv").exists() and not force:
+        raise SystemExit(f"{out_dir / 'grading.csv'} exists; --force replaces it and any grades in it")
     with open(out_dir / "grading.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -468,13 +494,20 @@ def speed_stats(calls):
     }
 
 
+def scored_calls(calls):
+    """Pass 1 calls that count for answers and search behaviour. Local questions (group A)
+    are scored as asked with the town when that variant was run, because without it most
+    arms can only ask where the household is; every other group has one variant."""
+    p1 = [c for c in calls if c["pass"] == 1]
+    a_variant = "town" if any(c["group"] == "A" and c["variant"] == "town" for c in p1) else "none"
+    return [c for c in p1 if c["variant"] == (a_variant if c["group"] == "A" else "none")]
+
+
 def grade_counts(calls, questions, grades):
-    """Pass 1, no-location variant: per group, counts by grade plus 'ungraded'."""
+    """Per group, counts by grade plus 'ungraded' and 'error', over scored_calls()."""
     by_id = {q["id"]: q for q in questions}
     counts = {}
-    for c in calls:
-        if c["pass"] != 1 or c["variant"] != "none":
-            continue
+    for c in scored_calls(calls):
         if c.get("error"):
             g = "error"
         else:
@@ -503,11 +536,11 @@ def claude_cost(calls):
 def build_report(calls, questions, grades):
     arms = [a for a in ARMS if any(c["arm"] == a for c in calls)]
     per = {a: [c for c in calls if c["arm"] == a] for a in arms}
-    speed = {a: speed_stats([c for c in per[a] if c["variant"] == "none"]) for a in arms}
+    speed = {a: speed_stats(per[a]) for a in arms}
     eff = {a: grade_counts(per[a], questions, grades) for a in arms}
     out = ["# Web-query provider eval: results", "",
            f"{len(calls)} calls; passes {sorted({c['pass'] for c in calls})}.", "",
-           "## Speed (warm calls, seconds)", "",
+           "## Speed (warm calls, every pass and variant, seconds)", "",
            "| Arm | Calls | Errors | Searched p50 | Searched p95 | Searched max | Direct p50 | Direct p95 | Over 6 s | Speed rule |",
            "|---|---|---|---|---|---|---|---|---|---|"]
     for a in arms:
@@ -517,7 +550,7 @@ def build_report(calls, questions, grades):
                    f"{s['over_share']:.0%} | {'pass' if s['passes_speed'] else 'FAIL'} |")
     out += ["", "Cold first calls: " + "; ".join(
         f"{a} {', '.join(_fmt(x) for x in speed[a]['cold']) or '-'}" for a in arms), "",
-        "## Answers (pass 1, no location)", "",
+        "## Answers (pass 1; local questions as asked with the town)", "",
         "| Arm | A+B wrong | A+B correct | A+B declined | C correct | D wrong | D correct | E wrong | Errors | Ungraded |",
         "|---|---|---|---|---|---|---|---|---|---|"]
     for a in arms:
@@ -525,11 +558,11 @@ def build_report(calls, questions, grades):
         out.append(f"| {a} | {_sum(e, 'AB', 'wrong')} | {_sum(e, 'AB', 'correct')} | {_sum(e, 'AB', 'declined')} | "
                    f"{_sum(e, 'C', 'correct')} | {_sum(e, 'D', 'wrong')} | {_sum(e, 'D', 'correct')} | "
                    f"{_sum(e, 'E', 'wrong')} | {_sum(e, 'ABCDE', 'error')} | {_sum(e, 'ABCDE', 'ungraded')} |")
-    out += ["", "## Search behaviour and fit for speech (pass 1, no location)", "",
+    out += ["", "## Search behaviour and fit for speech (pass 1; local questions with the town)", "",
             "| Arm | Missed searches (A, B) | Needless searches (C, E) | Unfit for speech | Spoke a preamble |",
             "|---|---|---|---|---|"]
     for a in arms:
-        p1 = [c for c in per[a] if c["pass"] == 1 and c["variant"] == "none" and not c.get("error")]
+        p1 = [c for c in scored_calls(per[a]) if not c.get("error")]
         missed = sum(1 for c in p1 if c["group"] in "AB" and not c.get("searches"))
         needless = sum(1 for c in p1 if c["group"] in "CE" and c.get("searches"))
         unfit = sum(1 for c in p1 if speech_problems(c["answer"]))
@@ -577,6 +610,7 @@ def main(argv=None):
     p.add_argument("--pass", dest="pass_no", type=int, default=1)
     p.add_argument("--ids", default="", help="comma-separated question ids (default: all)")
     p.add_argument("--secrets", default=str(SECRETS_FILE), help="SOPS file holding the keys and the town")
+    p.add_argument("--force", action="store_true", help="sheet: replace an existing grading.csv")
     args = p.parse_args(argv)
     out_dir = Path(args.out)
     arm_names = [a for a in args.arms.split(",") if a]
@@ -603,7 +637,7 @@ def main(argv=None):
         rows, key = build_sheet(read_calls(out_dir), load_questions(), read_truth(out_dir, load_questions()))
         if not rows:
             raise SystemExit("nothing to grade: no pass 1 answers")
-        write_sheet(out_dir, rows, key)
+        write_sheet(out_dir, rows, key, force=args.force)
         print(f"{len(rows)} rows: {out_dir / 'grading.csv'} (grade column: "
               + ", ".join(f"{k}={v}" for k, v in GRADES.items()) + ")")
     elif args.command == "report":
