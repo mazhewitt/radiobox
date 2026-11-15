@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: ready-for-human (pushed and deployed to the Pi and the Studio 2026-11-15; 48 alerts → 17, all `filelock` on the Python 3.10 branch of `tools/turn_audit/uv.lock`; Maz's call: raise turn_audit's `requires-python` to >=3.11, or dismiss them) — was: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz)
+Status: code landed 2026-11-15 (turn_audit floor raised to Python 3.11 and re-locked, Maz's call); remaining: push `main`, then re-list the alerts (expect 0 open) and close this issue — was: ready-for-human (pushed and deployed to the Pi and the Studio 2026-11-15; 48 alerts → 17, all `filelock` on the Python 3.10 branch of `tools/turn_audit/uv.lock`; Maz's call: raise turn_audit's `requires-python` to >=3.11, or dismiss them) — was: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -187,3 +187,17 @@ Maz: "push main and deploy pi", then "deploy the studio too".
   an empty transcript cache into a scratch report dir with no pushes: exit 0, model fetched through
   huggingface-hub, report identical to the nightly one. The Studio venv has no scikit-learn, so
   `radiobox-wake-verifier train` there needs `uv sync --extra train` first.
+
+### 2026-11-15 (claude, session): turn_audit floor raised to Python 3.11
+
+Maz: "raise the turn_audit python floor to 3.11 and re-lock".
+
+- `tools/turn_audit/pyproject.toml`: `requires-python` `>=3.10` → `>=3.11`. Plain `uv lock`, no
+  `--upgrade`.
+- Lock diff: nothing added and no version moved. Seven entries removed, all from the Python <3.11
+  branch: filelock 4.1.0, numpy 2.2.6, scipy 1.15.3, scikit-learn 1.7.2, networkx 3.4.2,
+  exceptiongroup 1.3.1, tomli 2.4.1. The only `filelock` left is 4.2.10 (73 → 66 packages).
+- Gate: `make test-local` exit 0.
+- No deploy needed: the Studio venv runs Python 3.12.11 and its resolved set is unchanged. The
+  next `make deploy-macstudio` carries the new `pyproject.toml` and lock along.
+- The 17 open alerts should close once this is pushed; not yet re-listed.

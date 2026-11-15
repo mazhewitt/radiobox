@@ -202,8 +202,8 @@ These are the ones the scratch-loop can pick up without a human first.
 - `dependabot-alerts-2026-11/01` — 48 open Dependabot alerts on 11 packages in 5 lockfiles;
   ~~three serial lockfile-only units (resolver npm, `Cargo.lock` rustls, three `uv.lock` files).~~
   Landed 2026-11-14 (all three units). Pushed and deployed to the Pi and the Studio 2026-11-15:
-  48 alerts → 17, all `filelock` on turn_audit's Python 3.10 lock branch. ready-for-human: raise
-  turn_audit's `requires-python` to >=3.11, or dismiss them.
+  48 alerts → 17, all `filelock` on turn_audit's Python 3.10 lock branch. Floor raised to
+  Python 3.11 and re-locked 2026-11-15 (Maz); re-list the alerts after the next push.
 
 **Triage Q&A 2026-09-23 (Maz) — newly ready-for-agent:**
 
