@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: code landed 2026-11-15 (turn_audit floor raised to Python 3.11 and re-locked, Maz's call); remaining: push `main`, then re-list the alerts (expect 0 open) and close this issue — was: ready-for-human (pushed and deployed to the Pi and the Studio 2026-11-15; 48 alerts → 17, all `filelock` on the Python 3.10 branch of `tools/turn_audit/uv.lock`; Maz's call: raise turn_audit's `requires-python` to >=3.11, or dismiss them) — was: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz)
+Status: done (2026-11-15: 0 open Dependabot alerts after the push of e1a76bca; Pi and Studio deployed and checked) — was: code landed 2026-11-15 (turn_audit floor raised to Python 3.11 and re-locked, Maz's call); remaining: push `main`, then re-list the alerts (expect 0 open) and close this issue — was: ready-for-human (pushed and deployed to the Pi and the Studio 2026-11-15; 48 alerts → 17, all `filelock` on the Python 3.10 branch of `tools/turn_audit/uv.lock`; Maz's call: raise turn_audit's `requires-python` to >=3.11, or dismiss them) — was: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -201,3 +201,8 @@ Maz: "raise the turn_audit python floor to 3.11 and re-lock".
 - No deploy needed: the Studio venv runs Python 3.12.11 and its resolved set is unchanged. The
   next `make deploy-macstudio` carries the new `pyproject.toml` and lock along.
 - The 17 open alerts should close once this is pushed; not yet re-listed.
+
+### 2026-11-15 (claude, session): closed, 0 alerts open
+
+Maz: "push main". `main` e1a76bca pushed; GitHub's rescan then listed 0 open Dependabot alerts
+(48 at filing). Nothing left on this issue.

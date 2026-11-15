@@ -203,7 +203,7 @@ These are the ones the scratch-loop can pick up without a human first.
   ~~three serial lockfile-only units (resolver npm, `Cargo.lock` rustls, three `uv.lock` files).~~
   Landed 2026-11-14 (all three units). Pushed and deployed to the Pi and the Studio 2026-11-15:
   48 alerts → 17, all `filelock` on turn_audit's Python 3.10 lock branch. Floor raised to
-  Python 3.11 and re-locked 2026-11-15 (Maz); re-list the alerts after the next push.
+  Python 3.11 and re-locked 2026-11-15 (Maz). **Done 2026-11-15: 0 alerts open.**
 
 **Triage Q&A 2026-09-23 (Maz) — newly ready-for-agent:**
 
