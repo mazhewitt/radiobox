@@ -297,7 +297,9 @@ yet. The ones worth deciding first, because a one-line answer unblocks work:
   Migros close today?") via the Gemini API with Google Search grounding — the first cloud
   dependency and first transcript to leave the LAN. Decided 2026-11-11 (all six as recommended);
   the proposal is `openspec/changes/web-query-skill/` with three open questions in `design.md`.
-  Implementation waits for Maz's review.
+  **Provider reopened 2026-11-15 (Maz):** Claude is a candidate too (plan API credits), and Maz wants
+  the biggest model the latency allows. Eval designed in `02-provider-eval.md`; it needs two API
+  keys, the home town and a look at the question list from Maz. The proposal review waits for it.
 - `a10-silent-line-in/01` — **needs-triage (filed 2026-09-28)**: two faults in one
   test. (1) A10 line-in stage dead while mpv/sink-monitor/XVF PCM/A10 API/mic all said
   sound; A10 power cycle alone fixed it — decide: accept-and-record the recipe or hunt an

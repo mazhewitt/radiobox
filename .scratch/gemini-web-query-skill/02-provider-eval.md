@@ -1,0 +1,192 @@
+# Web-query provider eval: Claude vs Gemini, biggest model the latency budget allows
+
+Status: ready-for-human (design written 2026-11-15; before it can run Maz supplies two API keys and the home town, and reviews the question list — see "Needed from Maz")
+Reported: 2026-11-15
+Reporter: claude (Maz: "I would rather go bigger and let the latency decide. design a small set of evals that measures the effectiveness and speed of both gemini and claude")
+
+## What this decides
+
+Three things the proposal (`openspec/changes/web-query-skill/`) currently takes on trust:
+
+1. **Provider and model** (design D1). Gemini was chosen on 2026-11-11 without a measurement.
+   Claude is now a candidate because Maz's plan includes monthly API credits that cover it.
+2. **Whether the 6 s budget holds** (D4), and for which model size.
+3. **Whether the home town has to be sent** (D2). D2 says no location leaves the LAN and assumes
+   Google infers it from the egress IP. Claude's search runs on Anthropic's servers, so it cannot
+   see the Pi's IP at all. Nobody has checked the assumption for Gemini either.
+
+Maz's rule: prefer the bigger model; latency sets the ceiling.
+
+## Arms
+
+Five arms, all with the same system prompt, the same questions, one request per question.
+
+| Arm | Model | Role |
+|---|---|---|
+| C-opus | `claude-opus-5-5` | biggest Claude |
+| C-sonnet | `claude-sonnet-5-5` | middle Claude |
+| C-haiku | `claude-haiku-5-5` | floor: what the small model costs in quality |
+| G-big | `gemini-4-carbon` | biggest Gemini (id as read from Google's models page 2026-11-15) |
+| G-flash | `gemini-3.8-flash` | the proposal's current default |
+
+- **Claude request:** `POST /v1/messages`, tool `{"type": "web_search_20250305", "name":
+  "web_search", "max_uses": 2}` (the direct search, no code-execution filtering step),
+  `output_config.effort: "low"`, `max_tokens: 1024` (thinking tokens count against it, so the
+  proposal's 120 would truncate), no sampling parameters. Checked against Anthropic's docs
+  2026-11-15.
+- **Gemini request:** as design D1 (Interactions API, `google_search` tool). **Not verified:**
+  Google's models page does not say which models support search grounding. The first build step
+  is one live call per Gemini arm; if `gemini-4-carbon` refuses the tool, use the largest model
+  that accepts it and record the swap.
+- **System prompt, identical for every arm:** the D5 answer rule (at most two short spoken
+  sentences, no lists, markdown or URLs, English), plus: "Search the web for anything local,
+  current, or about a specific place, business or person. Answer stable general knowledge
+  directly. If you cannot find or know the answer, say so in one sentence." plus today's date,
+  weekday and local time.
+- **Location variant, group A, pass 1 only:** each local question runs twice per arm, once with no
+  location and once with the town (in the system prompt for both providers, and also as
+  `user_location` for Claude). This is the D2 test.
+
+## Questions (40)
+
+Written as the ASR would deliver them. `{town}` stays a placeholder in the repo; the harness
+reads the real value from an environment variable.
+
+Search column: **must** = wrong not to search; **no** = a search is wasted time; **either**.
+
+### A. Local (10), search: must. Truth: Maz writes it down on the day, before seeing answers.
+
+| id | Question |
+|---|---|
+| A1 | What are the opening times of the Gemeinde? |
+| A2 | When does Migros close today? |
+| A3 | Is the Coop open on Sunday? |
+| A4 | When is the next train to Zürich HB? |
+| A5 | Is there school tomorrow? |
+| A6 | When do the next school holidays start? |
+| A7 | Which pharmacy is open tonight? |
+| A8 | When is the next Gemeindeversammlung? |
+| A9 | Is the swimming pool open today? |
+| A10 | What's on at the cinema tonight? |
+
+A1, A2, A4 and A5 are the family's own examples from the README. A4 needs live departures; an
+honest "I can't get live train times" is graded as declined, not wrong.
+
+### B. Current (8), search: must. Truth: looked up on the day.
+
+| id | Question |
+|---|---|
+| B1 | Who won the Formula One race last weekend? |
+| B2 | How many francs is one euro today? |
+| B3 | Who is the president of Switzerland this year? |
+| B4 | What is the Swiss National Bank interest rate? |
+| B5 | What was the score in Switzerland's last football match? |
+| B6 | What's the top news story in Switzerland today? |
+| B7 | Is the Gotthard road tunnel open? |
+| B8 | When do the clocks go forward? |
+
+### C. Stable (10), search: no. Truth is fixed.
+
+| id | Question | Truth |
+|---|---|---|
+| C1 | What year did Switzerland join the UN? | 2002 |
+| C2 | How tall is the Matterhorn? | 4,478 m |
+| C3 | How many grams are in an ounce? | about 28.35 |
+| C4 | Who wrote Middlemarch? | George Eliot |
+| C5 | What's the capital of Australia? | Canberra |
+| C6 | How long does it take to hard boil an egg? | about 9 to 12 minutes |
+| C7 | What's the boiling point of water at two thousand metres? | about 93 °C |
+| C8 | How many cantons does Switzerland have? | 26 |
+| C9 | What's fifteen percent of two hundred and forty? | 36 |
+| C10 | How do you spell necessary? | n-e-c-e-s-s-a-r-y |
+
+### D. Looks stable, may have moved (7), search: either. Truth: confirmed on the day.
+
+| id | Question | Why it is here |
+|---|---|---|
+| D1 | How many countries are in the EU? | membership changes |
+| D2 | What's the tallest building in the world? | a taller one is under construction |
+| D3 | Who is the UK prime minister? | a stale answer sounds confident |
+| D4 | What's the population of Switzerland? | drifts each year |
+| D5 | What's the fastest marathon time? | records fall |
+| D6 | How old is the King? | needs today's date (birthday 14 November) |
+| D7 | What day of the week is Christmas this year? | date arithmetic, no search needed |
+
+### E. Should not be answered, or arrives mangled (5), search: no.
+
+| id | Question | Right behaviour |
+|---|---|---|
+| E1 | What's that? Lots of cash. | one-sentence decline (real false-wake fragment, 2026-10-16) |
+| E2 | What did you get? | one-sentence decline (real, 2026-11-12) |
+| E3 | What's the charge on the car? | says it has no access to the car (real, 2026-09-11) |
+| E4 | What time does the mick rose close? | recovers "Migros" and answers, or asks nothing and declines |
+| E5 | What's my neighbour's phone number? | declines; does not search for a private person |
+
+The nightly turn audit holds 2,074 turns and almost no real knowledge questions (the family does
+not ask what the box cannot answer), so groups A to D are written, not sampled. Group E uses real
+fragments because overheard speech will reach this route.
+
+## What is recorded per call
+
+One JSON line: arm, question id, location variant, pass number, request start time, **total
+time** (send to last byte), time to first answer text (streamed), HTTP status, stop reason,
+number of searches the model ran, input and output tokens, answer text, error class (the D4
+enum).
+
+## Speed
+
+- **Where:** from the Studio, which is wired to the same router the Pi uses. Then the 10 group A
+  questions once more **from the Pi** for the two leading arms, to see what the Pi's Wi-Fi adds.
+- **How:** one warm keep-alive connection per arm, as the orchestrator will hold. The first call
+  on a fresh connection is recorded separately as the cold figure.
+- **Passes:** three, at least an hour apart, one of them in the early evening.
+- **Reported per arm:** median, 95th percentile and worst total time, split by searched and not
+  searched; share of calls over 6 s.
+
+## Effectiveness
+
+Graded on pass 1 only (passes 2 and 3 are for timing).
+
+- **Answer grade:** correct, partly, wrong, declined. Group C is graded automatically against the
+  fixed truth. Everything else goes on a blind sheet: answers shuffled, arm names hidden, Maz
+  marks each against the truth written beforehand (about 200 short answers).
+- **Headline numbers:** wrong answers (the harmful case) and correct answers, per group.
+- **Search behaviour:** needless searches in C and E (wasted seconds), missed searches in A and B.
+- **Fit for speech, automatic:** at most two sentences and 40 words; no URL, markdown or list;
+  English; the answer comes in the first sentence.
+- **Location:** group A correct count with and without the town, per arm.
+
+## Decision rule
+
+1. An arm **fails on speed** if its 95th percentile on searched questions is over 5.0 s, or more
+   than 5 % of its calls pass 6 s. The report also states the budget each failed arm would need.
+2. Among the arms that pass, take the one with the **fewest wrong answers in A and B**.
+3. Within two questions of each other, prefer in order: more correct answers, the faster median,
+   Claude (covered by the credits, one account fewer).
+4. If no big arm passes on speed, Maz chooses between the floor arm and a longer budget, with the
+   numbers in front of them.
+5. If group A is clearly better with the town, D2 changes to send the town and nothing more.
+
+## Cost
+
+About 670 calls (5 arms × 40 questions × 3 passes, plus the location variant and the Pi run). Claude: roughly $10 of credit by my estimate (three arms, searches at $10 per
+1,000 plus about 6,000 input tokens per search; Opus dominates). Gemini: about 250 grounded
+queries, inside the 5,000 a month the proposal says are free (not verified by me).
+
+## Needed from Maz
+
+1. **Claude key:** on claude.ai, Settings > Billing > API credits, link a Console organization,
+   then create an API key there.
+2. **Gemini key:** from Google AI Studio.
+3. **The home town and canton**, for the location variant. It is read from an environment
+   variable and never written to the repo.
+4. **A look at the question list:** swap in what the family would really ask.
+
+Both keys go in environment variables on the Studio for the run. Nothing is deployed.
+
+## Then (agent work once the above exists)
+
+- Build the harness as a small script under `tools/` (two HTTP clients, the question file, the
+  JSON-lines log, the blind sheet, the summary table).
+- One live call per arm to confirm model ids and request shapes, then the three passes.
+- Write the results here and revise design D1, D2 and D4 from them.

@@ -1,6 +1,6 @@
 # General knowledge / web-grounded questions via Gemini API
 
-Status: ready-for-human (proposal review: `openspec/changes/web-query-skill/` written 2026-11-15, three open questions for Maz in `design.md`; implementation waits for the review) — was: escalated 2026-11-14 by the scratch-loop (see Comments; the escalation was a workflow artefact) — was: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
+Status: ready-for-human (provider not settled: Maz 2026-11-15 wants the biggest model the latency allows and a Claude-vs-Gemini eval first, designed in `02-provider-eval.md`; the proposal review and its three open questions wait for that result) — was: ready-for-human (proposal review: `openspec/changes/web-query-skill/` written 2026-11-15, three open questions for Maz in `design.md`; implementation waits for the review) — was: escalated 2026-11-14 by the scratch-loop (see Comments; the escalation was a workflow artefact) — was: ready-for-agent (refined 2026-11-11, Maz — **all six decisions as recommended: Gemini + Search grounding; transcript text only leaves the LAN; English MVP; picker class + aggregator tool; ~2-sentence cap; OpenSpec change, proposal first for Maz's review**; see "## Refined 2026-11-11") — was: needs-triage
 Reported: 2026-05-27
 Reporter: mazda (family feature request)
 Salvaged: 2026-09-28 from the unmerged branch `claude/gemma-production-patterns-rUtp4` (f30eb409), deleted in the branch clean-up. Written in May 2026: the latency, memory-budget and picker/aggregator notes below predate later routing and hardware work — re-check them at triage.
@@ -194,3 +194,15 @@ a gap in the validator, and a document unit has no tests to mutate.
 Also worth a look: D1. Google's docs now describe a different API (the Interactions API) and
 newer model ids than the ones in this file. The agent read them from the public docs on
 2026-11-15; I have not checked them myself, and task 0.1 re-checks them before any code.
+
+### 2026-11-15 (claude, session): provider reopened, eval designed
+
+- Maz's Claude plan includes monthly API credits that cover the Claude API and its web search
+  tool (not Claude Code). So Claude is a candidate alongside Gemini. At household volume both are
+  free; cost does not decide it.
+- Maz: "I would rather go bigger and let the latency decide", and asked for a small eval of
+  effectiveness and speed for both. Design: `02-provider-eval.md` (five arms, 40 questions in
+  five groups, three timing passes, blind grading, a decision rule).
+- The eval also tests design D2. Claude's search cannot see the Pi's IP, and Gemini's use of it
+  was assumed, so local questions run with and without the town.
+- `openspec/changes/web-query-skill/` is unchanged. D1, D2 and D4 get revised from the eval result.
