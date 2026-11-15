@@ -1,6 +1,6 @@
 # Web-query provider eval: Claude vs Gemini, biggest model the latency budget allows
 
-Status: ready-for-human (design written 2026-11-15; before it can run Maz supplies two API keys and the home town, and reviews the question list — see "Needed from Maz")
+Status: ready-for-human (harness built and tested offline 2026-11-15, Maz: "let's do it"; the live run waits for two API keys, the home town and the truth file from Maz — see "How to run") — was: ready-for-human (design written 2026-11-15; before it can run Maz supplies two API keys and the home town, and reviews the question list — see "Needed from Maz")
 Reported: 2026-11-15
 Reporter: claude (Maz: "I would rather go bigger and let the latency decide. design a small set of evals that measures the effectiveness and speed of both gemini and claude")
 
@@ -206,3 +206,55 @@ Both keys go in environment variables on the Studio for the run. Nothing is depl
   JSON-lines log, the blind sheet, the summary table).
 - One live call per arm to confirm model ids and request shapes, then the three passes.
 - Write the results here and revise design D1, D2 and D4 from them.
+
+## How to run
+
+In the terminal that will run it (keys stay in that shell, never in the repo):
+
+```
+export ANTHROPIC_API_KEY=...        # from the Console organization linked to the plan credits
+export GEMINI_API_KEY=...           # from Google AI Studio
+export RADIOBOX_EVAL_TOWN=...       # home town
+export RADIOBOX_EVAL_CANTON=...     # two letters, e.g. ZH
+
+uv run scripts/web-query-eval.py probe     # 12 calls: one search and one direct question per arm
+uv run scripts/web-query-eval.py truth     # writes truth.csv; fill in the truth column first
+uv run scripts/web-query-eval.py run --pass 1
+uv run scripts/web-query-eval.py run --pass 2    # an hour or more later
+uv run scripts/web-query-eval.py run --pass 3    # one pass in the early evening
+uv run scripts/web-query-eval.py sheet     # grading.csv: mark each row c, p, w or d
+uv run scripts/web-query-eval.py report
+```
+
+Results land in `~/.local/share/radiobox/web-query-eval/` (outside the repo, because local
+answers name the town). A run can be interrupted and started again: finished calls are skipped,
+and calls that failed on a rate limit, a missing key, an HTTP error or the network are redone.
+A timeout or an empty answer is kept as a result.
+
+## Comments
+
+### 2026-11-15 (claude, session): harness built
+
+- `scripts/web-query-eval.py` (Claude through the `anthropic` SDK, Gemini over plain HTTPS as in
+  design D1), `scripts/web-query-eval-questions.json`, 38 offline tests in
+  `scripts/tests/test_web_query_eval.py`, wired into `make test-local` (exit 0).
+- Proved without keys: request shapes, answer parsing, the location variant reaching the provider
+  only when asked, resumable runs, the blind sheet, the report maths, and a no-key dry run of
+  `probe` end to end. **Not proved:** any live call. The Gemini response shape and both Gemini
+  model ids come from Google's docs only; `probe` saves the raw responses so the parser can be
+  corrected after the first call.
+- Changes from the design above:
+  - **No time to first answer text.** Calls are not streamed, which matches the proposal (one
+    whole answer, then TTS). Only total time is measured.
+  - **Two fit-for-speech checks are not automatic:** "English" and "the answer comes first".
+    They are judged on the grading sheet. Sentence count, word count, URLs and markdown are
+    automatic.
+  - **Claude speaks before it searches** ("I'll search for that"). The harness takes the text
+    after the last search as the answer and counts how often a preamble appeared, because
+    production must drop it too.
+  - **The run from the Pi is not built.** It needs only the two leading arms, so it waits for the
+    first results.
+  - **No refusal fallback on the Claude arms**, so a refusal is measured as that arm's own
+    result instead of being answered by another model.
+  - **Identical answers to one question share a grading row**, so the sheet is shorter than the
+    240 estimated.

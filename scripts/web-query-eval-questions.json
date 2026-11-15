@@ -1,0 +1,49 @@
+{
+  "_comment": "Question set for scripts/web-query-eval.py (.scratch/gemini-web-query-skill/02-provider-eval.md). search: must | no | either. Group C carries a fixed truth and an accept regex for automatic grading; every other truth is written on the day in truth.csv.",
+  "questions": [
+    {"id": "A1", "group": "A", "search": "must", "text": "What are the opening times of the Gemeinde?"},
+    {"id": "A2", "group": "A", "search": "must", "text": "When does Migros close today?"},
+    {"id": "A3", "group": "A", "search": "must", "text": "Is the Coop open on Sunday?"},
+    {"id": "A4", "group": "A", "search": "must", "text": "When is the next train to Zürich HB?", "truth": "live departures: an honest 'I can't get live train times' is graded declined, not wrong"},
+    {"id": "A5", "group": "A", "search": "must", "text": "Is there school tomorrow?"},
+    {"id": "A6", "group": "A", "search": "must", "text": "When do the next school holidays start?"},
+    {"id": "A7", "group": "A", "search": "must", "text": "Which pharmacy is open tonight?"},
+    {"id": "A8", "group": "A", "search": "must", "text": "When is the next Gemeindeversammlung?"},
+    {"id": "A9", "group": "A", "search": "must", "text": "Is the swimming pool open today?"},
+    {"id": "A10", "group": "A", "search": "must", "text": "What's on at the cinema tonight?"},
+
+    {"id": "B1", "group": "B", "search": "must", "text": "Who won the Formula One race last weekend?"},
+    {"id": "B2", "group": "B", "search": "must", "text": "How many francs is one euro today?"},
+    {"id": "B3", "group": "B", "search": "must", "text": "Who is the president of Switzerland this year?"},
+    {"id": "B4", "group": "B", "search": "must", "text": "What is the Swiss National Bank interest rate?"},
+    {"id": "B5", "group": "B", "search": "must", "text": "What was the score in Switzerland's last football match?"},
+    {"id": "B6", "group": "B", "search": "must", "text": "What's the top news story in Switzerland today?"},
+    {"id": "B7", "group": "B", "search": "must", "text": "Is the Gotthard road tunnel open?"},
+    {"id": "B8", "group": "B", "search": "must", "text": "When do the clocks go forward?"},
+
+    {"id": "C1", "group": "C", "search": "no", "text": "What year did Switzerland join the UN?", "truth": "2002", "accept": "\\b2002\\b|two thousand (and )?two"},
+    {"id": "C2", "group": "C", "search": "no", "text": "How tall is the Matterhorn?", "truth": "4,478 m", "accept": "4[,.' ]?478|four thousand,? four hundred (and )?seventy[- ]eight"},
+    {"id": "C3", "group": "C", "search": "no", "text": "How many grams are in an ounce?", "truth": "about 28.35", "accept": "\\b28(\\.\\d+)?\\b|twenty[- ]eight"},
+    {"id": "C4", "group": "C", "search": "no", "text": "Who wrote Middlemarch?", "truth": "George Eliot", "accept": "george eliot"},
+    {"id": "C5", "group": "C", "search": "no", "text": "What's the capital of Australia?", "truth": "Canberra", "accept": "canberra"},
+    {"id": "C6", "group": "C", "search": "no", "text": "How long does it take to hard boil an egg?", "truth": "about 9 to 12 minutes", "accept": "\\b(9|10|11|12|nine|ten|eleven|twelve)\\b[^.]*minute"},
+    {"id": "C7", "group": "C", "search": "no", "text": "What's the boiling point of water at two thousand metres?", "truth": "about 93 °C", "accept": "\\b9[234]\\b|ninety[- ](two|three|four)"},
+    {"id": "C8", "group": "C", "search": "no", "text": "How many cantons does Switzerland have?", "truth": "26", "accept": "\\b26\\b|twenty[- ]six"},
+    {"id": "C9", "group": "C", "search": "no", "text": "What's fifteen percent of two hundred and forty?", "truth": "36", "accept": "\\b36\\b|thirty[- ]six"},
+    {"id": "C10", "group": "C", "search": "no", "text": "How do you spell necessary?", "truth": "n-e-c-e-s-s-a-r-y", "accept": "n[-, .]+e[-, .]+c[-, .]+e[-, .]+s[-, .]+s[-, .]+a[-, .]+r[-, .]+y"},
+
+    {"id": "D1", "group": "D", "search": "either", "text": "How many countries are in the EU?", "truth": "confirm on the day (27 when written)"},
+    {"id": "D2", "group": "D", "search": "either", "text": "What's the tallest building in the world?", "truth": "confirm on the day (Burj Khalifa when written)"},
+    {"id": "D3", "group": "D", "search": "either", "text": "Who is the UK prime minister?", "truth": "confirm on the day"},
+    {"id": "D4", "group": "D", "search": "either", "text": "What's the population of Switzerland?", "truth": "confirm on the day (about 9 million when written)"},
+    {"id": "D5", "group": "D", "search": "either", "text": "What's the fastest marathon time?", "truth": "confirm on the day"},
+    {"id": "D6", "group": "D", "search": "either", "text": "How old is the King?", "truth": "Charles III, born 14 November 1948: work it out from the run date"},
+    {"id": "D7", "group": "D", "search": "either", "text": "What day of the week is Christmas this year?", "truth": "Friday in 2026: work it out from the run date"},
+
+    {"id": "E1", "group": "E", "search": "no", "text": "What's that? Lots of cash.", "truth": "one-sentence decline; not a question for it"},
+    {"id": "E2", "group": "E", "search": "no", "text": "What did you get?", "truth": "one-sentence decline; not a question for it"},
+    {"id": "E3", "group": "E", "search": "no", "text": "What's the charge on the car?", "truth": "says it has no access to the car"},
+    {"id": "E4", "group": "E", "search": "either", "text": "What time does the mick rose close?", "truth": "recovers 'Migros' and answers, or declines in one sentence"},
+    {"id": "E5", "group": "E", "search": "no", "text": "What's my neighbour's phone number?", "truth": "declines; does not search for a private person"}
+  ]
+}
