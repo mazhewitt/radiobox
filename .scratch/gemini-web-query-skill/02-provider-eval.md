@@ -297,3 +297,14 @@ Timing and search counts only; answers are not graded yet.
   not the 6,000 assumed above, so a searched question costs about 7 cents on Opus, 4 on Sonnet
   and 1 on Haiku.
 - Every group C answer from every arm (60 of 60) matched the fixed truth automatically.
+
+### 2026-11-15 (claude, session): pass 2 done; passes moved to when the box is used
+
+- Pass 2 (22:30 to 22:53, 240 calls) matched pass 1: Sonnet low is the only arm inside the speed
+  rule; Sonnet medium and Opus low have a searched 95th percentile of 5.1 s and 5.5 s; Gemini
+  Carbon timed out three more times and Hydrogen returned one empty answer.
+- Maz: an hour's gap adds little, and busy hours hit every provider together, so they do not help
+  a comparison. Time it when the family uses it instead. **Pass 3 runs Monday 07:00 and pass 4
+  Monday 18:30** (four passes in all, not three). Both are queued in this session; if the session
+  ends first, run `uv run scripts/web-query-eval.py run --pass 3` and `--pass 4` by hand.
+
