@@ -34,5 +34,5 @@ Items 1–12 are done and their files moved to `.scratch/archive/architecture-de
 ## Not for the loop
 
 - ~~07 unit 0.5 (placements scout + ADR draft)~~ — done 2026-09-29; ADR 0001 accepted.
-- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`: code LANDED 2026-09-30 (rows A–I, c12e9094..0cb6a827; test-all green after the live-leg rerun; `speaker-zones` spec drift split out and archived 2026-09-30); ON THE PI 2026-09-30, soak to ~2026-10-07, then archive.
-- 07 refactor units A–D (Spawn → Playout → Player → `playoutStep`) — wait for step 2's Pi soak.
+- 07 step 2 — OpenSpec change `resolver-playback-pause-and-respawn-fixes`: code LANDED 2026-09-30 (rows A–I, c12e9094..0cb6a827; test-all green after the live-leg rerun; `speaker-zones` spec drift split out and archived 2026-09-30); ON THE PI 2026-09-30; soak clean and ARCHIVED 2026-11-15.
+- 07 refactor units A–D (Spawn → Playout → Player → `playoutStep`) — unit A waits for `live-rewind-lands-on-target` and `live-resume-where-paused` to be archived (Maz's live checks first), then a short refinement.

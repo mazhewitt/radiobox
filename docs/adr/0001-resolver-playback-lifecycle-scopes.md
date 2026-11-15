@@ -93,7 +93,7 @@ Peers of the Player, outside the knot: zone routing (`zone.ts`), the duck bookke
 - **Live-shim reopen state is Playout state**: an in-flight guard that spans the kill of the Spawn it replaces.
 - **Playing/paused is Spawn state today**: it exists only as mpv's `pause` property, so every respawn, reroute or shim swap comes back playing. Keeping it across a respawn is a behaviour change, so the fix change adds it on the current shape, and the Playout unit moves it in.
 
-**Order.** Test harness, then the behaviour fixes (one OpenSpec change, `openspec/changes/resolver-playback-pause-and-respawn-fixes/`), then the refactor, inner-out: Spawn → Playout → Player → `playoutStep(state, event) -> actions`.
+**Order.** Test harness, then the behaviour fixes (one OpenSpec change, `resolver-playback-pause-and-respawn-fixes`, archived 2026-11-15 under `openspec/changes/archive/`), then the refactor, inner-out: Spawn → Playout → Player → `playoutStep(state, event) -> actions`.
 - Spawn first, because it yields a real object with a real constructor straight away; a Player-first unit would only wrap the existing globals in a facade and remove nothing.
 - New behaviour tests reach playback only through the Player's public API and HTTP routes, never a `__*ForTests` seam, because the refactor deletes the seams.
 - Every refactor unit preserves behaviour. Its pass criterion is that the harness and fix tests pass unchanged. `playoutStep` is extracted as a pure refactor, not a behaviour change.

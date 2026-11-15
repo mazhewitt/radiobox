@@ -3,9 +3,7 @@
 ## Purpose
 
 Provide structured, per-turn latency telemetry across the voice→audio pipeline without requiring any external infrastructure. Each component emits machine-readable span lines on its existing log stream, joined by a propagated `turn_id`, so that an offline collector script can reconstruct per-turn waterfalls and aggregate percentile summaries from raw logs.
-
 ## Requirements
-
 ### Requirement: Turn ID propagation
 
 The system SHALL generate a single `turn_id` (UUID v4) per user voice utterance and propagate it across every cross-component HTTP call in the voice→audio pipeline via the `X-Radiobox-Turn` request header.
@@ -261,7 +259,7 @@ There is deliberately no `"timeout"` value. The Tier 1 fetch sets no deadline of
 
 - **WHEN** the resolver's playback watchdog kills mpv and respawns it on the same `ContentRef.url` after a mid-stream stall
 - **THEN** a `resolver.mpv.respawn` span is emitted with `attrs.reason: "stall"` and `attrs.stall_ms` reflecting the wall-clock time since the last advancing `playback-time`
-- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user pauses, stops or issues a fresh `/play`, or the content changes)
+- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user pauses, stops, seeks (`/seek`) or issues a fresh `/play`; a stream swap the resolver makes on its own does not reset it)
 
 #### Scenario: Repeat-stall span surfaces as error rather than respawn
 
@@ -365,3 +363,4 @@ Specifically:
 
 - **WHEN** a turn is routed to a skill and completes successfully
 - **THEN** its `orch.recv` span has `ok=true` and no `outcome` attribute
+
