@@ -1,6 +1,6 @@
 # Dependabot alerts 2026-11: 48 open across five lockfiles, lockfile-only bumps
 
-Status: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz) — was: units 1, 2 landed 2026-11-14; remaining: unit 3 (Python uv locks) — was: unit 1 landed 2026-11-14; remaining: unit 2 (Rust Cargo.lock), unit 3 (Python uv locks) — was: ready-for-agent (filed 2026-11-14, Maz: "include the github dependabot items" in the scratch-loop run; three serial units below)
+Status: ready-for-human (pushed and deployed to the Pi and the Studio 2026-11-15; 48 alerts → 17, all `filelock` on the Python 3.10 branch of `tools/turn_audit/uv.lock`; Maz's call: raise turn_audit's `requires-python` to >=3.11, or dismiss them) — was: code landed 2026-11-14 (all three units), Pi/Studio deploys and alert re-list outstanding (Maz)
 Reported: 2026-11-14
 Reporter: claude (surfaced by GitHub on the `main` push of 59bdf3c3)
 
@@ -150,3 +150,40 @@ Unit 3 (Python uv locks) is done, apart from the filelock alerts on the Python 3
 - Gate: `make test-local` exit 0.
 - Critic finding on filelock 3.10 branch accepted; no lockfile remedy exists under the lockfile-only rule, so recorded here.
 - Deferred: Pi and Studio deploys; alert re-list after push.
+
+### 2026-11-15 (claude, session): pushed, deployed, alerts re-listed
+
+Maz: "push main and deploy pi", then "deploy the studio too".
+
+- **Push:** `main` 59bdf3c3 → 62805683.
+- **Alerts after GitHub's rescan:** 48 open → 17 open, 37 closed as fixed. All 17 are `filelock` in
+  `tools/turn_audit/uv.lock`, "needs 4.2.1": 83 (high), 84, 95, 97, 98, 100–105 from the old set, plus six
+  new numbers (107–112) raised against the 4.1.0 entry. Alert 99 closed. They come from the
+  Python <3.11 branch of the lock only (filelock 4.1.0). The Studio's venv runs Python 3.12.11 and
+  has filelock 4.2.10, so the one machine that installs from this lock is on the fixed version.
+- **To clear the 17:** raise `requires-python` in `tools/turn_audit/pyproject.toml` from `>=3.10`
+  to `>=3.11` and re-lock (a manifest change, so not done here), or dismiss them on GitHub as
+  "not used". Maz's call.
+- **Pi** (`make update-pi`, exit 0, failed=0): running `radiobox-resolver:debian-trixie-465e35c`,
+  `radiobox-orchestrator:debian-bookworm-665ebf2`, wakeword and airplay `c11cb75`. In the resolver
+  container: fastify 5.12.8, fast-uri 3.1.9 and 4.2.3, fast-xml-parser 5.12.1.
+  - Real feeds parse on the new `fast-xml-parser`: `GET /programmes/b006qshd/episodes` 200 with
+    this month's episodes; `POST /resolve` (`kind: audio`) returns tier1 stream URLs for More or
+    Less and Desert Island Discs; `kind: live_radio` returns Radio 4. Orchestrator
+    `POST /mcp/tools/list_episodes` returns the same list through the resolver. Nothing was played
+    (05:00 local).
+  - rustls 0.23.46: the orchestrator's Hue bridge refresh at start-up succeeded ("groups=10").
+    That client skips certificate checks, so it proves the handshake, not public-CA validation.
+    The first weather or Spotify request is the check for that; not exercised, because it would
+    speak in the house at night.
+  - `make verify-pi`: 75 ok, 1 failed: the span check, the known false red on a freshly restarted,
+    idle orchestrator (`.scratch/verify-pi-idle-span-check-false-red/01`). The tasks after it were
+    run with `--start-at-task` (ranker probe ok); the XVF single-owner checks skip in that mode, so
+    they were run by hand: five host PipeWire units masked, only the container's root-owned
+    pipewire and wireplumber hold card 2. `make verify-pi-asr` ok.
+- **Studio** (`make deploy-macstudio`, exit 0, failed=0): turn audit re-synced from the new lock
+  (certifi 2026.10.23, filelock 4.2.10, setuptools 84.2.1; `uv.lock` matches main) and
+  `radiobox-wake-verifier` is installed. The installed `radiobox-turn-audit` re-ran 2026-11-13 from
+  an empty transcript cache into a scratch report dir with no pushes: exit 0, model fetched through
+  huggingface-hub, report identical to the nightly one. The Studio venv has no scikit-learn, so
+  `radiobox-wake-verifier train` there needs `uv sync --extra train` first.
