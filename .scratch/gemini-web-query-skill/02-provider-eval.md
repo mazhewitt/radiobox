@@ -333,3 +333,43 @@ Timing and search counts only; answers are not graded yet.
 - **Gemini was slower in the morning than on Sunday evening**: Carbon timed out 10 times at the
   30 s cap (18 in all) and Hydrogen's searched median went from 7.1 s to 9.2 s.
 - Pass 4 is still queued for 18:30 today.
+
+### 2026-11-16 (claude, session): pass 4 done (18:30 to 18:58); timing is complete
+
+240 calls, timing only. Pass 4 alone, warm calls:
+
+| Arm | Searched p50 | Searched p95 | Searched max | Direct p50 | Over 6 s | Errors |
+|---|---|---|---|---|---|---|
+| C-opus-low | 4.17 s | 5.12 s | 5.12 s | 1.39 s | 0 of 39 | 0 |
+| C-sonnet-med | 2.92 s | 4.71 s | 5.66 s | 1.43 s | 0 of 39 | 0 |
+| C-sonnet-low | 2.92 s | 4.37 s | 5.68 s | 1.37 s | 0 of 39 | 0 |
+| C-haiku-med | 4.02 s | 5.99 s | 6.52 s | 1.13 s | 1 of 39 | 0 |
+| G-carbon-low | 13.86 s | 27.20 s | 27.20 s | 7.33 s | 39 of 39 | 9 timeouts |
+| G-hydrogen-med | 8.39 s | 22.36 s | 29.75 s | 3.47 s | 27 of 39 | 4 timeouts |
+
+All four passes (1,020 calls), warm calls:
+
+| Arm | Searched p50 | Searched p95 | Searched max | Direct p50 | Over 6 s | Errors | Speed rule |
+|---|---|---|---|---|---|---|---|
+| C-opus-low | 4.08 s | 5.54 s | 5.80 s | 1.76 s | 1 % | 0 | FAIL |
+| C-sonnet-med | 3.54 s | 5.42 s | 17.15 s | 1.59 s | 2 % | 0 | FAIL |
+| C-sonnet-low | 3.41 s | 5.10 s | 18.05 s | 1.64 s | 1 % | 0 | FAIL |
+| C-haiku-med | 4.78 s | 7.10 s | 11.11 s | 1.27 s | 9 % | 0 | FAIL |
+| G-carbon-low | 13.32 s | 24.86 s | 28.16 s | 6.27 s | 87 % | 27 | FAIL |
+| G-hydrogen-med | 7.56 s | 21.99 s | 29.75 s | 3.71 s | 57 % | 5 | FAIL |
+
+- **Gemini is out on speed.** Hydrogen's median search (7.6 s) is already over the 6 s budget
+  and Carbon's is twice it; Carbon hit the 30 s cap 27 times in 166 calls. This held in all four
+  passes, evening and morning.
+- **No arm passes the rule as written** (searched 95th percentile at or under 5.0 s, at most 5 %
+  over 6 s). The three larger Claude arms miss it only on the 95th percentile, by 0.1 to 0.5 s;
+  all three are at 1 to 2 % over 6 s.
+- **Sonnet low is closest**: 5.10 s, and 4.56 s without the one 07:01 stall on Monday. It passed
+  in three passes of four. Sonnet medium is 5.42 s (5.17 s without the stall). The stall did not
+  repeat in pass 4.
+- **Opus low has the tightest tail** (no search over 5.80 s in 69) but the slowest typical
+  search of the three, and in pass 1 it skipped the search on 5 of 18 must-search questions.
+- **Haiku medium is the slowest Claude arm on searches** (it more often runs two) and the
+  fastest on direct answers.
+- Open for Maz: keep the 5.0 s limit, or set it from what the 6 s timeout (design D4) needs.
+  Answer quality still waits on the grading sheet.
