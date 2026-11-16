@@ -308,3 +308,28 @@ Timing and search counts only; answers are not graded yet.
   Monday 18:30** (four passes in all, not three). Both are queued in this session; if the session
   ends first, run `uv run scripts/web-query-eval.py run --pass 3` and `--pass 4` by hand.
 
+
+### 2026-11-16 (claude, session): pass 3 done (07:00 to 07:28)
+
+240 calls, timing only. Pass 3 alone, warm calls:
+
+| Arm | Searched p50 | Searched p95 | Searched max | Direct p50 | Over 6 s | Errors |
+|---|---|---|---|---|---|---|
+| C-opus-low | 4.08 s | 5.80 s | 5.80 s | 1.70 s | 0 of 39 | 0 |
+| C-sonnet-med | 3.50 s | 6.90 s | 17.15 s | 1.58 s | 3 of 39 | 0 |
+| C-sonnet-low | 3.08 s | 6.64 s | 18.05 s | 1.52 s | 2 of 39 | 0 |
+| C-haiku-med | 5.17 s | 8.63 s | 11.11 s | 1.27 s | 6 of 39 | 0 |
+| G-carbon-low | 14.03 s | 24.34 s | 24.34 s | 7.38 s | 36 of 39 | 10 timeouts |
+| G-hydrogen-med | 9.15 s | 25.60 s | 28.97 s | 4.06 s | 25 of 39 | 0 |
+
+- **No arm passes the speed rule over passes 1 to 3.** Sonnet low passed on Sunday evening
+  (95th percentile 4.5 s) and is at 5.10 s combined, just over the 5.0 s limit.
+- **One Sonnet stall.** Two back-to-back Sonnet calls on the same question at 07:01 took 17.2 s
+  and 18.0 s with one search each; Haiku asked the same question 20 seconds later and took 3.7 s,
+  Opus a minute later 2.8 s. Without those two calls both Sonnet arms sit where they did on
+  Sunday. One event in three passes: not enough to call it a morning pattern.
+- **Opus low is the steadiest arm**: its slowest searched call in 127 is 5.80 s and it has never
+  gone over 6 s on a search, but its 95th percentile (5.66 s) is over the 5.0 s limit.
+- **Gemini was slower in the morning than on Sunday evening**: Carbon timed out 10 times at the
+  30 s cap (18 in all) and Hydrogen's searched median went from 7.1 s to 9.2 s.
+- Pass 4 is still queued for 18:30 today.
