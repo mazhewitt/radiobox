@@ -1,6 +1,6 @@
 # Better-TTS readiness: single TTS seam + the canned re-bake story
 
-Status: ready-for-agent (refined 2026-11-11, Maz — **option C: TTS engine bake-off on the Studio (agent spike → listening sheet → Maz picks by ear), then 02 becomes an OpenSpec change carrying the trap list; 04/05 no longer wait for this**; see "## Refined 2026-11-11") — was: ready-for-human (deferred 2026-09-21, Maz — sequenced BEHIND `m5-ultra-studio-upgrade/01`: the engine choice is likely a streaming TTS model served from the new Mac Studio, where the GPU headroom allows something far more sophisticated than the Pi-local Piper; revisit when the Ultra arrives)
+Status: deferred (decided 2026-11-17, Maz — skip the better-TTS bake-off for now; the unit 1 spec under "## Refined 2026-11-11" stands for when it is picked up again) — was: ready-for-agent (refined 2026-11-11, Maz — **option C: TTS engine bake-off on the Studio (agent spike → listening sheet → Maz picks by ear), then 02 becomes an OpenSpec change carrying the trap list; 04/05 no longer wait for this**; see "## Refined 2026-11-11") — was: ready-for-human (deferred 2026-09-21, Maz — sequenced BEHIND `m5-ultra-studio-upgrade/01`: the engine choice is likely a streaming TTS model served from the new Mac Studio, where the GPU headroom allows something far more sophisticated than the Pi-local Piper; revisit when the Ultra arrives)
 Reported: 2026-07-07
 Reporter: mazda (from the timer-stack review session)
 

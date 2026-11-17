@@ -21,6 +21,8 @@ the set of seams multi-timer will have to open.
 
 02 (better TTS) is now a Studio bake-off spike. 04 and 05 no longer wait for it: they use whatever engine sits behind the confirmation seam (Piper today), so an engine swap later is invisible to them. 03 is done. Order: 04 (decisions, then OpenSpec) → 05. The 02 bake-off runs in parallel.
 
+**2026-11-17 (Maz):** 02 is deferred — the bake-off is skipped for now. 04 and 05 are unaffected.
+
 ## Sequencing rationale
 
 Multi-timer acks can't be enumerated as canned WAVs ("your pasta timer is
