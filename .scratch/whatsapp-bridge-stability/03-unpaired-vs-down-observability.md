@@ -1,6 +1,6 @@
 # "Unpaired" is indistinguishable from "down"; nothing alerts on a logged-out bridge
 
-Status: ready-for-human (2026-09-28 — deployed 09-27 (orchestrator mounts `/var/lib/radiobox/whatsapp-state` read-only, verified by `podman inspect`); change `whatsapp-unpaired-failure-notice` archived 2026-09-28. Live re-pair validation needs a real logout — none in 90 days — close on the next one) — was: code landed 2026-09-23, Pi rollout (deploy + live re-pair validation) outstanding — was: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
+Status: needs-triage (reopened 2026-11-18 — the first real logout since the rollout went unnoticed for two days and the spoken re-pair notice did not fire; new idea from Maz: alert the phone. See the 2026-11-18 comment) — was: ready-for-human (2026-09-28 — deployed 09-27 (orchestrator mounts `/var/lib/radiobox/whatsapp-state` read-only, verified by `podman inspect`); change `whatsapp-unpaired-failure-notice` archived 2026-09-28. Live re-pair validation needs a real logout — none in 90 days — close on the next one) — was: code landed 2026-09-23, Pi rollout (deploy + live re-pair validation) outstanding — was: ready-for-agent (decided 2026-09-23, Maz — notice is spoken on a FAILED WhatsApp action, not unprompted/at next wake; signal = sentinel written by the existing paired-check; see Comments) — was: ready-for-human (2026-07-21) — notification channel decided: spoken Piper notice, see Comments; unprompted-speech pathway needs design before implementation
 Priority: medium
 Reported: 2026-07-08
 Reporter: mazda (prod)
@@ -123,3 +123,63 @@ is a new design surface (likely an OpenSpec promotion).
   in http_listen at 0% CPU — macOS fresh-exec stall; passes alone and on re-run). No critic
   findings rebutted. Deferred: `make test-all` not run; `deploy-vm` for the new Volume and the
   Pi rollout + live re-pair validation are for a human.
+
+- 2026-11-18 (Maz, via Claude — incident + new idea): **the first real logout since the
+  rollout. The live validation this ticket was waiting for failed, and Maz wants a phone alert.**
+
+  **Incident (Pi, all times CET).**
+  - Sun 15 Nov 19:14: last successful send.
+  - Mon 16 Nov 08:06:47: `<stream:error code="401"><conflict type="device_removed"/>`;
+    whatsmeow logged "sending LoggedOut event and deleting session". This is the phone side
+    unlinking the device; nothing on the Pi caused it.
+  - Mon 08:06 to Wed 18 Nov 10:04: about 50 hours logged out with no signal to anyone.
+  - Wed 18 Nov 10:04:15 and 10:04:28: Maz asked twice to add oat milk to the shopping list.
+    Both failed; the bridge answered `/api/send` with HTTP 500 "Not connected to WhatsApp".
+  - State when diagnosed (10:09): unit `active running`, `NRestarts=0`, started 12 Nov 21:34;
+    `/api/health` → 503 `{"connected":false,"reason":"logged_out","status":"disconnected"}`;
+    `whatsmeow_device` has 0 rows.
+
+  **Finding 1: the spoken re-pair notice never fired.** The orchestrator logged
+  `whatsapp.failure="down"` for both turns and spoke the generic failure line, not the
+  "needs re-pairing" line. `/var/lib/radiobox/whatsapp-state/` was empty: no `unpaired`
+  sentinel. Cause: the sentinel is written only by the paired-check, which runs on a unit
+  start attempt. On `device_removed` the bridge process deletes its session and keeps running,
+  so the unit never restarts and the check never re-runs. The 2026-09-23 design assumed a
+  logout ends in a clean exit and a restart; this loss mode (the same one seen 2026-08-26)
+  does not. The tests covered the script, not this path.
+  Possible fixes, not chosen: (a) the orchestrator reads the bridge's own answer, since
+  `/api/health` now reports `reason: logged_out` while unpaired and the failed send already
+  carries "Not connected to WhatsApp"; (b) the bridge exits on the LoggedOut event so
+  `Restart=always` re-runs the paired-check; (c) a timer re-runs the paired-check.
+  (a) needs no new moving part but must still tell logged-out from the 405 client-outdated
+  mode in issue 06, which is also "paired or not, not connected".
+
+  **Finding 2: a notice spoken only on a failed action cannot shorten the outage.** Even had
+  it fired, the first anyone would have heard was Wednesday morning, two days in. Nobody is
+  told until they try to use it.
+
+  **Idea (Maz): alert the phone when the bridge logs out.** Push a message to Maz's phone at
+  the time of the logout, so the re-pair happens before anyone in the family hits the failure.
+  This reopens the 2026-07-21 channel decision (spoken notice only, no out-of-band alert);
+  the spoken notice stays as the in-room fallback.
+  Most of the plumbing exists, so this is likely one more alert rule, not a new channel:
+  - **Channel: already decided elsewhere.** `.scratch/pi-wifi-dropoff-and-silence-alert/`
+    settled on self-hosted ntfy on the NAS, LAN-only (refined 2026-11-11; code landed
+    2026-11-12; NAS import and the phone fire drill are still outstanding). A logout alert
+    only reaches the phone once that drill is done. LAN-only means no push while Maz is away
+    from home.
+  - **Pattern: already in the repo.**
+    `deploy/nas/loki-grafana/grafana/provisioning/alerting/whatsapp-client-outdated.yml` is a
+    provisioned Grafana rule over the bridge's journal lines for the 405 mode (issue 06). A
+    sibling rule for logout would match the whatsmeow line "Got device removed stream error,
+    sending LoggedOut event and deleting session" (in Loki via Alloy, `unit=` label).
+  Open for triage:
+  - **Trigger.** A rule on the one-off LoggedOut line fires once and is lost if Loki or the
+    NAS is down at that moment. A state signal would be sturdier: a periodic "unpaired" line
+    (from the fix for Finding 1, or a small Pi-side probe of `/api/health`
+    `reason: logged_out`) that the rule can alert on for as long as it holds.
+  - **Scope.** Whether one "WhatsApp bridge not usable" alert should cover logout, the 405
+    mode and a bridge that is plain down, or stay one rule per cause.
+  - **All-clear.** Whether a "paired again" message is wanted.
+  - **Order.** Finding 1 (the spoken notice) is a plain bug and can be fixed without waiting
+    for this decision.

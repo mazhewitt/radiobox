@@ -1,6 +1,6 @@
 # WhatsApp bridge stability & self-healing
 
-Status: umbrella (re-triaged 2026-09-13) — 01/02 `needs-info` (await a real logout; none in 90 d), 03 `ready-for-human` (spoken-notice design), 04 **done** (webhook noise gone since 2026-08-08, verified in Loki), 05 fixed with an open pin-placement question (`ready-for-human`).
+Status: umbrella (re-triaged 2026-09-13; 03 reopened 2026-11-18) — 01/02 `needs-info` (await a real logout; one happened 2026-11-16, see 03), 03 `needs-triage` (real logout 2026-11-16 unnoticed for two days, spoken notice did not fire, phone-alert idea), 04 **done** (webhook noise gone since 2026-08-08, verified in Loki), 05 fixed with an open pin-placement question (`ready-for-human`).
 Reported: 2026-07-08
 Reporter: mazda (prod incident — verify-pi failure + failed re-pair)
 
