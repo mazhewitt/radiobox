@@ -242,8 +242,10 @@ This requirement enables the orchestrator's existing schedule-aware-rewind path 
 #### Scenario: Programme-restart beyond the rewind window
 - **WHEN** the user issues "restart the programme" for a programme that started 7 h ago
 - **AND** BBC's rewind manifest carries only ~6 h of segments
-- **THEN** the resolver's seek pre-check (per the `playback` capability) returns `seek_out_of_buffer`
-- **AND** the orchestrator returns the graceful-refusal envelope per the `skill-routing` capability ("can't rewind that far on live radio")
+- **AND** mpv is on BBC's master live URL
+- **THEN** the resolver restarts on the shim positioned at the snapshot's oldest point and answers ok with the distance actually rewound (`rewound_s` ≈ 6 h, per the `playback` capability)
+- **AND** the orchestrator tells the listener it has gone back as far as it can (default: "I can't go back to the start of <title>, so I've gone back as far as I can"), and does NOT say "going back to the start of <title>"
+- **AND** when mpv is already on the shim (the listener had rewound), the resolver's seek pre-check returns `seek_out_of_buffer` instead and the orchestrator returns the graceful-refusal envelope per the `skill-routing` capability ("can't rewind that far on live radio")
 
 ### Requirement: Live-radio playback supports returning to the live edge
 

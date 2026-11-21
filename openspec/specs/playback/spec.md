@@ -228,7 +228,7 @@ When `current_provider == Bbc` AND resolver `GET /state` reports the playing ite
 2. Identify the currently-airing programme (the one whose `start_time <= now < end_time`).
 3. Compute `delta_s = floor((now_utc - programme.start_time).total_seconds())`.
 4. POST `{ "position_s": delta_s, "mode": "relative_back_from_live" }` to the resolver's `POST /seek` endpoint.
-5. If the resolver returns success, the response envelope SHALL be `{ "ok": true, "tool": "playback_control", "result": { "action": "restart", "provider": "bbc", "kind": "live", "rewound_s": delta_s, "programme_title": "<title>" }, "error": null }`. The `confirmation` field SHALL speak a phrase including the programme title (default template: "going back to the start of <programme_title>").
+5. If the resolver returns success, the response envelope SHALL be `{ "ok": true, "tool": "playback_control", "result": { "action": "restart", "provider": "bbc", "kind": "live", "rewound_s": delta_s, "programme_title": "<title>" }, "error": null }`. The `confirmation` field SHALL speak a phrase including the programme title (default template: "going back to the start of <programme_title>"). When the resolver's success response reports a `rewound_s` shorter than `delta_s` (the programme started before the oldest point of the rewind window, so the resolver landed on that oldest point), `result.rewound_s` SHALL carry the distance actually rewound and the confirmation SHALL NOT claim to be at the start of the programme; it SHALL say that playback has gone back as far as it can (default template: "I can't go back to the start of <programme_title>, so I've gone back as far as I can").
 6. If the resolver returns `{ "ok": false, "error": { "kind": "seek_out_of_buffer" } }`, the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "rewind_out_of_buffer"` and spoken text "can't rewind that far on live radio".
 7. If the BBC schedule lookup fails (network error, no current programme, Tier 2 unavailable), the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "schedule_unavailable"` and spoken text "couldn't find the start of this programme".
 8. If resolver `GET /state` returns a network error or times out (the resolver is unreachable), the orchestrator SHALL return an `ok: true` refusal envelope with `result.status == "resolver_unavailable"` and spoken text "Sorry, I can't reach the player right now." This is distinct from a genuine idle/stopped state (`result.status == "nothing_playing"`) — the system heard the command but could not determine playback state.
@@ -245,6 +245,17 @@ The orchestrator MAY cache the schedule response per-station for up to 30 second
 - **THEN** the orchestrator POSTs `{ "position_s": 3000, "mode": "relative_back_from_live" }` to the resolver's `/seek` endpoint
 - **AND** the response envelope is `{ "ok": true, "tool": "playback_control", "result": { "action": "restart", "provider": "bbc", "kind": "live", "rewound_s": 3000, "programme_title": "PM" }, ... }`
 - **AND** the spoken confirmation includes "going back to the start of PM"
+
+#### Scenario: Restart on BBC live when the programme started before the rewind window
+
+- **WHEN** `current_provider == Bbc`
+- **AND** the resolver is playing BBC Radio 4 live on the master URL
+- **AND** the BBC schedule reports the current programme started 7 hours ago (`delta_s = 25200`)
+- **AND** an MCP client POSTs `{ "action": "restart" }`
+- **AND** the resolver answers the seek with `{ "ok": true, "rewound_s": 21600, "swapped": true }` (it landed on the oldest point of a ~6 h snapshot)
+- **THEN** the response envelope is `{ "ok": true, ..., "result": { "action": "restart", "provider": "bbc", "kind": "live", "rewound_s": 21600, "programme_title": "<title>" }, ... }`
+- **AND** the spoken confirmation says playback has gone back as far as it can (default: "I can't go back to the start of <title>, so I've gone back as far as I can")
+- **AND** the spoken confirmation does NOT say "going back to the start of <title>"
 
 #### Scenario: Restart on BBC live when target is past HLS buffer
 
