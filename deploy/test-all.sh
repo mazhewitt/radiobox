@@ -156,6 +156,13 @@ run_local() {
     python3 -m unittest scripts.tests.test_eval_compare
   )
   (
+    # Spec traceability tool (scripts/spec_trace.py): spec parser, chunks,
+    # ledger, tag scan, scan/--gate/baseline, add, promote, validate-rows, apply.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_spec_trace scripts.tests.test_spec_trace_cli \
+      scripts.tests.test_spec_trace_rows scripts.tests.test_spec_trace_apply
+  )
+  (
     # Web-query provider eval harness (scripts/web-query-eval.py), offline:
     # request shapes, response parsing, the blind sheet and the report maths.
     cd "$REPO_ROOT"
