@@ -232,6 +232,36 @@ class TsAndShellPlacement(ApplyBase):
         self.assertEqual(code, 0, err)
         self.assertIn("  // spec: cap/one\n  it(\n    'a long name'", self.read("web/w.test.ts"))
 
+    def test_each_with_type_argument_and_wrapped_title(self):
+        # The form the vitest suites use: it.each<T>([...])(\n  'title %s',
+        self.file("web/e.test.ts", "describe('d', () => {\n"
+                                   "  it.each<Kind>(['exit', 'eof'])(\n"
+                                   "    '%s while paused keeps state',\n"
+                                   "    async (kind) => {},\n  );\n});\n")
+        code, _, err = self.apply(self.links(linked("cap/one", entry(
+            "web/e.test.ts", "%s while paused keeps state"))))
+        self.assertEqual(code, 0, err)
+        self.assertIn("  // spec: cap/one\n  it.each<Kind>(['exit', 'eof'])(\n"
+                      "    '%s while paused keeps state'", self.read("web/e.test.ts"))
+
+    def test_each_with_title_on_the_same_line(self):
+        self.file("web/e.test.ts", "test.each([[1, 'a'], [2, 'b']])('row %s is %s', (n, s) => {});\n"
+                                   "it.skip.each([1])(\"skipped %s\", () => {});\n")
+        code, s, err = self.apply(self.links(
+            linked("cap/one", entry("web/e.test.ts", "row %s is %s")),
+            linked("cap/two", entry("web/e.test.ts", "skipped %s"))))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(s["applied"], 2)
+        text = self.read("web/e.test.ts")
+        self.assertIn("// spec: cap/one\ntest.each([[1, 'a'], [2, 'b']])('row %s is %s'", text)
+        self.assertIn("// spec: cap/two\nit.skip.each([1])(\"skipped %s\"", text)
+
+    def test_each_table_string_is_not_the_title(self):
+        # 'a' is a table cell, not the test's name.
+        self.file("web/e.test.ts", "test.each([['a']])('named %s', (s) => {});\n")
+        code, _, _ = self.apply(self.links(linked("cap/one", entry("web/e.test.ts", "a"))))
+        self.assertEqual(code, 1)
+
     def test_describe_name_is_not_a_test(self):
         code, _, _ = self.apply(self.links(linked("cap/one", entry("web/x.test.ts", "outer"))))
         self.assertEqual(code, 1)

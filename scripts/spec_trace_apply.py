@@ -23,7 +23,32 @@ LANGS = {".rs": ("rust", "//"), ".ts": ("js", "//"), ".js": ("js", "//"),
 # lines that may sit between a tag and its declaration
 ATTRIBUTE_PREFIX = {"rust": "#[", "python": "@"}
 
-_JS_TEST = re.compile(r"^(\s*)(?:it|test)(?:\.\w+)?\(\s*(?:(['\"`])(.*?)\2)?")
+_JS_HEAD = re.compile(r"^(\s*)(?:it|test)((?:\.\w+)*)(?=[<(])")
+_JS_STR = r"(['\"`])(.*?)\1"
+
+
+def _js_test(lines, i):
+    """(indent, title) when line i opens a vitest/jest test, else None.
+
+    Handles it('t'), it.only('t'), prettier's wrapped it(\n 't', and the
+    table forms it.each<T>([...])('t' and it.each<T>([...])(\n 't'.
+    """
+    m = _JS_HEAD.match(lines[i])
+    if not m:
+        return None
+    rest = lines[i][m.end():].rstrip()
+    wrapped = rest.endswith("(")
+    if ".each" in m.group(2):
+        # the title is the first argument of the call AFTER the table
+        if not wrapped:
+            t = re.search(r"\)\(\s*" + _JS_STR, rest)
+            return (m.group(1), t.group(2)) if t else None
+    elif not wrapped or rest != "(":
+        t = re.match(r"\(\s*" + _JS_STR, rest)
+        return (m.group(1), t.group(2)) if t else None
+    nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+    t = re.match(r"^\s*" + _JS_STR, nxt)
+    return (m.group(1), t.group(2)) if t else None
 
 
 def _decl_re(lang, name):
@@ -43,18 +68,10 @@ def find_declarations(lines, lang, name):
     """[(index, indent)] of every declaration of test `name`."""
     out = []
     if lang == "js":
-        for i, ln in enumerate(lines):
-            m = _JS_TEST.match(ln)
-            if not m:
-                continue
-            title = m.group(3)
-            if m.group(2) is None and ln.rstrip().endswith("("):
-                # it(\n  'long name', ...) — prettier's wrapped form
-                nxt = next((x for x in lines[i + 1:] if x.strip()), "")
-                m2 = re.match(r"^\s*(['\"`])(.*?)\1", nxt)
-                title = m2.group(2) if m2 else None
-            if title == name:
-                out.append((i, m.group(1)))
+        for i in range(len(lines)):
+            found = _js_test(lines, i)
+            if found and found[1] == name:
+                out.append((i, found[0]))
         return out
     rx = _decl_re(lang, name)
     if rx is None:
