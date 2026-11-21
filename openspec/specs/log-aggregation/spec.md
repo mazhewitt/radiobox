@@ -269,7 +269,7 @@ health probe on VPN state would restart-loop a working browser session.
 - **THEN** the proactive alert returns to the normal state at the next
   evaluation
 
-#### Scenario: Delivery is alert state until a contact point exists
+#### Scenario: VPN alert delivery is alert state until a contact point exists
 
 - **WHEN** either VPN rule fires and the stack has no contact point configured
 - **THEN** the firing state is still visible in Grafana, and the absence of a
@@ -327,7 +327,7 @@ The central log stack SHALL provision, as code, alert rules that fire when the o
 - **WHEN** the exporter's per-tick liveness file is older than 15 minutes
 - **THEN** the container healthcheck reports unhealthy
 
-#### Scenario: Delivery is alert state until a contact point exists
+#### Scenario: Archive-freshness alert delivery is alert state until a contact point exists
 - **WHEN** any archive-freshness rule fires and the stack has no contact point configured
 - **THEN** the firing state is still visible in Grafana, and the absence of a notification channel is not a reason for the rule to be unprovisioned
 

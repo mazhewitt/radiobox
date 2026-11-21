@@ -413,7 +413,7 @@ The geocoder SHALL maintain an in-memory cache keyed by the location name lowerc
 - **THEN** the cache contains an entry for `"küsnacht"` mapping to `(47.31805, 8.58401, "Küsnacht")`
 - **AND** a `weather_query(location="Küsnacht")` SHALL NOT issue a geocoder HTTP request
 
-#### Scenario: First-attempt transient failure is masked by the retry
+#### Scenario: Geocoder first-attempt transient failure is masked by the retry
 
 - **WHEN** the first geocoder HTTP attempt fails (5xx / connection reset / timeout)
 - **AND** the second attempt succeeds within 1 second

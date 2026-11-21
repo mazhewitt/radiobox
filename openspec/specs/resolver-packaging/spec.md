@@ -279,7 +279,7 @@ The verify playbook SHALL include probes that assert the following:
 
 (a), (b) and (d) are state checks and run in the verification role. (c), (e) and (f) change what is playing, so they run in `deploy/satellite/verify.sh` only when `RADIOBOX_VERIFY_INVASIVE=1`.
 
-#### Scenario: Verifier passes after a successful provision
+#### Scenario: Playback verifier passes after a successful provision
 
 - **WHEN** the canonical deployment automation completes against the dev VM
 - **AND** the operator runs `make verify-vm-full`

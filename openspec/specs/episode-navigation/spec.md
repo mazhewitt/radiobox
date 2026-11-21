@@ -481,7 +481,7 @@ When the user asks what episodes of a programme there are ("what other More or L
 - **THEN** the orchestrator speaks "The newest one you haven't heard is <title E3>. Shall I play it?"
 - **AND** a "yes" plays `E3`
 
-#### Scenario: Everything recent heard
+#### Scenario: Every listed episode already heard
 
 - **WHEN** every listed entry is `heard: true`
 - **THEN** the orchestrator speaks "You've heard everything recent." and no window opens
