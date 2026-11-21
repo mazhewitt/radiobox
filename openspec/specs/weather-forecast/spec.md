@@ -13,7 +13,7 @@ The voice system prompt SHALL list weather alongside the other supported tools, 
 
 When Gemma emits a `weather_query` tool call, the voice pipeline SHALL produce a `Command::WeatherQuery { horizon, location, heard_text }` value, the `resolve` step SHALL pass it through as `ResolvedPlayable::WeatherQuery { horizon, location }`, and the orchestrator's LLM-fallthrough dispatch SHALL route it to `weather::dispatch_weather`. The `location` field SHALL be `Option<String>` end-to-end; absent in the tool call means `None` in the typed command.
 
-The matched horizon SHALL be recorded in the activation record's `intent.args.horizon` field as one of the literal strings `"today"`, `"tomorrow"`, or `"this_week"`. When `location` is present in the tool call, `intent.args.location` SHALL be the user-supplied string (verbatim); when absent, the field SHALL be omitted from `intent.args`.
+The matched horizon SHALL be recorded in the activation record's `intent.args.horizon` field as one of the literal strings `"today"`, `"tomorrow"`, or `"this_week"`. When `location` is present in the tool call, `intent.args.location` SHALL be the user-supplied string (verbatim); when absent, `intent.args.location` SHALL carry the household default location name that was served (the `location` of the outcome's `activation_args`).
 
 #### Scenario: "What's the weather" routes to weather_query(today) with no location
 
@@ -25,7 +25,7 @@ The matched horizon SHALL be recorded in the activation record's `intent.args.ho
 - **AND** `intent.via` is `"llm"`
 - **AND** `intent.command` is `"weather_query"`
 - **AND** `intent.args.horizon` is `"today"`
-- **AND** `intent.args.location` is absent
+- **AND** `intent.args.location` is the household default location name (e.g. `"Küsnacht"`), the served location recorded from the outcome's `activation_args`
 
 #### Scenario: "Is it going to rain tomorrow" routes to weather_query(tomorrow)
 
@@ -58,8 +58,8 @@ The matched horizon SHALL be recorded in the activation record's `intent.args.ho
 
 - **WHEN** the user says "what's the weather here" or "weather in town"
 - **THEN** Gemma SHALL emit `weather_query(horizon="today")` with no `location` field
-- **AND** the activation record's `intent.args.location` is absent
 - **AND** the orchestrator serves the household default location
+- **AND** the activation record's `intent.args.location` is the household default location name (e.g. `"Küsnacht"`), not a user-supplied string
 
 #### Scenario: Non-weather utterances do not invoke `weather_query`
 
@@ -133,7 +133,7 @@ The skill SHALL NOT route the open-meteo request through the SOCKS proxy, the re
 
 ### Requirement: Gemma composes spoken prose from the forecast within a 4-second soft timeout
 
-On a successful open-meteo fetch, the weather skill SHALL invoke Gemma via `ollama::chat_text` (POST `/v1/chat/completions` with no `tools` and no `tool_choice`) using a per-horizon system prompt. The call SHALL be wrapped in a 4-second `tokio::time::timeout`.
+On a successful open-meteo fetch, the weather skill SHALL invoke Gemma via `ollama::chat_text` (POST Ollama's native `/api/chat` with `think: false`, and no `tools` and no `tool_choice`) using a per-horizon system prompt. The call SHALL be wrapped in a 4-second `tokio::time::timeout`.
 
 The skill SHALL select exactly one of three system prompts based on the matched horizon:
 
@@ -163,8 +163,10 @@ When the user asks for `Horizon::Today` after the last hourly forecast slot for 
 #### Scenario: The prose call carries no tools
 
 - **WHEN** the weather skill invokes `ollama::chat_text` to compose prose
-- **THEN** the outgoing HTTP request body contains no `tools` field and no `tool_choice` field
-- **AND** the Gemma response is consumed as `choices[0].message.content`
+- **THEN** the outgoing request is a POST to Ollama's native `/api/chat` endpoint
+- **AND** the request body contains no `tools` field and no `tool_choice` field
+- **AND** the request body sets `think: false`
+- **AND** the Gemma response is consumed as `message.content`
 
 #### Scenario: Today prose carries current_weather and a from-now hourly slice
 

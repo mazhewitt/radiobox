@@ -12,7 +12,7 @@ candidate title is compared against a heard query: the Tier 1 pass, the
 deterministic-clear short-circuit gate, the merged-list sort, the
 `POST /resolve { kind: "on_demand" }` debug path, and — via scores carried on
 the candidate payload — the orchestrator's threshold decisions. No other
-component SHALL implement or duplicate title scoring, and the stop-word list
+component SHALL implement or duplicate title scoring against a heard query, except the orchestrator's topic-phrase episode scorer (`skills/episode_topic.rs`), which scores a programme's episode listing and never resolver candidates; the stop-word list
 SHALL be defined exactly once.
 
 The scorer SHALL be symmetric: `min(coverage-of-query-tokens-by-title,
@@ -59,9 +59,8 @@ multi-token titles a single shared token SHALL be capped below
 #### Scenario: The orchestrator never recomputes scores
 
 - **WHEN** an operator inspects `crates/radiobox-orchestrator/src/`
-- **THEN** there is no title-scoring or query-normalisation implementation in
-  production paths; the orchestrator's threshold logic consumes the `score`
-  field carried on each candidate returned by `POST /resolve/candidates`
+- **THEN** no production path re-scores a candidate returned by `POST /resolve/candidates` or re-normalises the query to rank those candidates; the orchestrator's threshold logic consumes the `score` field carried on each candidate
+- **AND** the only title scorer in the orchestrator is the topic-phrase episode scorer (`skills/episode_topic.rs`, see the `episode-navigation` requirement "A topic phrase picks the best-matching episode"), which scores entries of a programme's episode listing, never resolver candidates
 
 ### Requirement: Tier ordering by content type
 
@@ -71,8 +70,8 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 
 - **WHEN** the resolver receives `POST /resolve { kind: "live_radio", name: "..." }`
 - **THEN** the resolver tries Tier 2 live-radio resolution first
-- **AND** Tier 2 produces a deterministic streamable DASH manifest URL derived from the canonical BBC station ID
-- **AND** the resolver falls back to Tier 3 browser-assisted resolution if Tier 2 cannot produce a usable URL (e.g. station not in deterministic list)
+- **AND** Tier 2 produces a streamable BBC live HLS (`.m3u8`) manifest URL for the canonical BBC station ID, taken from MediaSelector (HLS preferred over DASH) or, when MediaSelector answers `selectionunavailable` or is skipped, the deterministic manifest URL derived from the station ID (UK feed, or the international feed when the egress is not UK-eligible)
+- **AND** there is no Tier 3 browser fallback for live radio: Tier 3 is skipped with the reason `live_radio_no_tier3`, and if Tier 2 cannot produce a usable URL the resolver returns `tier_exhausted` (HTTP 422) with the Tier 2 failure recorded in `tried`
 
 #### Scenario: On-demand audio runs Tier 1 and Tier 3 in parallel and merges candidates
 
@@ -88,9 +87,9 @@ The resolver SHALL try tiers in order of simplicity for each content type. For o
 #### Scenario: Deterministic-clear Tier 1 hit short-circuits Tier 3
 
 - **WHEN** the resolver runs the merged on-demand path
-- **AND** the Tier 1 leg returns exactly one cached candidate whose canonical score (see "Single canonical candidate scorer") against the heard query exceeds the `HIGH_CONFIDENCE` threshold by at least `MARGIN`
+- **AND** the Tier 1 leg returns exactly one cached candidate whose canonical score (see "Single canonical candidate scorer") against the heard query is at or above the `HIGH_CONFIDENCE` threshold (a raw programme-ID query counts as 1.0)
 - **THEN** the resolver returns the single Tier 1 candidate without waiting for the Tier 3 leg
-- **AND** logs `catalog_short_circuit: true` together with the chosen `programme_id`
+- **AND** logs `rank_path_pre: "catalog_short_circuit"` and `short_circuited_tier3: true` together with the chosen `programme_id`
 - **AND** any in-flight Tier 3 work SHALL be cancelled or otherwise prevented from holding the response
 
 #### Scenario: Chosen candidate plays via the carried tier with no post-hoc fallback

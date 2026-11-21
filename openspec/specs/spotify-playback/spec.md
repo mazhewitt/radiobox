@@ -37,7 +37,7 @@ When the scoped LLM emits `play_spotify` with an empty structured query AND no f
 
 - **WHEN** the user utters "play the white album by the beatles on Spotify"
 - **THEN** the scoped LLM emits `play_spotify(album = "white album", artist = "the beatles")`
-- **AND** the orchestrator issues `GET /v1/search?type=album&q=album:%22white%20album%22%20artist:beatles`
+- **AND** the orchestrator issues `GET /v1/search?type=album&q=album:%22white%20album%22%20artist:%22the%20beatles%22` (field values containing whitespace are quoted)
 - **AND** picks the top album from the response
 - **AND** issues `PUT /v1/me/player/play` with `{"context_uri": "spotify:album:<id>"}` and the librespot device's id
 
@@ -104,7 +104,7 @@ When the scoped LLM emits `play_spotify` with an empty structured query AND no f
 - **WHEN** the user utters "play something obscure that does not exist on Spotify"
 - **AND** the Spotify search returns zero results for the chosen `type=`, and the free-text fallback retry (when not skipped as identical) also returns zero results
 - **THEN** the orchestrator does NOT start playback
-- **AND** the orchestrator returns a spoken response: "I couldn't find anything for \<query\>."
+- **AND** the orchestrator returns a spoken response: "I couldn't find anything for \<query\> on Spotify."
 
 #### Scenario: Explicit album marker — "play the X album on Spotify"
 
@@ -266,18 +266,19 @@ When the scoped LLM emits `play_spotify` with an empty structured query AND no f
 The deployment SHALL run a librespot Quadlet container on the kitchen Pi (and on the UTM dev mirror) that advertises a Spotify Connect device named `Radiobox` on the LAN. The container SHALL:
 
 - pin to a specific librespot image version (NOT track `latest`), so Spotify Connect protocol changes do not arrive uncoordinated;
-- run with `--ipc=host` so its ALSA dmix shares the host's SysV SHM with the other audio sinks (mpv, piper, canned-confirm);
+- on the Pi (`pipewire_enabled`), use `--backend pulseaudio` over the shared PipeWire socket volume, with no `--ipc=host` and no `/dev/snd`; only on the `pipewire_enabled: false` rollback path run with `--ipc=host` so its ALSA dmix shares the host's SysV SHM with the other audio sinks (mpv, piper, canned-confirm);
 - use `--network host` so its zeroconf advertisement is visible to phones on the LAN;
 - live outside the gluetun netns (Spotify is not geo-gated; UK egress would be wasteful and would couple Spotify reliability to gluetun's);
-- emit audio to the same baked ALSA alias as the other Pi sinks, configured per host.
+- on the rollback path, emit audio to the same baked ALSA alias as the other Pi sinks, configured per host.
 
 #### Scenario: librespot Quadlet ships pinned, with the required Podman flags
 
 - **WHEN** the librespot container starts on the Pi via Quadlet
-- **THEN** the `Image=` field references a specific version tag (e.g. `librespot:0.5.0`), not `latest`
-- **AND** the container is launched with `--ipc=host` and `--network host`
+- **THEN** the `Image=` field references a specific version tag (e.g. `giof71/librespot:bookworm-2026-03-14`), not `latest`
+- **AND** the container is launched with `--network host`
 - **AND** the container is NOT joined to the gluetun netns
-- **AND** the container's ALSA backend points at the baked alias used by mpv/piper on that host
+- **AND** with `pipewire_enabled` (the Pi), librespot uses `--backend pulseaudio` over the shared PipeWire socket volume (`PULSE_SERVER` set), with no `--ipc=host` and no `/dev/snd` device
+- **AND** only on the `pipewire_enabled: false` rollback path does it run with `--ipc=host` and `--backend alsa --device` pointing at the baked ALSA alias used by the other sinks on that host
 
 #### Scenario: librespot advertises a discoverable Connect device on the LAN
 
@@ -289,9 +290,9 @@ The deployment SHALL run a librespot Quadlet container on the kitchen Pi (and on
 
 #### Scenario: First-boot pairing is documented as a deploy-side step, not code
 
-- **WHEN** the operator runs `make deploy-pi` for the first time on a fresh Pi
-- **THEN** the deploy documentation directs the operator to open the kitchen Spotify app on a phone and tap "Radiobox" in the Connect picker once
-- **AND** subsequent boots of the librespot container do NOT require re-pairing
+- **WHEN** the operator deploys the librespot container for the first time on a fresh Pi
+- **THEN** the documentation (design/DESIGN.md packaging section and the librespot Quadlet header) directs the operator to complete librespot's one-time OAuth login once: open the URL librespot prints in its journal (via an SSH port-forward to the `--oauth-port`, 8898) in a browser signed into the kitchen Spotify account
+- **AND** subsequent boots of the librespot container do NOT require re-pairing, because the credentials persist in the `radiobox-librespot-cache` volume
 - **AND** there is no automated pairing handshake in the orchestrator or deploy code
 
 ### Requirement: Spotify Web API client is owned by the orchestrator, with PKCE-issued refresh token
@@ -308,7 +309,7 @@ The refresh token SHALL be issued by a one-time bootstrap binary (`spotify-auth`
 
 When the bootstrap is invoked with a Pi target (`--pi-host <user@host>`, or via `make spotify-auth PI_HOST=<user@host>`), the bootstrap SHALL deliver the token file to the production location on the Pi (`/var/lib/radiobox/spotify/spotify-token.json`, root-owned, mode `0600`) in a single command, without the operator needing to manually escalate privileges. The delivery SHALL stage the token to a user-writable path on the Pi (e.g. `/tmp/`), then `sudo install` it into place with the correct owner and mode, then remove the staging file. If the Pi-side `sudo install` step fails (e.g. no passwordless sudo for the operator), the bootstrap SHALL exit non-zero with a clear diagnostic.
 
-The orchestrator's aggregator-init prompt-assembly path constructs a stub `SpotifyClient` purely so the aggregator's `LlmAggregate::from_skills` can call `system_prompt_fragment()` and `tool_subset()` on the `SpotifySkill`. This stub client is never dispatched against — real dispatch goes through the orchestrator's real Spotify client loaded from `/var/lib/radiobox/spotify-token.json`. The stub client SHALL NOT emit `WARN SpotifyClient degraded` (or equivalent boot-refresh-failure log lines) on construction, because its degraded-state is a tautology, not a signal. The real client's boot-refresh failure WARN remains in place so genuinely revoked tokens are still loud.
+The orchestrator's aggregator-init prompt-assembly path SHALL NOT construct a stub `SpotifyClient`. `LlmAggregate::from_registry` reads `system_prompt_fragment()` and `tool_subset()` from the real registered `SpotifySkill`, and real dispatch goes through the orchestrator's real Spotify client loaded from `/var/lib/radiobox/spotify-token.json`. Prompt assembly SHALL NOT emit `WARN SpotifyClient degraded` (or equivalent boot-refresh-failure log lines). The real client's boot-refresh failure WARN remains in place so genuinely revoked tokens are still loud.
 
 #### Scenario: Bootstrap issues a refresh token via PKCE on the laptop
 
@@ -316,7 +317,9 @@ The orchestrator's aggregator-init prompt-assembly path constructs a stub `Spoti
 - **THEN** the bootstrap binary opens `https://accounts.spotify.com/authorize` with scopes `user-read-playback-state user-modify-playback-state user-read-currently-playing` and a PKCE code challenge
 - **AND** captures the authorization code on the `http://127.0.0.1:8888/callback` loopback redirect
 - **AND** exchanges the code for an access token and refresh token (no client secret involved)
-- **AND** writes `{ refresh_token, client_id, obtained_at, scopes }` JSON to a target path (default `./spotify-token.json`)
+- **AND** produces `{ refresh_token, client_id, obtained_at, scopes }` JSON
+- **AND** by default delivers it to the Pi (see the PI_HOST scenario), leaving no token file on the laptop
+- **AND** only with `LOCAL=1` (the binary run without `--pi-host`) writes it to a local target path (default `./spotify-token.json`)
 
 #### Scenario: Bootstrap with PI_HOST delivers the token into place in a single command
 
@@ -344,12 +347,12 @@ The orchestrator's aggregator-init prompt-assembly path constructs a stub `Spoti
 - **AND** enters a degraded state and logs WARN if the refresh returns a 4xx
 - **AND** orchestrator boot does NOT abort on Spotify refresh failure (other skills remain available)
 
-#### Scenario: Aggregator-init stub SpotifyClient does not emit degraded warnings
+#### Scenario: Aggregator prompt assembly does not emit degraded warnings
 
-- **WHEN** the orchestrator boots and `build_llm_aggregate` constructs the stub `SpotifyClient` used for prompt assembly
-- **THEN** no `WARN spotify: SpotifyClient degraded` (or equivalent boot-refresh-failure log line) is emitted by that stub's construction
-- **AND** the boot log shows at most one degraded-state WARN per orchestrator boot, and only when the real `/var/lib/radiobox/spotify-token.json` refresh actually failed
-- **AND** the stub still successfully supplies `system_prompt_fragment` and `tool_subset` to the aggregator
+- **WHEN** the orchestrator boots and builds the LLM aggregate from the skill registry (`LlmAggregate::from_registry`)
+- **THEN** no extra `SpotifyClient` is constructed for prompt assembly; the aggregator reads `system_prompt_fragment` and `tool_subset` from the real registered `SpotifySkill`
+- **AND** the boot log shows at most one `SpotifyClient degraded` WARN per orchestrator boot, emitted only by the real client when `/var/lib/radiobox/spotify-token.json` is missing or malformed
+- **AND** the aggregator still receives the Spotify `system_prompt_fragment` and `tool_subset`
 
 #### Scenario: Refresh token rotation is persisted
 
@@ -363,7 +366,7 @@ The orchestrator's aggregator-init prompt-assembly path constructs a stub `Spoti
 - **AND** the user utters "play the Beatles on Spotify"
 - **THEN** the orchestrator returns a spoken response: "Sorry, Spotify isn't authorised right now."
 - **AND** no Spotify Web API call is attempted
-- **AND** the activations record marks `route_path = claimed`, `skill = spotify`, `outcome = degraded`
+- **AND** the activations record marks `route_path = claimed`, `skill = spotify`, `outcome = error` (the activations-buffer outcome set has no degraded value)
 
 ### Requirement: Spotify Connect device is addressed by name on every play
 
@@ -441,13 +444,13 @@ When the Spotify Web API returns success (HTTP 2xx with empty body), the orchest
 - **AND** the orchestrator calls `SpotifyClient::next()`
 - **THEN** the Web API returns HTTP 404
 - **AND** `next()` returns `Err(SpotifyError::NoActiveSession)`
-- **AND** the orchestrator surfaces a spoken "nothing's playing on Spotify" via the envelope's `confirmation` field
+- **AND** the orchestrator returns a failure envelope (`ok: false`, error naming `spotify_no_active_session`) and speaks "nothing's playing on Spotify" as its spoken error, not via the `confirmation` field
 
 ### Requirement: Spotify restart-track via seek to position 0
 
 The orchestrator's Spotify Web API client SHALL expose a `restart_track()` (or `seek_to_zero()`) method that PUTs to `/v1/me/player/seek?position_ms=0&device_id=<resolved_id>`. This is the only Spotify seek surface for this slice; arbitrary seeks are out of scope.
 
-When the Spotify Web API returns success (HTTP 2xx), `restart_track()` SHALL return `Ok(())`. When the API returns 404 (no active session), it SHALL return `Err(SpotifyError::NoActiveSession)`. The orchestrator SHALL surface a spoken "nothing's playing on Spotify" via the envelope's `confirmation` field on `NoActiveSession`.
+When the Spotify Web API returns success (HTTP 2xx), `restart_track()` SHALL return `Ok(())`. When the API returns 404 (no active session), it SHALL return `Err(SpotifyError::NoActiveSession)`. The orchestrator SHALL surface a spoken "nothing's playing on Spotify" as the spoken error of a `spotify_no_active_session` failure envelope on `NoActiveSession`, not via the envelope's `confirmation` field.
 
 #### Scenario: Restart succeeds against an active Spotify track
 
@@ -494,7 +497,7 @@ Drift from the pinned value is accepted: if a family member nudges the Spotify m
 
 ### Requirement: Podcast marker forces Spotify routing without BBC cross-check
 
-When the user utterance includes the `podcast` marker noun adjacent to the target name (or any of the marker patterns listed in the modified "Voice-initiated Spotify track, album, artist, playlist, and show playback" requirement), the orchestrator SHALL route to `play_spotify` and SHALL NOT consult the BBC resolver's `podcasts.yaml` tier1 catalog as a routing fallback. The marker noun `podcast` is treated as a behavioural signal (the user wants Spotify's resume semantics) rather than a provider tag. If Spotify's `type=show` search returns zero results, the orchestrator SHALL surface the existing zero-result spoken response ("I couldn't find anything for \<query\>") and SHALL NOT silently reroute the request to the BBC `play_audio` path.
+When the user utterance includes the `podcast` marker noun adjacent to the target name (or any of the marker patterns listed in the modified "Voice-initiated Spotify track, album, artist, playlist, and show playback" requirement), the orchestrator SHALL route to `play_spotify` and SHALL NOT consult the BBC resolver's `podcasts.yaml` tier1 catalog as a routing fallback. The marker noun `podcast` is treated as a behavioural signal (the user wants Spotify's resume semantics) rather than a provider tag. If Spotify's `type=show` search returns zero results, the orchestrator SHALL surface the existing zero-result spoken response ("I couldn't find anything for \<query\> on Spotify") and SHALL NOT silently reroute the request to the BBC `play_audio` path.
 
 #### Scenario: Show name overlapping BBC tier1 catalog routes Spotify when marker present
 
@@ -509,7 +512,7 @@ When the user utterance includes the `podcast` marker noun adjacent to the targe
 
 - **WHEN** the user utters "play the foobar podcast"
 - **AND** `GET /v1/search?type=show&q=foobar` returns zero shows
-- **THEN** the orchestrator SHALL surface the spoken response: "I couldn't find anything for \<query\>."
+- **THEN** the orchestrator SHALL surface the spoken response: "I couldn't find anything for \<query\> on Spotify."
 - **AND** SHALL NOT route the request to `play_audio`
 - **AND** SHALL NOT consult `resolver/podcasts.yaml`
 

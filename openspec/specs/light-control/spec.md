@@ -133,11 +133,12 @@ After a successful startup-time resolution, the orchestrator SHALL persist the n
 
 ### Requirement: Hue app_key is persisted as a JSON file at a configurable path
 
-The Hue Bridge application key SHALL be stored as a JSON file at a path configurable via the `RADIOBOX_HUE_APP_KEY_PATH` environment variable, defaulting to `/var/lib/radiobox/hue-app-key.json`. The file SHALL contain at least `app_key` (string) and `bridge_ip` (string) fields. The orchestrator SHALL read this file at startup and SHALL fail startup with a clear error if Hue zones are configured but the file is missing or unparseable.
+The Hue Bridge application key SHALL be stored as a JSON file at a path configurable via the `RADIOBOX_HUE_APP_KEY_PATH` environment variable, defaulting to `/var/lib/radiobox/hue-app-key.json`. The file SHALL contain at least `app_key` (string) and `bridge_ip` (string) fields. The orchestrator SHALL read this file at startup and SHALL log a warning and skip the Hue zones (other backends are unaffected) if Hue zones are configured but the file is missing or unparseable, rather than failing startup.
 
 #### Scenario: Missing app_key file with Hue zones configured
 - **WHEN** the orchestrator starts with at least one Hue zone in its config and no readable file at `RADIOBOX_HUE_APP_KEY_PATH`
-- **THEN** the orchestrator fails startup with an error naming the expected path and pointing at the pairing tool
+- **THEN** the orchestrator starts successfully with the Hue zones skipped, logging a warning that names the expected path and points at the pairing tool
+- **AND** zones on other backends (e.g. Shelly) remain registered and controllable
 
 #### Scenario: No Hue zones, no app_key file
 - **WHEN** the orchestrator starts with no Hue zones configured and no app_key file present
