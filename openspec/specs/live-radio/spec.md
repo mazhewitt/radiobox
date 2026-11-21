@@ -33,14 +33,12 @@ and so that a UK session's URLs are unchanged.
 - **AND** the shim endpoint serves the master m3u8 unchanged as a fallback when invoked for that station
 - **AND** any subsequent rewind attempt for that station returns `seek_out_of_buffer` and the orchestrator's existing graceful-refusal path fires ("can't rewind that far on live radio")
 
-#### Scenario: Tier 2 fails, fall back to Tier 3 browser
+#### Scenario: Tier 2 fails, no Tier 3 browser fallback
 - **WHEN** the user runs `radiobox play radio4`
-- **AND** Tier 2 resolution fails (network error, geo-block, or unexpected response from BBC's master m3u8 fetch)
-- **THEN** the orchestrator falls back to Tier 3
-- **AND** calls the resolver to navigate to `https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm`
-- **AND** calls the resolver `POST /playback/play` endpoint (not raw `/action` button clicking)
-- **AND** reports playback started based on resolver playback contract state
-- **AND** rewind support is not available on the Tier 3 path (browser-driven playback has its own seek semantics, out of scope for this requirement)
+- **AND** Tier 2 resolution fails (network error, geo-block, or unexpected response from BBC's master m3u8 fetch or MediaSelector), outside the timeout-rule UK-to-WW retry described below
+- **THEN** the resolver does NOT fall back to a Tier 3 browser path for live radio: Tier 3 is skipped with the reason `live_radio_no_tier3`
+- **AND** the resolver returns `tier_exhausted` (HTTP 422) with the Tier 2 failure recorded in `tried`
+- **AND** the orchestrator reports the play as failed rather than playing
 
 #### Scenario: UK-rights regression is detected and degrades rather than failing
 - **WHEN** the bbc-netns egress regresses to `X-Ip_is_uk_combined: "no"` (Akamai re-flagged the VPN exit, dedicated IP rotated, etc.)
@@ -100,12 +98,10 @@ the rest of the session, because nothing moves a session back to UK.
 - **AND** the resolver derives the live UK HLS manifest URL without requiring the SOCKS tunnel
 - **AND** does not fail the live-radio command with a "SOCKS proxy not reachable" resolution error
 
-#### Scenario: Laptop-local target plays the resolved stream on the dev host
-- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4`
-- **AND** the resolver is reachable from the dev host on the configured port
-- **THEN** the orchestrator spawns `mpv --no-video <bbc-live-url>` on the dev host
-- **AND** the developer hears Radio 4 from the host's audio output
-- **AND** the played audio is the UK-broadcast feed
+#### Scenario: Removed laptop-local playback target is rejected
+- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` (or sets `RADIOBOX_PLAYBACK_TARGET` to any value)
+- **THEN** the orchestrator refuses to start with an error saying `RADIOBOX_PLAYBACK_TARGET` is no longer supported and all playback is delegated to the resolver
+- **AND** no mpv is spawned on the dev host; live radio plays only through the resolver's `/play` on the resolver host
 - **AND** rewind operations work on the dev host the same way they do on the Pi (via the live-shim URL swap)
 
 #### Scenario: Rewind works while the egress is not UK-eligible
@@ -131,12 +127,12 @@ The orchestrator SHALL map human-friendly names and aliases to BBC station ident
 - **THEN** the orchestrator matches case-insensitively
 
 ### Requirement: Tier 3 browser fallback depends on a validated codec-capable runtime
-The live-radio capability SHALL treat Tier 3 browser fallback as dependent on the VM browser runtime named in `deploy/vm/VM-REQUIREMENTS.md` (Debian `chromium` at `/usr/bin/chromium`), whose BBC live HLS playback (AAC-LC + H.264 decode) has been validated end-to-end.
+Live radio has no Tier 3 browser fallback: a Tier 2 failure returns `tier_exhausted`. Where the Tier 3 browser is used for BBC content, the capability SHALL treat it as dependent on the browser runtime installed by `resolver/chromium/Containerfile` (Debian `chromium` at `/usr/bin/chromium`), whose BBC live HLS playback (AAC-LC + H.264 decode) has been validated end-to-end.
 
 #### Scenario: Tier 3 fallback assumption is explicit
-- **WHEN** Phase 2 live-radio fallback behavior is specified
-- **THEN** the capability documentation states that loading a BBC Sounds page behind the UK VPN is necessary but not sufficient — the runtime must also decode BBC HLS streams
-- **AND** the supported runtime is named in `deploy/vm/VM-REQUIREMENTS.md` as Debian's `chromium` package (`/usr/bin/chromium`), with install steps
+- **WHEN** the live-radio capability's relationship to the Tier 3 browser runtime is specified
+- **THEN** the capability documentation states that live radio has no Tier 3 browser fallback (a Tier 2 failure returns `tier_exhausted`), and that where the browser is used, loading a BBC Sounds page behind the UK VPN is necessary but not sufficient — the runtime must also decode BBC HLS streams
+- **AND** the supported runtime is Debian's `chromium` package, installed by `resolver/chromium/Containerfile` and launched as `/usr/bin/chromium`
 
 #### Scenario: Runtime validation is evidence-based
 - **WHEN** the runtime is validated for Tier 3
@@ -227,7 +223,7 @@ This requirement enables the orchestrator's existing schedule-aware-rewind path 
 - **AND** 30 seconds later issues "restart the programme"
 - **AND** the current programme ("PM") started at 17:00
 - **THEN** the orchestrator's schedule-aware-rewind computes Δ = 1830 seconds
-- **AND** the orchestrator speaks "restarting the programme" via Piper TTS
+- **AND** the orchestrator speaks "going back to the start of PM" via Piper TTS (the `playback` capability's restart confirmation template)
 - **AND** in parallel the resolver kills mpv, restarts on the shim URL, and seeks to the 17:00 position
 - **AND** mpv plays forward from 17:00 in the shim's seekable-range (which spans ~6 h back)
 - **AND** the user hears the TTS confirmation followed by the start of PM with no perceptible silence gap
