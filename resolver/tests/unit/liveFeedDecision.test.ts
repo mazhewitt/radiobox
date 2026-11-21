@@ -96,6 +96,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     clearVpnCache()
   })
 
+  // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('raw readiness stays honest (connected:false check_timeout) while live radio resolves UK', async () => {
     stubFetch([{ kind: 'gb' }, { kind: 'timeout' }])
     await getVpnReadiness(T0)
@@ -120,6 +121,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     expect(await getLiveFeedDecision(T0 + 67_000)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing
   it('a positive non-GB answer is WW even straight after a good GB', async () => {
     stubFetch([{ kind: 'gb' }, { kind: 'us' }])
     await getVpnReadiness(T0)
@@ -137,6 +139,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('live radio skips the stale-cache wait when the last answer was a covered timeout, refreshing in the background', async () => {
     const { fetchMock } = stubFetch([{ kind: 'gb' }, { kind: 'timeout' }, { kind: 'hang' }])
     await getVpnReadiness(T0)

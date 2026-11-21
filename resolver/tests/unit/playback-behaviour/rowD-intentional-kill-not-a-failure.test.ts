@@ -196,6 +196,7 @@ afterEach(async () => {
 })
 
 describe('row D: the resolver killing mpv to replace it is not a failed attempt', () => {
+  // spec: live-radio/a-zone-switch-during-a-stall-episode-replaces-mpv-once
   it('a zone switch inside an open stall episode replaces mpv once, books no backoff respawn, and leaves consecutive unchanged', async () => {
     useFakeClock()
     await wirePipewire()
@@ -296,6 +297,7 @@ describe('row D: a replacement that fails after the kill, before its new mpv spa
     return child
   }
 
+  // spec: live-radio/a-replacement-that-fails-before-its-new-mpv-spawns-does-not-keep-reporting-the-killed-stream
   it('a zone switch outside a stall episode ends in error, with no mpv left reported as playing', async () => {
     useFakeClock()
     await wirePipewire({ browser: true })
@@ -318,6 +320,7 @@ describe('row D: a replacement that fails after the kill, before its new mpv spa
     expect(getState().state).toBe('error')
   })
 
+  // spec: live-radio/a-replacement-that-fails-before-its-new-mpv-spawns-does-not-keep-reporting-the-killed-stream
   it('a zone switch inside a stall episode counts as one more failed attempt and the booked respawn recovers', async () => {
     useFakeClock()
     await wirePipewire({ browser: true })
@@ -358,6 +361,7 @@ describe('row D: a replacement that fails after the kill, before its new mpv spa
     expect(getState().state).toBe('error')
   })
 
+  // spec: live-radio/a-replacement-that-fails-before-its-new-mpv-spawns-does-not-keep-reporting-the-killed-stream
   it('a rewind from live (master to shim swap) ends in error, not the killed master playing', async () => {
     useFakeClock()
     await wirePipewire({ browser: true })

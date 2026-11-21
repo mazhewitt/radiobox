@@ -190,6 +190,7 @@ afterEach(async () => {
 })
 
 describe('row E: a seek swap while a backoff respawn is booked supersedes the booking', () => {
+  // spec: live-radio/a-seek-while-a-backoff-respawn-is-booked-supersedes-the-booking
   it('a rewind from live: the booked respawn does not replace the rewound stream, and the rewound mpv exiting is not swallowed', async () => {
     useFakeClock()
     await wirePipewire()
@@ -221,6 +222,7 @@ describe('row E: a seek swap while a backoff respawn is booked supersedes the bo
     expect(getState().state).not.toBe('playing')
   })
 
+  // spec: live-radio/a-seek-while-a-backoff-respawn-is-booked-supersedes-the-booking
   it('back to live from the shim: the booked respawn does not replace the live stream, and the live mpv exiting is not swallowed', async () => {
     useFakeClock()
     await wirePipewire()
@@ -280,6 +282,7 @@ describe('row E: a seek swap while a backoff respawn is booked supersedes the bo
 })
 
 describe('row E: a zone reroute and a watchdog respawn replace mpv once between them', () => {
+  // spec: live-radio/a-stall-confirmed-during-a-zone-switch-does-not-replace-the-rerouted-stream
   it('a stall confirmed while a zone switch waits for the AirPlay session does not replace the rerouted stream', async () => {
     useFakeClock()
     await wirePipewire()
@@ -328,6 +331,7 @@ describe('row E: a zone reroute and a watchdog respawn replace mpv once between 
     expect(device(fakeMpv.latest())).toBe('pipewire/living_room')
   })
 
+  // spec: live-radio/a-rerouted-stream-that-dies-during-the-zone-switch-is-still-recovered
   it('a stall confirmed during a zone switch, then the rerouted mpv dies while the switch finishes: the queued respawn still recovers playback', async () => {
     useFakeClock()
     await wirePipewire()
@@ -409,6 +413,7 @@ describe('row E: a zone reroute and a watchdog respawn replace mpv once between 
     expect(getState()).toMatchObject({ state: 'playing', title: 'Radio 4' })
   })
 
+  // spec: live-radio/a-zone-switch-while-a-backoff-respawn-is-booked-replaces-mpv-once
   it('a zone switch while a backoff respawn is booked (mpv gone): the booked respawn is the one replacement, on the new zone', async () => {
     useFakeClock()
     await wirePipewire()
@@ -433,6 +438,7 @@ describe('row E: a zone reroute and a watchdog respawn replace mpv once between 
     expect(getState()).toMatchObject({ state: 'playing', title: 'Radio 4' })
   })
 
+  // spec: live-radio/a-zone-switch-while-a-backoff-respawn-is-booked-replaces-mpv-once
   it('a zone switch while a backoff respawn is booked by an end of stream (mpv not yet exited): the booked respawn does not replace the rerouted stream', async () => {
     useFakeClock()
     await wirePipewire()

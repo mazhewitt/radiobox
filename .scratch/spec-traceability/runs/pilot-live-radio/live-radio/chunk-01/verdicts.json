@@ -1,0 +1,142 @@
+{
+  "capability": "live-radio",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "live-radio/tier-2-fails-fall-back-to-tier-3-browser",
+      "verdict": "spec-wrong",
+      "grade": "major",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md:18",
+          "note": "'Intentional drop': the lifted cascade follows playRoute's live-radio path (T2 only, no T3 fallback); /resolve live_radio returns tier_exhausted if T2 fails, matching /play."
+        },
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "Commit message: 'Live-radio T3 fallback intentionally dropped ... documented in proposal.md' and deletes the /playback/play|pause|stop|state HTTP handlers the scenario calls."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:80",
+          "note": "tier3 is skip('live_radio_no_tier3'); a Tier 2 failure throws ResolverError('tier_exhausted', 422)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts:140",
+          "note": "Characterisation test pins tier2 miss -> tier_exhausted 422 with tier3 skipped as live_radio_no_tier3."
+        }
+      ],
+      "reasoning": "The archived deepen-resolver-cascade change and its commit 40c6a830 record a deliberate decision to drop the live-radio Tier 3 browser fallback and to delete the /playback/play endpoint the scenario relies on. The spec scenario predates that change and was never updated, so it describes a path that was removed on purpose and an endpoint that no longer exists. The scenario name itself is false (there is no fall back), so it is renamed. Grade kept at major.",
+      "proposed_spec_text": "#### Scenario: Tier 2 fails, no Tier 3 browser fallback\n- **WHEN** the user runs `radiobox play radio4`\n- **AND** Tier 2 resolution fails (network error, geo-block, or unexpected response from BBC's master m3u8 fetch or MediaSelector), outside the timeout-rule UK-to-WW retry described below\n- **THEN** the resolver does NOT fall back to a Tier 3 browser path for live radio: its `resolver.tier3` span is a skip with `skip_reason: \"live_radio_no_tier3\"`\n- **AND** the resolver returns `tier_exhausted` (HTTP 422) with the Tier 2 failure recorded in `tried`\n- **AND** the orchestrator reports the play as failed rather than playing",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest case for `defect`: the scenario was re-carried verbatim AFTER the 2026-05-20 drop by three later MODIFIED deltas (archive/2026-05-20-live-radio-rewind-via-manifest-shim specs/live-radio/spec.md:27, 2026-09-21-degraded-rewind-feed-aware :35, 2026-09-28-live-readiness-timeout-not-geoblock :33), which could be read as the owner reaffirming the T3 fallback. It fails: MODIFIED deltas must restate the whole requirement, and none of those changes touched fallback behaviour (they are about rewind and UK/WW feed choice); the copies are mechanical carry-forward, not a decision. Against that, deepen-resolver-cascade/proposal.md:18 records an explicit 'Intentional drop' of the live-radio T3 fallback and proposal.md:16 deletes the /playback/play route the scenario requires; commit 40c6a830 implements both, and the code still matches (resolver/src/resolver/cascade.ts:80 skip('live_radio_no_tier3'), :89 tier_exhausted 422; no /playback/play route left in resolver/src or crates). The later 2026-08 degraded mode is a Tier 2 UK->WW substitution, not a Tier 3 path, so it does not revive the scenario. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "live-radio/unknown-station-name",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "'Slice 5 complete' deleted orchestrator resolve_live_radio, which built 'Unknown station '{name}'. Available stations:\\n...' from stations::all_stations(); the listing was not ported when resolution moved to the resolver, and the commit records no decision to drop it."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:34",
+          "note": "Resolver now throws unknown_entity 404 with only `Unknown station '${name}'`, no list of stations."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:912",
+          "note": "execute_resolve_and_play passes the resolver error through map_resolve_error unchanged; nothing in the orchestrator adds a station list (all_stations has no caller outside radiobox-common)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/level3_cli.rs:121",
+          "note": "cli_play_unknown_station_shows_available still asserts the listing ('radio4' or 'Available' in output), showing the behaviour is still intended; it is infra-gated and no make target or script sets the env it needs, so it never runs and the regression went unnoticed."
+        }
+      ],
+      "reasoning": "`radiobox play radio99` reaches the resolver, which returns `Unknown station 'radio99'`, and the orchestrator forwards it verbatim, so no station names are listed. The listing existed and was lost in the Slice 5 refactor with no recorded decision, and a test that still asserts it survives in the tree, which signals the spec is the intended behaviour. Minor: it affects only the dev CLI error text.",
+      "defect_summary": "An unknown station name no longer lists the available stations. The resolver (resolver/src/resolver/cascade.ts:34) returns only \"Unknown station 'radio99'\" and the orchestrator passes it through, so a CLI user sees no hint of valid names. The infra-gated test level3_cli.rs::cli_play_unknown_station_shows_available would fail if it were run."
+    },
+    {
+      "scenario_id": "live-radio/laptop-local-target-plays-the-resolved-stream-on-the-dev-host",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback/proposal.md:16",
+          "note": "'BREAKING (operator-visible): RADIOBOX_PLAYBACK_TARGET=local|vm is removed. The orchestrator has one playback path: delegate to resolver /play.'"
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "'Post Slice 6' deletes playback/local_mpv.rs, vm_mpv.rs and adds the config rejection."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/config.rs:253",
+          "note": "Config bails if RADIOBOX_PLAYBACK_TARGET is set: 'no longer supported ... delegates all playback to the resolver'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/speech-understanding/spec.md:123",
+          "note": "Another main spec already states RADIOBOX_PLAYBACK_TARGET is not part of the contract."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-05-live-radio-uk-stream/specs/live-radio/spec.md:44",
+          "note": "Stale delta (drafted against the pre-removal code) carried the LocalMpv scenario forward into the main spec after the 04-28 removal."
+        }
+      ],
+      "reasoning": "The resolver-owns-playback change deliberately removed the laptop-local playback target and the code rejects the variable. The live-radio scenario survives only because a later delta written against the old code re-carried it. The scenario's name describes a target that no longer exists, so it is renamed to describe the shipped behaviour. Grade kept at minor.",
+      "proposed_spec_text": "#### Scenario: Removed laptop-local playback target is rejected\n- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` (or sets `RADIOBOX_PLAYBACK_TARGET` to any value)\n- **THEN** the orchestrator refuses to start with an error saying `RADIOBOX_PLAYBACK_TARGET` is no longer supported and all playback is delegated to the resolver\n- **AND** no mpv is spawned on the dev host; live radio plays only through the resolver's `/play` on the resolver host",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest case for `defect`: the LocalMpv scenario reappears in deltas written after the 2026-04-28 removal (archive/2026-05-05-live-radio-uk-stream, and again in 2026-05-20-live-radio-rewind-via-manifest-shim specs:55, 2026-09-21-degraded-rewind-feed-aware specs:80, 2026-09-28-live-readiness-timeout-not-geoblock specs:101), and the rewind-on-dev-host clause looks like newer intent. It fails: all of those are wholesale MODIFIED copies of the requirement whose changes concern other scenarios; none re-adds a local playback target to code. The code side is a deliberate, still-present rejection (crates/radiobox-orchestrator/src/config.rs:252-258 bails with 'no longer supported ... delegates all playback to the resolver'), backed by resolver-owns-playback/proposal.md:16 (BREAKING removal) and commit a2aeaecd. The live-shim rewind lives in the resolver, so dev-host rewind parity is moot once no dev-host mpv exists. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "live-radio/tier-3-fallback-assumption-is-explicit",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider/proposal.md:7",
+          "note": "Deliberately deletes deploy/vm/VM-REQUIREMENTS.md with the Lima provider; the live-radio spec referencing it was not updated."
+        },
+        {
+          "kind": "history",
+          "ref": "3f3f08aa",
+          "note": "Commit removing deploy/vm/VM-REQUIREMENTS.md (235 lines, which held the Debian chromium install steps)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md:18",
+          "note": "Live-radio Tier 3 browser fallback intentionally dropped, so 'Phase 2 live-radio fallback behavior' no longer exists."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/chromium/Containerfile:1",
+          "note": "The browser runtime is now Debian's chromium package installed into a debian:trixie-slim container image and launched as /usr/bin/chromium (entrypoint.sh:21; group_vars all.yml:257 browser_binary_path)."
+        }
+      ],
+      "reasoning": "The scenario points at a document that was deliberately deleted in remove-lima-provider, and it frames the runtime as backing a live-radio Tier 3 fallback that deepen-resolver-cascade deliberately removed. Both changes postdate the scenario (last touched 2026-04-28), so the spec is stale, not the code. The runtime choice itself (Debian chromium at /usr/bin/chromium) still holds and now lives in resolver/chromium/Containerfile. The requirement prose at spec line 134 carries the same stale doc path and should be fixed alongside. Name kept because it still reads truly once the body is corrected. Grade kept at minor.",
+      "proposed_spec_text": "#### Scenario: Tier 3 fallback assumption is explicit\n- **WHEN** the live-radio capability's relationship to the Tier 3 browser runtime is specified\n- **THEN** the capability documentation states that live radio has no Tier 3 browser fallback (a Tier 2 failure returns `tier_exhausted`), and that where the browser is used, loading a BBC Sounds page behind the UK VPN is necessary but not sufficient — the runtime must also decode BBC HLS streams\n- **AND** the supported runtime is Debian's `chromium` package, installed by `resolver/chromium/Containerfile` and launched as `/usr/bin/chromium`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest case for `defect` (or unsure): remove-lima-provider (3f3f08aa) never touched the live-radio spec (its deltas are only resolver-packaging and test-harness), so the doc deletion may have been accidental collateral, and the deleted deploy/vm/VM-REQUIREMENTS.md did hold the 'System Chromium - REQUIRED for Tier 3' install steps (3f3f08aa^:deploy/vm/VM-REQUIREMENTS.md:61-64) with no equivalent in deploy/fusion/VM-REQUIREMENTS.md. It fails: those steps were Lima-guest host installs already superseded on 2026-04-28 when Chromium moved into a container (resolver/chromium/Containerfile:4 apt-get install chromium, entrypoint.sh:21 /usr/bin/chromium, commit 4f77d57e), so restoring the doc would document a path nothing uses; and the 'Phase 2 live-radio fallback' the scenario frames was deliberately dropped (deepen-resolver-cascade/proposal.md:18). Both moves postdate the scenario's last edit (df214c7a, 2026-04-18). The runtime fact (Debian chromium at /usr/bin/chromium) still holds in code; only the doc pointer and framing are stale. spec-wrong holds."
+      }
+    }
+  ]
+}

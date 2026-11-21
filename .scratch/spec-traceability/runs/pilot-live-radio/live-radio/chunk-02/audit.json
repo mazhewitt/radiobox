@@ -1,0 +1,35 @@
+{
+ "capability": "live-radio",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback",
+   "confirmed": true,
+   "reason": "Exit, failed respawn and spawn timeout each assert state loading, no error, next respawn after backoff; ceiling asserts error playback_stalled_repeatedly; no-episode exit stays error/playback_exited."
+  },
+  {
+   "scenario_id": "live-radio/a-fresh-play-of-the-same-station-resets-the-retry-ledger",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts a fresh /play cancels the booked respawn and the next stall respawns with consecutive 1, but nothing exercises the voice resume path.",
+   "unproven": "The AND clause that a /pause followed by a fresh /play resets the ledger the same way is not tested."
+  },
+  {
+   "scenario_id": "live-radio/a-second-stall-shortly-after-a-respawn-is-retried-after-a-backoff-not-surfaced-as-an-error",
+   "confirmed": true,
+   "reason": "Asserts consecutive 1..6, gaps >=5/10/20/30/30 s, all children on LIVE.url, state playing (no error)."
+  },
+  {
+   "scenario_id": "live-radio/listener-who-rewound-and-then-listened-all-the-way-back-to-live-edge",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts shim killed with SIGTERM and respawn on master URL with no --start at 30 s from edge, but never asserts the swap is silent (no TTS) or bounds the audible gap.",
+   "unproven": "No Piper TTS confirmation and audible-gap-only-kill-and-respawn clauses are not asserted."
+  },
+  {
+   "scenario_id": "live-radio/stalled-radio-4-stream-resumes-audibly-after-watchdog-respawn",
+   "confirmed": true,
+   "reason": "Asserts SIGTERM to stalled mpv, new child on LIVE.url with no --start, respawn ~6 s after stall, state playing, with no user command."
+  }
+ ]
+}

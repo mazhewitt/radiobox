@@ -1,0 +1,171 @@
+{
+ "capability": "live-radio",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "live-radio/play-a-station-for-live-listening-happy-path",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 127
+    }
+   ],
+   "reason": "Tier 2 returns the deterministic BBC live HLS master URL and /play spawns mpv on it; only forward playback and state shape lack assertions.",
+   "test_surface": "resolver/tests/unit/playRoute.test.ts (assert state playing, no duration)",
+   "unproven": "forward-only playback without EOF and no duration in state"
+  },
+  {
+   "scenario_id": "live-radio/rights-restricted-uk-content-plays-instead-of-being-silenced",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/liveFeedDecision.ts",
+     "line": 20
+    }
+   ],
+   "reason": "Code selects the UK feed when the egress is UK-eligible, but whether Akamai delivers UK-broadcast content is prod-only; covered by manual listening on the Pi / verify-pi BBC egress checks."
+  },
+  {
+   "scenario_id": "live-radio/station-has-no-rewind-variant-live-still-plays-rewind-refuses-gracefully",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShim.ts",
+     "line": 132
+    }
+   ],
+   "reason": "Shim serves master unchanged when no .norewind. variant; seek.ts returns seek_out_of_buffer and orchestrator schedule.rs handles it.",
+   "test_surface": "resolver/tests/unit/liveShim.test.ts plus resolver seek tests",
+   "unproven": "non-.norewind. variant case and seek_out_of_buffer refusal for that station"
+  },
+  {
+   "scenario_id": "live-radio/tier-2-fails-fall-back-to-tier-3-browser",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 80
+    }
+   ],
+   "reason": "Live radio deliberately skips Tier 3.",
+   "spec_says": "When Tier 2 fails the orchestrator falls back to Tier 3 browser via POST /playback/play.",
+   "code_does": "Cascade marks tier3 as skipped (live_radio_no_tier3) and throws tier_exhausted 422 when Tier 2 fails; no browser fallback."
+  },
+  {
+   "scenario_id": "live-radio/uk-rights-regression-that-the-probe-misses-still-surfaces-loudly",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 138
+    }
+   ],
+   "reason": "Only the timeout_recent_gb basis triggers the WW replay, so a positive-GB UK play that fails surfaces as error state with no fallback.",
+   "test_surface": "resolver/tests/unit/playRoute.test.ts",
+   "unproven": "segment 403 path and resolver-log observability"
+  },
+  {
+   "scenario_id": "live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 68
+    }
+   ],
+   "reason": "Respawn clears the previous spawn timeout timer so it cannot act on the WW spawn; playRoute does one WW replay.",
+   "test_surface": "resolver/tests/unit/ spawnPlayback/playRoute tests",
+   "unproven": "replaced UK spawn timeout not acting on WW spawn; 403/mpv-exit/no-advance triggers individually"
+  },
+  {
+   "scenario_id": "live-radio/unknown-station-name",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/main.rs",
+     "line": 92
+    }
+   ],
+   "reason": "CLI play passes the name to the orchestrator/resolver; no code lists available stations (all_stations is unused outside its module).",
+   "spec_says": "Unknown station returns an error listing available station names.",
+   "code_does": "No implementation found; searched all_stations/resolve_station callers and 'available stations' strings in crates; the only listing assertion is an infra-gated CLI test."
+  },
+  {
+   "scenario_id": "live-radio/socks-proxy-absence-does-not-block-live-radio-resolution",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 127
+    }
+   ],
+   "reason": "Live URL is derived deterministically with no SOCKS reference anywhere in resolver/src.",
+   "test_surface": "resolver/tests/tiers/tier2MediaSelector.test.ts (deterministic URL needs no proxy)"
+  },
+  {
+   "scenario_id": "live-radio/laptop-local-target-plays-the-resolved-stream-on-the-dev-host",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 253
+    }
+   ],
+   "reason": "RADIOBOX_PLAYBACK_TARGET was removed.",
+   "spec_says": "RADIOBOX_PLAYBACK_TARGET=local spawns mpv --no-video on the dev host.",
+   "code_does": "Config bails if RADIOBOX_PLAYBACK_TARGET is set; all playback is delegated to the resolver."
+  },
+  {
+   "scenario_id": "live-radio/a-uk-session-never-picks-up-the-ww-feed-on-rewind",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/liveShimRoute.ts",
+     "line": 35
+    }
+   ],
+   "reason": "Shim route defaults to UK unless ?feed=ww and swap-back uses deterministicLiveDashUrl with the session feed; a regression would put the wrong feed on air.",
+   "test_surface": "resolver/tests/unit/liveShim.test.ts (assert UK-base variant fetch with no feed query)",
+   "unproven": "rewind variant derived from UK base when no feed query"
+  },
+  {
+   "scenario_id": "live-radio/tier-3-fallback-assumption-is-explicit",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/fusion/VM-REQUIREMENTS.md",
+     "line": 37
+    }
+   ],
+   "reason": "Doc lives at deploy/fusion, not deploy/vm, and has no statement naming Debian chromium /usr/bin/chromium with install steps or the codec point.",
+   "spec_says": "deploy/vm/VM-REQUIREMENTS.md names Debian chromium (/usr/bin/chromium) with install steps.",
+   "code_does": "deploy/vm does not exist; deploy/fusion/VM-REQUIREMENTS.md only mentions Chromium in passing; /usr/bin/chromium appears only in ansible vars."
+  },
+  {
+   "scenario_id": "live-radio/runtime-validation-is-evidence-based",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [],
+   "reason": "Spike evidence about a BBC Sounds page's readyState under a real browser; manual, not reproducible by reading the repo."
+  },
+  {
+   "scenario_id": "live-radio/runtime-validation-informs-follow-on-playback-work",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [],
+   "reason": "Process statement about later changes; nothing to read in the repo."
+  }
+ ]
+}

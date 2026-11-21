@@ -210,6 +210,7 @@ afterEach(async () => {
 })
 
 describe('row B: a terminal event while paused inside an open stall episode', () => {
+  // spec: live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode
   it.each<Terminal>(['exit', 'idle-active', 'eof-reached'])(
     '%s while paused starts no mpv and keeps /state paused; /unpause respawns the same station with the episode kept',
     async (kind) => {

@@ -258,6 +258,7 @@ describe('spawn-to-playing timeout (15 s)', () => {
 // ── Stall → respawn ─────────────────────────────────────────────────────────
 
 describe('stall → watchdog respawn', () => {
+  // spec: live-radio/stalled-radio-4-stream-resumes-audibly-after-watchdog-respawn
   it('respawns live radio on the same URL, from the live edge, 6 s after playback-time stops advancing', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -294,6 +295,7 @@ describe('stall → watchdog respawn', () => {
     expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1, last_playback_time: 427.7 })
   })
 
+  // spec: live-radio/playing-without-any-playback-time-is-a-stall
   it('treats playing with no playback-time at all for 10 s as a stall', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true })
@@ -310,6 +312,7 @@ describe('stall → watchdog respawn', () => {
     expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1 })
   })
 
+  // spec: live-radio/a-second-stall-shortly-after-a-respawn-is-retried-after-a-backoff-not-surfaced-as-an-error
   it('while the stall persists, respawns are spaced at least 5, 10, 20, 30, 30 s apart, consecutive counting up', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -394,6 +397,7 @@ describe('stall → watchdog respawn', () => {
     expect(fakeMpv.children).toHaveLength(3)
   })
 
+  // spec: live-radio/a-pause-suspends-retrying-without-resetting-the-episode
   it('a pause suspends retrying without resetting the episode', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -414,6 +418,7 @@ describe('stall → watchdog respawn', () => {
 // ── Terminal outcomes inside a stall episode feed the backoff ───────────────
 
 describe('a fast-failing respawn feeds the backoff', () => {
+  // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('an mpv that exits after a respawn books the next one: loading meanwhile, spaced exactly 5, 10, 20, 30, 30 s', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -481,6 +486,7 @@ describe('a fast-failing respawn feeds the backoff', () => {
     expect(gaps(respawns())).toEqual([5_000])
   })
 
+  // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('a respawn that itself fails books the next one instead of playback_respawn_failed', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -506,6 +512,7 @@ describe('a fast-failing respawn feeds the backoff', () => {
     expect(getState().state).toBe('playing')
   })
 
+  // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('a respawn that never reaches playing within 15 s books the next one instead of playback_failed_to_start', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -526,6 +533,7 @@ describe('a fast-failing respawn feeds the backoff', () => {
     expect(getState().error).toBeUndefined()
   })
 
+  // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('at the 10-minute ceiling the episode ends in error / playback_stalled_repeatedly, and nothing respawns after', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -562,6 +570,7 @@ describe('a fast-failing respawn feeds the backoff', () => {
 })
 
 describe('with no stall episode, terminal outcomes behave as before', () => {
+  // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('an mpv exit is error / playback_exited and nothing respawns', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })

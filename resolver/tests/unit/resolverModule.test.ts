@@ -200,6 +200,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // GB'. That test encoded the behaviour this change deliberately reverses: a
   // non-UK exit used to fail the whole turn (skip -> tier_exhausted -> 422).
   // Per .scratch/bbc-vpn-uk-exit-blocked/03 it now degrades to BBC's WW feed.
+  // spec: live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing
   it('degrades live radio to the WW feed when VPN is not GB, instead of failing', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
     vi.mocked(t2LiveRadio).mockResolvedValueOnce({
@@ -249,6 +250,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // recent good GB answer is not a geo-block. The raw readiness stays
   // connected:false (that is vpn.ts's job, pinned in liveFeedDecision.test.ts);
   // live radio follows the separate feed decision and stays on UK.
+  // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
     vi.mocked(t2LiveRadio).mockResolvedValueOnce({

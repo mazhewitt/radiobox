@@ -1,0 +1,290 @@
+{
+  "capability": "live-radio",
+  "chunk": 1,
+  "model": "haiku",
+  "rows": [
+    {
+      "scenario_id": "live-radio/play-a-station-for-live-listening-happy-path",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+          "test_name": "builds deterministic HLS manifest URL byte-for-byte using the UK Akamai path",
+          "line": 50
+        },
+        {
+          "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+          "test_name": "resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the akamai HLS URL",
+          "line": 82
+        },
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "exact_match",
+          "line": 62
+        }
+      ],
+      "reason": "Tests pin radio4 to bbc_radio_fourfm and the UK Akamai master HLS URL, which is the URL part of the outcome. Nothing asserts the playback state reported as playing or the absence of end-of-file.",
+      "unproven": "That mpv plays the live stream without reaching EOF, and that the state reports playing with no duration or a small live-window duration."
+    },
+    {
+      "scenario_id": "live-radio/rights-restricted-uk-content-plays-instead-of-being-silenced",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+          "test_name": "fresh GB resolves UK, not degraded",
+          "line": 27
+        },
+        {
+          "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+          "test_name": "resolveLiveRadio calls MediaSelector with colon-joined CVID and picks the akamai HLS URL",
+          "line": 82
+        }
+      ],
+      "reason": "A fresh GB answer resolves the UK feed and MediaSelector returns the UK Akamai URL, so the chosen target is the UK feed. Nothing checks the delivered audio or the X-Ip_is_uk_combined header parse end to end.",
+      "unproven": "That the delivered audio carries UK-broadcast content rather than the substitute or silence, and that the bbc-netns X-Ip_is_uk_combined header drives the GB answer in a real request."
+    },
+    {
+      "scenario_id": "live-radio/station-has-no-rewind-variant-live-still-plays-rewind-refuses-gracefully",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveShim.test.ts",
+          "test_name": "falls back to master m3u8 when the rewind variant returns a non-2xx",
+          "line": 160
+        },
+        {
+          "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+          "test_name": "refuses seek_out_of_buffer when the request exceeds time-pos - earliest range start, without seeking",
+          "line": 741
+        },
+        {
+          "file": "resolver/tests/unit/seekLiveEdge.test.ts",
+          "test_name": "refuses with seek_out_of_buffer when position exceeds time-pos headroom",
+          "line": 106
+        }
+      ],
+      "reason": "The shim serves the master unchanged when the rewind variant fails with non-2xx, and seek refusals return seek_out_of_buffer. Together these cover the shim fallback and the refusal error kind.",
+      "unproven": "The station whose master URL lacks .norewind (forward-only play), and the orchestrator's graceful refusal message (can't rewind that far on live radio). No test asserts either."
+    },
+    {
+      "scenario_id": "live-radio/tier-2-fails-fall-back-to-tier-3-browser",
+      "verdict": "contradicts",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/resolverModule.test.ts",
+          "test_name": "throws tier_exhausted with tried=[tier2] when T2 fails (no T3 live fallback)",
+          "line": 179
+        }
+      ],
+      "reason": "This test asserts that a Tier 2 failure for live radio throws tier_exhausted (422) with the tier3 span skipped as live_radio_no_tier3. The scenario requires falling back to Tier 3 and calling POST /playback/play."
+    },
+    {
+      "scenario_id": "live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing",
+      "verdict": "linked",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+          "test_name": "a positive non-GB answer is WW even straight after a good GB",
+          "line": 123
+        },
+        {
+          "file": "resolver/tests/unit/resolverModule.test.ts",
+          "test_name": "degrades live radio to the WW feed when VPN is not GB, instead of failing",
+          "line": 203
+        },
+        {
+          "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+          "test_name": "resolveLiveRadio on the ww feed returns the WW URL without calling MediaSelector",
+          "line": 136
+        }
+      ],
+      "reason": "A positive non-GB probe answer resolves WW with degraded true, the resolver turn span asserts outcome win, feed ww and degraded true, and Tier 2 returns the WW URL without MediaSelector."
+    },
+    {
+      "scenario_id": "live-radio/uk-rights-regression-that-the-probe-misses-still-surfaces-loudly",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/playRoute.test.ts",
+          "test_name": "does not fall back when a fresh-GB UK play fails (stays loud)",
+          "line": 807
+        }
+      ],
+      "reason": "A fresh-GB UK play that fails first-playing returns state error with one resolve and one spawn, and no WW fallback. The failure is simulated by stubbing the mpv state, not by real segment 403s.",
+      "unproven": "That the failure comes from segment fetches returning 403, and that the failure is observable in resolver logs. Only the playback state error is asserted."
+    },
+    {
+      "scenario_id": "live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed",
+      "verdict": "linked",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+          "test_name": "a timeout with a recent good GB resolves UK on the override basis",
+          "line": 36
+        },
+        {
+          "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+          "test_name": "raw readiness stays honest (connected:false check_timeout) while live radio resolves UK",
+          "line": 99
+        },
+        {
+          "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+          "test_name": "live radio skips the stale-cache wait when the last answer was a covered timeout, refreshing in the background",
+          "line": 140
+        }
+      ],
+      "reason": "Together these assert the UK decision with degraded false and basis timeout_recent_gb, the /health raw answer staying check_timeout, and no wait on a stale timeout probe. The 3rd-timeout WW rule is pinned by 'three consecutive timeouts resolve WW' (liveFeedDecision.test.ts line 109) and the span attributes by resolverModule.test.ts line 252; those are outside this three-test cap."
+    },
+    {
+      "scenario_id": "live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/playRoute.test.ts",
+          "test_name": "replays on WW once when the override-UK play fails first-playing",
+          "line": 777
+        },
+        {
+          "file": "resolver/tests/unit/playRoute.test.ts",
+          "test_name": "returns the WW spawn state without a further retry or first-playing wait",
+          "line": 827
+        },
+        {
+          "file": "resolver/tests/unit/resolverModule.test.ts",
+          "test_name": "forceFeed ww (the play-failure fallback) resolves WW, degraded, naming the fallback, without consulting readiness",
+          "line": 280
+        }
+      ],
+      "reason": "A failed override-UK play re-resolves on WW once, /play returns the WW spawn state without a further retry, and the WW span carries degraded true and feed_basis uk_play_failed.",
+      "unproven": "The literal 6 s first-playing window (the test checks the OVERRIDE constant, not its value), the 22 s summed worst-case ceiling, and that the replaced UK spawn's timeout does not act on the WW spawn."
+    },
+    {
+      "scenario_id": "live-radio/unknown-station-name",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "crates/radiobox-orchestrator/tests/level3_cli.rs",
+          "test_name": "cli_play_unknown_station_shows_available",
+          "line": 121
+        },
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "unknown_station",
+          "line": 86
+        }
+      ],
+      "reason": "The CLI test expects play radio99 to fail and output to mention radio4 or Available. The stations test asserts radio99 maps to None.",
+      "unproven": "The orchestrator returning an error that lists the available station names. The CLI test is skipped without infra and its assertion is an OR, so it does not pin a full list."
+    },
+    {
+      "scenario_id": "live-radio/socks-proxy-absence-does-not-block-live-radio-resolution",
+      "verdict": "none",
+      "tests": [],
+      "reason": "Searched SOCKS, socks_proxy and SOCKS_PROXY across resolver and orchestrator tests. Only proxy URL normalisation and config tests exist; none resolves radio4 with the SOCKS proxy absent."
+    },
+    {
+      "scenario_id": "live-radio/laptop-local-target-plays-the-resolved-stream-on-the-dev-host",
+      "verdict": "none",
+      "tests": [],
+      "reason": "RADIOBOX_PLAYBACK_TARGET appears only in config.rs, where it is rejected as removed. No test covers a local mpv spawn or rewind on the dev host. The scenario looks stale against the current config."
+    },
+    {
+      "scenario_id": "live-radio/rewind-works-while-the-egress-is-not-uk-eligible",
+      "verdict": "linked",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveShim.test.ts",
+          "test_name": "fetches the master and the derived rewind variant from the WW base when feed=ww",
+          "line": 218
+        },
+        {
+          "file": "resolver/tests/unit/liveShim.test.ts",
+          "test_name": "returns the WW master URL for a shim ref carrying ?feed=ww",
+          "line": 278
+        },
+        {
+          "file": "resolver/tests/unit/playback-behaviour/behind-live-after-pause.test.ts",
+          "test_name": "a WW (degraded) session rejoins on the WW master, never the UK one",
+          "line": 184
+        }
+      ],
+      "reason": "The shim fetches the master and rewind variant from the WW base for feed=ww, a ww shim ref maps back to the WW master, and a degraded session rejoins on the WW master."
+    },
+    {
+      "scenario_id": "live-radio/a-uk-session-never-picks-up-the-ww-feed-on-rewind",
+      "verdict": "partial",
+      "tests": [
+        {
+          "file": "resolver/tests/unit/liveShim.test.ts",
+          "test_name": "returns exactly the UK master URL for a shim ref with no query (no WW leak into the healthy path)",
+          "line": 286
+        },
+        {
+          "file": "resolver/tests/unit/liveShimReopen.test.ts",
+          "test_name": "starts playback on a bare shim URL (no query) for a UK master ref",
+          "line": 303
+        },
+        {
+          "file": "resolver/tests/unit/liveShimReopen.test.ts",
+          "test_name": "probes and restarts on the UK master for a bare shim ref",
+          "line": 334
+        }
+      ],
+      "reason": "A bare shim URL maps back to exactly the UK master on every swap path tested, so no WW feed leaks into the healthy path.",
+      "unproven": "That the rewind variant is derived from the UK base for a UK session. No test asserts the variant fetch URL for a session without feed=ww."
+    },
+    {
+      "scenario_id": "live-radio/multiple-aliases-for-the-same-station",
+      "verdict": "linked",
+      "tests": [
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "exact_match",
+          "line": 62
+        },
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "alias_match",
+          "line": 67
+        },
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "with_spaces",
+          "line": 80
+        }
+      ],
+      "reason": "resolve_station maps radio4, r4 and 'radio 4' to bbc_radio_fourfm."
+    },
+    {
+      "scenario_id": "live-radio/case-insensitive-matching",
+      "verdict": "linked",
+      "tests": [
+        {
+          "file": "crates/radiobox-common/src/stations.rs",
+          "test_name": "case_insensitive",
+          "line": 73
+        }
+      ],
+      "reason": "resolve_station maps Radio4 and RADIO4 to bbc_radio_fourfm."
+    },
+    {
+      "scenario_id": "live-radio/tier-3-fallback-assumption-is-explicit",
+      "verdict": "none",
+      "tests": [],
+      "reason": "Searched chromium, VM-REQUIREMENTS and the browser runtime in test directories. The only check is a verify-vm style check, which is out of scope here."
+    },
+    {
+      "scenario_id": "live-radio/runtime-validation-is-evidence-based",
+      "verdict": "none",
+      "tests": [],
+      "reason": "Searched readyState, MEDIA_ERR and HAVE_ENOUGH_DATA across test directories. No test asserts the browser media element state."
+    },
+    {
+      "scenario_id": "live-radio/runtime-validation-informs-follow-on-playback-work",
+      "verdict": "none",
+      "tests": [],
+      "reason": "A process decision with no runtime assertion. No test checks which follow-on changes use the runtime baseline."
+    }
+  ]
+}

@@ -150,6 +150,7 @@ afterEach(async () => {
 })
 
 describe('row A: /pause while a backoff respawn is booked', () => {
+  // spec: live-radio/a-wake-during-a-booked-backoff-respawn-pauses-it
   it('reports paused, starts no mpv past the booking, and /unpause resumes the same station with the episode kept', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -204,6 +205,8 @@ describe('row A: /pause while a backoff respawn is booked', () => {
     expect(getState().state).toBe('playing')
   })
 
+  // spec: live-radio/a-pause-suspends-retrying-without-resetting-the-episode
+  // spec: live-radio/a-wake-during-a-booked-backoff-respawn-pauses-it
   it("keeps the 10-minute ceiling: after pause and unpause the give-up still comes 10 minutes after the episode's first stall", async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })

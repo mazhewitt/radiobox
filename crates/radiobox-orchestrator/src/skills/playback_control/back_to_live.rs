@@ -278,6 +278,7 @@ mod tests {
         );
     }
 
+    // spec: live-radio/back-to-live-when-already-on-the-master-live-url-is-a-no-op
     #[tokio::test]
     async fn bbc_back_to_live_already_on_master_is_no_op() {
         let resolver = MockServer::start().await;

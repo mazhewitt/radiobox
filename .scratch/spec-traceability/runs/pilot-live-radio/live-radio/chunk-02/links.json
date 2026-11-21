@@ -1,0 +1,376 @@
+{
+ "capability": "live-radio",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "live-radio/stalled-radio-4-stream-resumes-audibly-after-watchdog-respawn",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "respawns live radio on the same URL, from the live edge, 6 s after playback-time stops advancing",
+     "line": 261
+    }
+   ],
+   "reason": "Asserts the watchdog kills the stalled mpv and spawns a new one on the same live URL with no --start, state playing again, with no user command."
+  },
+  {
+   "scenario_id": "live-radio/repeated-stalls-surface-as-a-playback-error-rather-than-silence",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "at the 10-minute ceiling the episode ends in error / playback_stalled_repeatedly, and nothing respawns after",
+     "line": 529
+    }
+   ],
+   "reason": "Asserts /state error with playback_stalled_repeatedly at 10 minutes after first stall and no further respawns.",
+   "unproven": "No test asserts that no spoken notice is given for the give-up."
+  },
+  {
+   "scenario_id": "live-radio/a-second-stall-shortly-after-a-respawn-is-retried-after-a-backoff-not-surfaced-as-an-error",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "while the stall persists, respawns are spaced at least 5, 10, 20, 30, 30 s apart, consecutive counting up",
+     "line": 313
+    }
+   ],
+   "reason": "Asserts repeated respawns spaced 5/10/20/30/30 s, state playing not error, all on the same LIVE url."
+  },
+  {
+   "scenario_id": "live-radio/playing-without-any-playback-time-is-a-stall",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "treats playing with no playback-time at all for 10 s as a stall",
+     "line": 297
+    }
+   ],
+   "reason": "Asserts no respawn before 10 s, a stall respawn after 10 s, and state not stuck playing."
+  },
+  {
+   "scenario_id": "live-radio/retrying-stops-when-the-content-is-no-longer-wanted-or-playback-recovers",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "playback advancing ends the episode: the next stall respawns at once with consecutive 1",
+     "line": 335
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "/stop cancels a booked respawn: nothing restarts playback",
+     "line": 596
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a fresh /play of the same station cancels a booked respawn and resets the ledger",
+     "line": 637
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts",
+     "test_name": "a user seek while a backoff respawn is booked (mpv gone) resets the ledger and leaves that respawn to recover playback at once",
+     "line": 311
+    }
+   ],
+   "reason": "Recovery, stop, fresh play and seek each end the episode with cancelled booking and fresh consecutive 1.",
+   "unproven": "A fresh 10-minute ceiling after recovery/stop is not asserted; stop/fresh-play restart of consecutive is only partly shown."
+  },
+  {
+   "scenario_id": "live-radio/a-pause-suspends-retrying-without-resetting-the-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a pause suspends retrying without resetting the episode",
+     "line": 397
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowA-pause-during-booked-respawn.test.ts",
+     "test_name": "keeps the 10-minute ceiling: after pause and unpause the give-up still comes 10 minutes after the episode's first stall",
+     "line": 207
+    }
+   ],
+   "reason": "No respawns for 60 s while paused, consecutive continues at 2 after unpause, and the 10-minute ceiling is kept across pause/unpause."
+  },
+  {
+   "scenario_id": "live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "an mpv that exits after a respawn books the next one: loading meanwhile, spaced exactly 5, 10, 20, 30, 30 s",
+     "line": 417
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a respawn that itself fails books the next one instead of playback_respawn_failed",
+     "line": 484
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a respawn that never reaches playing within 15 s books the next one instead of playback_failed_to_start",
+     "line": 509
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "at the 10-minute ceiling the episode ends in error / playback_stalled_repeatedly, and nothing respawns after",
+     "line": 529
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "an mpv exit is error / playback_exited and nothing respawns",
+     "line": 564
+    }
+   ],
+   "reason": "Exit, failed respawn and spawn timeout each give loading with no error and the next backoff; ceiling ends in error; no-episode exit stays playback_exited."
+  },
+  {
+   "scenario_id": "live-radio/a-fresh-play-of-the-same-station-resets-the-retry-ledger",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a fresh /play of the same station cancels a booked respawn and resets the ledger",
+     "line": 637
+    }
+   ],
+   "reason": "After a fresh /play the new stream's stall respawns with consecutive 1 and the booked respawn does not fire."
+  },
+  {
+   "scenario_id": "live-radio/restart-the-programme-after-recent-tune-in-succeeds",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_live_spoken_confirmation_includes_programme_title",
+     "line": 399
+    }
+   ],
+   "reason": "The orchestrator test asserts the spoken confirmation is exactly 'going back to the start of PM', not 'restarting the programme'; resolver shim spawn is proven separately (liveShim 156)."
+  },
+  {
+   "scenario_id": "live-radio/subsequent-rewind-within-the-same-shim-session-is-a-pure-seek",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "seeks relative on the same mpv, bounded by time-pos (the VOD-shaped snapshot)",
+     "line": 254
+    }
+   ],
+   "reason": "Asserts a rewind on the shim sends a relative IPC seek with no SIGTERM and no new child."
+  },
+  {
+   "scenario_id": "live-radio/programme-restart-at-the-edge-of-the-rewind-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC",
+     "line": 156
+    }
+   ],
+   "reason": "Proves a rewind from live on a 21600 s snapshot succeeds at 1800 s.",
+   "unproven": "No test uses a 5h50 offset near the 6 h edge."
+  },
+  {
+   "scenario_id": "live-radio/programme-restart-beyond-the-rewind-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking",
+     "line": 269
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_live_out_of_buffer_returns_refusal",
+     "line": 458
+    }
+   ],
+   "reason": "Resolver refuses seek_out_of_buffer on the shim and the orchestrator maps it to a rewind-limit refusal.",
+   "unproven": "From the master (the 7 h case) the resolver clamps to the snapshot start and returns ok (liveShim 177); the spoken text is only checked to contain 'rewind'."
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-from-a-rewound-position",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "from the shim: kills it and spawns the master URL, with no probe",
+     "line": 303
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "voice_back_to_live_live_ready_fires_tts_exactly_once",
+     "line": 402
+    }
+   ],
+   "reason": "Resolver kills the shim and spawns the master URL; orchestrator fires one TTS call alongside.",
+   "unproven": "The spoken text 'returning to live' is not asserted, and parallelism and gap are not measured."
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-when-already-on-the-master-live-url-is-a-no-op",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the master already: a no-op, swapped false",
+     "line": 351
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_already_on_master_is_no_op",
+     "line": 282
+    }
+   ],
+   "reason": "Resolver does not respawn and returns swapped false; the orchestrator reports success with swapped false."
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-with-nothing-playing-returns-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_when_idle_returns_nothing_playing",
+     "line": 342
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "voice_back_to_live_bbc_idle_refusal_fires_tts_zero_times",
+     "line": 567
+    }
+   ],
+   "reason": "Idle state yields status nothing_playing with no /seek call mocked and no Piper TTS.",
+   "unproven": "The spoken 'nothing to catch up to' text is not asserted."
+  },
+  {
+   "scenario_id": "live-radio/listener-who-rewound-and-then-listened-all-the-way-back-to-live-edge",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "probes the master with HEAD and, when reachable, swaps the shim for the master",
+     "line": 450
+    }
+   ],
+   "reason": "Near-edge playback-time triggers a kill of the shim and a respawn on the master URL with no user command; resolver has no TTS path."
+  },
+  {
+   "scenario_id": "live-radio/rewound-listener-mid-snapshot-is-not-auto-swapped",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "does not fire while the listener is well behind the snapshot edge",
+     "line": 514
+    }
+   ],
+   "reason": "Asserts no swap or probe when the listener is far from the snapshot edge."
+  },
+  {
+   "scenario_id": "live-radio/auto-swap-failure-falls-back-to-existing-watchdog-error-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "when the master is unreachable, keeps the shim playing",
+     "line": 553
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "swaps to the master unconditionally, without probing again",
+     "line": 647
+    }
+   ],
+   "reason": "A failed probe keeps the shim; shim EOF then retries the swap to the master.",
+   "unproven": "The case where the retry also fails and playback_stalled_repeatedly fires is not asserted."
+  },
+  {
+   "scenario_id": "live-radio/a-wake-during-a-booked-backoff-respawn-pauses-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowA-pause-during-booked-respawn.test.ts",
+     "test_name": "reports paused, starts no mpv past the booking, and /unpause resumes the same station with the episode kept",
+     "line": 153
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowA-pause-during-booked-respawn.test.ts",
+     "test_name": "keeps the 10-minute ceiling: after pause and unpause the give-up still comes 10 minutes after the episode's first stall",
+     "line": 207
+    }
+   ],
+   "reason": "Asserts paused state, no mpv for 60 s past the booking, unpause resumes same station, consecutive kept and ceiling kept."
+  },
+  {
+   "scenario_id": "live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowB-terminal-while-paused-in-episode.test.ts",
+     "test_name": "%s while paused starts no mpv and keeps /state paused; /unpause respawns the same station with the episode kept",
+     "line": 213
+    }
+   ],
+   "reason": "For exit, idle-active and eof, asserts no respawn while paused, state paused, unpause respawns with consecutive 2; ceiling kept in the sibling case."
+  },
+  {
+   "scenario_id": "live-radio/a-zone-switch-during-a-stall-episode-replaces-mpv-once",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "a zone switch inside an open stall episode replaces mpv once, books no backoff respawn, and leaves consecutive unchanged",
+     "line": 199
+    }
+   ],
+   "reason": "Asserts one replacement on the new zone, no booked respawn, and next respawn at consecutive 2."
+  },
+  {
+   "scenario_id": "live-radio/a-replacement-outside-a-stall-episode-never-reports-an-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "outside a stall episode, /state never passes through error / playback_exited during a zone switch (%s)",
+     "line": 240
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "/state never passes through error / playback_exited during the watchdog's own respawn",
+     "line": 267
+    }
+   ],
+   "reason": "Samples /state during a zone switch and a watchdog respawn and finds no error state, ending playing.",
+   "unproven": "The intermediate loading state is not asserted."
+  },
+  {
+   "scenario_id": "live-radio/a-replacement-that-fails-before-its-new-mpv-spawns-does-not-keep-reporting-the-killed-stream",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "a zone switch outside a stall episode ends in error, with no mpv left reported as playing",
+     "line": 299
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "a zone switch inside a stall episode counts as one more failed attempt and the booked respawn recovers",
+     "line": 321
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "a rewind from live (master to shim swap) ends in error, not the killed master playing",
+     "line": 361
+    }
+   ],
+   "reason": "Outside an episode state is error; inside it state is loading with a booked respawn counted as consecutive 2; rewind failure ends in error."
+  }
+ ]
+}

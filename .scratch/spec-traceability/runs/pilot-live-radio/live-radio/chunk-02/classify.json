@@ -1,0 +1,206 @@
+{
+ "capability": "live-radio",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "live-radio/repeated-stalls-surface-as-a-playback-error-rather-than-silence",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdog.ts",
+     "line": 175
+    },
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 201
+    }
+   ],
+   "reason": "Ceiling error is implemented and tested; resolver only transitions to error and nothing speaks for the give-up.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/stall.test.ts (assert no TTS/spoken notice at the ceiling)",
+   "unproven": "no spoken notice at give-up"
+  },
+  {
+   "scenario_id": "live-radio/retrying-stops-when-the-content-is-no-longer-wanted-or-playback-recovers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdog.ts",
+     "line": 154
+    },
+    {
+     "file": "resolver/src/watchdog.ts",
+     "line": 278
+    },
+    {
+     "file": "resolver/src/watchdog.ts",
+     "line": 290
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 297
+    }
+   ],
+   "reason": "Recovery, stop, fresh play and seek all clear the episode and cancel booked respawns; the fresh 10-minute ceiling after reset is not asserted.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+   "unproven": "fresh 10-minute ceiling after recovery/stop"
+  },
+  {
+   "scenario_id": "live-radio/a-fresh-play-of-the-same-station-resets-the-retry-ledger",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 199
+    },
+    {
+     "file": "resolver/src/watchdog.ts",
+     "line": 278
+    }
+   ],
+   "reason": "Fresh /play resets the ledger; the in-flight delta narrows the voice-resume clause (in-place unpause does not reset).",
+   "change": "live-resume-where-paused"
+  },
+  {
+   "scenario_id": "live-radio/restart-the-programme-after-recent-tune-in-succeeds",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 60
+    }
+   ],
+   "reason": "Spoken wording differs from spec.",
+   "spec_says": "Orchestrator speaks \"restarting the programme\" via Piper.",
+   "code_does": "Speaks \"going back to the start of {programme_title}\" (e.g. \"going back to the start of PM\")."
+  },
+  {
+   "scenario_id": "live-radio/programme-restart-at-the-edge-of-the-rewind-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 200
+    }
+   ],
+   "reason": "Master-to-shim rewind uses --start=-position_s, which works for 5h50 inside a 6h snapshot; only no test at that offset.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+   "unproven": "5h50 offset near the 6h edge"
+  },
+  {
+   "scenario_id": "live-radio/programme-restart-beyond-the-rewind-window",
+   "class": "in-flight",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 170
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 200
+    }
+   ],
+   "reason": "From master the resolver spawns the shim with --start=-N which clamps to the snapshot's oldest point and answers ok, instead of seek_out_of_buffer; the live-rewind-lands-on-target delta states a position beyond the snapshot lands on its oldest point. Refusal only occurs on the shim-already branch.",
+   "change": "live-rewind-lands-on-target"
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-from-a-rewound-position",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 104
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 124
+    }
+   ],
+   "reason": "Orchestrator fires TTS in parallel with the resolver swap via tokio::join; spoken text and parallelism not asserted.",
+   "test_surface": "back_to_live.rs tests (assert confirmation text)",
+   "unproven": "\"returning to live\" text, parallelism and gap"
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-with-nothing-playing-returns-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 61
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 91
+    }
+   ],
+   "reason": "Refusal envelope with 'nothing to catch up to' and no seek call is implemented.",
+   "test_surface": "back_to_live.rs tests (assert spoken text)",
+   "unproven": "refusal wording"
+  },
+  {
+   "scenario_id": "live-radio/auto-swap-failure-falls-back-to-existing-watchdog-error-path",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 134
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 254
+    }
+   ],
+   "reason": "Failed swap retry via EOF path transitions to error playback_stalled_repeatedly; the retry-also-fails case is untested.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+   "unproven": "retry failing leads to playback_stalled_repeatedly"
+  },
+  {
+   "scenario_id": "live-radio/a-replacement-outside-a-stall-episode-never-reports-an-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 201
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 124
+    }
+   ],
+   "reason": "Replacements do not report error and reach loading then playing; the loading state is not asserted.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+   "unproven": "intermediate loading state"
+  },
+  {
+   "scenario_id": "live-radio/listener-who-rewound-and-then-listened-all-the-way-back-to-live-edge",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 48
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 224
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 241
+    }
+   ],
+   "reason": "Auto-swap kills the shim and respawns on master silently (no TTS in this path); silence and gap are untested.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+   "unproven": "no TTS and gap bounded to kill-and-respawn"
+  }
+ ]
+}

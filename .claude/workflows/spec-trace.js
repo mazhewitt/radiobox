@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'Run with Workflow({name:"spec-trace", args:{today:"YYYY-MM-DD", run:"<run name>", chunks:[{capability, chunk, scenario_ids}], linkModel?:"haiku"|"sonnet", compareLinkModels?:bool, skipLink?:bool, size?:25}}). chunks comes from `python3 scripts/spec_trace.py chunks`. Plan: .scratch/spec-traceability/02-workflow-plan.md',
   phases: [
     { title: 'Link', detail: 'per chunk: find the test that proves each scenario (linked / partial / none / contradicts)' },
-    { title: 'Audit', detail: 'Sonnet re-judges every 4th link; more than 1 in 5 rejected re-links the chunk on Sonnet' },
+    { title: 'Audit', detail: 'Sonnet re-judges every link clause by clause; more than 1 in 5 rejected re-links a Haiku chunk on Sonnet' },
     { title: 'Classify', detail: 'Sonnet reads the code for everything unlinked: test-gap / out-trade / in-flight / offline-unverifiable, major or minor' },
     { title: 'Adjudicate', detail: 'Opus: defect / spec-wrong / unsure, with evidence' },
     { title: 'Refute', detail: 'Opus argues the opposite on every major and every spec-wrong verdict' },
@@ -19,7 +19,7 @@ const TODAY = A.today || 'UNKNOWN-DATE'            // Date is unavailable in scr
 const RUN = A.run || 'unnamed-run'
 const CHUNKS = Array.isArray(A.chunks) ? A.chunks : []
 const SIZE = A.size || 25
-const LINK_MODEL = A.linkModel || 'haiku'
+const LINK_MODEL = A.linkModel || 'sonnet'           // pilot 2026-11-21: Haiku missed a whole test suite
 const COMPARE = A.compareLinkModels === true        // pilot: link on haiku AND sonnet, then stop
 const SKIP_LINK = A.skipLink === true               // links.json already in place (after a compare run)
 const CWD = '/Users/mazhewitt/projects/radiobox'
@@ -128,8 +128,8 @@ Return the file path, whether the validator passed, and the count of each verdic
 const auditPrompt = (c, links, file) => `You are auditing links between OpenSpec scenarios and tests for capability \`${c.capability}\`, chunk ${c.chunk}. Another agent claimed each \`linked\` scenario is proven by the named test(s). A wrong link makes an unproven requirement look proven, so be sceptical: default to rejecting when the test does not clearly assert the scenario's outcome.
 
 1. Read \`${links}\` and the scenario texts (\`${listCmd(c)}\`).
-2. Pick the sample deterministically: sort the \`linked\` rows by \`scenario_id\`, take indexes 0, 4, 8, ... ; if that gives fewer than 5 and there are more linked rows, add the next unsampled rows in order until you have 5 (or all of them).
-3. For each sampled row, open the named test(s) and read the assertions.
+2. Audit EVERY \`linked\` row (the pilot found about 1 in 4 sampled links had a THEN/AND clause no test asserts, so nothing is left unaudited).
+3. For each row, open the named test(s) and read the assertions. Check each THEN and AND clause of the scenario against an assertion; one unasserted clause makes it \`partial\`.
 ${PROVES}
    Confirm only a true \`linked\`. Otherwise set \`confirmed: false\` and give the verdict it should have had.
 4. Write \`${file}\`:
@@ -150,7 +150,7 @@ Your input set is every row in \`${links}\` whose verdict is not \`linked\`, plu
 For each, read the production code (not just the tests) and choose one class:
 - \`test-gap\`: the code does what the scenario says; only the test is missing or partial. Cite the code that implements it, and name the test file to extend or the obvious home for a new test in \`test_surface\`.
 - \`out-trade\`: the code does something different from the scenario, or does not do it at all. State \`spec_says\` and \`code_does\` in one sentence each, concretely (values, order, wording), and cite the code.
-- \`in-flight\`: an open change under \`openspec/changes/<name>/\` (not \`archive/\`) has a spec delta or tasks that account for the difference. Name the change directory in \`change\`. Check this BEFORE calling something an out-trade: \`ls openspec/changes\` and grep the deltas under \`openspec/changes/*/specs/${c.capability}/\`.
+- \`in-flight\`: an open change under \`openspec/changes/<name>/\` (not \`archive/\`) will itself remove the difference: either its delta under \`openspec/changes/<name>/specs/${c.capability}/\` rewrites THIS scenario to match the code, or its unticked tasks are the code that will make the scenario true. Name the change directory in \`change\`. Check with \`ls openspec/changes\` and by reading the deltas. An open change that merely explains why the code behaves as it does, through a delta on a DIFFERENT capability or scenario, does not make this in-flight: archiving it would leave this scenario still wrong. That case is an \`out-trade\`; cite the change in \`reason\`.
 - \`offline-unverifiable\`: the behaviour is hardware, prod-only, by-ear or deployment-time and cannot be confirmed by reading the repo (say which verify-pi / verify-vm check or manual step covers it, if one does).
 Be honest about the limit of code reading: if you cannot find the code that would implement the scenario after a real search, that is \`out-trade\` with \`code_does: "no implementation found; searched <what>"\`, not \`test-gap\`.
 
@@ -262,10 +262,9 @@ async function runChunk(c) {
       out.audit = await auditOnce('-2')
       if (!out.audit || !out.audit.valid) { out.failed = 'audit-2'; return out }
     }
-    if (tooManyRejected(out.audit)) {
-      out.lowTrust = true
-      log(`${tag(c)}: LOW TRUST: sonnet links still rejected ${out.audit.rejected}/${out.audit.audited}; unaudited links in this chunk need a full audit before they are applied`)
-    }
+    // Every linked row is audited, so a high rejection rate on Sonnet links needs no
+    // further action: rejected rows are re-classed and only confirmed rows are applied.
+    if (tooManyRejected(out.audit)) out.highRejection = true
   }
   out.linkModel = linkModel
 
@@ -316,7 +315,7 @@ const totals = COMPARE ? null : {
   unsure: sum(r => r.verdicts && r.verdicts.unsure),
   confidentDisagreements: sum(r => r.refute && r.refute.disagreements.length),
   escalatedChunks: results.filter(r => r.escalated).length,
-  lowTrustChunks: results.filter(r => r.lowTrust).length,
+  highRejectionChunks: results.filter(r => r.highRejection).length,
 }
 
 return {

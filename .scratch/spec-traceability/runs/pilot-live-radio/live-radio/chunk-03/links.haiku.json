@@ -1,0 +1,96 @@
+{
+  "capability": "live-radio",
+  "chunk": 3,
+  "model": "haiku",
+  "rows": [
+    {
+      "scenario_id": "live-radio/a-seek-while-a-backoff-respawn-is-booked-supersedes-the-booking",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a rewind from live: the booked respawn does not replace the rewound stream, and the rewound mpv exiting is not swallowed", "line": 193},
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "back to live from the shim: the booked respawn does not replace the live stream, and the live mpv exiting is not swallowed", "line": 224}
+      ],
+      "reason": "With a booking held at loading, a rewind (or back to live) that swaps streams must leave fakeMpv.children at the pre-booking count after 60 s, and the swapped-in mpv's exit must not leave /state playing. Both assert exactly that (children length 3 or 4, state not playing)."
+    },
+    {
+      "scenario_id": "live-radio/a-stall-confirmed-during-a-zone-switch-does-not-replace-the-rerouted-stream",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a stall confirmed while a zone switch waits for the AirPlay session does not replace the rerouted stream", "line": 283}
+      ],
+      "reason": "A stall confirmed while the zone switch is waiting on AirPlay asserts exactly one replacement (children length 2, rerouted device pipewire/living_room), and the rerouted mpv gets no SIGTERM over 10 s of health, so the watchdog respawn does not kill it."
+    },
+    {
+      "scenario_id": "live-radio/a-zone-switch-while-a-backoff-respawn-is-booked-replaces-mpv-once",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a zone switch while a backoff respawn is booked (mpv gone): the booked respawn is the one replacement, on the new zone", "line": 412}
+      ],
+      "reason": "Booked respawn with mpv gone: the zone switch leaves 2 children, the booked respawn (reason exited, consecutive 2) is the only replacement landing on pipewire/living_room, the total is 3, and the new mpv gets no signals over 10 s, so no replacement kills a fresher one."
+    },
+    {
+      "scenario_id": "live-radio/a-rerouted-stream-that-dies-during-the-zone-switch-is-still-recovered",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a stall confirmed during a zone switch, then the rerouted mpv dies while the switch finishes: the queued respawn still recovers playback", "line": 331}
+      ],
+      "reason": "The rerouted mpv is forced to exit with code 2 before the switch finishes; the test asserts a third mpv on pipewire/living_room from the stall respawn (reason stall, consecutive 1), that it stays healthy, and that /state is playing with title Radio 4."
+    },
+    {
+      "scenario_id": "live-radio/a-superseded-respawn-is-not-counted",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a stall confirmed during a zone switch, then the rerouted stream stays frozen: the first respawn span is consecutive 1", "line": 309},
+        {"file": "resolver/tests/unit/playback-behaviour/rowE-one-replacement-at-a-time.test.ts", "test_name": "a stall confirmed during a zone switch, then the rerouted stream stays frozen: the first respawn span is consecutive 1", "line": 436}
+      ],
+      "reason": "Test 309 asserts zero respawn spans after the switch supersedes the decided watchdog respawn, then the rerouted stream's own stall emits consecutive 1 (the 'or 1 when none' branch). Test 436 asserts a booked respawn superseded by the reroute emits no span, and the later stall on the rerouted stream emits consecutive 2 after one emitted span."
+    },
+    {
+      "scenario_id": "live-radio/the-automatic-swap-back-to-live-keeps-the-stall-episode",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "the automatic shim → live swap: the master stall is attempt 3 after the 10 s step, and the give-up is 10 min after the first stall", "line": 242},
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "the EOF retry on the shim near its edge: the master stall is attempt 3 after the 10 s step, and the give-up is 10 min after the first stall", "line": 253}
+      ],
+      "reason": "After an auto swap (or EOF retry) to the master, the master stall must be respawn consecutive 3 with a gap of 10 to 10.5 s after attempt 2, and the single give-up must fall 10 to 10.5 min after the first stall on the shim (expectLedgerKeptAcrossSwap). That asserts both the kept count and the kept ceiling."
+    },
+    {
+      "scenario_id": "live-radio/a-user-seek-starts-a-fresh-stall-episode",
+      "verdict": "linked",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "/seek live_edge from a stalling shim: the master stall respawns at once with consecutive 1 and a fresh 10-minute ceiling", "line": 272},
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "/seek relative_back_from_live from a stalling master: the shim stall respawns at once with consecutive 1 and a fresh 10-minute ceiling", "line": 285}
+      ],
+      "reason": "After an accepted swapping /seek, the next stall's respawn must have consecutive 1 and the give-up must come at least 10 min after that fresh stall, not the old one (expectFreshLedgerAfterSeek), in both swap directions. The 'at once' timing is only implied by consecutive 1, not timed directly."
+    },
+    {
+      "scenario_id": "live-radio/a-seek-that-reaches-no-stream-leaves-the-booked-respawn-to-recover",
+      "verdict": "partial",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "a user seek while a backoff respawn is booked (mpv gone) resets the ledger and leaves that respawn to recover playback at once", "line": 311},
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "a user seek while the booked respawn is held by a /pause (the voice path) resets the ledger, and /unpause lets that respawn recover playback", "line": 338},
+        {"file": "resolver/tests/unit/playback-behaviour/rowF-stall-ledger-across-swap.test.ts", "test_name": "a user seek still waiting for the queue when the booked respawn fires leaves that respawn to recover playback", "line": 363}
+      ],
+      "reason": "Covers the booked respawn with mpv gone, held by /pause, and reached-end (eof) cases: the seek answers ok, the respawn runs at once or at /unpause with consecutive 1, and /state ends playing. Each asserts those points directly.",
+      "unproven": "The 10-minute ceiling measured from the seek is not asserted on this path: no test in these files checks the give-up timing after a seek that reaches no stream."
+    },
+    {
+      "scenario_id": "live-radio/back-to-live-after-a-give-up-gets-the-full-retry-schedule-again",
+      "verdict": "partial",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowI-seek-out-of-error.test.ts", "test_name": "/seek relative_back_from_live on the master after the give-up respawns onto the shim with a fresh ledger", "line": 196},
+        {"file": "resolver/tests/unit/playback-behaviour/rowI-seek-out-of-error.test.ts", "test_name": "/seek live_edge on the shim after the give-up respawns onto the master with a fresh ledger", "line": 212}
+      ],
+      "reason": "expectFreshLedger asserts the next four stall respawns have consecutive 1,2,3,4, that the gaps are at least 5 s, 10 s and 20 s, and that the next give-up comes at least 10 min after the new first stall, with attempts and consecutive matching. Covers both swap directions after a give-up.",
+      "unproven": "The fourth backoff step of 30 s is not asserted (only the 5, 10 and 20 s gaps are checked as lower bounds), and the next give-up is only bounded below by 10 min, not above, so a later give-up would still pass."
+    },
+    {
+      "scenario_id": "live-radio/a-rewind-after-a-give-up-starts-fresh-even-when-it-fails",
+      "verdict": "contradicts",
+      "tests": [
+        {"file": "resolver/tests/unit/playback-behaviour/rowI-seek-out-of-error.test.ts", "test_name": "a rewind from the master after the give-up whose shim never reports a duration still answers ok (positioned spawn), and the shim it started gets a fresh ledger", "line": 231}
+      ],
+      "reason": "The scenario's WHEN says the /seek answers ok:false when the shim reports no duration. This test uses that exact condition (shim duration undefined) and asserts the response is ok:true with swapped true and --start -60. The stated outcome for the no-duration branch is the opposite. The fresh-ledger part (consecutive 1 with the full backoff) is asserted by the same test and is consistent. Test 253 (shim fails to spawn) supports the other branch: it asserts a failed replacement in error with no second give-up."
+    }
+  ]
+}

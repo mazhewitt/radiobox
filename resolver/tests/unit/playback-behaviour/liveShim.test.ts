@@ -251,6 +251,7 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
 // ── Rewind again, already on the shim: a pure IPC seek ───────────────────────
 
 describe('rewind while already on the shim', () => {
+  // spec: live-radio/subsequent-rewind-within-the-same-shim-session-is-a-pure-seek
   it('seeks relative on the same mpv, bounded by time-pos (the VOD-shaped snapshot)', async () => {
     setup()
     shimDuration(21_600)
@@ -321,6 +322,7 @@ describe('back to live (live_edge)', () => {
     expect(getState()).toMatchObject({ state: 'playing', stationId: STATION, title: 'BBC Radio 4' })
   })
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('from a WW shim: back onto the WW master', async () => {
     setup()
     shimDuration(5400)
@@ -348,6 +350,7 @@ describe('back to live (live_edge)', () => {
     expect(fakeMpv.latest().url).toBe(SHIM_URL)
   })
 
+  // spec: live-radio/back-to-live-when-already-on-the-master-live-url-is-a-no-op
   it('on the master already: a no-op, swapped false', async () => {
     setup()
     const master = await playing(LIVE_UK)
@@ -511,6 +514,7 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
     expect(shim.signals).toEqual(['SIGTERM'])
   })
 
+  // spec: live-radio/rewound-listener-mid-snapshot-is-not-auto-swapped
   it('does not fire while the listener is well behind the snapshot edge', async () => {
     setup()
     shimDuration(5400)

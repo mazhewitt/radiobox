@@ -1,0 +1,31 @@
+{
+ "capability": "live-radio",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "live-radio/a-rerouted-stream-that-dies-during-the-zone-switch-is-still-recovered",
+   "confirmed": true,
+   "reason": "Test exits rerouted mpv with code 2, asserts third child on living_room, one stall respawn span, no signals, and state playing."
+  },
+  {
+   "scenario_id": "live-radio/a-seek-while-a-backoff-respawn-is-booked-supersedes-the-booking",
+   "confirmed": true,
+   "reason": "Both tests book a respawn (state loading), seek-swap, assert child count unchanged after 60s and state not playing after the new mpv exits."
+  },
+  {
+   "scenario_id": "live-radio/a-stall-confirmed-during-a-zone-switch-does-not-replace-the-rerouted-stream",
+   "confirmed": true,
+   "reason": "Asserts old mpv SIGTERMed once, exactly 2 children, rerouted mpv on living_room with no signals, state playing."
+  },
+  {
+   "scenario_id": "live-radio/a-user-seek-starts-a-fresh-stall-episode",
+   "confirmed": true,
+   "reason": "expectFreshLedgerAfterSeek asserts next respawn is stall consecutive 1 and give-up at least 10 min after it, for both swap and rewind."
+  },
+  {
+   "scenario_id": "live-radio/a-zone-switch-while-a-backoff-respawn-is-booked-replaces-mpv-once",
+   "confirmed": true,
+   "reason": "Both branches asserted: booked respawn lands on new zone with child count 3 and no signals, or zone switch replacement stands with no extra respawn."
+  }
+ ]
+}

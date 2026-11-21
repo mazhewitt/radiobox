@@ -185,3 +185,45 @@ Part C and go through the scratch loop, with every new test mutation-tested
    out-trades are parked or default to aligning the spec.
 
 ## Comments
+
+### 2026-11-21 — pilot link comparison: `linkModel` = Sonnet
+
+Both models linked the 51 `live-radio` scenarios (run files
+`runs/pilot-live-radio/live-radio/chunk-*/links.{haiku,sonnet}.json`). Six
+agents, about 2 minutes, 624k tokens in total.
+
+| | Haiku | Sonnet |
+|---|---|---|
+| linked / partial / none / contradicts | 25 / 19 / 5 / 2 | 27 / 16 / 6 / 2 |
+
+(Counted from the files. One Sonnet agent reported 14 linked and 8 partial for
+a chunk whose file holds 15 and 7, so agent-reported counts are not to be
+trusted for totals; Part C recounts from the run files.)
+
+Same verdict on 36 of 51 (70%). The main session hand-checked the 18
+disagreements (15 different verdicts, 3 same verdict on different tests):
+
+- **Haiku missed a whole test suite.** In chunk 2 it linked against
+  `resolver/tests/unit/watchdog.test.ts` and never found
+  `resolver/tests/unit/playback-behaviour/stall.test.ts`, giving 5 false
+  `partial` rows. A false partial is safe but becomes a false test gap, and
+  someone then writes a test that already exists.
+- **Haiku's false links: 2 of 25.** It linked "programme-restart beyond the
+  rewind window" although `liveShim.test.ts` asserts the resolver clamps and
+  answers ok from the master (a likely out-trade, which Sonnet flagged), and
+  it linked "a replacement outside a stall episode" although the scenario's
+  `loading` state is not asserted.
+- **Haiku got a test name wrong** (cited the test at line 436 of
+  `rowE-one-replacement-at-a-time.test.ts` under the title of the one at 309).
+- **Sonnet's errors: 2.** One false link (the 30 s backoff step in "back to
+  live after a give-up" is not asserted; Haiku caught this) and one over-strict
+  `partial` (it wanted the alias test driven through `radiobox play`).
+- Sonnet found one contradiction Haiku missed (the spec's "restarting the
+  programme" against a test asserting "going back to the start of PM"); Haiku
+  called one `contradicts` that Sonnet softened to `partial`.
+
+Only the disagreements were checked. The 33 rows where both agree on verdict
+and test were not; the audit stage samples those.
+
+Decision: link on Sonnet. The two Sonnet errors were corrected by hand in
+`links.json` (marked `corrected_by`) before the rest of the pilot ran.

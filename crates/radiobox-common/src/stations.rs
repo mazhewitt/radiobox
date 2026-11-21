@@ -58,17 +58,20 @@ pub fn all_stations() -> Vec<(&'static str, &'static str)> {
 mod tests {
     use super::*;
 
+    // spec: live-radio/multiple-aliases-for-the-same-station
     #[test]
     fn exact_match() {
         assert_eq!(resolve_station("radio4"), Some("bbc_radio_fourfm"));
     }
 
+    // spec: live-radio/multiple-aliases-for-the-same-station
     #[test]
     fn alias_match() {
         assert_eq!(resolve_station("r4"), Some("bbc_radio_fourfm"));
         assert_eq!(resolve_station("5live"), Some("bbc_radio_five_live"));
     }
 
+    // spec: live-radio/case-insensitive-matching
     #[test]
     fn case_insensitive() {
         assert_eq!(resolve_station("Radio4"), Some("bbc_radio_fourfm"));
@@ -76,6 +79,7 @@ mod tests {
         assert_eq!(resolve_station("6Music"), Some("bbc_6music"));
     }
 
+    // spec: live-radio/multiple-aliases-for-the-same-station
     #[test]
     fn with_spaces() {
         assert_eq!(resolve_station("radio 4"), Some("bbc_radio_fourfm"));

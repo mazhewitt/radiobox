@@ -215,6 +215,7 @@ describe('buildShimManifest — feed-aware base', () => {
   beforeEach(() => { originalFetch = globalThis.fetch })
   afterEach(() => { globalThis.fetch = originalFetch })
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('fetches the master and the derived rewind variant from the WW base when feed=ww', async () => {
     const WW_MASTER_BODY = `#EXTM3U
 #EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=339200
@@ -275,6 +276,7 @@ describe('masterUrlContentRef — feed carried on the shim URL', () => {
     stationId: 'bbc_radio_fourfm',
   }
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('returns the WW master URL for a shim ref carrying ?feed=ww', () => {
     const ref = masterUrlContentRef({
       ...baseRef,
