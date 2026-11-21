@@ -1,0 +1,47 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/a-sound-alike-artist-plays-and-is-named",
+   "confirmed": true,
+   "reason": "Resolver test asserts PhoneticArtist Luvcat picked by popularity; dispatch test asserts state playing, context_uri spotify:artist:LUVCAT, confirmation 'Playing Luvcat', with type=artist,album,playlist search mocked."
+  },
+  {
+   "scenario_id": "spotify-playback/an-exact-artist-match-beats-a-sound-alike",
+   "confirmed": true,
+   "reason": "Wren(pop 2) vs Ren(pop 70) asserts Pick(WREN); non-first exact asserts plain Pick; exact dispatch asserts confirmation is None."
+  },
+  {
+   "scenario_id": "spotify-playback/episode-lookup-failure-falls-back-to-the-show-context",
+   "confirmed": false,
+   "reason": "Unit tests show the helper returns the unchanged show pick on 5xx/empty, and play_context sends a show context_uri body, but no test runs the failure path through dispatch to the PUT on the librespot device.",
+   "revised_verdict": "partial",
+   "unproven": "End-to-end wiring: after lookup failure the PUT /play with context_uri show body is issued on the librespot device."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-resumes-a-live-session",
+   "confirmed": true,
+   "reason": "Warm test asserts bodyless PUT, devices and transfer expect(0), action resume_session, 'resuming' confirmation, provider Spotify; no validation error as Ok."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-cold-replays-this-session-s-last-content",
+   "confirmed": false,
+   "reason": "Test asserts 404 then one transfer and one play, confirmation is_some, provider Spotify, but the play PUT body is not matched against the remembered context and the confirmation text 'Resuming Spotify.' is not asserted.",
+   "revised_verdict": "partial",
+   "unproven": "That the play carries the remembered context (RUTH track) and that the spoken text is 'Resuming Spotify.'"
+  },
+  {
+   "scenario_id": "spotify-playback/a-spotify-api-error-while-checking-a-bare-play-s-resumability-is-mapped-like-any-other-spotify-error",
+   "confirmed": false,
+   "reason": "Asserts Err spotify_unreachable/Internal on warm 5xx, but the test seeds no remembered content, so 'does NOT attempt a cold replay' (distinguishing 5xx from 404) would pass even if a cold replay were attempted.",
+   "revised_verdict": "partial",
+   "unproven": "No cold replay on a 5xx when memory exists; spoken text not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/structured-search-miss-falls-back-to-a-free-text-retry-f6-replay",
+   "confirmed": true,
+   "reason": "Mounts structured q (empty, expect 1) and plain-words q (hit, expect 1) with type=track, asserts state playing and context_uri spotify:track:MFF."
+  }
+ ]
+}

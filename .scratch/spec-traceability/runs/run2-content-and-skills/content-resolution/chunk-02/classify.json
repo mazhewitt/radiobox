@@ -1,0 +1,259 @@
+{
+ "capability": "content-resolution",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/ambiguous-query-is-resolved-by-llm-ranking-over-the-merged-list",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ranker.rs",
+     "line": 84
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 473
+    }
+   ],
+   "reason": "rank_candidates sends numbered titles only (no tier or phonetic), asks for {index, reason}, model default gemma4:e4b-nvfp4 in VoiceConfig::default; llm_ranked log carries chosen_index and llm_reason.",
+   "test_surface": "crates/radiobox-voice/src/ranker.rs tests module (assert request body: system prompt, titles only) and VoiceConfig default test",
+   "unproven": "Prompt content and default model name are not asserted by a test that inspects the request body."
+  },
+  {
+   "scenario_id": "content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "line": 282
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 506
+    }
+   ],
+   "reason": "Below-floor sets go whole to the LLM with below_min_plausible=true, logged on the llm_ranked line; a valid pick plays.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs (add below-floor LLM-picks case)",
+   "unproven": "llm_ranked log line with below_min_plausible=true and an end-to-end below-floor turn where the LLM picks (unit llm_pick_is_played_as_llm_ranked covers playing a pick)."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 59
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 490
+    }
+   ],
+   "reason": "Err with plausible candidates maps to Play(0)+no_opinion, which verdict_for_outcome turns into Ambiguous (confirmation asked, nothing played); logs rank_path fallback_no_opinion with ollama_err.",
+   "test_surface": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+   "unproven": "The log line carrying the Ollama failure reason is not asserted; voice-path confirmation not asserted (zero plays and 404 on MCP are)."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-with-nothing-plausible-is-refused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 67
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 516
+    }
+   ],
+   "reason": "Err below the floor maps to Refuse + fallback_low_confidence, logged with ollama_err, and the verdict Nothing returns UnknownEntity.",
+   "test_surface": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+   "unproven": "The emitted log line with the Ollama failure reason is not asserted (only the in-memory label)."
+  },
+  {
+   "scenario_id": "content-resolution/a-candidate-echoed-back-to-the-resolver-is-accepted-whole",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/chosenCandidate.ts",
+     "line": 34
+    }
+   ],
+   "reason": "CHOSEN_CANDIDATE_BODY_SCHEMA declares phonetic as boolean and it is not used in resolving/playing.",
+   "test_surface": "resolver/tests/contract/routes.contract.test.ts or a chosenCandidate unit test posting phonetic:true",
+   "unproven": "No test posts phonetic:true or asserts it has no effect."
+  },
+  {
+   "scenario_id": "content-resolution/short-circuit-log-line-on-a-curated-catalog-hit",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/searchAudio.ts",
+     "line": 53
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 574
+    }
+   ],
+   "reason": "searchAudio logs rank_path_pre, tier1_count, short_circuited_tier3 and chosen_programme_id from the short-circuit result.",
+   "test_surface": "resolver/tests/unit/searchAudioLog.test.ts",
+   "unproven": "No test asserts the emitted fields of the 'merged audio search' line on a short-circuit."
+  },
+  {
+   "scenario_id": "content-resolution/merged-path-log-line-when-the-catalog-does-not-win-outright",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/searchAudio.ts",
+     "line": 53
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 627
+    }
+   ],
+   "reason": "Merged path returns rankPathPre 'merged', tier1/tier3 counts, merged_count and shortCircuitedTier3 false, all logged.",
+   "test_surface": "resolver/tests/unit/searchAudioLog.test.ts",
+   "unproven": "The log line fields are not asserted (only relevance_gate)."
+  },
+  {
+   "scenario_id": "content-resolution/programmes-index-contributions-are-counted-separately",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/searchAudio.ts",
+     "line": 61
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 632
+    }
+   ],
+   "reason": "programmes_index_count is logged separately; tier1Count excludes index entries; short-circuit reports 0.",
+   "test_surface": "resolver/tests/unit/searchAudioLog.test.ts",
+   "unproven": "That the log line itself carries programmes_index_count is not asserted (result fields are)."
+  },
+  {
+   "scenario_id": "content-resolution/diagnose-the-js-auth-surface-of-the-authenticated-bbc-session",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Operator spike evidence recorded in the archived design.md (2026-05-06-audio-mediaselector-pc-cvid-shape); a manual documentation/operator step with no runtime code to read. The shipped result is covered by tier2MediaSelector.test.ts.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/capture-mediaselector-s-wire-level-auth-header-from-the-bbc-web-player",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Operator spike evidence recorded in the archived design.md (2026-05-06-audio-mediaselector-pc-cvid-shape); a manual documentation/operator step with no runtime code to read. The shipped result is covered by tier2MediaSelector.test.ts.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/replay-mediaselector-outside-the-browser-no-cookies-attached",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Operator spike evidence recorded in the archived design.md (2026-05-06-audio-mediaselector-pc-cvid-shape); a manual documentation/operator step with no runtime code to read. The shipped result is covered by tier2MediaSelector.test.ts.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/validate-mpv-plays-the-resulting-url-without-a-cookie-jar",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Operator spike evidence recorded in the archived design.md (2026-05-06-audio-mediaselector-pc-cvid-shape); a manual documentation/operator step with no runtime code to read. The shipped result is covered by tier2MediaSelector.test.ts.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/spike-recorded-the-chosen-option-as-d-switch-to-pc-cvid-mediaset-shape",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Design-doc content in the archived spike change; documentation only, nothing to read in runtime code. The pc/cvid shape it chose is in resolver/src/tiers/tier2MediaSelector.ts.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/follow-on-change-is-named-in-the-spike-s-design-doc",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Design-doc content naming the follow-on change; documentation only, no runtime behaviour.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/resolver-calls-mediaselector-with-pc-cvid-for-on-demand",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 58
+    }
+   ],
+   "reason": "URL built with the pc/cvid base and urn:bbc:pips:pid:<vpid>; no auth header or cookie sent for on-demand.",
+   "test_surface": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+   "unproven": "Signed, time-limited hrefs are an upstream BBC property and are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/geo-gating-is-enforced-by-the-bbc-netns-not-by-the-url-request",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "reason": "Depends on bbc netns egress via Gluetun and Akamai 403 from non-UK IPs; only observable live (VM/Pi end-to-end playback with VPN up), no repo code implements it.",
+   "code": []
+  },
+  {
+   "scenario_id": "content-resolution/mpv-plays-the-signed-url-without-cookies-or-headers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 29
+    },
+    {
+     "file": "resolver/src/mpvArgs.ts",
+     "line": 36
+    }
+   ],
+   "reason": "/play and /play/chosen set cookieRequired:false, so shouldAttachCookieHeader is false and buildMpvArgs adds no Cookie header; cookie jar is not fetched in spawnPlayback.",
+   "test_surface": "resolver/tests/unit mpvArgs/spawnPlayback tests",
+   "unproven": "No assertion that mpv gets no --cookies flag, Authorization header or other auth config."
+  },
+  {
+   "scenario_id": "content-resolution/candidate-list-endpoint-emits-cascade-spans-for-the-search-step",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/index.ts",
+     "line": 60
+    }
+   ],
+   "reason": "searchAudio runs tier1 (win iff tier1Count>0), tier2 skip search_only, tier3 skip catalog_short_circuit / win / miss.",
+   "test_surface": "resolver/tests/unit/resolverModule.test.ts",
+   "unproven": "Remaining span combinations through the real /resolve/candidates route are not all asserted."
+  },
+  {
+   "scenario_id": "content-resolution/both-play-and-resolve-invoke-the-same-cascade",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 123
+    },
+    {
+     "file": "resolver/src/resolveRoute.ts",
+     "line": 75
+    }
+   ],
+   "reason": "Both routes build the same audio_search query and call resolver.resolveContent, so the cascade is shared by construction.",
+   "test_surface": "resolver/tests/unit/resolverModule.test.ts or route test comparing span sequences",
+   "unproven": "No test issues /play and /resolve and compares span sequences."
+  }
+ ]
+}

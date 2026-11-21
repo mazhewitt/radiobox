@@ -14,6 +14,7 @@ use crate::skills::{Channel, OrchestratorContext};
 /// 7.6 Test A: bias list picks in-bias result (CH) over global-rank leader (GB).
 /// Geocoder returns [{Flimston, GB, 51.6, -4.9}, {Flims, CH, 46.83, 9.28}].
 /// Default bias includes CH so open-meteo is hit with 46.83, not 51.6.
+// spec: weather-forecast/bias-hit-wins-over-a-higher-ranked-global-result
 #[tokio::test]
 async fn bias_list_e2e_picks_in_bias_over_global_rank() {
     let geocode_body = json!({"results": [
@@ -51,6 +52,7 @@ async fn bias_list_e2e_picks_in_bias_over_global_rank() {
 /// 7.6 Test B: when no result matches the bias list, results[0] is used.
 /// Geocoder returns [{Springfield, US, 39.78, -89.65}, {Springfield, GB, 52.11, -2.05}].
 /// Neither US nor GB is in the default bias [CH,DE,IT,FR,AT], so results[0] wins.
+// spec: weather-forecast/global-fallback-for-new-york
 #[tokio::test]
 async fn bias_list_e2e_falls_back_to_results_0_when_no_match() {
     let geocode_body = json!({"results": [

@@ -1,0 +1,98 @@
+{
+ "capability": "content-resolution",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/an-index-match-is-a-tier-3-candidate-not-a-tier-1-one",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 188
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 237
+    }
+   ],
+   "reason": "Index entries become tier3 /sounds/brand/<pid> candidates; resolveViaTier3 does brand JSON then Tier 2, never RSS; tier1_count exclusion is asserted.",
+   "test_surface": "resolver/tests/unit/cascade or resolverModule.test.ts: tier3 brand candidate never touches RSS",
+   "unproven": "No end-to-end assertion the index candidate skips RSS."
+  },
+  {
+   "scenario_id": "content-resolution/silence-plays-nothing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 146
+    }
+   ],
+   "reason": "Expired window resolves nothing and no play is issued; audible outcome (nothing plays) is asserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+   "unproven": "Unfulfilled-request ending and play endpoint never called not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/the-fast-path-never-opens-a-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "line": 263
+    }
+   ],
+   "reason": "Phonetic guard in deterministic clear is implemented and tested; windows open only on an Ambiguous verdict.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs ranking_deterministic_clear_picks_without_llm",
+   "unproven": "No assertion no window opens on fast path or catalog short-circuit."
+  },
+  {
+   "scenario_id": "content-resolution/non-brand-candidates-are-untouched",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/soundsHref.ts",
+     "line": 24
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 237
+    }
+   ],
+   "reason": "BRAND_HREF_RE only matches /sounds/brand/<pid>, so play, series and tier1 never issue a /programmes request.",
+   "test_surface": "resolver/tests/unit/resolverModule.test.ts: add /sounds/series/<pid> case",
+   "unproven": "/sounds/series untested; assertion is on a mocked lookup, not on no /programmes request."
+  },
+  {
+   "scenario_id": "content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 146
+    }
+   ],
+   "reason": "ResolveNewTurn does epoch++; named candidate plays and out-of-set is discarded, both asserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: assert epoch increments",
+   "unproven": "Re-entry on a new epoch not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-downstream-playlist-failure-does-not-re-select-a-different-child",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/brandEpisode.ts",
+     "line": 287
+    }
+   ],
+   "reason": "Playlist fetch sits outside the children fallback; non-200 or null defaultAvailableVersion returns null, then browser fallthrough.",
+   "test_surface": "resolver/tests/unit/brandEpisode tests: strict fetch mock asserting children.json not requested for null defaultAvailableVersion",
+   "unproven": "Null defaultAvailableVersion case does not assert children.json is not requested."
+  }
+ ]
+}

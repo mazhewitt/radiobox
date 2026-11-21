@@ -537,6 +537,7 @@ mod tests {
         assert!((a - b).abs() < 0.01, "expected {b}, got {a}");
     }
 
+    // spec: light-control/sea-green-resolves-to-its-hex-and-default-brightness
     #[test]
     fn sea_green_converts_to_expected_xy() {
         let (x, y) = hex_to_xy("#2E8B57").unwrap();
@@ -556,6 +557,7 @@ mod tests {
         assert!(hex_to_xy("#000000").is_none());
     }
 
+    // spec: light-control/sea-green-resolves-to-its-hex-and-default-brightness
     #[test]
     fn sea_green_resolves_to_xy_default_brightness() {
         let r = resolve("sea green").unwrap();
@@ -585,6 +587,7 @@ mod tests {
         }
     }
 
+    // spec: light-control/candlelight-resolves-to-warm-mirek
     #[test]
     fn candlelight_resolves_to_warm_mirek() {
         let r = resolve("candlelight").unwrap();
@@ -598,6 +601,7 @@ mod tests {
         );
     }
 
+    // spec: light-control/moonlight-resolves-to-cooler-mirek
     #[test]
     fn moonlight_resolves_to_cooler_mirek() {
         let r = resolve("moonlight").unwrap();
@@ -611,6 +615,7 @@ mod tests {
         );
     }
 
+    // spec: light-control/dim-evening-resolves-to-a-low-warm-preset
     #[test]
     fn dim_evening_resolves_to_low_warm_scene() {
         let r = resolve("dim evening").unwrap();
@@ -625,6 +630,7 @@ mod tests {
         );
     }
 
+    // spec: light-control/party-mode-resolves-to-a-dynamic-loop
     #[test]
     fn party_mode_resolves_to_dynamic_loop() {
         let r = resolve("party mode").unwrap();
@@ -695,6 +701,8 @@ mod tests {
         }
     }
 
+    // spec: light-control/unresolvable-description-is-not-claimed
+    // spec: light-control/un-normalised-colour-word-degrades-to-a-safe-spoken-refusal
     #[test]
     fn unresolvable_description_is_none() {
         assert!(resolve("banana milkshake").is_none());
@@ -752,6 +760,7 @@ mod tests {
         assert!(resolve("peach").is_some());
     }
 
+    // spec: light-control/colour-vocabulary-presented-to-the-llm-matches-the-resolution-tables
     // spec: speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver
     #[test]
     fn known_vocabulary_is_non_empty_and_fully_resolvable() {

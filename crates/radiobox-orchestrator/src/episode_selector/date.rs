@@ -109,6 +109,7 @@ mod tests {
         );
     }
 
+    // spec: spotify-playback/monday-selects-the-most-recent-past-monday-s-episode
     #[test]
     fn weekday_from_sunday_picks_most_recent_past_monday() {
         // Spec scenario: today Sunday 2026-05-31 → Monday = 2026-05-25.

@@ -91,6 +91,7 @@ fn brexit_asks_with_the_three_newest_top_scorers() {
 /// MISS row. No entry mentions a moon landing; the best anything does is half
 /// the phrase ("moon" in a title, "landing" elsewhere) at 0.5, below CONFIDENT.
 /// A partial match must not play something the listener did not ask for.
+// spec: episode-navigation/no-topic-match-is-a-spoken-miss
 #[test]
 fn the_moon_landing_is_a_miss() {
     let episodes = listing();
@@ -106,6 +107,7 @@ fn the_moon_landing_is_a_miss() {
 /// 1.0; cloning it with `heard: true` makes a pair that scores identically, so
 /// only the unheard-above-heard tiebreak can decide the order. The heard clone
 /// is placed FIRST in the input, so input order cannot produce a pass.
+// spec: episode-navigation/unheard-outranks-heard-at-equal-score
 #[test]
 fn sick_leave_names_the_unheard_entry_before_the_heard_one() {
     let real = listing();

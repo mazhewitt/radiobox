@@ -371,6 +371,7 @@ mod tests {
         })
     }
 
+    // spec: content-resolution/a-working-ranker-reports-healthy
     #[tokio::test]
     async fn healthy_when_model_returns_a_valid_in_range_index() {
         let base = spawn_stub(chat_reply("{\"index\": 1, \"reason\": \"exact\"}")).await;
@@ -380,6 +381,7 @@ mod tests {
         assert!(!result.checked_at.is_empty());
     }
 
+    // spec: content-resolution/an-unreachable-ranker-reports-degraded-not-silence
     #[tokio::test]
     async fn degraded_on_transport_error() {
         // Port 1 is privileged and always refused.

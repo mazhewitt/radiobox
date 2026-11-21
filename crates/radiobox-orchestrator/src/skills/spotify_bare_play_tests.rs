@@ -148,6 +148,7 @@ fn devices_body(present: bool) -> serde_json::Value {
 /// warm `PUT /v1/me/player/play` succeeds (this IS the live Spotify Web API
 /// player-state check), so no device lookup / transfer is needed at all.
 /// Speaks the "Resuming" confirmation and flips `current_provider`.
+// spec: spotify-playback/bare-play-spotify-resumes-a-live-session
 #[tokio::test]
 async fn bare_play_with_live_session_warm_resumes_and_confirms() {
     let dir = TempDir::new().unwrap();
@@ -407,6 +408,7 @@ async fn bare_play_api_5xx_during_resume_check_keeps_existing_error_mapping() {
 /// play exactly once, succeeding once the device re-registers. Mirrors
 /// `spotify_drift_tests.rs::post_reclaim_transfer_500_is_retried_within_the_window`'s
 /// wiring shape.
+// spec: spotify-playback/device-hijacked-reclaim-restores-it-and-the-play-retries
 #[tokio::test]
 async fn bare_play_cold_replay_device_miss_triggers_reclaim_and_retried_play_succeeds() {
     let dir = TempDir::new().unwrap();

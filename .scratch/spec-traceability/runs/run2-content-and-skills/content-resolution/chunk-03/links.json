@@ -1,0 +1,440 @@
+{
+ "capability": "content-resolution",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/an-index-match-is-a-tier-3-candidate-not-a-tier-1-one",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.1: a brand entry absent from the directory yields a tier3 /sounds/brand/<pid> candidate",
+     "line": 714
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.2: a 1.0-scoring index match does NOT short-circuit and still awaits Tier 3",
+     "line": 760
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.2: index matches are excluded from tier1Count and counted in programmesIndexCount",
+     "line": 778
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.1: the emitted href matches BRAND_HREF_RE (so brandEpisode.ts, not the browser, resolves it)",
+     "line": 741
+    }
+   ],
+   "reason": "Asserts source tier3, href /sounds/brand/<pid>, exclusion from tier1Count and no short-circuit even at score 1.0.",
+   "unproven": "That the candidate plays via brand->episode resolution then Tier 2 and never via RSS is only implied by the href regex test; no end-to-end assertion."
+  },
+  {
+   "scenario_id": "content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "indexes exactly the 7 radio brands and 1 radio series",
+     "line": 137
+    },
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "drops the 7 radio episodes, keeping their radio siblings",
+     "line": 147
+    },
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "drops all 15 television entries, keeping the radio ones",
+     "line": 158
+    },
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "drops entries whose ownership service is null, absent, or has a null type",
+     "line": 453
+    }
+   ],
+   "reason": "Real captures and a synthetic page assert the index holds exactly radio brands and series, with episodes, TV and null/absent ownership rows dropped."
+  },
+  {
+   "scenario_id": "content-resolution/titles-come-from-the-nested-programme-already-un-inverted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "takes the title from the nested programme, never the inverted outer one",
+     "line": 401
+    },
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "un-inverts by reading the nested title on five real radio brand/series rows",
+     "line": 293
+    }
+   ],
+   "reason": "Synthetic \"Pact, The\" / \"The Pact\" case asserts the title is the nested one and the inverted form is absent."
+  },
+  {
+   "scenario_id": "content-resolution/a-pid-listed-under-several-letters-yields-one-entry",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "yields one entry for a PID appearing under two letters",
+     "line": 410
+    }
+   ],
+   "reason": "Same PID on two pages gives index.size 1."
+  },
+  {
+   "scenario_id": "content-resolution/a-title-matching-several-pids-resolves-by-kind-then-recency",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "prefers a brand over a series regardless of argument order",
+     "line": 523
+    },
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "prefers the more recent first_broadcast_date within the same kind, both ways round",
+     "line": 529
+    }
+   ],
+   "reason": "preferredOf tests assert brand beats series even when the series is newer, and recency decides within a kind."
+  },
+  {
+   "scenario_id": "content-resolution/malformed-entries-are-skipped-not-fatal",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesIndex.test.ts",
+     "test_name": "skips, counts and logs entries missing a PID or a title, indexing the rest",
+     "line": 473
+    }
+   ],
+   "reason": "Asserts entries lacking pid/title are excluded, one warn carries the count 3, and the well-formed entry is indexed."
+  },
+  {
+   "scenario_id": "content-resolution/an-index-sourced-phonetic-hit-is-flagged-as-phonetic",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "index leg: the phonetic assist is flagged and the token match is not",
+     "line": 1002
+    }
+   ],
+   "reason": "Index-leg search asserts the phonetic-assist entry has phonetic true and the token-matched one false."
+  },
+  {
+   "scenario_id": "content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "confirm_trigger_is_orthogonal_to_rank_path",
+     "line": 334
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "refusing_paths_carry_no_confirm_trigger",
+     "line": 309
+    }
+   ],
+   "reason": "Log contract pins confirm_trigger values none/no_opinion/phonetic with llm_ranked unchanged on a phonetic pick and no confirm_trigger on refusal lines; closed set and disjointness from rank_path asserted."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "ollama_unreachable_with_a_plausible_candidate_is_ambiguous_no_opinion",
+     "line": 206
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "the_offered_shortlist_is_score_descending_and_leads_with_the_pick",
+     "line": 408
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_ollama_unreachable_plays_nothing_and_asks_instead",
+     "line": 809
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "Unreachable Ollama yields Ambiguous/no_opinion, plays nothing (resolver play count 0), offers highest-scoring first, and logs fallback_no_opinion with ollama_err."
+  },
+  {
+   "scenario_id": "content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it",
+     "line": 232
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_phonetic_pick_plays_nothing_even_when_the_llm_chose_it",
+     "line": 845
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "LLM-picked phonetic candidate becomes Ambiguous, plays nothing, and logs confirm_trigger phonetic with rank_path llm_ranked."
+  },
+  {
+   "scenario_id": "content-resolution/the-ranker-s-pick-plays-at-any-score",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "a_non_phonetic_llm_pick_stays_confident_with_no_trigger",
+     "line": 279
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_below_floor_reaches_llm_and_plays",
+     "line": 1137
+    }
+   ],
+   "reason": "Non-phonetic LLM pick is Confident with no trigger, and a pick among all-zero-score candidates plays."
+  },
+  {
+   "scenario_id": "content-resolution/the-confirmation-is-closed-and-candidate-backed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "pick_from_outcome_opens_a_closed_candidate_backed_window",
+     "line": 489
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "every_bbc_follow_up_outcome_honours_the_confirmation_mutual_exclusion",
+     "line": 533
+    }
+   ],
+   "reason": "Asserts PickFrom kind, non-empty candidates with programme_id as id and title as label, and the confirmation mutual exclusion."
+  },
+  {
+   "scenario_id": "content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "answering_a_pick_from_plays_the_named_candidate_not_the_one_the_box_favoured",
+     "line": 1066
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_out_of_set_answer_id_is_discarded_and_plays_nothing",
+     "line": 1144
+    }
+   ],
+   "reason": "Answering with the second offered candidate plays exactly that pid via skill re-entry; an un-offered id is discarded and nothing plays."
+  },
+  {
+   "scenario_id": "content-resolution/silence-plays-nothing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing",
+     "line": 681
+    }
+   ],
+   "reason": "Expired window is not live and a later follow_up capture yields no resolution and no offered candidate in the response.",
+   "unproven": "No assertion that the turn ends as an unfulfilled request or that the resolver play endpoint was never called."
+  },
+  {
+   "scenario_id": "content-resolution/the-fast-path-never-opens-a-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "test_name": "a_phonetic_candidate_is_never_a_deterministic_clear",
+     "line": 531
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "test_name": "the_phonetic_fast_path_guard_survives_a_misconfigured_threshold",
+     "line": 560
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_deterministic_clear_picks_without_llm",
+     "line": 708
+    }
+   ],
+   "reason": "Phonetic candidates are never deterministic-clear at any score or threshold, and a clear match plays with no LLM call.",
+   "unproven": "No assertion that no clarification window opens on the fast path, nor on the resolver catalog short-circuit arm, nor the zero-added-latency claim."
+  },
+  {
+   "scenario_id": "content-resolution/a-brand-candidate-plays-via-the-json-path-with-no-browser-call",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "resolves a brand candidate via the JSON path without touching the browser",
+     "line": 553
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "returns { vpid, episodePid, title } on full success",
+     "line": 111
+    }
+   ],
+   "reason": "Brand candidate: Tier 2 called with the playlist vpid, getPage and VPID extraction not called, programme_id kept as the brand."
+  },
+  {
+   "scenario_id": "content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "falls back to children.json when last.json has no broadcasts",
+     "line": 365
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "falls back to children.json when the last.json child fails the mediaset gate",
+     "line": 389
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "falls back to children.json after a last.json network error",
+     "line": 716
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "falls back to children.json after a last.json timeout abort",
+     "line": 737
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "resolves each child to one signal by priority, then picks the greatest",
+     "line": 498
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "does not paginate when total exceeds the page limit",
+     "line": 667
+    }
+   ],
+   "reason": "Fallback triggers (empty broadcasts, gate failure, network error, timeout), recency-signal priority and first-page-only are each asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-downstream-playlist-failure-does-not-re-select-a-different-child",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "does not fall back when last.json succeeded and only playlist.json failed",
+     "line": 685
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "returns null when playlist.json has no defaultAvailableVersion",
+     "line": 213
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "falls through to browser extraction when the JSON path misses",
+     "line": 639
+    }
+   ],
+   "reason": "Playlist 404 never requests children.json; a null result then falls through to browser extraction. The null-defaultAvailableVersion variant is only asserted as a null return."
+  },
+  {
+   "scenario_id": "content-resolution/no-playable-child-anywhere-falls-through-to-the-browser",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "returns null and skips playlist.json when no child is playable",
+     "line": 624
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "returns null when children.json returns a non-200",
+     "line": 642
+    },
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "returns null without rejecting when children.json itself throws",
+     "line": 757
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "falls through to browser extraction when the JSON path misses",
+     "line": 639
+    }
+   ],
+   "reason": "No playable child or a failing children request returns null without rejecting, and the resolver then uses browser VPID extraction and wins."
+  },
+  {
+   "scenario_id": "content-resolution/a-child-with-no-expiry-date-is-still-playable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/brandEpisode.test.ts",
+     "test_name": "does not reject when available_until is null but episode is available",
+     "line": 176
+    }
+   ],
+   "reason": "Null available_until with is_available_mediaset_pc_sd true proceeds to the playlist and returns the vpid."
+  },
+  {
+   "scenario_id": "content-resolution/non-brand-candidates-are-untouched",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "never calls the JSON path for a non-brand candidate",
+     "line": 682
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "never consults the brand JSON path for a tier1 candidate with a brand href",
+     "line": 431
+    }
+   ],
+   "reason": "The brand JSON lookup is not called for a /sounds/play candidate or a tier1 candidate with a brand href.",
+   "unproven": "/sounds/series/<pid> candidates are not tested, and the check is on the mocked lookup function rather than on no /programmes request being issued."
+  },
+  {
+   "scenario_id": "content-resolution/the-tier3-span-records-how-the-vpid-was-obtained",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "resolves a brand candidate via the JSON path without touching the browser",
+     "line": 553
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "falls through to browser extraction when the JSON path misses",
+     "line": 639
+    }
+   ],
+   "reason": "Span stages show exactly one resolver.tier3 with outcome win and vpid_source programmes_json on the JSON path and browser on extraction."
+  }
+ ]
+}

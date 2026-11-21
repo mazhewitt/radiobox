@@ -1,0 +1,400 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/librespot-quadlet-ships-pinned-with-the-required-podman-flags",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 35
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 47
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-pi.yml",
+     "line": 56
+    }
+   ],
+   "reason": "Image is pinned (giof71/librespot:bookworm-2026-03-14) and host-networked outside gluetun, but on the Pi pipewire_enabled=true so the --ipc=host and ALSA-alias clauses do not apply. No open change rewrites the scenario.",
+   "spec_says": "Container launched with --ipc=host and --network host, and ALSA backend points at the baked alias used by mpv/piper.",
+   "code_does": "On the Pi (pipewire_enabled: true) the Quadlet uses Network=host but no --ipc=host and --backend pulseaudio over the shared PipeWire socket; --ipc=host plus --backend alsa --device only render on the pipewire_enabled=false rollback path."
+  },
+  {
+   "scenario_id": "spotify-playback/librespot-advertises-a-discoverable-connect-device-on-the-lan",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 92
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 108
+    }
+   ],
+   "reason": "Zeroconf/mDNS advertisement via libmdns, device name Radiobox, and OAuth login are configured in the Quadlet, but appearing in a phone's Connect picker and audio reaching the speaker need the real Pi and a phone. Only systemd active-state (deploy/ansible/roles/verification/tasks/main.yml:50) is checked by verify-pi; the rest is a manual by-ear step."
+  },
+  {
+   "scenario_id": "spotify-playback/first-boot-pairing-is-documented-as-a-deploy-side-step-not-code",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 100
+    },
+    {
+     "file": "design/DESIGN.md",
+     "line": 221
+    }
+   ],
+   "reason": "Docs and Quadlet describe first-boot pairing as --enable-oauth (visit the URL from the journal / SSH port-forward on 8898), not tapping Radiobox in the Connect picker; no deploy doc directs the operator to tap it. No automated handshake exists in code and the cache volume avoids re-pairing, so only the documented step differs.",
+   "spec_says": "Deploy docs direct the operator to open the kitchen Spotify app and tap Radiobox in the Connect picker once.",
+   "code_does": "Documentation (design/DESIGN.md, Quadlet header) directs a one-time librespot OAuth login via the journal URL / SSH port-forward; no doc tells the operator to tap Radiobox in the picker."
+  },
+  {
+   "scenario_id": "spotify-playback/bootstrap-issues-a-refresh-token-via-pkce-on-the-laptop",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+     "line": 31
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+     "line": 114
+    },
+    {
+     "file": "Makefile",
+     "line": 86
+    }
+   ],
+   "reason": "URL, scopes, S256 PKCE, 127.0.0.1:8888 callback, no client secret and the four JSON fields all match, but the default make spotify-auth path delivers to the Pi and removes the local file.",
+   "spec_says": "make spotify-auth writes {refresh_token, client_id, obtained_at, scopes} to a target path (default ./spotify-token.json).",
+   "code_does": "make spotify-auth defaults to --pi-host: the token goes to a temp staging file that is scp'd and deleted, leaving no local file; ./spotify-token.json is written only with LOCAL=1 (no --pi-host)."
+  },
+  {
+   "scenario_id": "spotify-playback/bootstrap-with-pi-host-surfaces-a-clear-error-when-sudo-install-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+     "line": 419
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs",
+     "line": 427
+    }
+   ],
+   "reason": "scp_to_pi_with_runner wraps each step in with_context ('scp staging step failed' / 'sudo install step failed on remote') and returns before the remote rm, so the staged file is left on the Pi; main returns Err so the process exits non-zero. Existing tests use an always-Ok runner.",
+   "test_surface": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs tests module (add a failing CommandRunner)",
+   "unproven": "error names the failing step, non-zero exit, remote rm not run after install failure"
+  },
+  {
+   "scenario_id": "spotify-playback/orchestrator-boot-validates-the-refresh-token",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/mod.rs",
+     "line": 108
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 532
+    }
+   ],
+   "reason": "Boot only reads the token file (WARN if missing/malformed); no refresh is performed at startup and no INFO is logged on success. A 4xx degrades and WARNs on first use.",
+   "spec_says": "On boot with a token present, the client immediately refreshes, logs INFO on 200, enters degraded and WARNs on 4xx, and boot never aborts.",
+   "code_does": "SpotifyClient::from_token_file is sync with no network I/O; refresh runs lazily on first API call, 4xx flips to degraded and WARNs then, boot never aborts."
+  },
+  {
+   "scenario_id": "spotify-playback/aggregator-init-stub-spotifyclient-does-not-emit-degraded-warnings",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 675
+    }
+   ],
+   "reason": "The stub SpotifyClient and build_llm_aggregate no longer exist; LlmAggregate::from_registry reads the real skill, so there is one from_token_file and at most one boot WARN. The premise of the scenario is obsolete.",
+   "spec_says": "build_llm_aggregate constructs a stub SpotifyClient that emits no degraded WARN, with at most one WARN per boot.",
+   "code_does": "No stub client is constructed; the aggregator takes the fragment and tool subset from the real registered SpotifySkill, so only the real client's from_token_file can WARN."
+  },
+  {
+   "scenario_id": "spotify-playback/refresh-token-rotation-is-persisted",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/token.rs",
+     "line": 34
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/token.rs",
+     "line": 252
+    }
+   ],
+   "reason": "atomic_write_token writes a temp file, sets mode 0600 and renames; the rotated token replaces guard.persisted so later refreshes use it. refresh_persists_rotated_refresh_token asserts the file content only.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/token.rs tests (extend refresh_persists_rotated_refresh_token: check mode 0600 and that a second refresh posts the new token)",
+   "unproven": "mode 0600 and that the next refresh sends the rotated token"
+  },
+  {
+   "scenario_id": "spotify-playback/degraded-state-produces-a-spoken-error-on-spotify-utterance",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 144
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/activation.rs",
+     "line": 43
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 54
+    }
+   ],
+   "reason": "Spoken text, claim by the spotify skill and no API call match, but the activations Outcome enum has only success/error/refused, so a failed turn records error.",
+   "spec_says": "Activations record has route_path=claimed, skill=spotify, outcome=degraded.",
+   "code_does": "Degraded dispatch returns a silent failure that records outcome=error (Outcome has no Degraded variant); spoken text and no-API-call match."
+  },
+  {
+   "scenario_id": "spotify-playback/device-lookup-precedes-every-play",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 178
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/http_client.rs",
+     "line": 93
+    }
+   ],
+   "reason": "lookup_device_and_play calls lookup_device_by_name before every play_context and passes the DeviceInfo by value; nothing is cached. Tests cover the name filter and use of the id.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs or tests/mcp_spotify_contract.rs (two plays, expect two GET /devices before play)",
+   "unproven": "GET devices issued on every play, id not cached across plays"
+  },
+  {
+   "scenario_id": "spotify-playback/transfer-always-precedes-play-regardless-of-reported-is-active",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 52
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 58
+    }
+   ],
+   "reason": "play_context unconditionally PUTs /v1/me/player {device_ids:[id], play:false} then PUTs /play with the same device_id; is_active is never read. Tests assert one transfer and one play but not ordering or full bodies.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/playback.rs tests (play_context_always_transfers: add body_json and order check)",
+   "unproven": "transfer-before-play ordering, same device_id on play when active, transfer body when inactive"
+  },
+  {
+   "scenario_id": "spotify-playback/forced-focus-on-another-device-still-routes-playback-to-radiobox",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 58
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 100
+    }
+   ],
+   "reason": "The transfer to the Radiobox id is awaited before the play request in play_context; the test asserts the transfer body and play device_id with a phone active, only ordering is implicit.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/playback.rs tests (play_context_routes_to_radiobox_when_phone_is_focused: assert received request order)",
+   "unproven": "transfer issued before play"
+  },
+  {
+   "scenario_id": "spotify-playback/device-not-found-and-reclaim-fails-returns-a-spoken-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 196
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 203
+    }
+   ],
+   "reason": "On lookup miss and failed reclaim the code speaks SPOTIFY_SPEAKER_OFFLINE ('The kitchen speaker isn't online for Spotify.') via speak_error and returns before transfer/play; the test asserts no calls and the diagnostic, not the sentence.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs (missing_stamp_times_out_with_offline_error_and_no_play)",
+   "unproven": "exact spoken sentence"
+  },
+  {
+   "scenario_id": "spotify-playback/skip-succeeds-against-a-live-spotify-session",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 350
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/http_client.rs",
+     "line": 64
+    }
+   ],
+   "reason": "next() resolves the device and POSTs /v1/me/player/next?device_id=<id> with no body (Content-Length: 0), returning Ok on 204. Test lacks a no-body matcher.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/playback.rs tests (next_posts_to_next_endpoint_with_device_id: add empty-body matcher)",
+   "unproven": "no request body"
+  },
+  {
+   "scenario_id": "spotify-playback/skip-with-no-active-session-surfaces-a-typed-error",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "line": 91
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 396
+    }
+   ],
+   "reason": "404 maps to NoActiveSession and 'nothing's playing on Spotify' is spoken, but via a silent SkillFailure with error TTS, not the envelope's confirmation field.",
+   "spec_says": "next() 404 gives Err(NoActiveSession) and the orchestrator speaks 'nothing's playing on Spotify' via the envelope's confirmation field.",
+   "code_does": "skip.rs returns Err(SkillFailure) with existing_error_tts from speak_error; no SkillOutcome.confirmation is produced."
+  },
+  {
+   "scenario_id": "spotify-playback/restart-succeeds-against-an-active-spotify-track",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 367
+    }
+   ],
+   "reason": "restart_track PUTs /v1/me/player/seek?position_ms=0&device_id=<id> with no body, Ok on 204; test lacks a no-body matcher.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/playback.rs tests (restart_track_puts_seek_to_position_zero)",
+   "unproven": "no request body"
+  },
+  {
+   "scenario_id": "spotify-playback/restart-with-no-active-session-surfaces-a-typed-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 146
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 396
+    }
+   ],
+   "reason": "404 maps to NoActiveSession and restart.rs speaks 'nothing's playing on Spotify'; the test only checks the failure message.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs tests (spotify_restart_no_active_session_returns_spoken_error)",
+   "unproven": "spoken sentence"
+  },
+  {
+   "scenario_id": "spotify-playback/librespot-starts-at-volume-100-on-the-pi",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2",
+     "line": 103
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-pi.yml",
+     "line": 99
+    }
+   ],
+   "reason": "Quadlet passes --initial-volume {{ librespot_initial_volume }} and host_vars/radiobox-pi.yml sets it to \"100\" (group default 75).",
+   "test_surface": "deploy/_lib/tests (render the Quadlet with the Pi host_vars and assert --initial-volume 100)",
+   "unproven": "rendered --initial-volume 100 from host_vars"
+  },
+  {
+   "scenario_id": "spotify-playback/spotify-mobile-app-slider-drift-is-accepted",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "line": 30
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/volume.rs",
+     "line": 40
+    }
+   ],
+   "reason": "volume_up POSTs delta_percent 10 to the resolver /volume/host and never calls Spotify volume endpoints; playback_ops/volume.rs asserts body 10 one layer down and the skill test asserts no Spotify calls.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs (spotify_volume_up_posts_to_volume_host_not_spotify_api: add body_json delta 10)",
+   "unproven": "delta_percent 10 at the skill layer"
+  },
+  {
+   "scenario_id": "spotify-playback/show-name-overlapping-bbc-tier1-catalog-routes-spotify-when-marker-present",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/intent.rs",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 141
+    }
+   ],
+   "reason": "The podcast keyword claims the utterance; dispatch uses a scoped play_spotify extraction and plays via Spotify with no resolver /play call or podcasts.yaml read. Only the claim regex is tested; the level4 snapshot is pending a recording.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs or router_tests.rs (play-the-in-our-time-podcast snapshot, assert play_spotify show='in our time' and no resolver /play)",
+   "unproven": "show extraction, no /play call, which provider plays"
+  },
+  {
+   "scenario_id": "spotify-playback/zero-spotify-search-results-does-not-fall-back-to-bbc",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 111
+    }
+   ],
+   "reason": "No BBC fallback exists, but the spoken wording differs from the spec.",
+   "spec_says": "Zero show results speak \"I couldn't find anything for <query>.\"",
+   "code_does": "NoResults speaks \"I couldn't find anything for <query> on Spotify.\" and does not route to play_audio."
+  },
+  {
+   "scenario_id": "spotify-playback/unmarkered-show-name-continues-to-route-to-bbc",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/intent.rs",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 86
+    }
+   ],
+   "reason": "Claim regex needs spotify/album/track/artist/playlist/podcast so 'play in our time' goes to the aggregator, whose prompt has the example 'play In Our Time' -> play_audio. LLM selection is model-dependent and untested for this utterance.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs (add the exact utterance) and the corpus routing matrix for the LLM leg",
+   "unproven": "claim of 'play in our time' and aggregator picking play_audio"
+  }
+ ]
+}

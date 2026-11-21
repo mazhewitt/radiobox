@@ -1,0 +1,12 @@
+{"capability":"episode-navigation","chunk":4,"rows":[
+{"scenario_id":"episode-navigation/fewer-than-three-unheard","class":"test-gap","grade":"major",
+ "code":[{"file":"crates/radiobox-orchestrator/src/skills/bbc_window.rs","line":64},{"file":"crates/radiobox-orchestrator/src/skills/episode_play.rs","line":234}],
+ "reason":"A single-candidate list offer speaks 'The newest one you haven't heard is X. Shall I play it?' and opens a one-candidate PickFrom window the existing yes pre-check answers; only the yes-plays-E3 step has no test on a list offer.",
+ "test_surface":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs next to one_unheard_is_offered_as_a_yes_no_question",
+ "unproven":"a 'yes' reply to a one-title list offer plays E3"},
+{"scenario_id":"episode-navigation/the-list-request-on-the-mcp-surface-returns-the-titles","class":"test-gap","grade":"minor",
+ "code":[{"file":"crates/radiobox-orchestrator/src/http/tools.rs","line":109}],
+ "reason":"The list_episodes handler returns only programme_id and episodes and never builds a follow-up; nothing plays (asserted via expect(0)).",
+ "test_surface":"crates/radiobox-orchestrator/tests/mcp_contract_list_episodes.rs: assert the body carries no follow_up/window field",
+ "unproven":"no follow-up window opens is not asserted directly"}
+]}

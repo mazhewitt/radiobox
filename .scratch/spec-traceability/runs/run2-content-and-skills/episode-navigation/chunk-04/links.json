@@ -1,0 +1,19 @@
+{"capability":"episode-navigation","chunk":4,"model":"sonnet","rows":[
+{"scenario_id":"episode-navigation/the-three-newest-unheard-titles-are-spoken-and-offered","verdict":"linked","tests":[
+{"file":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs","test_name":"the_three_newest_unheard_are_spoken_and_offered","line":5132},
+{"file":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs","test_name":"the_last_one_plays_the_third_candidate_by_pid_and_names_it","line":5358}],
+"reason":"The first test asserts the exact spoken prompt, the window with candidates m004/m003/m001 and no play; the second asserts 'the last one' plays m001 by pid via /play/chosen and names it."},
+{"scenario_id":"episode-navigation/fewer-than-three-unheard","verdict":"partial","tests":[
+{"file":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs","test_name":"one_unheard_is_offered_as_a_yes_no_question","line":5208}],
+"reason":"Asserts the exact 'Shall I play it?' prompt and the one-candidate window, with play refused during the list turn.",
+"unproven":"That a 'yes' reply then plays E3: the yes test (yes_plays_the_offered_episode_and_names_it) covers a different offer kind, not a list offer."},
+{"scenario_id":"episode-navigation/every-listed-episode-already-heard","verdict":"linked","tests":[
+{"file":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs","test_name":"everything_heard_speaks_and_opens_no_window","line":5236}],
+"reason":"All entries heard: asserts confirmation text 'You've heard everything recent.' and follow_up is None."},
+{"scenario_id":"episode-navigation/a-tier-3-programme-cannot-be-listed","verdict":"linked","tests":[
+{"file":"crates/radiobox-orchestrator/src/skills/bbc_tests.rs","test_name":"a_tier3_programme_cannot_be_listed","line":5263}],
+"reason":"Tier 3 candidate with a healthy listing: asserts the spoken 'I can't list that programme's episodes.' and no window."},
+{"scenario_id":"episode-navigation/the-list-request-on-the-mcp-surface-returns-the-titles","verdict":"linked","tests":[
+{"file":"crates/radiobox-orchestrator/tests/mcp_contract_list_episodes.rs","test_name":"list_episodes_returns_at_most_three_unheard_titles_and_plays_nothing","line":69}],
+"reason":"Posts list_episodes to /mcp/tools, asserts 200, programme_id, exactly three newest-unheard {episode_pid,title} entries, and /play/chosen expect(0); no window is a response-shape consequence."}
+]}

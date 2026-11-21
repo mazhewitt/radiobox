@@ -1,0 +1,69 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-an-album-by-a-specific-artist",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/spotify/search.rs:635",
+     "note": "quote_if_needed wraps any whitespace-containing field value in double quotes; build_search_query (search.rs:529-531) pushes artist via push_field when album is set, so artist=\"the beatles\" becomes artist:\"the beatles\". Nothing in the spotify path strips a leading 'the'."
+    },
+    {
+     "kind": "history",
+     "ref": "c20066ff",
+     "note": "The same commit that introduced this scenario added quote_if_needed and a test pinning q=album:\"white album\" artist:\"the beatles\"; the commit message says the builder serialises fields into Spotify's q=field:value syntax and was verified live."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-16-spotify-search-field-filters/tasks.md:13",
+     "note": "The originating change's task list records the design: serialise fields into q=field:\"value\" syntax, quoting values containing whitespace."
+    },
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/spotify/search.rs:1186",
+     "note": "Current unit test asserts the quoted form album:\"white album\" artist:\"the beatles\"."
+    }
+   ],
+   "reasoning": "The scenario's own THEN says the LLM emits artist = \"the beatles\", yet the URL shows artist:beatles (unquoted, 'the' dropped), which no recorded design ever called for; the originating change's tasks.md explicitly specifies quoting whitespace-containing values, and the same commit pinned the quoted form in a test. The scenario was never implementable as written against its own stated LLM output, and the deliberate quoting rule is the intended behaviour. Grade kept minor: the album pick and play body match.",
+   "proposed_spec_text": "#### Scenario: User asks to play an album \"by\" a specific artist\n\n- **WHEN** the user utters \"play the white album by the beatles on Spotify\"\n- **THEN** the scoped LLM emits `play_spotify(album = \"white album\", artist = \"the beatles\")`\n- **AND** the orchestrator issues `GET /v1/search?type=album&q=album:%22white%20album%22%20artist:%22the%20beatles%22` (field values containing whitespace are quoted)\n- **AND** picks the top album from the response\n- **AND** issues `PUT /v1/me/player/play` with `{\"context_uri\": \"spotify:album:<id>\"}` and the librespot device's id",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case tried: the bare `artist:beatles` (leading 'the' dropped, unquoted) could be a deliberate normalisation, so the code would be the defect. It fails. The scenario has never changed since the change that introduced it (openspec/changes/archive/2026-05-16-spotify-search-field-filters/specs/spotify-playback/spec.md:19 has the same URL). That change's own tasks.md:13 says to quote values containing whitespace, and nothing in design.md asks for 'the' to be stripped; design.md only discusses the separate 'White Album' vs 'The Beatles' catalogue gap. tasks.md:59 records the live verification with artist=\"the beatles\" passed as emitted. No code on the Spotify path strips a leading 'the'; the only strip_prefix(\"the \") calls are in whatsapp.rs:262 and skills/episode_topic.rs, so this was never a designed step. The URL was a hand-written example that contradicts the scenario's own THEN line (artist = \"the beatles\"), so spec-wrong holds."
+   }
+  },
+  {
+   "scenario_id": "spotify-playback/no-matching-content-for-a-spotify-query",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs:112",
+     "note": "SpotifyError::NoResults speaks format!(\"I couldn't find anything for {} on Spotify.\", query) and does not start playback."
+    },
+    {
+     "kind": "history",
+     "ref": "89e3b7c6",
+     "note": "The first orchestrator Spotify implementation already spoke \"... on Spotify.\"; the wording has never been the bare form, so the spec's form was never the shipped behaviour."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-07-25-spotify-search-fallback-ladder/specs/spotify-playback/spec.md:210",
+     "note": "A newer archived change describes \"the existing spoken response: 'I couldn't find anything for nonexistent xyzzy on Spotify.'\" (also line 235 for Hard Fork), recording the 'on Spotify' wording as the intended response; those scenarios are in the main spec at spec.md:237 and :262."
+    }
+   ],
+   "reasoning": "The code does not start playback and speaks the no-results line, so only the wording differs. The 'on Spotify' suffix has been in the code since the first implementation, and the later fallback-ladder change explicitly cites the 'on Spotify' form as the existing response, so the main spec now contradicts itself and the older bare wording is the stale side. Grade kept minor (wording only). Note: the podcast-marker requirement (spec.md:497 and :512) repeats the same stale bare wording and should be aligned in the same pass.",
+   "proposed_spec_text": "#### Scenario: No matching content for a Spotify query\n\n- **WHEN** the user utters \"play something obscure that does not exist on Spotify\"\n- **AND** the Spotify search returns zero results for the chosen `type=`, and the free-text fallback retry (when not skipped as identical) also returns zero results\n- **THEN** the orchestrator does NOT start playback\n- **AND** the orchestrator returns a spoken response: \"I couldn't find anything for \\<query\\> on Spotify.\"",
+   "refutation": {
+    "stance": "agrees",
+    "confident": false,
+    "argument": "Opposing case (defect): the only explicit design record specifies the bare wording. add-spotify-playback design.md:178 (D7) says 'I couldn't find anything for <query>.', and tasks.md:38 item 4.6 says the same. The implementing commit 89e3b7c6 even wrote the bare form in its module doc comment while the format! string added ' on Spotify', so the suffix looks like unrecorded implementer drift. The later fallback-ladder proposal.md:54 and add-spotify-podcasts design.md:76 still quote the bare form. The verdict's 'intent' evidence (fallback-ladder scenarios, main spec.md:237/:262, carried again in 2026-09-28-spotify-soundalike-artist-match) calls the suffixed line 'the existing spoken response', so it describes the code rather than recording a decision. This weakens the spec-wrong case but does not flip it to defect. The suffixed wording has shipped unchanged since the first implementation, and the owner accepted it in two later archived changes that are now in the main spec. No record says the suffix should be removed, so the code is not shown to be wrong against current intent. The main spec now contradicts itself (107/497/512 vs 237/262), and aligning to the shipped and newer-pinned wording is the better-supported choice. It rests on descriptive rather than decisional evidence, so I agree, but not confidently."
+   }
+  }
+ ]
+}

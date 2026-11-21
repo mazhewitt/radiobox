@@ -84,6 +84,7 @@ describe('episode memory write triggers', () => {
     expect(memory.save).not.toHaveBeenCalled()
   })
 
+  // spec: episode-navigation/finishing-an-episode-marks-it-heard
   it('marks eof and writes the file on eof-reached', () => {
     emit('eof-reached', true)
 
@@ -98,6 +99,8 @@ describe('episode memory write triggers', () => {
     expect(memory.save).toHaveBeenCalledTimes(1)
   })
 
+  // spec: episode-navigation/stopping-late-marks-it-heard-without-end-of-file
+  // spec: episode-navigation/stopping-part-way-records-a-resume-position
   it('writes the file on stop', async () => {
     await stopPlayback()
 

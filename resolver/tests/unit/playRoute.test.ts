@@ -307,6 +307,7 @@ describe('POST /play/chosen — episode_pid', () => {
     await server.close()
   })
 
+  // spec: episode-navigation/unknown-pid-is-a-typed-miss
   it('returns 404 unknown_entity when the pid is not in the feed, and nothing plays', async () => {
     const resolver = makeResolver({
       resolveContent: async () => {
@@ -443,6 +444,7 @@ describe('on-demand identity carried into ContentRef', () => {
 })
 
 describe('play responses carry on-demand identity', () => {
+  // spec: episode-navigation/play-by-pid-selects-that-item
   it('POST /play/chosen by pid returns episode_pid and programme_id', async () => {
     const resolver = makeResolver({
       resolveContent: async () => ({
@@ -652,6 +654,7 @@ describe('GET /state', () => {
     await server.close()
   })
 
+  // spec: episode-navigation/play-by-pid-selects-that-item
   it('exposes programme_id and episode_pid for an on-demand item', async () => {
     vi.mocked(mockGetState).mockReturnValue({
       state: 'playing',
@@ -710,6 +713,7 @@ describe('GET /state', () => {
 })
 
 describe('error mapping', () => {
+  // spec: content-resolution/all-tiers-exhausted
   it('maps ResolverError(tier_exhausted) to its status code and includes tried[]', async () => {
     const { ResolverError } = await import('../../src/types.js')
     const tried = [{ tier: 'tier2' as const, reason: 'MediaSelector down' }]

@@ -1,0 +1,132 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/yesterday-with-no-episode-that-day-picks-the-one-before",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "line": 140
+    }
+   ],
+   "reason": "select_for delegates to select_episode, which picks nearest on or before the parsed date for any relative token incl. yesterday.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/episode_step.rs tests",
+   "unproven": "yesterday token falling back to earlier episode"
+  },
+  {
+   "scenario_id": "episode-navigation/the-previous-one-after-the-episode-has-finished",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "line": 24
+    }
+   ],
+   "reason": "cursor_for falls back to greatest last_played_at when state is not active, so the step anchors on the finished episode.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "end-to-end bare phrase after a stopped state"
+  },
+  {
+   "scenario_id": "episode-navigation/bare-next-and-previous-verbs-are-still-refused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "line": 67
+    }
+   ],
+   "reason": "BbcNotSupported outcome speaks exactly 'there's nothing to skip on the radio'.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs or skills/playback_control tests",
+   "unproven": "spoken refusal wording"
+  },
+  {
+   "scenario_id": "episode-navigation/a-failed-seek-on-a-stepped-to-episode-is-not-claimed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 639
+    }
+   ],
+   "reason": "Shared play path drops the position from the confirmation after a failed seek, regardless of selector.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "failed seek on a stepping-selected episode"
+  },
+  {
+   "scenario_id": "episode-navigation/a-confident-topic-match-auto-plays-and-is-named",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 705
+    }
+   ],
+   "reason": "Confident topic plays by pid with episode_confirmation naming the title.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+   "unproven": "spoken confirmation of topic match without resume"
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-search-spans-the-whole-feed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 334
+    }
+   ],
+   "reason": "plan_topic requests limit=2000 and scores every entry.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+   "unproven": "match deep (300th) in feed found"
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-search-stays-in-the-cursor-s-edition",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 331
+    }
+   ],
+   "reason": "plan_topic passes the cursor as edition_of so the resolver filters other editions; orchestrator relies on it.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (or resolver edition filter test)",
+   "unproven": "other-edition higher scorer ignored"
+  },
+  {
+   "scenario_id": "episode-navigation/no-plays-nothing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 383
+    }
+   ],
+   "reason": "Dismissal with no on_dismiss fallback (BeforeNewest) yields FollowUpAction::Dismiss, which closes the window.",
+   "test_surface": "crates/radiobox-orchestrator/src/follow_up_tests.rs or skills/bbc_window tests",
+   "unproven": "window closing (Dismiss) on no"
+  },
+  {
+   "scenario_id": "episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_window.rs",
+     "line": 58
+    }
+   ],
+   "reason": "Choose ask has on_dismiss None so 'no' yields Dismiss; prompt and candidates built here.",
+   "test_surface": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+   "unproven": "'no' asserts Dismiss"
+  }
+ ]
+}

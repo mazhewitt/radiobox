@@ -1,0 +1,343 @@
+{
+ "capability": "content-resolution",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/episode-results-carry-episode-aware-titles",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolver.test.ts",
+     "test_name": "composes brand + season + episode for a /sounds/play/ card (Ten Years After Brexit)",
+     "line": 145
+    }
+   ],
+   "reason": "Parses the Brexit fixture and asserts the exact composed title 'Politically — Ten Years After Brexit — 1. The Economy', the programme_id and the unchanged /sounds/play/ href."
+  },
+  {
+   "scenario_id": "content-resolution/deterministic-clear-match-is-selected-without-llm",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_deterministic_clear_picks_without_llm",
+     "line": 708
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "test_name": "select_deterministic_clear_on_exact_match",
+     "line": 617
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "select returns DeterministicClear for 1.0 vs 0.0; the e2e turn plays with an Ollama stub that would return null (so a call would 404); the log contract pins rank_path=deterministic_clear with programme_id, title and score."
+  },
+  {
+   "scenario_id": "content-resolution/ambiguous-query-is-resolved-by-llm-ranking-over-the-merged-list",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_ambiguous_resolved_by_llm",
+     "line": 739
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "llm_pick_is_played_as_llm_ranked",
+     "line": 35
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "The LLM pick is selected and logged as llm_ranked with chosen index and reason; select sends the plausible subset to the LLM.",
+   "unproven": "The prompt content: the {index, reason} schema request, absence of tier annotation and phonetic flag from the prompt, and the gemma4:e4b-nvfp4 default model are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "test_name": "select_sends_full_set_to_llm_when_nothing_above_min_plausible",
+     "line": 628
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_below_floor_with_llm_declining_returns_404",
+     "line": 1027
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "llm_pick_is_played_as_llm_ranked",
+     "line": 35
+    }
+   ],
+   "reason": "Below-floor sets are sent whole to the LLM flagged below_min_plausible, and a valid pick plays regardless of the flag.",
+   "unproven": "No test asserts an llm_ranked log line carrying below_min_plausible=true, nor an end-to-end below-floor turn where the LLM picks and playback proceeds (the e2e only covers the decline)."
+  },
+  {
+   "scenario_id": "content-resolution/llm-returns-no-confident-match",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "llm_decline_refuses_as_llm_none",
+     "line": 48
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "llm_malformed_refuses_as_llm_invalid",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "classify_llm_outcome maps NoMatch/Invalid to Refuse with llm_none/llm_invalid; the e2e log contract covers null and out-of-range index returning 404 with those rank_path values."
+  },
+  {
+   "scenario_id": "content-resolution/empty-candidate-list-is-refused-as-low-confidence",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "test_name": "select_empty_candidates_returns_low_confidence",
+     "line": 703
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    }
+   ],
+   "reason": "Empty set yields LowConfidence; the e2e uses an Ollama stub answering index 0 yet gets 404 with rank_path=low_confidence logged, proving no LLM use."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "ollama_unreachable_with_plausible_is_labelled_fallback_no_opinion",
+     "line": 64
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "ollama_unreachable_with_a_plausible_candidate_is_ambiguous_no_opinion",
+     "line": 206
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_ollama_unreachable_plays_nothing_and_asks_instead",
+     "line": 809
+    }
+   ],
+   "reason": "Unit tests pin fallback_no_opinion and an Ambiguous verdict; the e2e asserts nothing plays and a question is asked; the log contract pins the rank_path."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-with-nothing-plausible-is-refused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays",
+     "line": 78
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_ollama_unreachable_below_floor_returns_404",
+     "line": 1250
+    }
+   ],
+   "reason": "Error with below_min_plausible yields Refuse with fallback_low_confidence; the e2e returns 404 and the log contract pins the rank_path."
+  },
+  {
+   "scenario_id": "content-resolution/a-candidate-echoed-back-to-the-resolver-is-accepted-whole",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/contract/routes.contract.test.ts",
+     "test_name": "chosen tier1",
+     "line": 564
+    },
+    {
+     "file": "resolver/tests/contract/routes.contract.test.ts",
+     "test_name": "tier3 (programme_id, vpid, no episode_pid)",
+     "line": 330
+    }
+   ],
+   "reason": "Both /resolve/chosen and /play/chosen are posted a full candidate including the phonetic field and return 200, so the schema accepts it.",
+   "unproven": "No test sends phonetic:true or asserts that phonetic has no effect on resolving or playing."
+  },
+  {
+   "scenario_id": "content-resolution/short-circuit-log-line-on-a-curated-catalog-hit",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver tests for the 'merged audio search' log line fields (rank_path_pre, tier1_count, short_circuited_tier3); only relevance_gate is asserted (searchAudioLog.test.ts). mergedSearch tests assert result fields, not the emitted log line."
+  },
+  {
+   "scenario_id": "content-resolution/merged-path-log-line-when-the-catalog-does-not-win-outright",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test captures the structured log line and asserts rank_path_pre merged, tier1_count, tier3_count, merged_count and short_circuited_tier3 false; searchAudioLog.test.ts asserts only relevance_gate."
+  },
+  {
+   "scenario_id": "content-resolution/programmes-index-contributions-are-counted-separately",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.2: index matches are excluded from tier1Count and counted in programmesIndexCount",
+     "line": 778
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.2: the short-circuit early-return path reports programmesIndexCount 0",
+     "line": 790
+    }
+   ],
+   "reason": "The merged result counts index matches separately, leaves tier1Count unchanged and reports 0 on short-circuit.",
+   "unproven": "That the log line reports programmes_index_count is not asserted; searchAudio's log emission is only tested for relevance_gate."
+  },
+  {
+   "scenario_id": "content-resolution/diagnose-the-js-auth-surface-of-the-authenticated-bbc-session",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is operator spike evidence in design.md, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/capture-mediaselector-s-wire-level-auth-header-from-the-bbc-web-player",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is operator spike evidence in design.md, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/replay-mediaselector-outside-the-browser-no-cookies-attached",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is operator spike evidence in design.md, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/validate-mpv-plays-the-resulting-url-without-a-cookie-jar",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is operator spike evidence in design.md, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/spike-recorded-the-chosen-option-as-d-switch-to-pc-cvid-mediaset-shape",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is design-doc content, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/follow-on-change-is-named-in-the-spike-s-design-doc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This scenario is design-doc content, a manual operator or documentation step, not runtime behaviour; no automated test exists or could assert it."
+  },
+  {
+   "scenario_id": "content-resolution/resolver-calls-mediaselector-with-pc-cvid-for-on-demand",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+     "test_name": "5.1: builds the pc/cvid on-demand URL byte-for-byte and sends no Authorization or Cookie header",
+     "line": 200
+    }
+   ],
+   "reason": "Asserts the exact pc/cvid URL and that no Authorization or Cookie header is sent.",
+   "unproven": "The signed, time-limited nature of the returned hrefs is an upstream BBC property and is not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/mpv-plays-the-signed-url-without-cookies-or-headers",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "forwards the candidate to resolveContent and never sets cookieRequired (pc/cvid is anonymous)",
+     "line": 223
+    },
+    {
+     "file": "resolver/tests/unit/playback.test.ts",
+     "test_name": "honours explicit cookieRequired=false for the live-radio UK Akamai HLS path",
+     "line": 128
+    }
+   ],
+   "reason": "The play route starts playback with cookieRequired:false for the tier3 on-demand result, and buildMpvArgs with cookieRequired:false emits no Cookie header even when a cookie string is supplied."
+  },
+  {
+   "scenario_id": "content-resolution/geo-gating-is-enforced-by-the-bbc-netns-not-by-the-url-request",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Depends on the bbc netns egress and Akamai 403 behaviour; only provable by live network or VM end-to-end checks, no unit test asserts it."
+  },
+  {
+   "scenario_id": "content-resolution/live-radio-resolve-emits-all-three-tier-spans",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(skip:live_radio), tier2(win), tier3(skip:live_radio_no_tier3) when T2 wins",
+     "line": 151
+    },
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier2 hit (uk, probe basis): tier1 skip, tier2 win wrapping cookie+MediaSelector, tier3 skip",
+     "line": 115
+    }
+   ],
+   "reason": "Asserts the exact ordered three-span sequence with tier1 skip live_radio, tier2 win and tier3 skip live_radio_no_tier3."
+  },
+  {
+   "scenario_id": "content-resolution/candidate-list-endpoint-emits-cascade-spans-for-the-search-step",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(win), tier2(skip:search_only), tier3(skip:catalog_short_circuit) when the merged result short-circuits T3",
+     "line": 904
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(win), tier2(skip:search_only), tier3(win) when T1 + T3 merge produces both",
+     "line": 931
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(miss), tier3(miss) when neither tier produced candidates",
+     "line": 956
+    }
+   ],
+   "reason": "Span outcomes are asserted for short-circuit, T1+T3 win and both-miss, always with tier2 skip search_only, at the Resolver.searchAudio level.",
+   "unproven": "Tier1 miss alongside a Tier3 win, and tier3 miss alongside a Tier1 win, are untested; the POST /resolve/candidates route itself is not asserted for spans."
+  },
+  {
+   "scenario_id": "content-resolution/tier-3-candidate-failure-emits-a-tier-exhausted-traceable-span-sequence",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier3 brand-json miss → browser hit → tier2 miss",
+     "line": 306
+    }
+   ],
+   "reason": "Candidate resolution with VPID found and MediaSelector selectionunavailable asserts tier1 skip tier3_candidate, tier3 win, tier2 miss and a tier_exhausted error with status 422."
+  },
+  {
+   "scenario_id": "content-resolution/both-play-and-resolve-invoke-the-same-cascade",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test issues /play and /resolve against one resolver and compares span sequences; the identity is structural and only characterised per entry point."
+  }
+ ]
+}

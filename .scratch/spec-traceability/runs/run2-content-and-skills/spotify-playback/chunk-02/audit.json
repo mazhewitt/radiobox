@@ -1,0 +1,4 @@
+{"capability":"spotify-playback","chunk":2,"rows":[
+{"scenario_id":"spotify-playback/a-structured-search-hit-does-not-trigger-the-free-text-retry","confirmed":false,"revised_verdict":"partial","reason":"Search mock expect(1) proves exactly one /v1/search and state==playing, but the play mock does not check its body and context_uri is never asserted.","unproven":"That the picked track (spotify:track:RUTH) is the one played; only state playing is asserted."},
+{"scenario_id":"spotify-playback/a-structured-album-search-misses-and-the-free-text-retry-finds-it","confirmed":true,"reason":"Mocks type=album q=album:\"Sam's Town\" returning zero (expect 1), then q=Sam's Town returning the album (expect 1), and asserts state playing and context_uri spotify:album:SAMS_TOWN."}
+]}

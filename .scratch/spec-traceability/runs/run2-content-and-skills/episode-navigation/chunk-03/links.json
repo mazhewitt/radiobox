@@ -1,0 +1,351 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/last-saturday-s-picks-the-episode-published-on-or-before-that-saturday",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "a_relative_date_picks_the_nearest_episode_on_or_before_it",
+     "line": 430
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_relative_date_without_a_cursor_anchors_the_edition_on_the_newest_entry",
+     "line": 2314
+    }
+   ],
+   "reason": "Unit test resolves 'last saturday' from Wed 2026-09-16 to the 2026-09-12 episode; the execute-path test asserts a dated selection plays by pid and is named in the confirmation."
+  },
+  {
+   "scenario_id": "episode-navigation/yesterday-with-no-episode-that-day-picks-the-one-before",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_relative_date_without_a_cursor_anchors_the_edition_on_the_newest_entry",
+     "line": 2314
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "a_relative_date_picks_the_nearest_episode_on_or_before_it",
+     "line": 430
+    }
+   ],
+   "reason": "The execute-path test proves nearest-on-or-before skipping an exact-date entry of another edition, but with the token 'last week'; the 'yesterday' test only hits an episode published that very day.",
+   "unproven": "The \"yesterday\" token falling back to an earlier episode when none was published that day."
+  },
+  {
+   "scenario_id": "episode-navigation/a-date-older-than-the-listing-is-a-spoken-miss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_date_older_than_the_listing_is_a_miss_on_the_execute_path",
+     "line": 2374
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "dispatch_audio_speaks_the_miss_when_the_selector_resolves_nothing",
+     "line": 3306
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_selector_miss_speaks_i_couldnt_find_that_episode_and_refuses",
+     "line": 3218
+    }
+   ],
+   "reason": "Execute path returns EpisodeMiss(NoEpisodeOnOrBeforeDate) with /play/chosen expected 0 times; the miss wiring speaks exactly \"I couldn't find that episode.\" (TTS mock expect(1)) and refuses."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-plays-the-one-before",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "yes_to_the_before_newest_window_plays_the_one_before_by_pid",
+     "line": 3453
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "next_on_the_newest_asks_about_the_one_before",
+     "line": 407
+    }
+   ],
+   "reason": "Next on the newest asks about the one before; a bare 'yes' accepts and plays the pid and the confirmation is 'Playing more or less, Bare minimum'."
+  },
+  {
+   "scenario_id": "episode-navigation/no-plays-nothing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "no_to_the_before_newest_window_plays_nothing",
+     "line": 3525
+    }
+   ],
+   "reason": "A 'no' on the before-newest window (no dismissal fallback) is classified as something other than RunAnswer, so nothing plays."
+  },
+  {
+   "scenario_id": "episode-navigation/next-on-the-newest-via-a-channel-that-cannot-ask",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "next_on_the_newest_via_a_channel_that_cannot_ask_is_the_miss",
+     "line": 3372
+    }
+   ],
+   "reason": "With can_ask=false and cursor on newest, execute returns EpisodeMiss(OutOfRange) with play forbidden."
+  },
+  {
+   "scenario_id": "episode-navigation/play-the-one-before-steps-the-playing-programme",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_claimed_bare_phrase_plays_the_older_neighbour_by_pid",
+     "line": 3941
+    }
+   ],
+   "reason": "Bare 'play the one before' is claimed, plays the older neighbour by pid and confirms 'Playing More or Less, Older'."
+  },
+  {
+   "scenario_id": "episode-navigation/the-previous-one-after-the-episode-has-finished",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "cursor_falls_back_to_the_greatest_last_played_at",
+     "line": 266
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "cursor_ignores_a_stopped_state_of_this_programme",
+     "line": 252
+    }
+   ],
+   "reason": "Unit tests show the cursor falls back to the last played episode when nothing is playing; no test drives the bare phrase after a finished episode through claim and play.",
+   "unproven": "End-to-end claim and play of the episode before the finished one with stopped state."
+  },
+  {
+   "scenario_id": "episode-navigation/the-bare-phrase-is-not-claimed-while-spotify-is-current",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_bare_stepping_phrase_is_not_claimed_while_spotify_is_current",
+     "line": 3689
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "bare_stepping_phrase_skips_probe_while_spotify_is_current",
+     "line": 1520
+    }
+   ],
+   "reason": "BbcSkill.claim returns None for the bare phrase when provider is Spotify, and the router skips the probe."
+  },
+  {
+   "scenario_id": "episode-navigation/bare-next-and-previous-verbs-are-still-refused",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "the_bare_verbs_next_and_previous_are_not_claimed",
+     "line": 3736
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs",
+     "test_name": "bbc_next_envelope_shape",
+     "line": 15
+    }
+   ],
+   "reason": "Bare verbs are not claimed by the BBC skill and BBC skip returns not_supported_for_provider; no test asserts the spoken text.",
+   "unproven": "The spoken \"there's nothing to skip on the radio\" wording."
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-back-to-a-half-heard-episode-resumes-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "stepping_back_to_a_half_heard_episode_seeks_and_says_so",
+     "line": 2644
+    }
+   ],
+   "reason": "Asserts seek body position_s 840, resume_from_s 840 and confirmation ending 'from 14 minutes in'."
+  },
+  {
+   "scenario_id": "episode-navigation/a-failed-seek-on-a-stepped-to-episode-is-not-claimed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_failed_seek_on_the_bare_phrase_drops_the_title_with_the_position",
+     "line": 4062
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_failed_seek_never_says_from_n_minutes_in",
+     "line": 1457
+    }
+   ],
+   "reason": "Failed-seek tests assert no position and no 'from N minutes in' suffix, but on the fall-open newest episode and the no-selector path, not on an episode selected by stepping.",
+   "unproven": "A failed seek on an episode actually selected by a stepping selector."
+  },
+  {
+   "scenario_id": "episode-navigation/two-steps-in-a-row-walk-the-listing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "two_consecutive_steps_land_two_positions_below_the_original_cursor",
+     "line": 2558
+    }
+   ],
+   "reason": "Two prev turns land on m004 then m003, anchoring on the first step's landing."
+  },
+  {
+   "scenario_id": "episode-navigation/a-confident-topic-match-auto-plays-and-is-named",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_topic_with_a_cursor_asks_for_the_whole_feed_in_the_cursors_edition",
+     "line": 4356
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_episode_selector.rs",
+     "test_name": "play_audio_with_a_confident_topic_plays_that_episode",
+     "line": 234
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+     "test_name": "card_shuffles_plays_the_card_shuffle_episode",
+     "line": 51
+    }
+   ],
+   "reason": "Single confident match plays by episode_pid with named:true and no question; the exact spoken 'Playing More or Less, <title>' for a topic match without resume is not asserted.",
+   "unproven": "Spoken confirmation text of a topic match with no resume point."
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-match-resumes-a-part-heard-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_confident_topic_match_speaks_its_resume_suffix",
+     "line": 4419
+    }
+   ],
+   "reason": "Asserts seek to 840 and confirmation 'Playing more or less, Is every card shuffle unique?, from 14 minutes in'."
+  },
+  {
+   "scenario_id": "episode-navigation/unheard-outranks-heard-at-equal-score",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+     "test_name": "sick_leave_names_the_unheard_entry_before_the_heard_one",
+     "line": 110
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing",
+     "line": 4706
+    }
+   ],
+   "reason": "Tie-break test puts the heard clone first in input yet the unheard comes first in Ask; the window test asserts the prompt names titles in decide order."
+  },
+  {
+   "scenario_id": "episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing",
+     "line": 4706
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "the_second_one_plays_the_second_candidates_pid_and_names_it",
+     "line": 4811
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "no_to_the_topic_window_plays_nothing",
+     "line": 5000
+    }
+   ],
+   "reason": "Prompt text, three candidates, 'the second one' plays title B by pid and names it, and 'no' plays nothing."
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-search-spans-the-whole-feed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_topic_with_a_cursor_asks_for_the_whole_feed_in_the_cursors_edition",
+     "line": 4356
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+     "test_name": "card_shuffles_plays_the_card_shuffle_episode",
+     "line": 51
+    }
+   ],
+   "reason": "Planner requests limit=2000 (mock answers only that) and the scorer runs over a real 1,140-entry fixture; no test places the sole match at the 300th position.",
+   "unproven": "A match deep (300th) in the feed being found."
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-search-stays-in-the-cursor-s-edition",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_topic_with_a_cursor_asks_for_the_whole_feed_in_the_cursors_edition",
+     "line": 4356
+    }
+   ],
+   "reason": "Asserts the whole-feed request carries edition_of=<cursor pid>, but exclusion of a higher-scoring World Service entry is the resolver's job and no orchestrator test feeds one.",
+   "unproven": "A higher-scoring other-edition entry being ignored in the outcome."
+  },
+  {
+   "scenario_id": "episode-navigation/no-topic-match-is-a-spoken-miss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_topic_that_matches_nothing_is_a_miss_not_the_newest",
+     "line": 4537
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "dispatch_audio_speaks_the_miss_when_the_selector_resolves_nothing",
+     "line": 3306
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs",
+     "test_name": "the_moon_landing_is_a_miss",
+     "line": 95
+    }
+   ],
+   "reason": "Planner returns Miss(NoTopicMatch) rather than the newest; miss wiring speaks exactly the not-found line and plays nothing."
+  },
+  {
+   "scenario_id": "episode-navigation/ambiguous-topic-on-a-surface-that-cannot-ask-is-a-typed-error",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_episode_selector.rs",
+     "test_name": "play_audio_with_an_ambiguous_topic_is_a_404_naming_the_candidates",
+     "line": 283
+    }
+   ],
+   "reason": "MCP play_audio with 'brexit' returns 404 unknown_entity naming all three candidate titles with /play/chosen expected 0 times."
+  }
+ ]
+}

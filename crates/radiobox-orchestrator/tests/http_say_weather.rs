@@ -57,6 +57,7 @@ async fn run_say(ollama_base: &str, open_meteo_base: &str, text: &str) -> (Statu
     (status, body)
 }
 
+// spec: weather-forecast/text-only-say-turn-does-not-fire-the-interstitial
 #[tokio::test]
 async fn weather_today_happy_path_speaks_gemma_prose() {
     let open_meteo = spawn_open_meteo_stub().await;
@@ -131,6 +132,7 @@ async fn weather_gemma_prose_500_falls_back_to_template() {
     assert_eq!(c.prose, 1, "prose call attempted before falling back");
 }
 
+// spec: weather-forecast/unreachable-open-meteo-speaks-the-error-template
 #[tokio::test]
 async fn weather_open_meteo_down_speaks_error_template_and_skips_prose() {
     // open-meteo URL points at a dead port → fetch fails fast.

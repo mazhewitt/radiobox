@@ -134,6 +134,7 @@ describe('buildProgrammesIndex over the real letter-p capture', () => {
     return p
   }
 
+  // spec: content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped
   it('indexes exactly the 7 radio brands and 1 radio series', () => {
     const index = buildProgrammesIndex([fixturePage()], noopLogger())
     expect(index.size).toBe(8)
@@ -144,6 +145,7 @@ describe('buildProgrammesIndex over the real letter-p capture', () => {
     expect([...index.values()].filter((e) => e.kind === 'series')).toHaveLength(1)
   })
 
+  // spec: content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped
   it('drops the 7 radio episodes, keeping their radio siblings', () => {
     const index = buildProgrammesIndex([fixturePage()], noopLogger())
     // 'The P Word' and 'The Panama Papers' are bare radio episodes: they would
@@ -155,6 +157,7 @@ describe('buildProgrammesIndex over the real letter-p capture', () => {
     expect(index.has('m001xfj3')).toBe(true)
   })
 
+  // spec: content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped
   it('drops all 15 television entries, keeping the radio ones', () => {
     const index = buildProgrammesIndex([fixturePage()], noopLogger())
     expect(index.has('p09cwbzf')).toBe(false) // tv/brand "The Pact"
@@ -290,6 +293,7 @@ describe('buildProgrammesIndex over the real letter-c capture', () => {
 
   // REAL-DATA rule-2 test. Its synthetic twin below isolates the same rule from
   // fixture churn; this one proves the rule holds on the live endpoint's shape.
+  // spec: content-resolution/titles-come-from-the-nested-programme-already-un-inverted
   it('un-inverts by reading the nested title on five real radio brand/series rows', () => {
     const index = buildProgrammesIndex([fixtureCPage()], noopLogger())
     // Paired positive: a purely negative assertion would pass on an empty index.
@@ -398,6 +402,7 @@ describe('buildProgrammesIndex — synthetic cases', () => {
   // SYNTHETIC rule-2 test. Role: isolate the rule from fixture churn — the
   // letter-c capture that pins rule 2 on real data comes from a live endpoint
   // that will drift, and this page cannot. Keep both.
+  // spec: content-resolution/titles-come-from-the-nested-programme-already-un-inverted
   it('takes the title from the nested programme, never the inverted outer one', () => {
     const index = buildProgrammesIndex(
       [azPage([row({ outer: 'Pact, The', title: 'The Pact', pid: 'p0radio01' })])],
@@ -407,6 +412,7 @@ describe('buildProgrammesIndex — synthetic cases', () => {
     expect([...index.values()].map((e) => e.title)).not.toContain('Pact, The')
   })
 
+  // spec: content-resolution/a-pid-listed-under-several-letters-yields-one-entry
   it('yields one entry for a PID appearing under two letters', () => {
     const a = azPage([row({ pid: 'b00dupe1', title: 'Duplicated Show' })])
     const b = azPage([row({ pid: 'b00dupe1', title: 'Duplicated Show' })], { page: 2, offset: 30 })
@@ -450,6 +456,7 @@ describe('buildProgrammesIndex — synthetic cases', () => {
   // SYNTHETIC rule-3 test. Role: cover the absent-`ownership` and null-`service`
   // variants; the letter-c capture pins the null-`service.type` variant on real
   // data but contains neither of the other two. Keep both.
+  // spec: content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped
   it('drops entries whose ownership service is null, absent, or has a null type', () => {
     const index = buildProgrammesIndex(
       [
@@ -470,6 +477,7 @@ describe('buildProgrammesIndex — synthetic cases', () => {
     expect(index.size).toBe(1)
   })
 
+  // spec: content-resolution/malformed-entries-are-skipped-not-fatal
   it('skips, counts and logs entries missing a PID or a title, indexing the rest', () => {
     const logger = noopLogger()
     const index = buildProgrammesIndex(
@@ -520,12 +528,14 @@ describe('preferredOf', () => {
   const brand = entry({ programme_id: 'brandpid', kind: 'brand', first_broadcast_date: '2001-01-01T00:00:00Z' })
   const series = entry({ programme_id: 'seriespid', kind: 'series', first_broadcast_date: '2020-01-01T00:00:00Z' })
 
+  // spec: content-resolution/a-title-matching-several-pids-resolves-by-kind-then-recency
   it('prefers a brand over a series regardless of argument order', () => {
     // Deliberately gives the series the more recent date: kind outranks recency.
     expect(preferredOf(brand, series)).toBe(brand)
     expect(preferredOf(series, brand)).toBe(brand)
   })
 
+  // spec: content-resolution/a-title-matching-several-pids-resolves-by-kind-then-recency
   it('prefers the more recent first_broadcast_date within the same kind, both ways round', () => {
     const older = entry({ programme_id: 'older', first_broadcast_date: '2010-05-01T00:00:00Z' })
     const newer = entry({ programme_id: 'newer', first_broadcast_date: '2024-05-01T00:00:00Z' })

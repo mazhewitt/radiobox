@@ -1,0 +1,263 @@
+{
+ "capability": "content-resolution",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/single-token-exact-match-keeps-working",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 559
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "line": 262
+    }
+   ],
+   "reason": "Resolver short-circuits at score>=HIGH_CONFIDENCE and ranking.rs returns DeterministicClear for top>=high with margin; only the orchestrator half is unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/ranking.rs unit tests (score 1.0 single candidate -> DeterministicClear)",
+   "unproven": "orchestrator deterministic-clear eligibility for a 1.0 score"
+  },
+  {
+   "scenario_id": "content-resolution/subset-match-stays-blocked-from-the-auto-play-band",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 559
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranking.rs",
+     "line": 262
+    }
+   ],
+   "reason": "Symmetric scorer gives 0.5, below the 0.9 gate in both processes; only the specific case is unasserted.",
+   "test_surface": "resolver/tests/unit/mergedSearch.test.ts plus ranking.rs unit test with score 0.5",
+   "unproven": "score 0.5 for today/Farming Today and orchestrator not deterministic-clearing it"
+  },
+  {
+   "scenario_id": "content-resolution/the-orchestrator-never-recomputes-scores",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_topic.rs",
+     "line": 152
+    }
+   ],
+   "reason": "Candidate threshold logic consumes the carried score (ranking.rs score_or_zero), but the orchestrator also ships its own query tokeniser, stop-word list and episode title scorer in skills/episode_topic.rs.",
+   "spec_says": "there is no title-scoring or query-normalisation implementation anywhere in orchestrator production paths",
+   "code_does": "skills/episode_topic.rs has its own tokens()/STOP_WORDS (a copy of the resolver list) and scores episode titles against a topic phrase."
+  },
+  {
+   "scenario_id": "content-resolution/live-radio-tier-order-uses-url-producing-tier-2-first",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 80
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 91
+    }
+   ],
+   "reason": "Tier 2 is tried first, but there is no Tier 3 fallback and the manifest is an HLS shim, not DASH.",
+   "spec_says": "Tier 2 yields a DASH manifest URL and the resolver falls back to Tier 3 browser resolution if Tier 2 cannot produce a URL.",
+   "code_does": "Tier 3 is skipped with live_radio_no_tier3 and a Tier 2 failure ends in 422 tier_exhausted; the stream URL is an m3u8 live-shim."
+  },
+  {
+   "scenario_id": "content-resolution/on-demand-audio-runs-tier-1-and-tier-3-in-parallel-and-merges-candidates",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 538
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 534
+    }
+   ],
+   "reason": "mergedAudioSearch starts both legs concurrently, merges/dedupes with Tier 1 winning and sorts by score; the missing assertions are structural details.",
+   "test_surface": "resolver/tests/unit/mergedSearch.test.ts",
+   "unproven": "concurrency of legs, sort by score, tier annotation kept out of ranker prompt, no CSS selectors"
+  },
+  {
+   "scenario_id": "content-resolution/deterministic-clear-tier-1-hit-short-circuits-tier-3",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 559
+    }
+   ],
+   "reason": "The resolver gate has no MARGIN term.",
+   "spec_says": "the single Tier 1 candidate must exceed HIGH_CONFIDENCE by at least MARGIN to short-circuit.",
+   "code_does": "short-circuits when exactly one tier1 candidate has score >= HIGH_CONFIDENCE (0.9); MARGIN is only applied in the orchestrator ranking.rs."
+  },
+  {
+   "scenario_id": "content-resolution/chosen-candidate-plays-via-the-carried-tier-with-no-post-hoc-fallback",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 183
+    }
+   ],
+   "reason": "A tier1 candidate with an empty or missing feed (no episode_pid) falls back to brand JSON + MediaSelector, contradicting 'does NOT call MediaSelector'. The open change's delta rewrites this scenario (renamed 'Chosen candidate plays via the carried tier') with the exception; code is done, delta not yet archived.",
+   "change": "tier1-empty-feed-brand-fallback"
+  },
+  {
+   "scenario_id": "content-resolution/network-proxy-failure-triggers-fallback",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 538
+    }
+   ],
+   "reason": "Merged path treats a Tier 3 failure as zero candidates but does not log the reason.",
+   "spec_says": "the resolver logs the failure reason, then continues with the other tier.",
+   "code_does": "tier3Search(...).catch(() => []) swallows the error silently; only tier3_count 0 shows in the search log."
+  },
+  {
+   "scenario_id": "content-resolution/low-confidence-on-demand-match-is-treated-as-not-found",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 497
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 560
+    }
+   ],
+   "reason": "rank_path/confirm_trigger are logged at selection time and Nothing verdict returns UnknownEntity; only the unanswered-window case lacks a test.",
+   "test_surface": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+   "unproven": "unanswered-confirmation refusal keeping rank_path and confirm_trigger"
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-available-tier-2-api-request-proceeds",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 122
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 98
+    }
+   ],
+   "reason": "Gate passes when connected and country GB, then MediaSelector proceeds; probe and on-demand leg lack direct assertion.",
+   "test_surface": "resolver/tests (cascade / vpn tests)",
+   "unproven": "in-netns geo-IP probe and on-demand MediaSelector under GB"
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-not-available-on-demand-is-refused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 7
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 402
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 348
+    }
+   ],
+   "reason": "503 vpn_unavailable, GeoBlocked mapping and phrase naming live radio and podcasts all exist; catalog tier1 hits return before the gate.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/errors.rs tests and resolver cascade tests",
+   "unproven": "spoken phrase wording and tier1 podcasts remaining servable"
+  },
+  {
+   "scenario_id": "content-resolution/health-check-cannot-be-determined-tier-2-api-request-is-deferred",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 70
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 7
+    }
+   ],
+   "reason": "A probe timeout yields connected:false, so ensureVpnReady throws 503; catalog tier1 candidates bypass the gate.",
+   "test_surface": "resolver/tests (vpn gate / cascade)",
+   "unproven": "Tier 1 fallback and timeout-to-503 chain end to end"
+  },
+  {
+   "scenario_id": "content-resolution/orchestrator-has-no-resolution-tier-code",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/candidates.rs",
+     "line": 10
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/play.rs",
+     "line": 44
+    }
+   ],
+   "reason": "No tier1_rss/tier2_api/tier3_browser files exist; resolve/ posts to /resolve/candidates, /resolve/chosen, /play, /play/chosen.",
+   "test_surface": "a source-layout guard test in crates/radiobox-orchestrator (like the size-gate scripts)",
+   "unproven": "absence of tier files and client endpoint set"
+  },
+  {
+   "scenario_id": "content-resolution/mcp-envelope-shape-is-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/play.rs",
+     "line": 36
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 35
+    }
+   ],
+   "reason": "play.rs posts {kind: live_radio, name} to /play; envelope field set unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/resolve/play.rs tests / MCP contract test",
+   "unproven": "/play path, radio4 value, full envelope fields"
+  },
+  {
+   "scenario_id": "content-resolution/resolver-unreachable-surfaces-as-a-typed-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/errors.rs",
+     "line": 61
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 402
+    }
+   ],
+   "reason": "Connect failures map to ResolverUnreachable and typed kinds map to envelope kinds; timeout and bad-body cases untested.",
+   "test_surface": "crates/radiobox-orchestrator/src/resolve/errors.rs and http/errors.rs tests",
+   "unproven": "timeout and unparseable non-2xx body cases at envelope level"
+  }
+ ]
+}

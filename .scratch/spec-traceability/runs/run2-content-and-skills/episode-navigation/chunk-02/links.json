@@ -1,0 +1,360 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/play-by-pid-selects-that-item",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/tiers/tier1Feed.test.ts",
+     "test_name": "plays the item matching a given episode pid instead of the newest",
+     "line": 148
+    },
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "POST /play/chosen by pid returns episode_pid and programme_id",
+     "line": 446
+    },
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "exposes programme_id and episode_pid for an on-demand item",
+     "line": 655
+    }
+   ],
+   "reason": "Tier 1 resolvePodcast plays the enclosure of the matching pid (not newest); /play/chosen response and GET /state both assert episode_pid."
+  },
+  {
+   "scenario_id": "episode-navigation/unknown-pid-is-a-typed-miss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "returns 404 unknown_entity when the pid is not in the feed, and nothing plays",
+     "line": 310
+    },
+    {
+     "file": "resolver/tests/tiers/tier1Feed.test.ts",
+     "test_name": "maps an episode pid that is not in the feed to a 404 unknown_entity miss",
+     "line": 157
+    }
+   ],
+   "reason": "Route asserts HTTP 404 error.kind unknown_entity and startPlayback not called."
+  },
+  {
+   "scenario_id": "episode-navigation/tier-3-brand-plays-without-a-question",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_tier3_pick_never_consults_the_listing",
+     "line": 1200
+    }
+   ],
+   "reason": "Tier 3 pick with no selector posts the candidate verbatim to /play/chosen (expect 1), never lists episodes, and returns Played (no ask)."
+  },
+  {
+   "scenario_id": "episode-navigation/previous-plays-the-older-neighbour-of-the-cursor",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "previous_plays_the_older_neighbour_by_pid_and_names_it",
+     "line": 2188
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_episode_selector.rs",
+     "test_name": "play_audio_with_an_episode_selector_plays_the_older_neighbour",
+     "line": 86
+    }
+   ],
+   "reason": "Cursor m004 in newest-first listing: previous plays m003 by episode_pid and spoken_confirmation is 'Playing <name>, Older'."
+  },
+  {
+   "scenario_id": "episode-navigation/next-plays-the-newer-neighbour-of-the-cursor",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "next_plays_the_newer_neighbour_of_the_cursor",
+     "line": 345
+    }
+   ],
+   "reason": "Unit test shows next from E3 selects E4 in select_for.",
+   "unproven": "No test through the play path asserts E4 actually plays by pid and is named in the confirmation for the next direction."
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-does-not-skip-heard-episodes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "stepping_does_not_skip_a_heard_neighbour",
+     "line": 358
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "stepping_back_to_a_half_heard_episode_seeks_and_says_so",
+     "line": 2644
+    }
+   ],
+   "reason": "select_for selects the heard neighbour with a resume point; the stepped play seeks to the target's own resume_from_s.",
+   "unproven": "No end-to-end test with a heard=true neighbour asserting it plays and that no unheard-episode question is asked."
+  },
+  {
+   "scenario_id": "episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "latest_is_exactly_a_no_selector_turn",
+     "line": 2699
+    }
+   ],
+   "reason": "With selector AbsoluteOrdinal(1) a heard newest produces the heard-aware unheard offer, as without a selector.",
+   "unproven": "Only the newest-heard asks branch is asserted; newest-unheard plays and newest-part-heard resumes-and-says-so are not exercised with the latest selector."
+  },
+  {
+   "scenario_id": "episode-navigation/a-number-is-not-a-selector-on-bbc",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "the_dispatch_layer_classifies_the_token_with_the_bbc_vocabulary",
+     "line": 3350
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "an_unrecognised_selector_is_exactly_a_no_selector_turn",
+     "line": 2511
+    }
+   ],
+   "reason": "'3' and 'second' classify as Unrecognised, and an Unrecognised selector plays the plain newest with no spoken_confirmation."
+  },
+  {
+   "scenario_id": "episode-navigation/an-unrecognised-token-is-a-topic-phrase-not-a-plain-play",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "test_name": "classify_topic_phrase_on_the_bbc_vocabulary",
+     "line": 725
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_confident_topic_match_carries_its_resume_point",
+     "line": 4391
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_topic_that_matches_nothing_is_a_miss_not_the_newest",
+     "line": 4537
+    }
+   ],
+   "reason": "'about card shuffles' classifies as Topic; the topic planner plays the matching episode by pid and a non-matching phrase is a miss, not the newest."
+  },
+  {
+   "scenario_id": "episode-navigation/no-cursor-for-a-relative-ordinal-is-a-spoken-miss",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "no_cursor_is_a_nothing_playing_miss",
+     "line": 389
+    }
+   ],
+   "reason": "select_for returns a NothingPlaying miss for a relative ordinal with no cursor; the spoken wording and no-play are proven only for the OutOfRange miss through the same failure path.",
+   "unproven": "No test drives a no-cursor 'previous' through execute/dispatch to assert the spoken line and nothing playing."
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-off-the-older-end-is-a-spoken-miss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "stepping_off_the_older_end_is_a_miss_that_plays_nothing",
+     "line": 2417
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "dispatch_audio_speaks_the_miss_when_the_selector_resolves_nothing",
+     "line": 3306
+    }
+   ],
+   "reason": "Cursor at the oldest entry: EpisodeMiss with /play/chosen expect(0), and the dispatch speaks EPISODE_NOT_FOUND exactly once."
+  },
+  {
+   "scenario_id": "episode-navigation/a-selector-on-a-tier-3-programme-is-a-spoken-miss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_selector_on_a_tier3_pick_is_a_miss_and_never_consults_a_listing",
+     "line": 2447
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_selector_miss_speaks_i_couldnt_find_that_episode_and_refuses",
+     "line": 3218
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_tier3_pick_never_consults_the_listing",
+     "line": 1200
+    }
+   ],
+   "reason": "Tier 3 + selector yields EpisodeMiss(Tier3) with no play; the miss is spoken as 'I couldn't find that episode.'; same programme without selector plays as before."
+  },
+  {
+   "scenario_id": "episode-navigation/listing-unavailable-with-a-selector-falls-open-to-the-newest",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_listing_failure_with_a_selector_falls_open_to_todays_play",
+     "line": 2477
+    }
+   ],
+   "reason": "Listing 500 with 'previous' posts the candidate verbatim to /play/chosen with no pid, like a plain play.",
+   "unproven": "The failure being logged is not asserted by any test."
+  },
+  {
+   "scenario_id": "episode-navigation/a-miss-on-a-surface-that-cannot-ask-is-a-typed-error",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_episode_selector.rs",
+     "test_name": "play_audio_with_a_selector_that_resolves_nothing_is_a_404_and_plays_nothing",
+     "line": 139
+    }
+   ],
+   "reason": "MCP play_audio episode=previous off the older end returns 404 unknown_entity with /play/chosen expect(0)."
+  },
+  {
+   "scenario_id": "episode-navigation/a-resume-phrase-with-a-cursor-resumes-the-cursor-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_resume_phrase_with_a_cursor_resumes_the_cursor_episode",
+     "line": 2750
+    }
+   ],
+   "reason": "'where I left off' plays cursor m004 by pid, seeks 840, and confirms 'Playing <name>, Middle, from 14 minutes in'."
+  },
+  {
+   "scenario_id": "episode-navigation/a-resume-phrase-finds-a-cursor-older-than-the-default-listing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_resume_phrase_finds_a_cursor_outside_the_default_listing",
+     "line": 2813
+    }
+   ],
+   "reason": "Cursor m001 absent from default listing is found via limit=2000 and plays by pid with its own resume point; /play/chosen is matched only on m001."
+  },
+  {
+   "scenario_id": "episode-navigation/a-resume-phrase-with-no-cursor-plays-as-no-selector",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_resume_phrase_with_no_cursor_is_exactly_a_no_selector_turn",
+     "line": 2890
+    }
+   ],
+   "reason": "With no cursor the resume phrase yields the heard-aware AskEpisode of the plain play, with no play and not a miss."
+  },
+  {
+   "scenario_id": "episode-navigation/a-phrase-merely-containing-a-resume-phrase-is-still-a-topic",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/resume.rs",
+     "test_name": "classify_resume_phrase_inside_a_topic_stays_a_topic",
+     "line": 86
+    }
+   ],
+   "reason": "'the one about where I was born' classifies as Topic, not Resume.",
+   "unproven": "No test asserts that this token is then scored against the listing."
+  },
+  {
+   "scenario_id": "episode-navigation/spotify-is-unaffected-by-resume-phrases",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/resume.rs",
+     "test_name": "classify_resume_phrases_unchanged_for_spotify",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_topic_phrase_is_not_a_spotify_selector_and_plays_latest",
+     "line": 584
+    }
+   ],
+   "reason": "Under Numerals::Accept 'where i left off' stays Topic, and a Topic token on Spotify plays the latest via the limit=1 lookup."
+  },
+  {
+   "scenario_id": "episode-navigation/the-cursor-survives-finishing-the-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_episode_selector.rs",
+     "test_name": "play_audio_with_an_episode_selector_plays_the_older_neighbour",
+     "line": 86
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "cursor_falls_back_to_the_greatest_last_played_at",
+     "line": 266
+    }
+   ],
+   "reason": "With nothing playing, cursor comes from the greatest last_played_at and the previous step plays the older neighbour within the edition listing."
+  },
+  {
+   "scenario_id": "episode-navigation/the-cursor-survives-a-resolver-restart",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "round-trips observed records through a file",
+     "line": 85
+    }
+   ],
+   "reason": "A second EpisodeMemory loaded from the file recovers the record and its flags.",
+   "unproven": "last_played_at survival is not asserted by value, and no test steps from the persisted cursor after a restart."
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-skips-other-editions",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "stepping_skips_other_editions_because_it_runs_over_the_edition_listing",
+     "line": 2259
+    }
+   ],
+   "reason": "Unfiltered feed interleaves a World Service cut; the step runs on the edition_of listing and plays the previous Radio 4 episode m004."
+  },
+  {
+   "scenario_id": "episode-navigation/a-live-playing-episode-is-the-cursor-even-when-an-older-one-played-later",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "cursor_prefers_the_playing_episode_of_this_programme",
+     "line": 210
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "test_name": "next_plays_the_newer_neighbour_of_the_cursor",
+     "line": 345
+    }
+   ],
+   "reason": "Playing m001 is the cursor despite m003 having the greatest last_played_at, and next from the cursor selects its newer neighbour."
+  }
+ ]
+}

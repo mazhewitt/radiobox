@@ -613,6 +613,7 @@ mod tests {
 
     // ── select ────────────────────────────────────────────────────────────────
 
+    // spec: content-resolution/deterministic-clear-match-is-selected-without-llm
     #[test]
     fn select_deterministic_clear_on_exact_match() {
         // Resolver canonical scores: exact title 1.0, no overlap 0.0.
@@ -699,6 +700,7 @@ mod tests {
         assert!(matches!(decision, RankDecision::LlmNeeded { .. }));
     }
 
+    // spec: content-resolution/empty-candidate-list-is-refused-as-low-confidence
     #[test]
     fn select_empty_candidates_returns_low_confidence() {
         let decision = select(&[], &thresholds());

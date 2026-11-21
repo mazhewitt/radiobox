@@ -55,6 +55,7 @@ async fn health(base_url: &str) -> Option<Value> {
     resp.json().await.ok()
 }
 
+// spec: content-resolution/a-working-ranker-reports-healthy
 #[tokio::test]
 async fn run_server_wires_the_background_probe_so_health_goes_unknown_then_ok() {
     let ollama = spawn_ollama_stub().await;

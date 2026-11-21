@@ -544,6 +544,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/resume-position-under-the-floor-plays-from-the-start
     #[test]
     fn a_resume_point_under_the_floor_plays_from_the_start() {
         // Spec: "Resume position under the floor plays from the start".
@@ -558,6 +559,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/a-newer-episode-wins-over-an-older-part-heard-one
     #[test]
     fn a_newer_episode_wins_over_an_older_part_heard_one() {
         // The regression pin. The older episode must not be selected and must
@@ -591,6 +593,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/the-offer-skips-heard-items-and-other-editions
     #[test]
     fn the_offer_skips_heard_items_and_other_editions() {
         // Spec: "The offer skips heard items and other editions". The edition
@@ -610,6 +613,7 @@ mod tests {
         assert_eq!(candidate.episode_pid, "m000");
     }
 
+    // spec: episode-navigation/everything-recent-heard
     #[test]
     fn everything_heard_announces_and_plays_the_latest() {
         let listing = vec![
@@ -656,6 +660,8 @@ mod tests {
         }
     }
 
+    // spec: episode-navigation/newest-episode-unheard-plays-from-the-start
+    // spec: episode-navigation/resume-position-under-the-floor-plays-from-the-start
     #[test]
     fn confirmation_phrasing_table() {
         // Plain latest play — byte-identical to today's confirmation.

@@ -1,0 +1,272 @@
+{
+ "capability": "light-control",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "light-control/configured-zone-is-recognised-by-its-primary-name",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_on_with_canonical_zone",
+     "line": 129
+    }
+   ],
+   "reason": "match_intent on 'turn the kitchen lights on' resolves to the kitchen backend (assert_onoff checks z.backend.name()==kitchen)."
+  },
+  {
+   "scenario_id": "light-control/configured-zone-is-recognised-by-an-alias",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_off_with_alias",
+     "line": 140
+    }
+   ],
+   "reason": "'outside lights off' with alias outside resolves to balcony, on=false (phrase lacks 'turn the' but same alias path)."
+  },
+  {
+   "scenario_id": "light-control/unknown-zone-is-not-claimed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "unknown_zone_does_not_claim",
+     "line": 261
+    }
+   ],
+   "reason": "match_intent returns None for 'turn the garage lights on'.",
+   "unproven": "That routing then falls through to the aggregator is not asserted here."
+  },
+  {
+   "scenario_id": "light-control/two-shelly-relays-in-one-zone-receive-the-command-in-parallel",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched shelly.rs tests; the fan-out test uses a TestZone re-implementation of the loop and no test measures concurrency/latency (max vs sum)."
+  },
+  {
+   "scenario_id": "light-control/two-of-three-shelly-relays-succeed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The only partial-failure test (one_fail_one_succeed) runs a TestZone copy of the fan-out, not ShellyZone::set; no three-device case, no warning log or spoken confirmation asserted."
+  },
+  {
+   "scenario_id": "light-control/all-devices-in-a-zone-fail",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "zone_set_without_credentials_fails_with_401_reason",
+     "line": 520
+    }
+   ],
+   "reason": "Real ShellyZone::set returns AllFailed when its only device errors.",
+   "unproven": "Timeout case, multi-device, and the spoken failure confirmation are not asserted."
+  },
+  {
+   "scenario_id": "light-control/kitchen-on",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the text passed to speak_error from dispatch_zone ('kitchen lights on'); dispatch_tests only check result JSON for aggregator path."
+  },
+  {
+   "scenario_id": "light-control/balcony-off-using-an-alias",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the spoken 'balcony lights off' text; match_off_with_alias checks only canonical zone resolution."
+  },
+  {
+   "scenario_id": "light-control/all-kitchen-relays-unreachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the spoken 'kitchen lights aren't responding' string; shelly tests do not cover timeouts through dispatch_zone."
+  },
+  {
+   "scenario_id": "light-control/internet-outage-does-not-break-local-lighting",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test simulates upstream internet loss with LAN-up for light commands."
+  },
+  {
+   "scenario_id": "light-control/on-command-to-a-gen1-shelly-device",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "url_shapes_match_gen1",
+     "line": 549
+    }
+   ],
+   "reason": "Asserts url(true) == http://192.168.2.197/relay/0?turn=on; wiremock tests confirm GET is used."
+  },
+  {
+   "scenario_id": "light-control/off-command-to-a-gen1-shelly-device",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "url_shapes_match_gen1",
+     "line": 549
+    }
+   ],
+   "reason": "Asserts url(false) == http://<ip>/relay/0?turn=off (test uses .197 rather than .38, same shape)."
+  },
+  {
+   "scenario_id": "light-control/off-command-to-a-hue-group",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_off_is_plain_on_false",
+     "line": 754
+    }
+   ],
+   "reason": "grouped_light_body(Off) == {\"on\":{\"on\":false}}.",
+   "unproven": "PUT method, URL https://<bridge_ip>/clip/v2/resource/grouped_light/<id> and hue-application-key header in real HueZone::set are not asserted (put_* tests hand-build the request)."
+  },
+  {
+   "scenario_id": "light-control/named-colour-command-carries-on-color-dimming",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_named_colour_carries_on_color_and_dimming",
+     "line": 766
+    }
+   ],
+   "reason": "Body for Xy colour with brightness 50 contains on:true, color.xy and dimming.brightness in a single body."
+  },
+  {
+   "scenario_id": "light-control/white-tone-command-carries-on-color-temperature-dimming",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_white_tone_carries_on_mirek_and_dimming",
+     "line": 782
+    }
+   ],
+   "reason": "Body for Mirek(500)/brightness 20 contains on:true, color_temperature.mirek 500, dimming.brightness 20."
+  },
+  {
+   "scenario_id": "light-control/yaml-names-balcony-bridge-has-a-room-called-balcony",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "resolve_case_insensitive_match",
+     "line": 940
+    }
+   ],
+   "reason": "resolve_zone_names maps configured 'Balcony' to the bridge group UUID case-insensitively.",
+   "unproven": "Construction of HueZone with group_id abc-123 and readiness to dispatch is not asserted."
+  },
+  {
+   "scenario_id": "light-control/configured-name-does-not-exist-on-the-bridge",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "resolve_lists_actual_names_on_miss",
+     "line": 916
+    }
+   ],
+   "reason": "resolve_zone_names errors naming the missing 'garden' and listing present names.",
+   "unproven": "Startup failure (init aborting) is not asserted."
+  },
+  {
+   "scenario_id": "light-control/same-name-resolves-to-both-a-room-and-a-zone",
+   "verdict": "none",
+   "tests": [],
+   "reason": "discover_detects_room_zone_ambiguity re-implements the discovery loop inline and never calls the real code; no test would fail if the real ambiguity check regressed."
+  },
+  {
+   "scenario_id": "light-control/bridge-unreachable-at-startup-cache-present",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test exercises startup with an unreachable bridge plus an existing cache file (only cache_load_save_roundtrip and transport classification)."
+  },
+  {
+   "scenario_id": "light-control/bridge-unreachable-at-startup-no-cache",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init_tests.rs",
+     "test_name": "unreachable_bridge_no_cache_degrades_and_registers_zone",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "degraded_zone_is_inactive_then_activates_on_discovery",
+     "line": 676
+    }
+   ],
+   "reason": "Init succeeds with bridge unreachable and no cache and registers the Hue zone inactive; zone resolves once the shared map is populated.",
+   "unproven": "Warning log naming Bridge and pairing tool, HTTP listener binding, and actual periodic discovery re-run are not asserted."
+  },
+  {
+   "scenario_id": "light-control/bridge-reachable-but-app-key-rejected-4xx-at-startup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "classify_4xx_is_fatal",
+     "line": 703
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "build_groups_map_blocks_startup_on_401_even_with_cache",
+     "line": 974
+    }
+   ],
+   "reason": "A 4xx discovery error classifies as Fatal and the 401 status is detectable through anyhow context.",
+   "unproven": "Actual startup abort and message pointing at the pairing tool are not asserted (build_groups_map is never called)."
+  },
+  {
+   "scenario_id": "light-control/missing-app-key-file-with-hue-zones-configured",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init_tests.rs",
+     "test_name": "missing_hue_app_key_degrades_skipping_hue_keeping_shelly",
+     "line": 12
+    }
+   ],
+   "reason": "Test asserts init does NOT fail when the app_key file is missing (degrades, skips Hue zones, boots), opposite of the scenario's 'fails startup with an error'."
+  },
+  {
+   "scenario_id": "light-control/no-hue-zones-no-app-key-file",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init_tests.rs",
+     "test_name": "shelly_credentials_flow_through_init_to_relay_requests",
+     "line": 134
+    }
+   ],
+   "reason": "Shelly-only config with an absent app_key path initialises successfully and the Shelly zone works.",
+   "unproven": "No explicit assertion that the Hue backend is not initialised; the test targets credentials."
+  },
+  {
+   "scenario_id": "light-control/successful-pairing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_pair.rs",
+     "test_name": "write_app_key_file_sets_0640",
+     "line": 412
+    }
+   ],
+   "reason": "write_app_key_file writes key and bridge IP with mode 0640.",
+   "unproven": "The link-button press flow minting the key and 'readable by the orchestrator process' end to end are not asserted."
+  },
+  {
+   "scenario_id": "light-control/link-button-not-pressed-in-time",
+   "verdict": "none",
+   "tests": [],
+   "reason": "hue_pair tests cover import and file writing only; no test of the 30 s timeout or non-zero exit."
+  }
+ ]
+}

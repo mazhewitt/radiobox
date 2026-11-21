@@ -1,0 +1,337 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/what-s-the-weather-routes-to-weather-query-today-with-no-location",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs",
+     "test_name": "weather_listen_writes_activation_record_with_per_skill_intent",
+     "line": 49
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "weather_query_no_location_key_yields_none",
+     "line": 765
+    }
+   ],
+   "reason": "The activation-record test asserts intent.args.location == \"Küsnacht\" (the default location) for a no-location turn, while the scenario says intent.args.location is absent (outcome.rs always writes location into activation_args). skill/via/command/horizon match; Gemma emission is only a canned stub."
+  },
+  {
+   "scenario_id": "weather-forecast/is-it-going-to-rain-tomorrow-routes-to-weather-query-tomorrow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "weather_query_tomorrow_parses",
+     "line": 723
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_tomorrow_routes_with_tomorrow_horizon",
+     "line": 86
+    }
+   ],
+   "reason": "A tomorrow weather_query tool call parses to horizon tomorrow and /say serves result.horizon tomorrow.",
+   "unproven": "Gemma actually emitting weather_query(tomorrow) for this utterance (the Ollama stub is canned), no-location-field check, and activation intent.args.horizon."
+  },
+  {
+   "scenario_id": "weather-forecast/what-s-the-forecast-for-the-week-routes-to-weather-query-this-week",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "weather_query_this_week_parses",
+     "line": 735
+    }
+   ],
+   "reason": "A this_week weather_query tool call parses to horizon this_week.",
+   "unproven": "Gemma emitting the call for the utterance (never run against a model in tests), and the activation record's intent.args.horizon."
+  },
+  {
+   "scenario_id": "weather-forecast/what-s-the-weather-in-flims-routes-to-weather-query-today-location-flims",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "weather_query_with_location_parses",
+     "line": 747
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "voice_channel_location_fires_interstitial_geocoder_and_openmeteo_to_flims_coords",
+     "line": 24
+    }
+   ],
+   "reason": "Tool-call parsing keeps horizon today and location Flims, and dispatch records activation_args.location == Flims and dispatches weather.",
+   "unproven": "Gemma emitting the call from the utterance, and activation record intent.args.horizon end to end via an LLM-driven turn for Flims."
+  },
+  {
+   "scenario_id": "weather-forecast/is-it-raining-in-lugano-tomorrow-routes-to-weather-query-tomorrow-location-lugano",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "weather_query_with_location_parses",
+     "line": 747
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "say_channel_with_location_calls_geocoder_and_openmeteo_serially_no_satellite",
+     "line": 172
+    }
+   ],
+   "reason": "Parser carries a location through and dispatch geocodes Lugano, but no test uses Lugano/tomorrow in a tool call or asserts the activation args for it.",
+   "unproven": "Gemma emitting weather_query(tomorrow, Lugano) and activation intent.args.horizon=tomorrow / location=Lugano."
+  },
+  {
+   "scenario_id": "weather-forecast/weather-here-does-not-populate-location",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs",
+     "test_name": "weather_listen_writes_activation_record_with_per_skill_intent",
+     "line": 49
+    }
+   ],
+   "reason": "Same test asserts intent.args.location == \"Küsnacht\" on a no-location turn, contradicting 'intent.args.location is absent'. The parser test weather_query_no_location_key_yields_none shows the tool call itself has no location, but the activation args get the default name."
+  },
+  {
+   "scenario_id": "weather-forecast/non-weather-utterances-do-not-invoke-weather-query",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/router_weather_registration.rs",
+     "test_name": "closed_vocab_skills_preempt_llm_fallthrough",
+     "line": 95
+    }
+   ],
+   "reason": "For all six utterances the Gemma tool-selection stub is never reached (regex skills claim them), so weather is not invoked.",
+   "unproven": "That the specific tool call (play_live_radio, stop_everything, start_timer, ...) is the one emitted/dispatched is not asserted per utterance, and Gemma itself is not exercised."
+  },
+  {
+   "scenario_id": "weather-forecast/today-horizon-requests-one-forecast-day-with-hourly-and-current-weather",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "today_returns_one_day_and_requests_one_forecast_day",
+     "line": 696
+    }
+   ],
+   "reason": "Asserts forecast_days=1, current_weather=true, hourly=temperature_2m prefix, one day, current Some, 24 hourly entries.",
+   "unproven": "The full hourly parameter list (precipitation, weather_code, apparent_temperature) is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/tomorrow-horizon-requests-two-days-with-hourly-and-the-hourly-is-sliced-to-tomorrow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "tomorrow_drops_today_and_slices_hourly_to_tomorrow",
+     "line": 728
+    }
+   ],
+   "reason": "Asserts forecast_days=2, current_weather=true, hourly prefix, one day for tomorrow, 24 hourly entries dated tomorrow.",
+   "unproven": "The full hourly parameter list is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/thisweek-horizon-requests-five-days-with-no-hourly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "this_week_returns_five_days_and_no_hourly",
+     "line": 762
+    }
+   ],
+   "reason": "Asserts forecast_days=5, no current_weather=/hourly= in the URL, five days, current None, hourly None."
+  },
+  {
+   "scenario_id": "weather-forecast/open-meteo-timeout-is-hard-capped-at-3-seconds-per-attempt",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "fetch_errors_within_retry_budget_when_server_hangs",
+     "line": 1210
+    }
+   ],
+   "reason": "Server hangs 4 s; fetch errors and elapsed is asserted between 5.5 s and 6.8 s (two 3 s timeouts plus backoff). Test is #[ignore]d so it only runs on request."
+  },
+  {
+   "scenario_id": "weather-forecast/first-attempt-transient-failure-is-masked-by-the-retry",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client_retry_tests.rs",
+     "test_name": "first_attempt_503_then_second_attempt_200_succeeds",
+     "line": 228
+    }
+   ],
+   "reason": "First attempt 503, second 200 yields Ok(Forecast) after exactly two attempts.",
+   "unproven": "Spoken normal forecast prose and the absence of a WARN are not asserted (no log capture); only the 503 case, not reset/timeout."
+  },
+  {
+   "scenario_id": "weather-forecast/both-attempts-fail-and-the-error-chain-is-logged",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client_retry_tests.rs",
+     "test_name": "two_consecutive_failures_propagate_error",
+     "line": 274
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_open_meteo_down_speaks_error_template_and_skips_prose",
+     "line": 135
+    }
+   ],
+   "reason": "Both attempts failing propagates an error and the error-template branch speaks fetch_failed.",
+   "unproven": "The WARN log with the full err context chain (top-level plus reqwest cause) is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/successful-gemma-prose-is-spoken-verbatim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_today_happy_path_speaks_gemma_prose",
+     "line": 61
+    }
+   ],
+   "reason": "result.spoken equals the stub's prose verbatim and result.state is ok.",
+   "unproven": "The dispatch via dispatch_confirmation to the satellite is not asserted on this /say path (Say channel makes zero satellite calls)."
+  },
+  {
+   "scenario_id": "weather-forecast/the-prose-call-carries-no-tools",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "test_name": "chat_text_returns_content_and_targets_native_api",
+     "line": 829
+    }
+   ],
+   "reason": "chat_text request body has no tools and no tool_choice, and the content is returned.",
+   "unproven": "Response is read from the native Ollama message.content (trimmed), not choices[0].message.content as written in the scenario; and that the weather skill's own call goes through chat_text is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/today-prose-carries-current-weather-and-a-from-now-hourly-slice",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "test_name": "user_content_today_has_current_weather_and_from_now_slice",
+     "line": 140
+    }
+   ],
+   "reason": "Payload carries current_weather and a 9-entry from-15:00 hourly slice.",
+   "unproven": "The system message being WEATHER_PROSE_SYSTEM_TODAY and the 'today's date in location timezone' filter are not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/tomorrow-prose-carries-tomorrow-s-24-hour-slice-and-no-current-weather",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "test_name": "user_content_tomorrow_has_24h_hourly_and_no_current_weather",
+     "line": 168
+    }
+   ],
+   "reason": "Payload has 24 hourly entries and no current_weather.",
+   "unproven": "The system message being WEATHER_PROSE_SYSTEM_TOMORROW is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/thisweek-prose-carries-5-day-daily-aggregates-only",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "test_name": "user_content_this_week_has_only_daily",
+     "line": 189
+    }
+   ],
+   "reason": "Payload has a 5-entry days array and no hourly or current_weather.",
+   "unproven": "The system message being WEATHER_PROSE_SYSTEM_WEEK is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/late-evening-today-query-falls-through-to-tomorrow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs",
+     "test_name": "late_evening_today_falls_through_to_tomorrow_via_env_override",
+     "line": 95
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "test_name": "pick_served_horizon_late_evening_falls_through_to_tomorrow",
+     "line": 203
+    }
+   ],
+   "reason": "At 23:45 result.horizon is tomorrow while activation_args.horizon stays today, and a Tomorrow refetch happens.",
+   "unproven": "The WEATHER_PROSE_SYSTEM_TOMORROW system message and the 24-hour tomorrow slice in the prose payload are not asserted in this end-to-end flow."
+  },
+  {
+   "scenario_id": "weather-forecast/gemma-error-falls-back-to-the-today-template",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_gemma_prose_500_falls_back_to_template",
+     "line": 104
+    }
+   ],
+   "reason": "Gemma prose 500 yields a template sentence with location, today and the temperatures, result.state ok.",
+   "unproven": "The exact 'In <location> today, the high is <hi> degrees, low <lo>, with <description>.' form and the WARN log line are not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/gemma-timeout-falls-back-to-the-template",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for GEMMA_PROSE_TIMEOUT and 'timed out, using template' across src and tests: no test makes Gemma exceed 4 s or checks the bound/WARN."
+  },
+  {
+   "scenario_id": "weather-forecast/this-week-template-uses-the-uniform-shape",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "test_name": "this_week_template_summarises_range",
+     "line": 105
+    }
+   ],
+   "reason": "Template with a rainy day contains 'this week' and 'rain on some days'.",
+   "unproven": "The exact full sentence shape (highs around X, lows around Y) and the absence of 'mostly dry' are not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/this-week-template-uses-the-dry-clause-when-all-days-are-dry",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "test_name": "this_week_template_says_mostly_dry_when_no_rain",
+     "line": 149
+    }
+   ],
+   "reason": "All-dry week template contains 'mostly dry'.",
+   "unproven": "That it ends with 'mostly dry.' and does not contain 'with rain on some days' is not asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/template-ignores-hourly-and-current-weather",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "test_name": "template_summary_ignores_hourly_and_current",
+     "line": 180
+    }
+   ],
+   "reason": "Asserts template_summary is identical with and without hourly/current, and renders a well-formed sentence with none."
+  }
+ ]
+}

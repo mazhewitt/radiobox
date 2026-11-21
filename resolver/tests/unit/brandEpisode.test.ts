@@ -108,6 +108,7 @@ const playlistJsonNoVersion = {
 
 describe('resolveBrandEpisodeVpid', () => {
   // 1. Happy path
+  // spec: content-resolution/a-brand-candidate-plays-via-the-json-path-with-no-browser-call
   it('returns { vpid, episodePid, title } on full success', async () => {
     const expectedUrl1 = `${BBC_BASE_URL}/programmes/m002zhnx/episodes/last.json`
     const expectedUrl2 = `${BBC_BASE_URL}/programmes/m002zhnx/playlist.json`
@@ -173,6 +174,7 @@ describe('resolveBrandEpisodeVpid', () => {
   })
 
   // 6. available_until null but is_available_mediaset_pc_sd true → proceeds
+  // spec: content-resolution/a-child-with-no-expiry-date-is-still-playable
   it('does not reject when available_until is null but episode is available', async () => {
     const lastJsonNullExpiry = {
       broadcasts: [{
@@ -362,6 +364,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   const urlsRequested = () => fetchMock.mock.calls.map(call => call[0])
 
   // 1. Empty broadcasts → children.json → playable child → playlist.json
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('falls back to children.json when last.json has no broadcasts', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonEmptyBroadcasts) })
@@ -386,6 +389,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   })
 
   // 2. last.json child fails the mediaset gate → fallback still runs
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('falls back to children.json when the last.json child fails the mediaset gate', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonUnavailable) })
@@ -495,6 +499,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   // The fixture is built so that comparing only `available_until` picks
   // p0untilonly and comparing only `actual_start` picks p0bothfields; the
   // priority rule picks neither.
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('resolves each child to one signal by priority, then picks the greatest', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonEmptyBroadcasts) })
@@ -621,6 +626,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   })
 
   // 6. No playable children → null, and playlist.json is never fetched
+  // spec: content-resolution/no-playable-child-anywhere-falls-through-to-the-browser
   it('returns null and skips playlist.json when no child is playable', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonEmptyBroadcasts) })
@@ -639,6 +645,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   })
 
   // 7. children.json non-200 → null
+  // spec: content-resolution/no-playable-child-anywhere-falls-through-to-the-browser
   it('returns null when children.json returns a non-200', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonEmptyBroadcasts) })
@@ -664,6 +671,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   // 8. No pagination: page 1 only, whatever `total` says. `b006qj9z` has 6,295
   // children across 126 pages — walking them on a play turn is unacceptable
   // latency, and such brands succeed on the last.json route anyway.
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('does not paginate when total exceeds the page limit', async () => {
     const fifty = Array.from({ length: 50 }, (_, i) => child(`p0page${i}`, { until: daysOut(i + 1) }))
 
@@ -713,6 +721,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   // the fallback exactly like a null return does. This is the likeliest
   // real-world failure of the two, so it is the one that must not silently skip
   // the fallback.
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('falls back to children.json after a last.json network error', async () => {
     fetchMock
       .mockRejectedValueOnce(new Error('network down'))
@@ -734,6 +743,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
 
   // 10c. Same for the abort the timeout schedules: a hung last.json spends its
   // 1.5 s and then the fallback still gets its turn.
+  // spec: content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list
   it('falls back to children.json after a last.json timeout abort', async () => {
     const abort = new DOMException('The operation was aborted.', 'AbortError')
 
@@ -754,6 +764,7 @@ describe('resolveBrandEpisodeVpid — children.json fallback', () => {
   // 10d. The asymmetry that makes 10b/10c safe: a throw from children.json has
   // nothing left to fall back to, so it collapses to null without rejecting and
   // without a further request.
+  // spec: content-resolution/no-playable-child-anywhere-falls-through-to-the-browser
   it('returns null without rejecting when children.json itself throws', async () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(lastJsonEmptyBroadcasts) })

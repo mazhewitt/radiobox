@@ -305,6 +305,7 @@ mod tests {
     /// resolver kept parsing after the hang-up, so a second call joined the
     /// in-flight fetch and answered in 0.6 s. The listing must retry once on a
     /// timeout rather than fall open to the no-selector play.
+    // spec: episode-navigation/a-listing-that-times-out-once-is-retried-not-abandoned
     #[tokio::test]
     async fn a_listing_that_times_out_once_is_retried_and_succeeds() {
         let mock = MockServer::start().await;
@@ -363,6 +364,7 @@ mod tests {
         assert_eq!(listing.programme_id, "b006qshd");
     }
 
+    // spec: episode-navigation/a-listing-that-times-out-once-is-retried-not-abandoned
     #[tokio::test]
     async fn connection_refused_maps_to_unreachable() {
         // Port 9 (discard) with nothing listening on loopback.

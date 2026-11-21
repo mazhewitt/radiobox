@@ -15,6 +15,7 @@ import {
 const tmp = () => mkdtempSync(join(tmpdir(), 'episode-memory-'))
 
 describe('deriveHeard', () => {
+  // spec: episode-navigation/stopping-late-marks-it-heard-without-end-of-file
   it('is true at exactly 90% of a known duration and false just below', () => {
     const dur = 1000
     expect(deriveHeard({ eof: false, max_position_s: 900, duration_s: dur })).toBe(true)
@@ -82,6 +83,8 @@ describe('sameEdition', () => {
 })
 
 describe('EpisodeMemory store', () => {
+  // spec: episode-navigation/finishing-an-episode-marks-it-heard
+  // spec: episode-navigation/stopping-part-way-records-a-resume-position
   it('round-trips observed records through a file', () => {
     const path = join(tmp(), 'episode-memory.json')
     const a = new EpisodeMemory(path)
@@ -112,6 +115,7 @@ describe('EpisodeMemory store', () => {
     expect(m.flags('m0016zzz').last_played_at).toBeNull()
   })
 
+  // spec: episode-navigation/rewinding-moves-the-resume-point-but-not-the-heard-judgement
   it('keeps the furthest position when the user rewinds', () => {
     const m = new EpisodeMemory(join(tmp(), 'm.json'))
     m.observe('m0016abc', 'b006qshd', 1200, 1680)
@@ -120,6 +124,7 @@ describe('EpisodeMemory store', () => {
     expect(m.flags('m0016abc').resume_from_s).toBe(300)
   })
 
+  // spec: episode-navigation/finishing-an-episode-marks-it-heard
   it('markEof sets heard and pins the positions to the duration', () => {
     const m = new EpisodeMemory(join(tmp(), 'm.json'))
     m.observe('m0016abc', 'b006qshd', 100, 1680)

@@ -1,0 +1,357 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/what-s-the-weather-routes-to-weather-query-today-with-no-location",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 225
+    }
+   ],
+   "reason": "Code differs from the scenario on one clause.",
+   "spec_says": "intent.args.location is absent for a no-location turn.",
+   "code_does": "weather_outcome always writes activation_args.location = served_name (household default K\u00fcsnacht) even with no location override."
+  },
+  {
+   "scenario_id": "weather-forecast/is-it-going-to-rain-tomorrow-routes-to-weather-query-tomorrow",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    }
+   ],
+   "reason": "Gemma's choice of weather_query for the utterance is model behaviour; code parses the tool call (crates/radiobox-voice/src/tools.rs:100) and dispatches, but emission cannot be confirmed by reading; covered by LLM corpus replay, not offline tests."
+  },
+  {
+   "scenario_id": "weather-forecast/what-s-the-forecast-for-the-week-routes-to-weather-query-this-week",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    }
+   ],
+   "reason": "Gemma's choice of weather_query for the utterance is model behaviour; code parses the tool call (crates/radiobox-voice/src/tools.rs:100) and dispatches, but emission cannot be confirmed by reading; covered by LLM corpus replay, not offline tests."
+  },
+  {
+   "scenario_id": "weather-forecast/what-s-the-weather-in-flims-routes-to-weather-query-today-location-flims",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    }
+   ],
+   "reason": "Gemma's choice of weather_query for the utterance is model behaviour; code parses the tool call (crates/radiobox-voice/src/tools.rs:100) and dispatches, but emission cannot be confirmed by reading; covered by LLM corpus replay, not offline tests."
+  },
+  {
+   "scenario_id": "weather-forecast/is-it-raining-in-lugano-tomorrow-routes-to-weather-query-tomorrow-location-lugano",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    }
+   ],
+   "reason": "Gemma's choice of weather_query for the utterance is model behaviour; code parses the tool call (crates/radiobox-voice/src/tools.rs:100) and dispatches, but emission cannot be confirmed by reading; covered by LLM corpus replay, not offline tests."
+  },
+  {
+   "scenario_id": "weather-forecast/weather-here-does-not-populate-location",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 225
+    }
+   ],
+   "reason": "Code differs from the scenario on one clause.",
+   "spec_says": "intent.args.location is absent for 'weather here'.",
+   "code_does": "weather_outcome always writes activation_args.location = served_name (household default K\u00fcsnacht) even with no location override."
+  },
+  {
+   "scenario_id": "weather-forecast/non-weather-utterances-do-not-invoke-weather-query",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests (routing tests per utterance)",
+   "unproven": "Which specific non-weather tool call is dispatched per utterance; weather not invoked is asserted."
+  },
+  {
+   "scenario_id": "weather-forecast/today-horizon-requests-one-forecast-day-with-hourly-and-current-weather",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 150
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "weather_client tests",
+   "unproven": "Full hourly parameter list."
+  },
+  {
+   "scenario_id": "weather-forecast/tomorrow-horizon-requests-two-days-with-hourly-and-the-hourly-is-sliced-to-tomorrow",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 150
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "weather_client tests",
+   "unproven": "Full hourly parameter list."
+  },
+  {
+   "scenario_id": "weather-forecast/first-attempt-transient-failure-is-masked-by-the-retry",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 280
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/weather_client_retry_tests.rs",
+   "unproven": "No WARN logged for masked failure; only 503 case."
+  },
+  {
+   "scenario_id": "weather-forecast/both-attempts-fail-and-the-error-chain-is-logged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 105
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "dispatch tests with log capture (own test binary)",
+   "unproven": "WARN err chain content."
+  },
+  {
+   "scenario_id": "weather-forecast/successful-gemma-prose-is-spoken-verbatim",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 213
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 222
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "orchestrator voice-channel weather dispatch test",
+   "unproven": "dispatch_confirmation call on Voice channel."
+  },
+  {
+   "scenario_id": "weather-forecast/the-prose-call-carries-no-tools",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 159
+    }
+   ],
+   "reason": "Code differs from the scenario on one clause.",
+   "spec_says": "Gemma response is consumed as choices[0].message.content.",
+   "code_does": "chat_text posts to /api/chat and reads the native Ollama message.content, not choices[0].message.content."
+  },
+  {
+   "scenario_id": "weather-forecast/today-prose-carries-current-weather-and-a-from-now-hourly-slice",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "line": 83
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "dispatch weather prose test",
+   "unproven": "System message is WEATHER_PROSE_SYSTEM_TODAY."
+  },
+  {
+   "scenario_id": "weather-forecast/tomorrow-prose-carries-tomorrow-s-24-hour-slice-and-no-current-weather",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "line": 97
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "dispatch weather prose test",
+   "unproven": "System message is WEATHER_PROSE_SYSTEM_TOMORROW."
+  },
+  {
+   "scenario_id": "weather-forecast/thisweek-prose-carries-5-day-daily-aggregates-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "line": 113
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "dispatch weather prose test",
+   "unproven": "System message is WEATHER_PROSE_SYSTEM_WEEK."
+  },
+  {
+   "scenario_id": "weather-forecast/late-evening-today-query-falls-through-to-tomorrow",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 150
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/payload.rs",
+     "line": 13
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "existing late-evening dispatch test",
+   "unproven": "Tomorrow system message and 24-hour slice in prose payload."
+  },
+  {
+   "scenario_id": "weather-forecast/gemma-error-falls-back-to-the-today-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 198
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "line": 12
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/weather/format.rs tests",
+   "unproven": "Exact template form and WARN line."
+  },
+  {
+   "scenario_id": "weather-forecast/gemma-timeout-falls-back-to-the-template",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 17
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 204
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "weather dispatch test with a slow Gemma stub (paused tokio time)",
+   "unproven": "4 s bound, template spoken, timeout WARN: no test at all."
+  },
+  {
+   "scenario_id": "weather-forecast/this-week-template-uses-the-uniform-shape",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "line": 32
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "format.rs tests",
+   "unproven": "Exact sentence shape and absence of 'mostly dry'."
+  },
+  {
+   "scenario_id": "weather-forecast/this-week-template-uses-the-dry-clause-when-all-days-are-dry",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/format.rs",
+     "line": 36
+    }
+   ],
+   "reason": "Code implements the scenario; only part is unasserted.",
+   "test_surface": "format.rs tests",
+   "unproven": "Ends with 'mostly dry.' and no rain clause."
+  },
+  {
+   "scenario_id": "weather-forecast/open-meteo-timeout-is-hard-capped-at-3-seconds-per-attempt",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 135
+    }
+   ],
+   "reason": "The open change's delta rewrites this scenario to add the ~12.6 s out-of-domain budget the code already implements; the test is also #[ignore].",
+   "change": "weather-non-swiss-model-fallback"
+  }
+ ]
+}

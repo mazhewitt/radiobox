@@ -1,0 +1,5 @@
+{"capability":"weather-forecast","chunk":1,"rows":[
+{"scenario_id":"weather-forecast/thisweek-horizon-requests-five-days-with-no-hourly","confirmed":true,"reason":"Asserts days.len()==5, current/hourly None, query contains forecast_days=5 and lacks current_weather= and hourly=."},
+{"scenario_id":"weather-forecast/open-meteo-timeout-is-hard-capped-at-3-seconds-per-attempt","confirmed":false,"revised_verdict":"partial","reason":"The test asserts the total elapsed time is within 5.5-6.8 s and the fetch errors, but it is marked #[ignore] (real-time test), so it does not run in cargo test or the gate and would not fail if the outcome broke.","unproven":"The per-attempt 3 s cap is only inferred from the total elapsed time, and the test never runs in the normal suite."},
+{"scenario_id":"weather-forecast/template-ignores-hourly-and-current-weather","confirmed":true,"reason":"Asserts template_summary is equal with and without hourly/current, and a ThisWeek forecast (no hourly/current) renders a well-formed sentence."}
+]}

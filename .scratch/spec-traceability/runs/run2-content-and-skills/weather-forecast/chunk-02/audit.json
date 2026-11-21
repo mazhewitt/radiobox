@@ -1,0 +1,56 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/unreachable-open-meteo-speaks-the-error-template",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/valid-preferences-file-overrides-the-default",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-list-absent-in-preferences-file-falls-back-to-the-baked-default",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-list-explicitly-set-to-empty-disables-country-bias",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/text-only-say-turn-does-not-fire-the-interstitial",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/cached-location-skips-the-network-call",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/geocoder-first-attempt-transient-failure-is-masked-by-the-retry",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-hit-wins-over-a-higher-ranked-global-result",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/global-fallback-for-new-york",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  },
+  {
+   "scenario_id": "weather-forecast/empty-bias-list-disables-preference",
+   "confirmed": true,
+   "reason": "Assertions in the named tests cover every THEN/AND clause under the scenario's conditions."
+  }
+ ]
+}

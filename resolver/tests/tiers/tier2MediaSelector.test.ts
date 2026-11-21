@@ -133,6 +133,7 @@ describe('tier2MediaSelector', () => {
     )
   })
 
+  // spec: content-resolution/vpn-is-not-available-live-radio-degrades-to-the-international-feed
   it('resolveLiveRadio on the ww feed returns the WW URL without calling MediaSelector', async () => {
     // MediaSelector answers `selectionunavailable` for most stations from a
     // non-UK IP (measured: radio 4 and radio 2 both refuse), so calling it in

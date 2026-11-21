@@ -51,6 +51,7 @@ afterEach(async () => {
 })
 
 describe('GET /programmes/:programme_id/episodes', () => {
+  // spec: episode-navigation/listing-a-programme-returns-newest-first-with-flags
   it('lists newest-first, caps at 50 and joins memory flags', async () => {
     const items = fixtureItems()
     const memory = newMemory()
@@ -81,6 +82,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.close()
   })
 
+  // spec: episode-navigation/listing-a-programme-returns-newest-first-with-flags
   it('carries a markup-stripped description, null when the item has none', async () => {
     const items = fixtureItems()
     const app = await buildApp()
@@ -98,6 +100,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
   })
 
   describe('?limit=', () => {
+    // spec: episode-navigation/a-limit-raises-the-cap-for-a-whole-feed-search
     it('limit=2000 returns every entry with a pid, newest-first', async () => {
       const app = await buildApp()
       const res = await app.inject({ method: 'GET', url: `/programmes/${PROGRAMME}/episodes?limit=2000` })
@@ -126,6 +129,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
       await app.close()
     })
 
+    // spec: episode-navigation/a-limit-raises-the-cap-for-a-whole-feed-search
     it.each(['0', '5000', '-1', '2.5', 'lots', ''])('limit=%s is 400 validation', async (value) => {
       const app = await buildApp()
       const res = await app.inject({
@@ -156,6 +160,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     })
   })
 
+  // spec: episode-navigation/listing-a-programme-returns-newest-first-with-flags
   it('carries last_played_at on played entries and null elsewhere, through edition_of', async () => {
     const items = fixtureItems()
     const at = '2026-09-11T18:04:05.000Z'
@@ -213,6 +218,8 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.close()
   })
 
+  // spec: episode-navigation/edition-filter-keeps-the-list-to-the-anchor-s-edition
+  // spec: episode-navigation/the-offer-skips-heard-items-and-other-editions
   it('edition_of keeps only same-prefix items in the anchor duration band, then caps', async () => {
     const app = await buildApp()
     const res = await app.inject({
@@ -259,6 +266,7 @@ describe('GET /programmes/:programme_id/episodes', () => {
     await app.close()
   })
 
+  // spec: episode-navigation/unknown-programme
   it('returns 404 unknown_entity for a non-catalog id without fetching the feed', async () => {
     const app = await buildApp()
     const res = await app.inject({ method: 'GET', url: '/programmes/b0060000/episodes' })

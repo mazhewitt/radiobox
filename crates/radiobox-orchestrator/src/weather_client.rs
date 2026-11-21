@@ -758,6 +758,7 @@ mod tests {
         assert!(qs.contains("hourly=temperature_2m"), "got: {qs}");
     }
 
+    // spec: weather-forecast/thisweek-horizon-requests-five-days-with-no-hourly
     #[tokio::test]
     async fn this_week_returns_five_days_and_no_hourly() {
         let captured = Arc::new(Mutex::new(None));
@@ -983,6 +984,7 @@ mod tests {
     /// 3.4 — Cache hit returns the seeded value without any HTTP request.
     /// Port 9 is a reserved/closed port on most systems; any HTTP attempt
     /// would fail immediately, which would surface as an error.
+    // spec: weather-forecast/cached-location-skips-the-network-call
     #[tokio::test]
     async fn geocoder_cache_hit_returns_seeded_value_without_http() {
         let g =
@@ -996,6 +998,7 @@ mod tests {
     }
 
     /// 3.5 — Bias picks the in-bias result over a higher-ranked global one.
+    // spec: weather-forecast/bias-hit-wins-over-a-higher-ranked-global-result
     #[tokio::test]
     async fn geocoder_bias_picks_in_bias_over_global_rank() {
         let captured = Arc::new(Mutex::new(None));
@@ -1023,6 +1026,7 @@ mod tests {
     }
 
     /// 3.6 — When no result matches the bias, falls back to results[0].
+    // spec: weather-forecast/global-fallback-for-new-york
     #[tokio::test]
     async fn geocoder_global_fallback_picks_results_0_when_no_bias_match() {
         let captured = Arc::new(Mutex::new(None));
@@ -1077,6 +1081,7 @@ mod tests {
     }
 
     /// 3.8 — First attempt 503, second attempt 200 → Ok(GeocodeHit).
+    // spec: weather-forecast/geocoder-first-attempt-transient-failure-is-masked-by-the-retry
     #[tokio::test]
     async fn geocoder_first_503_then_200_succeeds() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1162,6 +1167,7 @@ mod tests {
 
     /// 3.10 — Cache key is case-insensitive; "Lugano", "LUGANO", "  Lugano  "
     /// all hit the same entry, and no HTTP request is ever issued.
+    // spec: weather-forecast/cached-location-skips-the-network-call
     #[tokio::test]
     async fn geocoder_cache_key_is_case_insensitive() {
         let g =
@@ -1182,6 +1188,8 @@ mod tests {
     }
 
     /// 3.11 — Empty bias list always picks results[0].
+    // spec: weather-forecast/bias-list-explicitly-set-to-empty-disables-country-bias
+    // spec: weather-forecast/empty-bias-list-disables-preference
     #[tokio::test]
     async fn geocoder_empty_bias_always_picks_results_0() {
         let captured = Arc::new(Mutex::new(None));

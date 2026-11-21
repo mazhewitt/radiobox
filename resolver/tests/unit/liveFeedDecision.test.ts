@@ -33,6 +33,7 @@ describe('decideLiveFeed', () => {
     expect(decideLiveFeed(BLACKLISTED_GB, T0 - 1_000, 0, T0)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   it('a timeout with a recent good GB resolves UK on the override basis', () => {
     expect(decideLiveFeed(TIMEOUT, T0 - 60_000, 1, T0)).toEqual({ feed: 'uk', degraded: false, basis: 'timeout_recent_gb' })
     expect(decideLiveFeed(TIMEOUT, T0 - LIVE_TIMEOUT_GRACE_MS, 1, T0).feed).toBe('uk')
@@ -43,6 +44,7 @@ describe('decideLiveFeed', () => {
     expect(decideLiveFeed(TIMEOUT, null, 1, T0)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   it('N consecutive timeouts resolve WW', () => {
     expect(decideLiveFeed(TIMEOUT, T0 - 1_000, LIVE_TIMEOUT_MAX_CONSECUTIVE - 1, T0).feed).toBe('uk')
     expect(decideLiveFeed(TIMEOUT, T0 - 1_000, LIVE_TIMEOUT_MAX_CONSECUTIVE, T0)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })

@@ -206,6 +206,7 @@ mod tests {
         }
     }
 
+    // spec: episode-navigation/a-live-playing-episode-is-the-cursor-even-when-an-older-one-played-later
     #[test]
     fn cursor_prefers_the_playing_episode_of_this_programme() {
         let listing = vec![
@@ -262,6 +263,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/the-cursor-survives-finishing-the-episode
     #[test]
     fn cursor_falls_back_to_the_greatest_last_played_at() {
         let listing = vec![
@@ -341,6 +343,7 @@ mod tests {
         assert_eq!(played_pid(&selected), "m003");
     }
 
+    // spec: episode-navigation/a-live-playing-episode-is-the-cursor-even-when-an-older-one-played-later
     #[test]
     fn next_plays_the_newer_neighbour_of_the_cursor() {
         let listing = vec![
@@ -403,6 +406,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/yes-plays-the-one-before
     #[test]
     fn next_on_the_newest_asks_about_the_one_before() {
         let listing = vec![
@@ -426,6 +430,7 @@ mod tests {
         );
     }
 
+    // spec: episode-navigation/last-saturday-s-picks-the-episode-published-on-or-before-that-saturday
     #[test]
     fn a_relative_date_picks_the_nearest_episode_on_or_before_it() {
         let listing = vec![

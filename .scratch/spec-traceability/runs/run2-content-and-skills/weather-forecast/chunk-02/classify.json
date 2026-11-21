@@ -1,0 +1,204 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 126
+    }
+   ],
+   "reason": "Any WeatherClient::fetch Err (including HTTP 500 after retry) goes to the error_template branch with state fetch_failed; only the connection-refused case is tested at skill level.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_weather.rs (add a 500 open-meteo variant)",
+   "unproven": "skill-level template and fetch_failed for an HTTP 500"
+  },
+  {
+   "scenario_id": "weather-forecast/missing-preferences-file-uses-k-snacht-defaults-and-default-bias-list",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "line": 91
+    }
+   ],
+   "reason": "load_or_default logs info! 'preferences file not found' and returns default().",
+   "test_surface": "crates/radiobox-orchestrator/src/preferences.rs tests (capture log)",
+   "unproven": "the INFO log on missing file"
+  },
+  {
+   "scenario_id": "weather-forecast/malformed-preferences-file-falls-back-to-defaults-with-a-warning",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "line": 116
+    }
+   ],
+   "reason": "Malformed JSON gives warn! with path and err, then default().",
+   "test_surface": "preferences.rs tests (capture log)",
+   "unproven": "WARN log carrying path and parse error"
+  },
+  {
+   "scenario_id": "weather-forecast/partially-populated-preferences-file-falls-back-to-defaults",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "line": 116
+    }
+   ],
+   "reason": "Missing weather.location fails serde deserialisation, hitting the same WARN + default branch.",
+   "test_surface": "preferences.rs tests",
+   "unproven": "WARN log on the missing-location case"
+  },
+  {
+   "scenario_id": "weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 221
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 54
+    }
+   ],
+   "reason": "On Voice the prose goes through dispatch_confirmation and outcome sets confirmation: None; no test asserts the prose is spoken once or that confirmation is None.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs (assert TTS dispatch recorded and outcome.confirmation None)",
+   "unproven": "that the forecast is spoken via dispatch_confirmation exactly once and confirmation is None"
+  },
+  {
+   "scenario_id": "weather-forecast/radio-resumes-after-the-weather-response-when-playback-was-ducked",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listening.rs",
+     "line": 222
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 1
+    }
+   ],
+   "reason": "Weather returns a plain outcome and the generic end-of-listen path resumes ListenDucked playback; generic resume covered by conversation tests, not through a weather turn.",
+   "test_surface": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+   "unproven": "weather turn composed with resume"
+  },
+  {
+   "scenario_id": "weather-forecast/radio-stays-stopped-after-the-weather-response-when-user-previously-stopped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 1
+    }
+   ],
+   "reason": "UserStopped is honoured by generic end-of-listen; tested via note_user_stopped_during_listen, not through weather.",
+   "test_surface": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+   "unproven": "weather turn composed with UserStopped"
+  },
+  {
+   "scenario_id": "weather-forecast/voice-turn-fires-the-interstitial-before-fetch",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 98
+    }
+   ],
+   "reason": "Voice default-location path awaits play_canned('weather_fetching') before fetch; tests assert the call happens but not its order before open-meteo.",
+   "test_surface": "skills/weather/channel_dispatch_tests.rs",
+   "unproven": "ordering before the open-meteo request"
+  },
+  {
+   "scenario_id": "weather-forecast/whatsapp-inbound-does-not-fire-the-interstitial",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 97
+    }
+   ],
+   "reason": "Interstitial gated on Channel::Voice; Whatsapp test asserts no satellite calls.",
+   "test_surface": "skills/weather/channel_dispatch_tests.rs",
+   "unproven": "wa_reply_to fan-out unchanged"
+  },
+  {
+   "scenario_id": "weather-forecast/satellite-404-on-the-interstitial-does-not-block-the-forecast",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 103
+    }
+   ],
+   "reason": "Err from play_canned logs warn! and continues to fetch.",
+   "test_surface": "skills/weather/channel_dispatch_tests.rs",
+   "unproven": "WARN naming the id and prose dispatch after the 404"
+  },
+  {
+   "scenario_id": "weather-forecast/default-location-is-pre-seeded-into-the-geocoder-cache",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 515
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 460
+    }
+   ],
+   "reason": "ServerState construction calls geocoder.prime(default location); prime itself is tested with Lugano but not the server wiring.",
+   "test_surface": "crates/radiobox-orchestrator/tests/preferences_plumbing.rs",
+   "unproven": "server-constructed Geocoder holds the default entry and issues no HTTP for it"
+  },
+  {
+   "scenario_id": "weather-forecast/global-fallback-when-no-result-is-in-the-bias-list",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 548
+    }
+   ],
+   "reason": "Selection falls back to results[0] (London tested at the geocoder level); spoken prose not asserted.",
+   "test_surface": "skills/weather/geocode_bias_tests.rs",
+   "unproven": "spoken prose says 'in London'"
+  },
+  {
+   "scenario_id": "weather-forecast/canonical-name-corrects-asr-mistranscriptions-in-prose",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "line": 554
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 51
+    }
+   ],
+   "reason": "canonical_name from the geocoder hit becomes served_name and Forecast.location_name; no test checks Forecast.location_name or prose after a fuzzy match.",
+   "test_surface": "skills/weather/geocode_bias_tests.rs",
+   "unproven": "Forecast.location_name and prose contain canonical name"
+  }
+ ]
+}

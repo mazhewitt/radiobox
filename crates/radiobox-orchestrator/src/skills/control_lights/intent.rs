@@ -124,6 +124,7 @@ mod tests {
         }
     }
 
+    // spec: light-control/configured-zone-is-recognised-by-its-primary-name
     // spec: skill-routing/canonical-on-phrasing-claims
     #[test]
     fn match_on_with_canonical_zone() {
@@ -136,6 +137,7 @@ mod tests {
         );
     }
 
+    // spec: light-control/configured-zone-is-recognised-by-an-alias
     #[test]
     fn match_off_with_alias() {
         let (balcony, _) = fixture_zone("balcony");
@@ -160,6 +162,7 @@ mod tests {
         }
     }
 
+    // spec: light-control/colour-description-is-claimed-and-implies-on
     #[test]
     fn set_to_colour_phrasing_claims_as_colour() {
         let (balcony, _) = fixture_zone("balcony");
@@ -172,6 +175,7 @@ mod tests {
         }
     }
 
+    // spec: light-control/unresolvable-description-is-not-claimed
     #[test]
     fn unresolvable_colour_does_not_claim() {
         let (balcony, _) = fixture_zone("balcony");

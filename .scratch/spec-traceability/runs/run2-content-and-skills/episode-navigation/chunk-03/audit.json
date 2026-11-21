@@ -1,0 +1,80 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/last-saturday-s-picks-the-episode-published-on-or-before-that-saturday",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/a-date-older-than-the-listing-is-a-spoken-miss",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-plays-the-one-before",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/no-plays-nothing",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "The test asserts only that classify() on 'no' is not RunAnswer; it never asserts FollowUpAction::Dismiss, so a Discard (window stays open) would also pass.",
+   "unproven": "The window closing on 'no'."
+  },
+  {
+   "scenario_id": "episode-navigation/next-on-the-newest-via-a-channel-that-cannot-ask",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/play-the-one-before-steps-the-playing-programme",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/the-bare-phrase-is-not-claimed-while-spotify-is-current",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-back-to-a-half-heard-episode-resumes-it",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/two-steps-in-a-row-walk-the-listing",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/a-topic-match-resumes-a-part-heard-episode",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/unheard-outranks-heard-at-equal-score",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Prompt, three candidates and the 'second one' play by pid are asserted, but the 'no' test only asserts the action is not RunAnswer, not that the window closes (Dismiss).",
+   "unproven": "Replying 'no' closes the window."
+  },
+  {
+   "scenario_id": "episode-navigation/no-topic-match-is-a-spoken-miss",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  },
+  {
+   "scenario_id": "episode-navigation/ambiguous-topic-on-a-surface-that-cannot-ask-is-a-typed-error",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (pid played, confirmation text, miss/no play) under the scenario's conditions."
+  }
+ ]
+}

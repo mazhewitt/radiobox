@@ -52,6 +52,7 @@ async fn dispatch_resolved_snapped_zone_and_normalised_colour() {
 /// colour branch and issues a `Set` (which turns the zone on) — the
 /// `off` signal does not suppress the colour. Guards the mutual-exclusion
 /// note in the schema (`state` XOR `description`) at the dispatch layer.
+// spec: light-control/colour-description-is-claimed-and-implies-on
 #[tokio::test]
 async fn dispatch_resolved_colour_wins_over_off_and_turns_on() {
     let (balcony, log) = fixture_zone("balcony");
@@ -82,6 +83,7 @@ async fn dispatch_resolved_colour_wins_over_off_and_turns_on() {
 
 /// Spec scenario "LLM-emitted zone is still validated strictly": a zone
 /// that is not configured surfaces UnknownEntity and issues no command.
+// spec: light-control/llm-emitted-zone-is-still-validated-strictly
 #[tokio::test]
 async fn dispatch_resolved_off_roster_zone_is_rejected() {
     let (kitchen, log) = fixture_zone("kitchen");
@@ -97,6 +99,7 @@ async fn dispatch_resolved_off_roster_zone_is_rejected() {
 
 /// An off-vocabulary colour the LLM failed to normalise still degrades
 /// to a clean UnknownEntity rather than a wrong action.
+// spec: light-control/un-normalised-colour-word-degrades-to-a-safe-spoken-refusal
 #[tokio::test]
 async fn dispatch_resolved_off_vocab_colour_is_rejected() {
     let (balcony, log) = fixture_zone("balcony");

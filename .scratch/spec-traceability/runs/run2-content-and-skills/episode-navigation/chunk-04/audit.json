@@ -1,0 +1,28 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/the-three-newest-unheard-titles-are-spoken-and-offered",
+   "confirmed": true,
+   "reason": "Listing [E5 heard,E4,E3,E2 heard,E1]; asserts exact prompt_spoken 'Four, Three, and One. Which one?', candidate ids m004/m003/m001, and the last-one test asserts RunAnswer on m001, episode_pid m001 and spoken 'Playing more or less, One'."
+  },
+  {
+   "scenario_id": "episode-navigation/every-listed-episode-already-heard",
+   "confirmed": true,
+   "reason": "All entries heard: asserts follow_up is None and confirmation text exactly \"You've heard everything recent.\"."
+  },
+  {
+   "scenario_id": "episode-navigation/a-tier-3-programme-cannot-be-listed",
+   "confirmed": true,
+   "reason": "Tier3 candidate with healthy listing: asserts follow_up None and confirmation \"I can't list that programme's episodes.\"."
+  },
+  {
+   "scenario_id": "episode-navigation/the-list-request-on-the-mcp-surface-returns-the-titles",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts HTTP 200, programme_id, exactly the three newest-unheard {episode_pid,title} entries and /play/chosen expect(0) (nothing plays). It never asserts that no follow-up window opens; the response body is not checked for absence of any window/follow-up field.",
+   "unproven": "AND no follow-up window opens (only 'nothing plays' is asserted)"
+  }
+ ]
+}

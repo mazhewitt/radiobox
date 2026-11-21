@@ -1,0 +1,95 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/empty-geocoder-results-speak-the-not-found-template",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "voice_channel_unknown_location_speaks_not_found_template_and_skips_openmeteo",
+     "line": 88
+    }
+   ],
+   "reason": "Empty geocoder body; asserts result.spoken exact string, open-meteo count 0, state geocode_failed and location_requested."
+  },
+  {
+   "scenario_id": "weather-forecast/two-consecutive-http-failures-speak-the-not-found-template",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_two_consecutive_503s_return_error",
+     "line": 1128
+    }
+   ],
+   "reason": "Client-level test proves two 503s yield GeocodeError::Http after exactly two attempts.",
+   "unproven": "No test drives dispatch_weather with a 503ing geocoder to assert the spoken 'I couldn't find Lugano.', no forecast call, or the WARN with the error chain."
+  },
+  {
+   "scenario_id": "weather-forecast/geocode-failure-does-not-fall-back-to-the-default-location",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "voice_channel_unknown_location_speaks_not_found_template_and_skips_openmeteo",
+     "line": 88
+    }
+   ],
+   "reason": "On geocode failure open-meteo is never called and spoken is exactly the not-found template, so no default (K\u00fcsnacht) forecast is served or mentioned."
+  },
+  {
+   "scenario_id": "weather-forecast/voice-channel-location-dispatch-overlaps-interstitial-and-geocode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "voice_channel_location_fires_interstitial_geocoder_and_openmeteo_to_flims_coords",
+     "line": 24
+    }
+   ],
+   "reason": "Asserts interstitial, geocoder and open-meteo each called once with geocoded coords on Voice.",
+   "unproven": "Concurrent overlap of interstitial and geocoder is not asserted (only call counts, no timing/overlap); open-meteo-after-both ordering only implied by data dependency."
+  },
+  {
+   "scenario_id": "weather-forecast/say-channel-skips-the-interstitial-geocode-runs-serially",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "say_channel_with_location_calls_geocoder_and_openmeteo_serially_no_satellite",
+     "line": 172
+    }
+   ],
+   "reason": "Asserts zero satellite calls and geocoder then open-meteo each called once with the geocoded lat/lon (so geocode precedes the forecast)."
+  },
+  {
+   "scenario_id": "weather-forecast/successful-per-query-override-records-canonical-name",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+     "test_name": "voice_channel_location_fires_interstitial_geocoder_and_openmeteo_to_flims_coords",
+     "line": 24
+    }
+   ],
+   "reason": "Asserts result.location and activation_args.location equal the canonical name on success (Flims).",
+   "unproven": "activation_args.horizon under a location override is not asserted; canonical-vs-spoken name differing is not tested."
+  },
+  {
+   "scenario_id": "weather-forecast/default-location-query-envelope-is-unchanged",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_today_happy_path_speaks_gemma_prose",
+     "line": 61
+    }
+   ],
+   "reason": "Asserts result.location is K\u00fcsnacht for a no-location query.",
+   "unproven": "activation_args.location being K\u00fcsnacht is not asserted anywhere."
+  }
+ ]
+}

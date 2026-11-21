@@ -448,6 +448,7 @@ describe('scoreTitle (now lives in resolver/candidatePick.ts)', () => {
     expect(scoreTitle('Farming Today', 'today')).toBe(0.5)
   })
 
+  // spec: content-resolution/mixed-script-title-cannot-be-auto-played-on-its-latin-token-alone
   it('is Unicode-aware: non-Latin title tokens survive and count against reverse coverage', () => {
     // ASCII-only normalisation used to delete "ज़िंदगी", turning this into an
     // "exact" 1.0 — the 2026-07-12 auto-play incident.

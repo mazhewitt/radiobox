@@ -603,6 +603,7 @@ mod tests {
         assert_eq!(got.uri, "spotify:episode:E5");
     }
 
+    // spec: spotify-playback/monday-selects-the-most-recent-past-monday-s-episode
     #[test]
     fn relative_date_picks_nearest_on_or_before_not_exact() {
         let list = page();
@@ -721,6 +722,7 @@ mod tests {
     /// A non-empty token that matches no other class is a topic phrase,
     /// carried trimmed but otherwise verbatim — filler stripping is the
     /// scorer's job (task 3.2), so "about card shuffles" stays whole.
+    // spec: episode-navigation/an-unrecognised-token-is-a-topic-phrase-not-a-plain-play
     #[test]
     fn classify_topic_phrase_on_the_bbc_vocabulary() {
         assert_eq!(

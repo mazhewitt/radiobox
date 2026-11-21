@@ -1,0 +1,40 @@
+{
+ "capability": "light-control",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "light-control/configured-zone-is-recognised-by-its-primary-name",
+   "confirmed": true,
+   "reason": "assert_onoff checks match_intent('turn the kitchen lights on') resolves to backend name kitchen."
+  },
+  {
+   "scenario_id": "light-control/configured-zone-is-recognised-by-an-alias",
+   "confirmed": true,
+   "reason": "match_intent with alias 'outside' resolves to balcony backend (phrase omits 'turn the' but alias path is the same)."
+  },
+  {
+   "scenario_id": "light-control/on-command-to-a-gen1-shelly-device",
+   "confirmed": false,
+   "reason": "url_shapes_match_gen1 only asserts ShellyDevice::url() string; it never calls set() or checks the HTTP method is GET.",
+   "revised_verdict": "partial",
+   "unproven": "That the backend actually GETs the URL from set(true) is not asserted by the named test."
+  },
+  {
+   "scenario_id": "light-control/off-command-to-a-gen1-shelly-device",
+   "confirmed": false,
+   "reason": "url_shapes_match_gen1 only asserts ShellyDevice::url() string; it never calls set() or checks the HTTP method is GET.",
+   "revised_verdict": "partial",
+   "unproven": "That the backend actually GETs the URL from set(false) is not asserted by the named test."
+  },
+  {
+   "scenario_id": "light-control/named-colour-command-carries-on-color-dimming",
+   "confirmed": true,
+   "reason": "grouped_light_body asserts on.on true, color.xy x/y and dimming.brightness 50 in a single body."
+  },
+  {
+   "scenario_id": "light-control/white-tone-command-carries-on-color-temperature-dimming",
+   "confirmed": true,
+   "reason": "grouped_light_body asserts on.on true, color_temperature.mirek 500 and dimming.brightness 20 in a single body."
+  }
+ ]
+}

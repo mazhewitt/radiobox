@@ -1090,6 +1090,7 @@ mod tests {
         assert!(matches!(err, SpotifyError::NoActiveSession));
     }
 
+    // spec: spotify-playback/previous-succeeds-against-a-live-spotify-session
     #[tokio::test]
     async fn previous_posts_to_previous_endpoint_with_device_id() {
         let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;

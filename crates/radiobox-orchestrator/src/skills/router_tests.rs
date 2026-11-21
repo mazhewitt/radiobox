@@ -1516,6 +1516,7 @@ mod index_probe_tests {
         assert_stepping_utterance_never_probes(&ctx, &resolver, "stick on the next episode").await;
     }
 
+    // spec: episode-navigation/the-bare-phrase-is-not-claimed-while-spotify-is-current
     #[tokio::test]
     async fn bare_stepping_phrase_skips_probe_while_spotify_is_current() {
         let dir = tempfile::TempDir::new().expect("tempdir");

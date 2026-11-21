@@ -210,6 +210,7 @@ mod tests {
     /// Task 2.5: the orchestrator-path schema (built from the live runtime)
     /// presents the configured zone roster, and its colour vocabulary is
     /// non-empty and covers every name `colour::known_vocabulary()` returns.
+    // spec: light-control/colour-vocabulary-presented-to-the-llm-matches-the-resolution-tables
     // spec: speech-understanding/zone-parameter-reflects-the-configured-zones
     // spec: speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver
     #[test]

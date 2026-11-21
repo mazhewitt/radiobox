@@ -1,0 +1,246 @@
+{
+ "capability": "light-control",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "light-control/on-maps-to-set-true",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "line": 45
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 100
+    }
+   ],
+   "reason": "match_intent claims on and dispatch_zone issues LightCommand::On; both halves tested separately.",
+   "test_surface": "dispatch_tests.rs: utterance to On command on the zone",
+   "unproven": "utterance-to-zone On composed through dispatch"
+  },
+  {
+   "scenario_id": "light-control/off-maps-to-set-false",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "line": 45
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 103
+    }
+   ],
+   "reason": "match_intent claims off and dispatch_zone issues LightCommand::Off; halves tested separately.",
+   "test_surface": "dispatch_tests.rs",
+   "unproven": "utterance-to-zone Off composed through dispatch"
+  },
+  {
+   "scenario_id": "light-control/perceptually-dim-colour-gets-an-intensity-adjustment",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 127
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 413
+    }
+   ],
+   "reason": "Dim table gives violet 40; resolve uses it and the xy conversion.",
+   "test_surface": "colour.rs tests: assert xy and 40 in one resolve('violet') result",
+   "unproven": "xy and brightness not asserted in one result"
+  },
+  {
+   "scenario_id": "light-control/verbose-input-is-trimmed-to-canonical-slots",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 153
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 413
+    }
+   ],
+   "reason": "Canonical description is asserted; dispatch_zone formats it into the confirmation.",
+   "test_surface": "dispatch_tests.rs: assert spoken text for a verbose description",
+   "unproven": "spoken sentence not asserted"
+  },
+  {
+   "scenario_id": "light-control/conflicting-cues-resolve-in-favour-of-the-colour-noun",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 153
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 413
+    }
+   ],
+   "reason": "Canonical amber asserted; confirmation built from canonical.",
+   "test_surface": "dispatch_tests.rs: assert spoken text for cold amber",
+   "unproven": "spoken confirmation not asserted"
+  },
+  {
+   "scenario_id": "light-control/colour-command-confirmation",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 153
+    }
+   ],
+   "reason": "dispatch_zone speaks 'Setting the {zone} lights to {desc}.' with canonical zone name; no test asserts the spoken text.",
+   "test_surface": "dispatch_tests.rs: capture Piper speech for sea green via alias",
+   "unproven": "spoken confirmation text entirely unasserted"
+  },
+  {
+   "scenario_id": "light-control/colour-command-to-a-shelly-zone-refuses-without-side-effects",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 131
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 173
+    }
+   ],
+   "reason": "ShellyZone returns Unsupported before any HTTP; dispatch speaks 'the {zone} lights can't change colour'. Only the first half is tested.",
+   "test_surface": "dispatch_tests.rs with a Shelly-like zone returning Unsupported, assert spoken text",
+   "unproven": "spoken refusal not asserted"
+  },
+  {
+   "scenario_id": "light-control/on-off-still-works-on-the-same-shelly-zone",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 131
+    }
+   ],
+   "reason": "Only Set returns Unsupported; On/Off drive the relay.",
+   "test_surface": "shelly.rs tests: real ShellyZone On after a refused colour",
+   "unproven": "relay-on after colour refusal on a real ShellyZone"
+  },
+  {
+   "scenario_id": "light-control/a-newly-configured-hue-room-is-voice-addressable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "line": 45
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 1
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 156
+    }
+   ],
+   "reason": "Zones come from config and are matched by name/alias; confirmation uses zone.name().",
+   "test_surface": "init_tests.rs: load YAML with study zone, then claim and confirm",
+   "unproven": "config load and spoken name not asserted"
+  },
+  {
+   "scenario_id": "light-control/discovery-helper-emits-a-yaml-skeleton",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_list_zones.rs",
+     "line": 45
+    }
+   ],
+   "reason": "Helper prints name, empty aliases, backend hue, hue_name per room/zone; operator tooling with no tests.",
+   "test_surface": "bin/hue_list_zones.rs: extract skeleton formatter and unit test it",
+   "unproven": "YAML skeleton output unasserted"
+  },
+  {
+   "scenario_id": "light-control/spoken-room-synonym-snaps-to-the-configured-zone",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs",
+     "line": 62
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 156
+    }
+   ],
+   "reason": "Scoped prompt instructs closest-zone mapping; dispatch is strict and confirms with canonical name.",
+   "test_surface": "intent.rs: sitting room non-claim; dispatch_tests.rs spoken text",
+   "unproven": "regex non-claim, LLM mapping, spoken name"
+  },
+  {
+   "scenario_id": "light-control/non-css-household-colour-still-resolves",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 56
+    }
+   ],
+   "reason": "amber is a household extra at [255,191,0] resolved deterministically.",
+   "test_surface": "colour.rs: assert amber xy equals hex_to_xy(#FFBF00)",
+   "unproven": "amber shade value not asserted"
+  },
+  {
+   "scenario_id": "light-control/common-colour-word-normalises-to-an-in-vocabulary-colour",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs",
+     "line": 62
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 413
+    }
+   ],
+   "reason": "Prompt carries vocabulary; yellow resolves via colour::resolve; banana is not in the table so not claimed.",
+   "test_surface": "intent.rs: banana non-claim; dispatch_tests.rs spoken text",
+   "unproven": "banana non-claim, LLM mapping (manual eval), spoken confirmation"
+  },
+  {
+   "scenario_id": "light-control/qualified-w3c-colour-name-keeps-its-qualifier",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "line": 94
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 153
+    }
+   ],
+   "reason": "Longest-run matching gives light cyan; confirmation uses canonical.",
+   "test_surface": "dispatch_tests.rs: assert spoken text for light cyan",
+   "unproven": "spoken confirmation not asserted"
+  }
+ ]
+}

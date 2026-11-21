@@ -82,3 +82,16 @@ what counts as minor and as unsure: `01-out-trade-adjudication.md`.
   (`2026-06-07-voice-reliability-cold-start`, task 3.3). It describes a
   feature that does not exist. Either keep it as a guard-rail for a future
   snap or delete it.
+
+## spotify-playback (run 2, 2026-11-22)
+
+- `spotify-playback/orchestrator-boot-validates-the-refresh-token`. The spec
+  says the client refreshes the token at boot, logs INFO on success and enters
+  degraded with a WARN on a 4xx. The code does no network I/O at boot
+  (`crates/radiobox-orchestrator/src/spotify/mod.rs:108`); the refresh happens
+  on the first API call and the degraded WARN comes then. Design D3 and the
+  2026-05-19 follow-up assumed a boot refresh; the implementation chose lazy
+  refresh for a synchronous constructor, and the 2026-07 revocation work
+  acknowledged that without changing it. Lean: lazy is intended; rewrite the
+  scenario. A boot refresh would make a revoked token visible on `/health`
+  straight after a restart, which is the argument the other way.

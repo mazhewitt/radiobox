@@ -157,6 +157,7 @@ fn devices_body(present: bool) -> serde_json::Value {
 /// retry is retried within the window" — devices-missing → reclaim →
 /// stamp+listed → transfer 500 (zombie) → transfer 204 → play. Exactly two
 /// transfer attempts, one play, no spoken error.
+// spec: spotify-playback/device-hijacked-reclaim-restores-it-and-the-play-retries
 #[tokio::test]
 async fn post_reclaim_transfer_500_is_retried_within_the_window() {
     let dir = TempDir::new().unwrap();

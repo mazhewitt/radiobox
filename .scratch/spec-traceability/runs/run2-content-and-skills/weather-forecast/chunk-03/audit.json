@@ -1,0 +1,5 @@
+{"capability":"weather-forecast","chunk":3,"rows":[
+{"scenario_id":"weather-forecast/empty-geocoder-results-speak-the-not-found-template","confirmed":true,"reason":"Asserts spoken == \"I couldn't find Tweedlebumph.\", open-meteo count 0, state geocode_failed, location_requested Tweedlebumph under an empty geocoder body."},
+{"scenario_id":"weather-forecast/geocode-failure-does-not-fall-back-to-the-default-location","confirmed":true,"reason":"On geocode failure open-meteo is called zero times and spoken equals the exact not-found string, so no default forecast is served and Kusnacht is not mentioned."},
+{"scenario_id":"weather-forecast/say-channel-skips-the-interstitial-geocode-runs-serially","confirmed":true,"reason":"Asserts zero satellite calls on Say, one geocoder call, and open-meteo queried with the geocoded Lugano lat/lon, which can only happen if geocode completed first."}
+]}

@@ -37,6 +37,7 @@ fn artist_path_response(artists: serde_json::Value) -> SearchResponse {
     .expect("fixture parses")
 }
 
+// spec: spotify-playback/a-sound-alike-artist-plays-and-is-named
 #[test]
 fn soundalike_artist_is_picked_by_popularity_and_flagged_phonetic() {
     let resp = artist_path_response(json!([
@@ -66,6 +67,7 @@ fn most_popular_of_several_soundalikes_wins() {
     }
 }
 
+// spec: spotify-playback/an-exact-artist-match-beats-a-sound-alike
 #[test]
 fn non_first_exact_artist_match_wins_as_plain_pick() {
     let resp = artist_path_response(json!([
@@ -97,6 +99,7 @@ fn exact_artist_match_beats_more_popular_soundalike() {
 /// Strict version, pinned: an obscure exact "Wren" beats a popular
 /// sound-alike "Ren". A future popularity threshold must change this
 /// test visibly.
+// spec: spotify-playback/an-exact-artist-match-beats-a-sound-alike
 #[test]
 fn strict_exact_wren_beats_popular_ren() {
     let resp = artist_path_response(json!([

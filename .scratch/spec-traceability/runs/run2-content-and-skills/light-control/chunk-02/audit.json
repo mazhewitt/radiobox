@@ -1,0 +1,63 @@
+{
+ "capability": "light-control",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "light-control/colour-description-is-claimed-and-implies-on",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/unresolvable-description-is-not-claimed",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/sea-green-resolves-to-its-hex-and-default-brightness",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/candlelight-resolves-to-warm-mirek",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/moonlight-resolves-to-cooler-mirek",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/dim-evening-resolves-to-a-low-warm-preset",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/party-mode-resolves-to-a-dynamic-loop",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/llm-emitted-zone-is-still-validated-strictly",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/qualified-w3c-colour-name-keeps-its-qualifier",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "colour.rs test asserts canonical 'light cyan' and xy distinct from cyan, but no assertion on the spoken confirmation naming light cyan.",
+   "unproven": "AND the spoken confirmation names \"light cyan\" is not asserted."
+  },
+  {
+   "scenario_id": "light-control/un-normalised-colour-word-degrades-to-a-safe-spoken-refusal",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  },
+  {
+   "scenario_id": "light-control/colour-vocabulary-presented-to-the-llm-matches-the-resolution-tables",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND outcome (resolved values, claim/no-claim, rejection with no command logged)."
+  }
+ ]
+}

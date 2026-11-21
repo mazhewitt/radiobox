@@ -142,6 +142,7 @@ describe('parseSearchCandidates — fixture-based candidate extraction', () => {
 // card's child `paragraph` nodes — these tests pin that it now reaches the title.
 
 describe('parseSearchCandidates — episode-aware titles', () => {
+  // spec: content-resolution/episode-results-carry-episode-aware-titles
   it('composes brand + season + episode for a /sounds/play/ card (Ten Years After Brexit)', () => {
     const snapshot = fixtureYaml('search-ten-years-after-brexit.yaml')
     const candidates = parseSearchCandidates(snapshot)

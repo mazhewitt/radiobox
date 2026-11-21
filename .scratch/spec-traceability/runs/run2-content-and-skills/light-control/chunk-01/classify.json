@@ -1,0 +1,360 @@
+{
+ "capability": "light-control",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "light-control/unknown-zone-is-not-claimed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 75
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "line": 60
+    }
+   ],
+   "reason": "claim() returns None when match_intent finds no alias, so the registry falls through.",
+   "test_surface": "skill registry routing test with a lights runtime (garden not configured) reaching the aggregator",
+   "unproven": "fall-through to the aggregator is not asserted, only match_intent returning None"
+  },
+  {
+   "scenario_id": "light-control/two-shelly-relays-in-one-zone-receive-the-command-in-parallel",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 146
+    }
+   ],
+   "reason": "ShellyZone::set spawns one JoinSet task per device and joins them.",
+   "test_surface": "shelly.rs tests: two wiremock devices each delayed, assert elapsed < sum",
+   "unproven": "no test measures concurrency (max vs sum latency) on the real ShellyZone"
+  },
+  {
+   "scenario_id": "light-control/two-of-three-shelly-relays-succeed",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 160
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 172
+    }
+   ],
+   "reason": "Real ShellyZone::set returns Ok with partial_failures and warns per failed device; dispatch_zone speaks success.",
+   "test_surface": "shelly.rs wiremock test with three devices (two 200, one 500) plus a dispatch_tests case for spoken text",
+   "unproven": "real ShellyZone partial-failure outcome (still success) is never exercised; only a TestZone copy of the loop is"
+  },
+  {
+   "scenario_id": "light-control/all-devices-in-a-zone-fail",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 166
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 113
+    }
+   ],
+   "reason": "set returns AllFailed when successes==0 and dispatch_zone speaks the failure line.",
+   "test_surface": "dispatch_tests.rs: failing zone asserts spoken failure text",
+   "unproven": "multi-device all-fail/timeout and the spoken failure confirmation are not asserted"
+  },
+  {
+   "scenario_id": "light-control/kitchen-on",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 104
+    }
+   ],
+   "reason": "dispatch_zone speaks format!(\"{} lights {}\") via speak_error (Piper) on success.",
+   "test_surface": "dispatch_tests.rs with a capturing Piper stub asserting 'kitchen lights on'",
+   "unproven": "the spoken confirmation text is never asserted"
+  },
+  {
+   "scenario_id": "light-control/balcony-off-using-an-alias",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 104
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 86
+    }
+   ],
+   "reason": "Zone name used in speech is zone.name() (canonical), not the spoken alias.",
+   "test_surface": "dispatch_tests.rs: alias utterance through ControlLightsSkill::dispatch, assert spoken 'balcony lights off'",
+   "unproven": "canonical-not-alias wording in the spoken confirmation is not asserted"
+  },
+  {
+   "scenario_id": "light-control/all-kitchen-relays-unreachable",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 113
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 96
+    }
+   ],
+   "reason": "Shelly timeouts yield AllFailed and dispatch_zone speaks \"{zone} lights aren't responding\".",
+   "test_surface": "dispatch_tests.rs with timing-out Shelly wiremock + capturing Piper stub",
+   "unproven": "timeout-to-spoken-failure path is not asserted end to end"
+  },
+  {
+   "scenario_id": "light-control/internet-outage-does-not-break-local-lighting",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 91
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 71
+    }
+   ],
+   "reason": "Shelly and Hue calls go direct to LAN IPs via plain reqwest clients with no cloud dependency.",
+   "test_surface": "existing wiremock backend tests already show local-only; a dedicated test is of low value",
+   "unproven": "no test asserts independence from upstream internet; VPN-namespace routing is deployment config"
+  },
+  {
+   "scenario_id": "light-control/off-command-to-a-hue-group",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 531
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 436
+    }
+   ],
+   "reason": "HueZone::set PUTs grouped_light_body to /clip/v2/resource/grouped_light/<id> with hue-application-key.",
+   "test_surface": "hue.rs wiremock test calling set(LightCommand::Off) asserting body {on:{on:false}}",
+   "unproven": "off body and PUT/header are tested separately, not composed in one request"
+  },
+  {
+   "scenario_id": "light-control/yaml-names-balcony-bridge-has-a-room-called-balcony",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 407
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 138
+    }
+   ],
+   "reason": "Name lookup is case-insensitive and HueZone resolves the UUID from the shared map.",
+   "test_surface": "init_tests.rs with wiremock bridge returning room 'Balcony'",
+   "unproven": "construction via init with a live bridge is not asserted"
+  },
+  {
+   "scenario_id": "light-control/configured-name-does-not-exist-on-the-bridge",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 127
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 407
+    }
+   ],
+   "reason": "init bails naming the missing group and listing bridge names when the map is non-empty.",
+   "test_surface": "init_tests.rs with wiremock bridge lacking 'Garden'",
+   "unproven": "startup failure at the init level is not asserted"
+  },
+  {
+   "scenario_id": "light-control/same-name-resolves-to-both-a-room-and-a-zone",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 208
+    }
+   ],
+   "reason": "discover_groups bails on a duplicate room/zone name and classify treats it as Fatal.",
+   "test_surface": "rewrite discover_detects_room_zone_ambiguity to call discover_groups against wiremock",
+   "unproven": "existing test re-implements the loop so the real ambiguity check is unproven"
+  },
+  {
+   "scenario_id": "light-control/bridge-unreachable-at-startup-cache-present",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 320
+    }
+   ],
+   "reason": "build_groups_map loads the cache and warns on a transient error.",
+   "test_surface": "hue.rs: build_groups_map against a dead address with a cache file written",
+   "unproven": "cache fallback at startup with unreachable bridge is not exercised"
+  },
+  {
+   "scenario_id": "light-control/bridge-unreachable-at-startup-no-cache",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 76
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 346
+    }
+   ],
+   "reason": "Degraded outcome registers zones inactive, warns, and spawn_rediscovery retries every 60 s.",
+   "test_surface": "hue.rs test of spawn_rediscovery with paused tokio time and wiremock that comes up later",
+   "unproven": "the periodic rediscovery loop that self-heals the zones is not tested"
+  },
+  {
+   "scenario_id": "light-control/bridge-reachable-but-app-key-rejected-4xx-at-startup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "line": 316
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 78
+    }
+   ],
+   "reason": "build_groups_map returns Err on 4xx and init propagates it with a re-pair hint.",
+   "test_surface": "init_tests.rs with a 401 wiremock bridge expecting init Err",
+   "unproven": "init-level abort pointing at the pairing tool is not asserted"
+  },
+  {
+   "scenario_id": "light-control/no-hue-zones-no-app-key-file",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 70
+    }
+   ],
+   "reason": "hue_state is None unless a Hue zone is configured, so no app_key read happens.",
+   "test_surface": "init_tests.rs: Shelly-only config asserting no Hue initialisation",
+   "unproven": "absence of Hue initialisation is only implied"
+  },
+  {
+   "scenario_id": "light-control/successful-pairing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_pair.rs",
+     "line": 137
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_pair.rs",
+     "line": 271
+    }
+   ],
+   "reason": "Pairing polls POST /api, then write_app_key_file writes app_key and bridge_ip at 0640.",
+   "test_surface": "hue_pair.rs tests with a mock bridge granting success on second poll",
+   "unproven": "the poll-to-file flow is not run end to end"
+  },
+  {
+   "scenario_id": "light-control/link-button-not-pressed-in-time",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_pair.rs",
+     "line": 137
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/hue_pair.rs",
+     "line": 203
+    }
+   ],
+   "reason": "pair_via_link_button bails after LINK_TIMEOUT 30 s with a retry message; main returns Err for non-zero exit.",
+   "test_surface": "hue_pair.rs: make timeout injectable and test the error",
+   "unproven": "timeout error and non-zero exit are not asserted"
+  },
+  {
+   "scenario_id": "light-control/missing-app-key-file-with-hue-zones-configured",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/init.rs",
+     "line": 103
+    }
+   ],
+   "reason": "Code deliberately degrades instead of failing startup; no open change rewrites this scenario.",
+   "spec_says": "Startup fails with an error naming the expected path and pointing at the pairing tool when Hue zones are configured and the app_key file is missing.",
+   "code_does": "init_lights_runtime logs a warning, skips Hue zones, keeps Shelly zones and boots."
+  },
+  {
+   "scenario_id": "light-control/on-command-to-a-gen1-shelly-device",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 92
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 46
+    }
+   ],
+   "reason": "ShellyDevice::url builds /relay/<ch>?turn=on and send_relay issues http.get.",
+   "test_surface": "shelly.rs wiremock test calling set() asserting GET and query",
+   "unproven": "url string is asserted but the actual GET request from set() is not"
+  },
+  {
+   "scenario_id": "light-control/off-command-to-a-gen1-shelly-device",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 92
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "line": 46
+    }
+   ],
+   "reason": "ShellyDevice::url builds /relay/<ch>?turn=off and send_relay issues http.get.",
+   "test_surface": "shelly.rs wiremock test calling set() asserting GET and query",
+   "unproven": "url string is asserted but the actual GET request from set() is not"
+  }
+ ]
+}

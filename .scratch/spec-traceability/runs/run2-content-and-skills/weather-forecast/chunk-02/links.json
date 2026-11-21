@@ -1,0 +1,301 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/unreachable-open-meteo-speaks-the-error-template",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_open_meteo_down_speaks_error_template_and_skips_prose",
+     "line": 135
+    }
+   ],
+   "reason": "Dead-port open-meteo: asserts spoken template with location, state fetch_failed, non-empty error, and zero prose Ollama calls."
+  },
+  {
+   "scenario_id": "weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "http_error_bubbles_up_after_retry",
+     "line": 858
+    }
+   ],
+   "reason": "Client-level test shows a 500 becomes an error after retry; the skill-level spoken template and fetch_failed state are only asserted for a connection-refused failure.",
+   "unproven": "skill speaks the error template and records state fetch_failed for an HTTP 500 response"
+  },
+  {
+   "scenario_id": "weather-forecast/missing-preferences-file-uses-k-snacht-defaults-and-default-bias-list",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "missing_file_yields_defaults",
+     "line": 210
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "default_is_kusnacht",
+     "line": 140
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/preferences_plumbing.rs",
+     "test_name": "server_state_succeeds_when_preferences_path_missing",
+     "line": 69
+    }
+   ],
+   "reason": "Missing file yields Preferences::default(), and default has Küsnacht, coords and bias list.",
+   "unproven": "the INFO log that the file was not found"
+  },
+  {
+   "scenario_id": "weather-forecast/valid-preferences-file-overrides-the-default",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "valid_file_parses",
+     "line": 217
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/preferences_plumbing.rs",
+     "test_name": "server_state_threads_non_default_location_into_open_meteo",
+     "line": 21
+    }
+   ],
+   "reason": "Valid file location loaded verbatim, and an end-to-end say turn hits open-meteo with Bern's lat/lon."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-list-absent-in-preferences-file-falls-back-to-the-baked-default",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "bias_absent_in_file_uses_baked_default",
+     "line": 153
+    }
+   ],
+   "reason": "File without bias field loads with the CH,DE,IT,FR,AT default."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-list-explicitly-set-to-empty-disables-country-bias",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "bias_empty_array_preserved",
+     "line": 174
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_empty_bias_always_picks_results_0",
+     "line": 1186
+    }
+   ],
+   "reason": "Empty array preserved on load, and an empty-bias geocoder picks results[0] over a later CH result."
+  },
+  {
+   "scenario_id": "weather-forecast/malformed-preferences-file-falls-back-to-defaults-with-a-warning",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "malformed_file_yields_defaults",
+     "line": 236
+    }
+   ],
+   "reason": "Invalid JSON yields defaults without panic.",
+   "unproven": "the WARN log with file path and parse error; orchestrator startup success (only load_or_default is tested for malformed)"
+  },
+  {
+   "scenario_id": "weather-forecast/partially-populated-preferences-file-falls-back-to-defaults",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/preferences.rs",
+     "test_name": "partial_file_yields_defaults",
+     "line": 243
+    }
+   ],
+   "reason": "{\"version\":1} yields defaults.",
+   "unproven": "the WARN log on fallback"
+  },
+  {
+   "scenario_id": "weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts SkillOutcome.confirmation is None or that dispatch_confirmation is called with the prose; outcome.rs sets it but nothing checks it."
+  },
+  {
+   "scenario_id": "weather-forecast/radio-resumes-after-the-weather-response-when-playback-was-ducked",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No weather-specific test drives duck then end-of-listen resume; grep of weather tests found none."
+  },
+  {
+   "scenario_id": "weather-forecast/radio-stays-stopped-after-the-weather-response-when-user-previously-stopped",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No weather test sets UserStopped and asserts no resume after a weather turn."
+  },
+  {
+   "scenario_id": "weather-forecast/voice-turn-fires-the-interstitial-before-fetch",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs",
+     "test_name": "voice_channel_fires_interstitial_exactly_once",
+     "line": 20
+    }
+   ],
+   "reason": "Asserts the weather_fetching canned id is posted once and open-meteo is fetched.",
+   "unproven": "ordering: interstitial dispatched before the open-meteo request is issued"
+  },
+  {
+   "scenario_id": "weather-forecast/text-only-say-turn-does-not-fire-the-interstitial",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs",
+     "test_name": "say_channel_records_zero_satellite_calls",
+     "line": 46
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_today_happy_path_speaks_gemma_prose",
+     "line": 61
+    }
+   ],
+   "reason": "Say channel records zero satellite calls; the /say response body carries the prose verbatim."
+  },
+  {
+   "scenario_id": "weather-forecast/whatsapp-inbound-does-not-fire-the-interstitial",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs",
+     "test_name": "whatsapp_channel_records_zero_satellite_calls",
+     "line": 72
+    }
+   ],
+   "reason": "Whatsapp channel makes zero satellite calls.",
+   "unproven": "that the wa_reply_to WhatsApp fan-out is unchanged"
+  },
+  {
+   "scenario_id": "weather-forecast/satellite-404-on-the-interstitial-does-not-block-the-forecast",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs",
+     "test_name": "satellite_404_does_not_block_the_fetch",
+     "line": 138
+    }
+   ],
+   "reason": "With a 404 satellite, open-meteo is still fetched and outcome is state ok with spoken prose.",
+   "unproven": "the WARN naming the id, and that the prose reaches dispatch_confirmation"
+  },
+  {
+   "scenario_id": "weather-forecast/cached-location-skips-the-network-call",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_cache_hit_returns_seeded_value_without_http",
+     "line": 987
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_cache_key_is_case_insensitive",
+     "line": 1166
+    }
+   ],
+   "reason": "Primed Lugano resolved via lowercase and varied-case keys against a closed port with correct coords."
+  },
+  {
+   "scenario_id": "weather-forecast/default-location-is-pre-seeded-into-the-geocoder-cache",
+   "verdict": "none",
+   "tests": [],
+   "reason": "server.rs primes the default, but no test asserts the cache contains the pre-seeded Küsnacht entry or that a default-name query issues no geocoder request."
+  },
+  {
+   "scenario_id": "weather-forecast/geocoder-first-attempt-transient-failure-is-masked-by-the-retry",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_first_503_then_200_succeeds",
+     "line": 1081
+    }
+   ],
+   "reason": "First attempt 503, second 200 returns the hit after exactly two attempts."
+  },
+  {
+   "scenario_id": "weather-forecast/bias-hit-wins-over-a-higher-ranked-global-result",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_bias_picks_in_bias_over_global_rank",
+     "line": 1000
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/geocode_bias_tests.rs",
+     "test_name": "bias_list_e2e_picks_in_bias_over_global_rank",
+     "line": 18
+    }
+   ],
+   "reason": "Flims CH chosen over Flimston GB with the default bias list, at geocoder and end-to-end level."
+  },
+  {
+   "scenario_id": "weather-forecast/global-fallback-when-no-result-is-in-the-bias-list",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_global_fallback_picks_results_0_when_no_bias_match",
+     "line": 1027
+    }
+   ],
+   "reason": "Non-bias London GB results[0] is returned (bias list is [CH] rather than the full default).",
+   "unproven": "spoken prose says 'in London' rather than a not-found message"
+  },
+  {
+   "scenario_id": "weather-forecast/global-fallback-for-new-york",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_global_fallback_picks_results_0_when_no_bias_match",
+     "line": 1027
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/geocode_bias_tests.rs",
+     "test_name": "bias_list_e2e_falls_back_to_results_0_when_no_match",
+     "line": 55
+    }
+   ],
+   "reason": "No bias match returns results[0] at geocoder and end-to-end level (London and Springfield cases; same logic, New York not literally used)."
+  },
+  {
+   "scenario_id": "weather-forecast/empty-bias-list-disables-preference",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/weather_client.rs",
+     "test_name": "geocoder_empty_bias_always_picks_results_0",
+     "line": 1186
+    }
+   ],
+   "reason": "Empty bias list picks results[0] US Springfield over a later CH result."
+  },
+  {
+   "scenario_id": "weather-forecast/canonical-name-corrects-asr-mistranscriptions-in-prose",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test queries a mistranscribed name and asserts Forecast.location_name or prose uses the geocoder's canonical name; existing tests query names equal to the canonical."
+  }
+ ]
+}

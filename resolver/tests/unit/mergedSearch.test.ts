@@ -411,6 +411,7 @@ describe('mergedAudioSearch — mixed-script title must not short-circuit on its
     vi.mocked(searchCandidates).mockResolvedValue([])
   })
 
+  // spec: content-resolution/mixed-script-title-cannot-be-auto-played-on-its-latin-token-alone
   it('"the fit programme" vs "FIT ज़िंदगी" falls through to merged below HIGH_CONFIDENCE', async () => {
     setCatalogCache(new Map([['p0f2wxyz', makeEntry('p0f2wxyz', 'FIT ज़िंदगी', '2026-07-01T09:00:00+0100')]]))
 
@@ -999,6 +1000,7 @@ describe('mergedAudioSearch — the `phonetic` flag', () => {
     expect(byId(result.candidates, 'b006qk11').phonetic).toBe(false)
   })
 
+  // spec: content-resolution/an-index-sourced-phonetic-hit-is-flagged-as-phonetic
   it('index leg: the phonetic assist is flagged and the token match is not', async () => {
     setProgrammesIndex(indexMap(
       makeIndexEntry('p02nrss1', 'More or Less'),

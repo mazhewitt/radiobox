@@ -1,0 +1,66 @@
+{
+ "capability": "weather-forecast",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/two-consecutive-http-failures-speak-the-not-found-template",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 77
+    }
+   ],
+   "reason": "The GeocodeError::Http arm warns with the {e:#} chain, speaks the not-found template and returns before any forecast fetch; only the client-level retry is tested.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+   "unproven": "dispatch_weather with a 503ing geocoder: spoken, no open-meteo call, WARN chain"
+  },
+  {
+   "scenario_id": "weather-forecast/voice-channel-location-dispatch-overlaps-interstitial-and-geocode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 259
+    }
+   ],
+   "reason": "resolve_location_override joins interstitial and geocoder with tokio::join!, and the forecast fetch follows the awaited result.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+   "unproven": "concurrent overlap of the two calls (timing) not asserted"
+  },
+  {
+   "scenario_id": "weather-forecast/successful-per-query-override-records-canonical-name",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    }
+   ],
+   "reason": "weather_outcome sets activation_args horizon and canonical served location.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs",
+   "unproven": "activation_args.horizon under override and canonical-vs-spoken difference not asserted"
+  },
+  {
+   "scenario_id": "weather-forecast/default-location-query-envelope-is-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs",
+     "line": 55
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 112
+    }
+   ],
+   "reason": "Default path uses default_loc.name as served_name, which weather_outcome writes to activation_args.location.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+   "unproven": "activation_args.location equal to default name not asserted"
+  }
+ ]
+}

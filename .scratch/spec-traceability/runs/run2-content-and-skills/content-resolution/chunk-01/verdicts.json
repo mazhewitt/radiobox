@@ -1,0 +1,157 @@
+{
+  "capability": "content-resolution",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "content-resolution/the-orchestrator-never-recomputes-scores",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-13-bbc-episode-topic-and-list/design.md:32",
+          "note": "'Scoring lives in the orchestrator, as a pure function' (amended 2026-09-13): unify-candidate-scoring removed orchestrator-side title scoring, so the topic path deliberately adds 'a second scorer, scoped to the topic path only; candidate ranking is untouched', with the resolver's stop-word list and token rule."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/episode-navigation/spec.md:411",
+          "note": "The requirement 'A topic phrase picks the best-matching episode' says the orchestrator SHALL score the phrase against each listing entry with a deterministic token scorer, so the main specs now require a scorer in the orchestrator."
+        },
+        {
+          "kind": "history",
+          "ref": "09cf798b",
+          "note": "feat(bbc): pick an episode by topic, or from a spoken list. Added skills/episode_topic.rs on purpose, two months after the scenario was written in 3f0395bb (unify-candidate-scoring, 2026-07-13)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/ranking.rs:242",
+          "note": "Candidate threshold logic still uses score_or_zero(), the resolver-carried score, so the part of the scenario about candidates still holds."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/episode_topic.rs:199",
+          "note": "score()/decide() score listing entries (Episode), not resolver candidates."
+        }
+      ],
+      "reasoning": "The classifier is right that the absolute claim ('no title-scoring or query-normalisation implementation in production paths') is now false. That is a deliberate later decision, though, not a regression. The bbc-episode-topic-and-list design records that the topic path needs its own asymmetric scorer, because the canonical symmetric scorer would turn every spec example into a Miss. It keeps candidate ranking untouched, and the episode-navigation spec requires this orchestrator-side scorer. The invariant the scenario protects (candidates from POST /resolve/candidates are never re-scored) still holds in ranking.rs. So the scenario should narrow to candidates and name the sanctioned exception. Grade stays minor: the code is unaffected.",
+      "proposed_spec_text": "#### Scenario: The orchestrator never recomputes scores\n\n- **WHEN** an operator inspects `crates/radiobox-orchestrator/src/`\n- **THEN** no production path re-scores a candidate returned by `POST /resolve/candidates` or re-normalises the query to rank those candidates; the orchestrator's threshold logic consumes the `score` field carried on each candidate\n- **AND** the only title scorer in the orchestrator is the topic-phrase episode scorer (`skills/episode_topic.rs`, see the `episode-navigation` requirement \"A topic phrase picks the best-matching episode\"), which scores entries of a programme's episode listing, never resolver candidates",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the scenario came from unify-candidate-scoring (2026-07-12), which deliberately removed orchestrator-side title scoring, so episode_topic.rs bringing back a tokeniser and a copied STOP_WORDS list could be read as a regression of that decision. It fails. The later archived change 2026-09-13-bbc-episode-topic-and-list/design.md ('Scoring lives in the orchestrator, as a pure function', amended during apply) cites unify-candidate-scoring by name and adopts a second, topic-only asymmetric scorer on purpose. It gives a measured reason (the symmetric scoreTitle tops out at 0.20/0.07 on the real feed) and keeps candidate ranking unchanged. episode-navigation/spec.md requires that scorer. Separately, I searched for other orchestrator normalisers. spotify/search.rs:482 normalise_for_match (exact-after-normalisation matching of Spotify artist names, 5c25b8e2) and the utterance normalisers in skills/shared.rs, conversation.rs and follow_up.rs are not resolver-candidate scorers, so they do not affect the verdict. They do mean the proposed text should keep its claim limited to candidates from POST /resolve/candidates and should not say the orchestrator has no other query normalisation."
+      }
+    },
+    {
+      "scenario_id": "content-resolution/live-radio-tier-order-uses-url-producing-tier-2-first",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md:18",
+          "note": "'Intentional drop': the lifted cascade follows playRoute's live-radio path (T2 only, no T3 fallback); after the change /resolve { kind: 'live_radio' } returns tier_exhausted if T2 fails."
+        },
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "deepen resolver cascade: the commit that dropped the live-radio Tier 3 fallback."
+        },
+        {
+          "kind": "history",
+          "ref": "46402ad4",
+          "note": "The spec-trace pilot already corrected the matching live-radio scenario to 'Tier 2 fails, no Tier 3 browser fallback' (skip reason live_radio_no_tier3, 422 tier_exhausted). Its message notes that later MODIFIED deltas carried the old text forward unchanged. This content-resolution scenario is the same stale text."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:80",
+          "note": "['tier3', skip('live_radio_no_tier3')]; a Tier 2 failure ends in ResolverError('tier_exhausted', 422, ..., tried)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/tiers/tier2MediaSelector.ts:19",
+          "note": "Deliberate HLS-over-DASH choice ('ffmpeg's DASH demuxer mis-targets some live-edge fragment indices'). deterministicLiveDashUrl returns <base>/<stationId>.m3u8 on the hls/uk (or hls/nonuk WW) base. MediaSelector connections are sorted with HLS above DASH."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/live-radio/spec.md:7",
+          "note": "The live-radio spec says the resolved URL SHALL be BBC's master live HLS manifest URL (hls/uk/.../aks; hls/nonuk/.../cfs when not UK-eligible)."
+        }
+      ],
+      "reasoning": "Both clauses that diverge were dropped on purpose and recorded. The Tier 3 fallback was removed in deepen-resolver-cascade (proposal 'Intentional drop', 40c6a830). The 'DASH manifest' was replaced by HLS for a documented ffmpeg reason, and the live-radio main spec already requires the HLS master URL. The pilot fixed the same stale text in live-radio (46402ad4), but this copy in content-resolution was missed. One classifier detail is off: the initial stream URL is BBC's master HLS URL, not the live-shim, which is used only for rewind. Tier 2 also tries MediaSelector first and falls back to the deterministic manifest. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Live radio tier order uses URL-producing Tier 2 first\n\n- **WHEN** the resolver receives `POST /resolve { kind: \"live_radio\", name: \"...\" }`\n- **THEN** the resolver tries Tier 2 live-radio resolution first\n- **AND** Tier 2 produces a streamable BBC live HLS (`.m3u8`) manifest URL for the canonical BBC station ID, taken from MediaSelector (HLS preferred over DASH) or, when MediaSelector answers `selectionunavailable` or is skipped, the deterministic manifest URL derived from the station ID (UK feed, or the international feed when the egress is not UK-eligible)\n- **AND** there is no Tier 3 browser fallback for live radio: Tier 3 is skipped with the reason `live_radio_no_tier3`, and if Tier 2 cannot produce a usable URL the resolver returns `tier_exhausted` (HTTP 422) with the Tier 2 failure recorded in `tried`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): three archived changes made after the Tier 3 drop each carry this scenario with the Tier 3 fallback and DASH text: 2026-07-12-unify-candidate-scoring, 2026-09-11-resolution-verdict-and-confirm and 2026-09-13-brand-episode-play-resolution (specs/content-resolution/spec.md). That could look like the owner re-asserting the fallback after 2026-05-20. It fails because these are wholesale copies of a MODIFIED requirement (the 'Tier ordering by content type' block). None of those proposals or designs mentions a live-radio Tier 3 fallback or DASH; they carry the text forward, they do not decide anything. Against them stands an explicit decision: deepen-resolver-cascade/proposal.md:18 'Intentional drop' (40c6a830) says the live-radio T3 fallback is dead in prod. The sibling live-radio scenarios were already corrected the same way in 46402ad4."
+      }
+    },
+    {
+      "scenario_id": "content-resolution/deterministic-clear-tier-1-hit-short-circuits-tier-3",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/ranking.rs:88",
+          "note": "MARGIN defaults to 0.3 (HIGH_CONFIDENCE 0.9). 'Exceeds HIGH_CONFIDENCE by at least MARGIN' would need a score of at least 1.2, but canonical scores max out at 1.0, so the scenario can never fire as written."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-12-unify-candidate-scoring/tasks.md:17",
+          "note": "Task 1.4: '\"pm\" -> \"PM\" (single-token title) still scores 1.0 and short-circuits'. That is only possible with a >= HIGH_CONFIDENCE gate and no MARGIN term."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/content-resolution/spec.md:43",
+          "note": "The sibling scenario 'Single-token exact match keeps working' says a 1.0 score 'remains eligible for ... the Tier 1 short-circuit'. That contradicts this scenario's MARGIN term under the shipped thresholds."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/mergedSearch.ts:559",
+          "note": "Gate is tier1.length === 1 && score >= HIGH_CONFIDENCE (score = 1 for a raw PID, else emittedScore). Tier 3 is fire-and-forget with a .catch, so it does not hold the response."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/searchAudio.ts:54",
+          "note": "The log line carries rank_path_pre: 'catalog_short_circuit', short_circuited_tier3: true and chosen_programme_id, matching the 'Resolver logs catalog short-circuit observability' requirement (spec.md:294). There is no literal catalog_short_circuit: true field."
+        }
+      ],
+      "reasoning": "The scenario was never implementable as written. With the shipped MARGIN of 0.3, a score capped at 1.0 can never exceed 0.9 by MARGIN, so the short-circuit would never fire. The unify-candidate-scoring change and the sibling scenario both state that an exact 1.0 match short-circuits. MARGIN is an orchestrator top-vs-runner-up gap (spec.md:228); it has no meaning for a single Tier 1 candidate. The code's 'single candidate at or above HIGH_CONFIDENCE' gate is the intended behaviour. The proposed text also corrects the log clause to the field names the observability requirement already specifies. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Deterministic-clear Tier 1 hit short-circuits Tier 3\n\n- **WHEN** the resolver runs the merged on-demand path\n- **AND** the Tier 1 leg returns exactly one cached candidate whose canonical score (see \"Single canonical candidate scorer\") against the heard query is at or above the `HIGH_CONFIDENCE` threshold (a raw programme-ID query counts as 1.0)\n- **THEN** the resolver returns the single Tier 1 candidate without waiting for the Tier 3 leg\n- **AND** logs `rank_path_pre: \"catalog_short_circuit\"` and `short_circuited_tier3: true` together with the chosen `programme_id`\n- **AND** any in-flight Tier 3 work SHALL be cancelled or otherwise prevented from holding the response",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the 'exceeds HIGH_CONFIDENCE by at least MARGIN' wording goes back to the originating change, 2026-05-06-unify-play-tools: tasks.md:28 and specs/content-resolution/spec.md:27. So the spec reflects the original intent and the code could be said to have dropped the MARGIN term. It fails. The same change's design.md:56 states the intent as 'score above the existing HIGH_CONFIDENCE clear-win threshold and MARGIN lead ... same thresholds the orchestrator's ranker uses'. That is a lead over the runner-up, which a single Tier 1 candidate meets trivially. The shipping commit 6287a561 implemented 'score >= HIGH_CONFIDENCE', its doc comment says 'at or above HIGH_CONFIDENCE', and git log -G'MARGIN' -- resolver/ shows MARGIN was never in resolver code. So the 'by at least MARGIN' text misworded the design from day one, and taken literally (a score of at least 1.2) it could never fire. This adds to the original verdict's evidence; it does not change the verdict."
+      }
+    },
+    {
+      "scenario_id": "content-resolution/network-proxy-failure-triggers-fallback",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/mergedSearch.ts:538",
+          "note": "tier3Search(page, name).catch(() => []) drops the error. tier3Search/searchCandidates do not log it either, so a Tier 3 network, browser or geo-block failure shows up only as tier3_count: 0, the same as an honest empty search."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/index.ts:77",
+          "note": "The resolver.tier3 span reports outcome 'miss' when tier3Count is 0, so the span cannot tell a failure from a miss."
+        },
+        {
+          "kind": "history",
+          "ref": "6287a561",
+          "note": "unify play tools (2026-05-06) added both the spec's merged-path clause and this .catch in the same commit. The catch's own comment says its purpose is to stop an unhandled rejection on the short-circuit path, not to hide the reason."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-unify-play-tools/specs/content-resolution/spec.md",
+          "note": "The merged-path clause was added beneath an unchanged 'logs the failure reason' THEN. The author kept logging for the merged path while defining failure as zero candidates."
+        }
+      ],
+      "reasoning": "The concrete code path drops the Tier 3 error without logging, so the scenario's 'logs the failure reason' does not hold on the merged path. The continuation half (treat the failure as zero candidates) does hold. The spec looks intended: the same commit wrote the clause and the catch, and the catch's comment gives an unrelated reason for it. No later decision says Tier 3 failures should be silent. Observability gaps like this one are what the project has been closing; resolver.tier3 currently reports a geo-block as a plain 'miss'. Grade stays minor: playback behaviour is correct and only diagnosis suffers.",
+      "defect_summary": "In resolver/src/mergedSearch.ts:538 the merged on-demand path swallows Tier 3 failures with .catch(() => []) and never logs why. A browser crash, network error or BBC geo-block during the Sounds search looks like 'no results' in the 'merged audio search' log line and the resolver.tier3 span (outcome 'miss'). A listener notices nothing different, but an operator chasing 'it couldn't find X' cannot tell a broken Tier 3 from a real miss."
+    }
+  ]
+}

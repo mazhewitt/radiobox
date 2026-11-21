@@ -1,0 +1,120 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/next-plays-the-newer-neighbour-of-the-cursor",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 190
+    }
+   ],
+   "reason": "select_for returns Play(newer neighbour) and plan_selected_episode returns a named Play that play_known_episode plays by pid; the previous direction is proven through this same path.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (mirror the previous-direction test with next)",
+   "unproven": "next direction through the play path by pid and named confirmation"
+  },
+  {
+   "scenario_id": "episode-navigation/stepping-does-not-skip-heard-episodes",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_step.rs",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 190
+    }
+   ],
+   "reason": "Heard status is ignored by select_for; the neighbour is returned as Play with its own resume point and no Ask is produced on the step path.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "heard=true neighbour end-to-end with no unheard question"
+  },
+  {
+   "scenario_id": "episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 64
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_step.rs",
+     "line": 97
+    }
+   ],
+   "reason": "The latest selector is handled by the same heard-aware planning as no selector.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs next to latest_is_exactly_a_no_selector_turn",
+   "unproven": "newest-unheard plays and newest-part-heard resumes with the latest selector"
+  },
+  {
+   "scenario_id": "episode-navigation/no-cursor-for-a-relative-ordinal-is-a-spoken-miss",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 134
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_step.rs",
+     "line": 160
+    }
+   ],
+   "reason": "No cursor with a relative ordinal returns Miss(NothingPlaying), which episode_miss_failure speaks as the not-found line with nothing played.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "spoken line and no play for a no-cursor previous"
+  },
+  {
+   "scenario_id": "episode-navigation/listing-unavailable-with-a-selector-falls-open-to-the-newest",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 86
+    }
+   ],
+   "reason": "On listing error a tracing::warn is emitted and None returns, falling open to the plain play.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (log-capture test in its own binary per repo convention)",
+   "unproven": "the warn log line"
+  },
+  {
+   "scenario_id": "episode-navigation/a-phrase-merely-containing-a-resume-phrase-is-still-a-topic",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 131
+    }
+   ],
+   "reason": "A Topic selector is dispatched to plan_topic, which scores it against the listing.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "that the classified topic token is scored against the listing"
+  },
+  {
+   "scenario_id": "episode-navigation/the-cursor-survives-a-resolver-restart",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/episodeMemory.ts",
+     "line": 150
+    }
+   ],
+   "reason": "The memory file is loaded at construction including last_played_at; the orchestrator cursor derives from it.",
+   "test_surface": "resolver/tests/unit/episodeMemory.test.ts",
+   "unproven": "last_played_at by value after reload and cursor stepping after restart"
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "capability": "content-resolution",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/mixed-script-title-cannot-be-auto-played-on-its-latin-token-alone",
+   "confirmed": true,
+   "reason": "scoreTitle('the fit programme','FIT ज़िंदगी') toBe 0.5; mergedAudioSearch asserts rankPathPre 'merged', shortCircuitedTier3 false, candidate present with score < 0.9 (HIGH_CONFIDENCE default)."
+  },
+  {
+   "scenario_id": "content-resolution/single-token-exact-match-keeps-working",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "scoreTitle('pm','PM') is 1 and mergedAudioSearch short-circuits with catalog_short_circuit, but nothing asserts the orchestrator deterministic-clear eligibility.",
+   "unproven": "candidate remains eligible for deterministic-clear selection in the orchestrator (only the resolver Tier 1 short-circuit is asserted)"
+  },
+  {
+   "scenario_id": "content-resolution/content-not-found-does-not-trigger-fallback",
+   "confirmed": true,
+   "reason": "Unknown episode, empty merged candidates and unknown station each assert 404 unknown_entity; tier2/tier3 spans are skipped, so no fallback is attempted."
+  },
+  {
+   "scenario_id": "content-resolution/all-tiers-exhausted",
+   "confirmed": true,
+   "reason": "playRoute test asserts HTTP 422, error.kind tier_exhausted and tried equal to [{tier, reason}]; resolverModule asserts tried carries tier and reason."
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-not-available-live-radio-degrades-to-the-international-feed",
+   "confirmed": true,
+   "reason": "With vpnCountry US, resolver returns the WW stream URL, calls live radio with 'ww', and the tier2 span matches outcome win, feed ww, degraded true; tier2 ww test asserts fetch (MediaSelector) is never called."
+  },
+  {
+   "scenario_id": "content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed",
+   "confirmed": true,
+   "reason": "decideLiveFeed tests pin the 10-minute grace and 3-consecutive limit; resolverModule asserts skipMediaSelector UK call and span outcome win, feed uk, degraded false, feed_basis timeout_recent_gb; on-demand with vpnConnected false still returns vpn_unavailable 503."
+  }
+ ]
+}

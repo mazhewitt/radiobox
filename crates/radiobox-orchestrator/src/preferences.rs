@@ -149,6 +149,7 @@ mod tests {
         );
     }
 
+    // spec: weather-forecast/bias-list-absent-in-preferences-file-falls-back-to-the-baked-default
     #[test]
     fn bias_absent_in_file_uses_baked_default() {
         let dir = TempDir::new().unwrap();
@@ -170,6 +171,7 @@ mod tests {
         );
     }
 
+    // spec: weather-forecast/bias-list-explicitly-set-to-empty-disables-country-bias
     #[test]
     fn bias_empty_array_preserved() {
         let dir = TempDir::new().unwrap();
@@ -213,6 +215,7 @@ mod tests {
         assert_eq!(Preferences::load_or_default(&path), Preferences::default());
     }
 
+    // spec: weather-forecast/valid-preferences-file-overrides-the-default
     #[test]
     fn valid_file_parses() {
         let dir = TempDir::new().unwrap();

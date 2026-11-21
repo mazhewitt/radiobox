@@ -470,6 +470,7 @@ mod tests {
         }
     }
 
+    // spec: spotify-playback/bootstrap-with-pi-host-delivers-the-token-into-place-in-a-single-command
     #[test]
     fn scp_to_pi_staged_then_install_shape() {
         let recorder = RecordingRunner::new();
@@ -536,6 +537,7 @@ mod tests {
         assert_eq!(args2[3], staged_path, "cleanup must remove the staged path");
     }
 
+    // spec: spotify-playback/bootstrap-with-pi-host-delivers-the-token-into-place-in-a-single-command
     #[test]
     fn deliver_to_pi_leaves_no_local_token_copy() {
         let recorder = RecordingRunner::new();

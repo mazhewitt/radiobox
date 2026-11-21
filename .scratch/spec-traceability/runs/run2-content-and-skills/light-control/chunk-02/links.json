@@ -1,0 +1,369 @@
+{
+ "capability": "light-control",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "light-control/on-maps-to-set-true",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_on_with_canonical_zone",
+     "line": 129
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_on_is_plain_on_true",
+     "line": 760
+    }
+   ],
+   "reason": "Intent test asserts 'turn the kitchen lights on' claims as OnOff(kitchen,true); body test asserts on:true Hue body.",
+   "unproven": "No test drives the 'kitchen lights on' utterance through dispatch to an on command on the zone."
+  },
+  {
+   "scenario_id": "light-control/off-maps-to-set-false",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_off_with_alias",
+     "line": 140
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_off_is_plain_on_false",
+     "line": 754
+    }
+   ],
+   "reason": "Intent test asserts alias 'outside lights off' claims as OnOff(balcony,false); body test asserts on:false.",
+   "unproven": "No test drives the kitchen off utterance through dispatch to an off command on the zone."
+  },
+  {
+   "scenario_id": "light-control/colour-description-is-claimed-and-implies-on",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "set_to_colour_phrasing_claims_as_colour",
+     "line": 164
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+     "test_name": "dispatch_resolved_colour_wins_over_off_and_turns_on",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_named_colour_carries_on_color_and_dimming",
+     "line": 766
+    }
+   ],
+   "reason": "Claim of 'set the balcony lights to sea green', exactly one Set command issued to the zone, and the Hue body carrying on:true plus xy colour together prove the single-command outcome."
+  },
+  {
+   "scenario_id": "light-control/unresolvable-description-is-not-claimed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "unresolvable_colour_does_not_claim",
+     "line": 176
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "unresolvable_description_is_none",
+     "line": 699
+    }
+   ],
+   "reason": "match_intent returns None for 'set the balcony lights to banana milkshake', which is non-claim and so fall-through."
+  },
+  {
+   "scenario_id": "light-control/sea-green-resolves-to-its-hex-and-default-brightness",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "sea_green_resolves_to_xy_default_brightness",
+     "line": 560
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "sea_green_converts_to_expected_xy",
+     "line": 541
+    }
+   ],
+   "reason": "resolve('sea green') asserts Xy approx (0.168,0.533) with brightness 50; hex #2E8B57 conversion asserted."
+  },
+  {
+   "scenario_id": "light-control/perceptually-dim-colour-gets-an-intensity-adjustment",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "violet_gets_dim_adjustment",
+     "line": 577
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "violet_converts_to_expected_xy",
+     "line": 548
+    }
+   ],
+   "reason": "resolve('violet') asserts brightness 40; hex_to_xy asserts violet xy separately.",
+   "unproven": "resolve('violet') xy is not asserted in the same result, and 'not the flat 50%' is implied by 40 only."
+  },
+  {
+   "scenario_id": "light-control/candlelight-resolves-to-warm-mirek",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "candlelight_resolves_to_warm_mirek",
+     "line": 589
+    }
+   ],
+   "reason": "Asserts Mirek(500) at brightness 20 exactly."
+  },
+  {
+   "scenario_id": "light-control/moonlight-resolves-to-cooler-mirek",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "moonlight_resolves_to_cooler_mirek",
+     "line": 602
+    }
+   ],
+   "reason": "Asserts Mirek(250) at brightness 35 exactly."
+  },
+  {
+   "scenario_id": "light-control/dim-evening-resolves-to-a-low-warm-preset",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "dim_evening_resolves_to_low_warm_scene",
+     "line": 615
+    }
+   ],
+   "reason": "Asserts Mirek(400) at brightness 10."
+  },
+  {
+   "scenario_id": "light-control/party-mode-resolves-to-a-dynamic-loop",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "party_mode_resolves_to_dynamic_loop",
+     "line": 629
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/hue.rs",
+     "test_name": "body_dynamic_scene_requests_an_effect",
+     "line": 797
+    }
+   ],
+   "reason": "Asserts dynamic:true at brightness 80; Hue body requests an effect."
+  },
+  {
+   "scenario_id": "light-control/verbose-input-is-trimmed-to-canonical-slots",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "verbose_input_trims_to_bright_warm_white",
+     "line": 643
+    }
+   ],
+   "reason": "Asserts canonical 'bright warm white', Mirek(370), brightness 85.",
+   "unproven": "The spoken sentence 'Setting the balcony lights to bright warm white.' is not asserted."
+  },
+  {
+   "scenario_id": "light-control/conflicting-cues-resolve-in-favour-of-the-colour-noun",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "cold_amber_resolves_in_favour_of_the_colour_noun",
+     "line": 657
+    }
+   ],
+   "reason": "Asserts 'cold amber' resolves to canonical amber with an xy colour.",
+   "unproven": "The spoken confirmation 'Setting the balcony lights to amber.' is not asserted."
+  },
+  {
+   "scenario_id": "light-control/colour-command-confirmation",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for the 'Setting the {zone} lights to {desc}.' string in tests; it is only produced in dispatch.rs and no test asserts the spoken text (dispatch tests check result JSON, not Piper speech)."
+  },
+  {
+   "scenario_id": "light-control/colour-command-to-a-shelly-zone-refuses-without-side-effects",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "colour_command_is_unsupported_with_no_state_change",
+     "line": 353
+    }
+   ],
+   "reason": "Asserts ShellyZone.set(colour) returns Unsupported before any HTTP fan-out.",
+   "unproven": "The spoken 'the kitchen lights can't change colour' message is not asserted."
+  },
+  {
+   "scenario_id": "light-control/on-off-still-works-on-the-same-shelly-zone",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "zone_set_with_credentials_sends_basic_auth",
+     "line": 499
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs",
+     "test_name": "on_off_still_toggles_the_relay",
+     "line": 380
+    }
+   ],
+   "reason": "Real ShellyZone.set(On) returns Ok and hits the relay; on_off_still_toggles_the_relay uses a test-local mimic zone.",
+   "unproven": "The relay-on assertion on a real ShellyZone is shown only in the credentials test, not as an on-after-colour-guard check."
+  },
+  {
+   "scenario_id": "light-control/a-newly-configured-hue-room-is-voice-addressable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "newly_configured_room_is_addressable",
+     "line": 241
+    }
+   ],
+   "reason": "Asserts a runtime with a study zone claims 'study lights off' to the zone named study.",
+   "unproven": "Config-file load and redeploy, and the spoken confirmation naming 'study', are not asserted."
+  },
+  {
+   "scenario_id": "light-control/discovery-helper-emits-a-yaml-skeleton",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The helper is src/bin/hue_list_zones.rs (make list-hue-zones); it has no tests and hue.rs discover tests only cover group discovery, not YAML skeleton output."
+  },
+  {
+   "scenario_id": "light-control/spoken-room-synonym-snaps-to-the-configured-zone",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+     "test_name": "dispatch_resolved_snapped_zone_and_normalised_colour",
+     "line": 18
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs",
+     "test_name": "scoped_prompt_forces_tool_call_and_carries_normalise_instruction",
+     "line": 114
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "tool_subset_schema_reflects_runtime_zones_and_vocab",
+     "line": 216
+    }
+   ],
+   "reason": "Dispatch of snapped 'living room' issues the command; scoped prompt carries closest-zone instruction; schema lists configured zones.",
+   "unproven": "The regex non-claim for 'sitting room', the actual LLM mapping (eval is ignored/manual), and the spoken confirmation naming living room are not asserted."
+  },
+  {
+   "scenario_id": "light-control/llm-emitted-zone-is-still-validated-strictly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+     "test_name": "dispatch_resolved_off_roster_zone_is_rejected",
+     "line": 86
+    }
+   ],
+   "reason": "Unconfigured zone 'garage' yields UnknownEntity and no command in the zone log."
+  },
+  {
+   "scenario_id": "light-control/qualified-w3c-colour-name-keeps-its-qualifier",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "full_w3c_names_resolve_and_qualifier_is_not_dropped",
+     "line": 713
+    }
+   ],
+   "reason": "Asserts canonical 'light cyan', differs from cyan, and xy equals #E0FFFF conversion (canonical name is what is spoken)."
+  },
+  {
+   "scenario_id": "light-control/non-css-household-colour-still-resolves",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "extra_non_css_colours_still_resolve",
+     "line": 748
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "cold_amber_resolves_in_favour_of_the_colour_noun",
+     "line": 657
+    }
+   ],
+   "reason": "Amber resolves deterministically (is_some, and xy colour in the cold amber test).",
+   "unproven": "The configured shade value of amber is never asserted."
+  },
+  {
+   "scenario_id": "light-control/common-colour-word-normalises-to-an-in-vocabulary-colour",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+     "test_name": "dispatch_resolved_snapped_zone_and_normalised_colour",
+     "line": 18
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs",
+     "test_name": "scoped_prompt_forces_tool_call_and_carries_normalise_instruction",
+     "line": 114
+    }
+   ],
+   "reason": "Dispatch of LLM-emitted 'yellow' resolves to Xy at 50% via colour::resolve; scoped prompt carries normalise instruction.",
+   "unproven": "Regex non-claim for 'banana' specifically, LLM given the vocabulary mapping banana to yellow (eval is manual), and the spoken confirmation are not asserted."
+  },
+  {
+   "scenario_id": "light-control/un-normalised-colour-word-degrades-to-a-safe-spoken-refusal",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+     "test_name": "dispatch_resolved_off_vocab_colour_is_rejected",
+     "line": 101
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "unresolvable_description_is_none",
+     "line": 699
+    }
+   ],
+   "reason": "Unnormalised 'banana' yields UnknownEntity with no command issued; resolve returns None for unknown text."
+  },
+  {
+   "scenario_id": "light-control/colour-vocabulary-presented-to-the-llm-matches-the-resolution-tables",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "known_vocabulary_is_non_empty_and_fully_resolvable",
+     "line": 757
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "tool_subset_schema_reflects_runtime_zones_and_vocab",
+     "line": 216
+    }
+   ],
+   "reason": "Every name in known_vocabulary() resolves via resolve(), and the tool schema description contains each vocabulary entry."
+  }
+ ]
+}

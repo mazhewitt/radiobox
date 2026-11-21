@@ -148,6 +148,7 @@ beforeEach(() => {
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('Resolver.resolveContent — live_radio', () => {
+  // spec: content-resolution/live-radio-resolve-emits-all-three-tier-spans
   it('emits tier1(skip:live_radio), tier2(win), tier3(skip:live_radio_no_tier3) when T2 wins', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
     vi.mocked(t2LiveRadio).mockResolvedValueOnce({
@@ -200,6 +201,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // GB'. That test encoded the behaviour this change deliberately reverses: a
   // non-UK exit used to fail the whole turn (skip -> tier_exhausted -> 422).
   // Per .scratch/bbc-vpn-uk-exit-blocked/03 it now degrades to BBC's WW feed.
+  // spec: content-resolution/vpn-is-not-available-live-radio-degrades-to-the-international-feed
   // spec: live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing
   it('degrades live radio to the WW feed when VPN is not GB, instead of failing', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
@@ -250,6 +252,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // recent good GB answer is not a geo-block. The raw readiness stays
   // connected:false (that is vpn.ts's job, pinned in liveFeedDecision.test.ts);
   // live radio follows the separate feed decision and stays on UK.
+  // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
@@ -302,6 +305,7 @@ describe('Resolver.resolveContent — live_radio', () => {
     expect(deps.getLiveFeedDecision).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution/content-not-found-does-not-trigger-fallback
   it('throws unknown_entity (404) when the station name is not in the catalog', async () => {
     const { resolver } = await buildResolver()
 
@@ -374,6 +378,7 @@ describe('Resolver.resolveContent — audio_candidate (tier1 RSS)', () => {
     expect(spans[0].attrs).toMatchObject({ outcome: 'miss', miss_reason: 'unknown_episode' })
   })
 
+  // spec: content-resolution/all-tiers-exhausted
   it('throws tier_exhausted with tried=[tier1] when RSS fails', async () => {
     const { resolvePodcast } = await import('../../src/tiers/tier1Rss.js')
     vi.mocked(resolvePodcast).mockRejectedValueOnce(new Error('feed 404'))
@@ -550,6 +555,8 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
       .toEqual([{ tier: 'tier2', reason: 'selectionunavailable' }])
   })
 
+  // spec: content-resolution/a-brand-candidate-plays-via-the-json-path-with-no-browser-call
+  // spec: content-resolution/the-tier3-span-records-how-the-vpid-was-obtained
   it('resolves a brand candidate via the JSON path without touching the browser', async () => {
     const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
     vi.mocked(resolveBrandEpisodeVpid).mockResolvedValueOnce({
@@ -636,6 +643,8 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
     expect(tier3.durMs).toBeGreaterThanOrEqual(LOOKUP_MS - 10)
   })
 
+  // spec: content-resolution/no-playable-child-anywhere-falls-through-to-the-browser
+  // spec: content-resolution/the-tier3-span-records-how-the-vpid-was-obtained
   it('falls through to browser extraction when the JSON path misses', async () => {
     const { resolveBrandEpisodeVpid } = await import('../../src/resolver/brandEpisode.js')
     vi.mocked(resolveBrandEpisodeVpid).mockResolvedValueOnce(null)
@@ -814,6 +823,7 @@ describe('Resolver.resolveContent — audio_search', () => {
     expect(result.stream_url).toBe('https://podcasts.files.bbci.co.uk/did.mp3')
   })
 
+  // spec: content-resolution/content-not-found-does-not-trigger-fallback
   it('throws unknown_entity (404) when the merged search returns no candidates', async () => {
     const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
     vi.mocked(mergedAudioSearch).mockResolvedValueOnce({
@@ -864,6 +874,7 @@ describe('Resolver.resolveContent — audio_search', () => {
     }
   })
 
+  // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   it('emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected', async () => {
     const { resolver } = await buildResolver({ vpnConnected: false })
 

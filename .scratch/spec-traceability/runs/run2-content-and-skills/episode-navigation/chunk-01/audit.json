@@ -1,0 +1,101 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/finishing-an-episode-marks-it-heard",
+   "confirmed": true,
+   "reason": "markEof yields heard:true with positions pinned to duration; the eof hook calls markEof and saves; the store round-trips through a file on load."
+  },
+  {
+   "scenario_id": "episode-navigation/stopping-late-marks-it-heard-without-end-of-file",
+   "confirmed": true,
+   "reason": "deriveHeard flips true at 90% with no eof; the stop hook observes the position and saves."
+  },
+  {
+   "scenario_id": "episode-navigation/stopping-part-way-records-a-resume-position",
+   "confirmed": true,
+   "reason": "Observing 840 of 1680 gives flags heard:false, resume_from_s:840 after reload; stop writes the position."
+  },
+  {
+   "scenario_id": "episode-navigation/rewinding-moves-the-resume-point-but-not-the-heard-judgement",
+   "confirmed": true,
+   "reason": "Observes 1200 then 300: max_position_s stays 1200 and resume_from_s is 300."
+  },
+  {
+   "scenario_id": "episode-navigation/listing-a-programme-returns-newest-first-with-flags",
+   "confirmed": true,
+   "reason": "HTTP 200, newest-first, 50 cap, heard flags from memory, last_played_at set/null, description text or null are all asserted."
+  },
+  {
+   "scenario_id": "episode-navigation/edition-filter-keeps-the-list-to-the-anchor-s-edition",
+   "confirmed": true,
+   "reason": "Fixture interleaves m0/w3ct/p0 strands; edition_of returns only m0 pids at the anchor duration."
+  },
+  {
+   "scenario_id": "episode-navigation/a-limit-raises-the-cap-for-a-whole-feed-search",
+   "confirmed": true,
+   "reason": "limit=2000 returns all entries newest-first; 0 and 5000 give 400 with error.kind validation."
+  },
+  {
+   "scenario_id": "episode-navigation/unknown-programme",
+   "confirmed": true,
+   "reason": "404 unknown_entity asserted and the feed is never fetched (no fallback)."
+  },
+  {
+   "scenario_id": "episode-navigation/newest-episode-unheard-plays-from-the-start",
+   "confirmed": true,
+   "reason": "Plays the newest by pid, zero seeks, no spoken_confirmation override (default wording), and the table pins 'Playing More or Less'; outcome is Played so no question."
+  },
+  {
+   "scenario_id": "episode-navigation/newest-episode-part-heard-resumes-and-says-so",
+   "confirmed": true,
+   "reason": "Seeks to 840 and asserts the confirmation ends 'from 14 minutes in' with the episode title."
+  },
+  {
+   "scenario_id": "episode-navigation/a-newer-episode-wins-over-an-older-part-heard-one",
+   "confirmed": true,
+   "reason": "Newest plays from the start, seek expected 0 times, no confirmation mentioning the older one."
+  },
+  {
+   "scenario_id": "episode-navigation/resume-position-under-the-floor-plays-from-the-start",
+   "confirmed": true,
+   "reason": "90 s resume yields PlayLatest with resume None, and a sub-floor position never reaches the spoken form."
+  },
+  {
+   "scenario_id": "episode-navigation/a-listing-that-times-out-once-is-retried-not-abandoned",
+   "confirmed": true,
+   "reason": "First request times out, second is used; refused connection fails fast with no retry."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-plays-the-newest-unheard-episode-and-names-it",
+   "confirmed": true,
+   "reason": "Reply 'yes' plays m001 by pid with confirmation 'Playing more or less, Is every card shuffle unique?' and no seek."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-to-a-part-heard-candidate-resumes-it",
+   "confirmed": true,
+   "reason": "Seeks to 300 and confirmation ends 'from 5 minutes in'."
+  },
+  {
+   "scenario_id": "episode-navigation/the-offer-skips-heard-items-and-other-editions",
+   "confirmed": true,
+   "reason": "First unheard item wins, the offer comes from the edition_of listing (World Service never offered), and the resolver filters editions."
+  },
+  {
+   "scenario_id": "episode-navigation/no-plays-the-latest-anyway",
+   "confirmed": true,
+   "reason": "'no' plays the latest m002 with confirmation 'Playing more or less'."
+  },
+  {
+   "scenario_id": "episode-navigation/everything-recent-heard",
+   "confirmed": true,
+   "reason": "Confirmation is exactly 'You've heard everything recent, playing the latest.', the newest plays, and the outcome is Played (no window)."
+  },
+  {
+   "scenario_id": "episode-navigation/offer-cannot-be-built",
+   "confirmed": true,
+   "reason": "Failed edition_of listing plays m002 with the 'playing it anyway' sentence, also with resume suffix; never silent."
+  }
+ ]
+}

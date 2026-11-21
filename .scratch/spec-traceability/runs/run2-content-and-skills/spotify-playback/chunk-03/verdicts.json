@@ -1,0 +1,258 @@
+{
+  "capability": "spotify-playback",
+  "chunk": 3,
+  "rows": [
+    {
+      "scenario_id": "spotify-playback/librespot-quadlet-ships-pinned-with-the-required-podman-flags",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md:26",
+          "note": "Task 3.2 deliberately points librespot at PipeWire (pulseaudio backend) when pipewire_enabled, drops --ipc=host/AddDevice/asound.conf on that path, keeps --backend alsa only for the pipewire_enabled=false rollback; Pi-validated 2026-06-11."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/specs/pi-deployment/spec.md:84",
+          "note": "Newer archived requirement: producers (incl. librespot) reach audio only via the shared PipeWire socket; --ipc=host SHALL NOT be required."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2:35",
+          "note": "pipewire_enabled branch: Network=host, socket volume, PULSE_SERVER, no --ipc=host; --backend pulseaudio at :94."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/inventory/host_vars/radiobox-pi.yml:56",
+          "note": "pipewire_enabled: true on the Pi."
+        }
+      ],
+      "reasoning": "The pinned image and host networking outside gluetun hold. The --ipc=host and ALSA-alias clauses describe the pre-PipeWire dmix topology; the pipewire-airplay-zones change (archived 2026-06-11, later than the add-spotify-playback scenario) deliberately removed them on the Pi and its pi-deployment requirement says --ipc=host is not required. The spotify-playback scenario was never updated, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: librespot Quadlet ships pinned, with the required Podman flags\n\n- **WHEN** the librespot container starts on the Pi via Quadlet\n- **THEN** the `Image=` field references a specific version tag (e.g. `giof71/librespot:bookworm-2026-03-14`), not `latest`\n- **AND** the container is launched with `--network host`\n- **AND** the container is NOT joined to the gluetun netns\n- **AND** with `pipewire_enabled` (the Pi), librespot uses `--backend pulseaudio` over the shared PipeWire socket volume (`PULSE_SERVER` set), with no `--ipc=host` and no `/dev/snd` device\n- **AND** only on the `pipewire_enabled: false` rollback path does it run with `--ipc=host` and `--backend alsa --device` pointing at the baked ALSA alias used by the other sinks on that host",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Strongest opposing case: design/DESIGN.md:221 (the architecture doc) still says librespot runs with `/dev/snd` passthrough, `--ipc=host` and the baked ALSA alias, and the spotify-playback requirement prose still mandates --ipc=host, so one could argue the owner's intent is still the dmix topology and the Pi template is the defect. It fails: the same DESIGN.md line also names `plug_C50`, which pipewire-airplay-zones task 2.7 deleted from every asound.conf, so that bullet is itself pre-PipeWire. The template's pipewire branch (radiobox-librespot.container.j2:35-52) was a deliberate, Pi-validated change (tasks.md 3.2, 2026-06-11), and the newer pi-deployment main spec (openspec/specs/pi-deployment/spec.md:67) says --ipc=host SHALL NOT be required for producers including librespot. The pipewire change had no spotify-playback delta, so the stale scenario was simply never touched. Spec-wrong holds. Side note: the requirement prose (not just the scenario) carries the same stale --ipc=host bullet and needs the same fix."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/first-boot-pairing-is-documented-as-a-deploy-side-step-not-code",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "1bf2ff23",
+          "note": "'librespot: switch to --enable-oauth for first-boot pairing' — deliberate: mDNS connect-back failed behind WireGuard, so first-boot pairing became a one-time OAuth URL from the journal; zeroconf kept only as secondary."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/tasks.md:112",
+          "note": "Task 12.4 records the deploy doc updated to the --enable-oauth --oauth-port 8898 SSH-forward pairing path."
+        },
+        {
+          "kind": "intent",
+          "ref": "design/DESIGN.md:221",
+          "note": "Architecture doc: first-boot pairing uses --enable-oauth over an SSH port-forward (8898) rather than mDNS."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2:84",
+          "note": "Quadlet header documents the one-time OAuth URL step; cache volume persists credentials across restarts."
+        }
+      ],
+      "reasoning": "The phone-tap pairing came from add-spotify-playback design.md (D4 one-time pairing) but was superseded during that same change's bring-up by commit 1bf2ff23, which switched to --enable-oauth with a recorded rationale; DESIGN.md and the Quadlet header document the OAuth step. The cache-volume persistence and absence of an automated handshake still hold. The scenario preserves the pre-1bf2ff23 wording, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: First-boot pairing is documented as a deploy-side step, not code\n\n- **WHEN** the operator deploys the librespot container for the first time on a fresh Pi\n- **THEN** the documentation (design/DESIGN.md packaging section and the librespot Quadlet header) directs the operator to complete librespot's one-time OAuth login once: open the URL librespot prints in its journal (via an SSH port-forward to the `--oauth-port`, 8898) in a browser signed into the kitchen Spotify account\n- **AND** subsequent boots of the librespot container do NOT require re-pairing, because the credentials persist in the `radiobox-librespot-cache` volume\n- **AND** there is no automated pairing handshake in the orchestrator or deploy code",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the main spec was synced from add-spotify-playback at c683a290 (2026-05-15 23:44), about 15 hours after 1bf2ff23 (08:51) switched to --enable-oauth, so the owner archived the phone-tap wording after the switch. One could read that as a choice to keep it. Also, no current Pi deploy doc gives the step-by-step: the old deploy/utm/README.md section that task 12.4 updated is gone, and deploy/fusion/README.md:170 only says there is no OAuth pairing on Fusion. That objection fails as a defect case. Task 12.4 of the same change records that the deploy doc was moved to the OAuth --oauth-port 8898 SSH-forward path, and 1bf2ff23 gives a recorded rationale (mDNS connect-back fails behind WireGuard). The late sync copied the delta verbatim, not a fresh decision. Spec-wrong stands. Caveat for the proposed text: DESIGN.md:221 only mentions the OAuth step in one clause and does not 'direct' the operator; the Quadlet header (j2:84-91) is the real instruction. The wording should not overstate what the docs say."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/bootstrap-issues-a-refresh-token-via-pkce-on-the-laptop",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "fe557a1f",
+          "note": "'make spotify-auth now delivers to the Pi by default (LOCAL=1 for the old local-write)' — deliberate fix for .scratch/spotify-refresh-token-revoked/03 (a leftover local token is a refresh-token reuse-detection landmine)."
+        },
+        {
+          "kind": "code",
+          "ref": "Makefile:86",
+          "note": "Comment: 'Delivery to the Pi is the DEFAULT ... Local-write mode requires an explicit LOCAL=1.'"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/bin/spotify_auth.rs:114",
+          "note": "PKCE exchange and the four persisted fields match; --out default ./spotify-token.json applies only without --pi-host."
+        }
+      ],
+      "reasoning": "Everything in the scenario holds except the delivery clause. Commit fe557a1f (2026-07-12) deliberately made Pi delivery the make-target default and moved local writing behind LOCAL=1 to remove a recorded token-revocation hazard. The scenario predates that decision (add-spotify-playback, 2026-05-15).",
+      "proposed_spec_text": "#### Scenario: Bootstrap issues a refresh token via PKCE on the laptop\n\n- **WHEN** an operator runs `make spotify-auth` on the laptop, signed into the kitchen Spotify account in the laptop browser\n- **THEN** the bootstrap binary opens `https://accounts.spotify.com/authorize` with scopes `user-read-playback-state user-modify-playback-state user-read-currently-playing` and a PKCE code challenge\n- **AND** captures the authorization code on the `http://127.0.0.1:8888/callback` loopback redirect\n- **AND** exchanges the code for an access token and refresh token (no client secret involved)\n- **AND** produces `{ refresh_token, client_id, obtained_at, scopes }` JSON\n- **AND** by default delivers it to the Pi (see the PI_HOST scenario), leaving no token file on the laptop\n- **AND** only with `LOCAL=1` (the binary run without `--pi-host`) writes it to a local target path (default `./spotify-token.json`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the requirement prose still says 'When the bootstrap is invoked with a Pi target (--pi-host, or via make spotify-auth PI_HOST=...)', which implies local write is the default and Pi delivery is opt-in. That would make the Makefile default the deviation. It fails: fe557a1f's commit message lists the default flip as a named part of a deliberate hardening batch ('make spotify-auth now delivers to the Pi by default (LOCAL=1 for the old local-write)'). The Makefile comment at :82-85 gives the reason (a stranded laptop token is a recovery footgun and a reuse-detection landmine, .scratch/spotify-refresh-token-revoked/03, marked FIXED). The binary itself still defaults --out to ./spotify-token.json when --pi-host is absent, which matches the proposed LOCAL=1 clause. This is a later deliberate decision, so spec-wrong holds. The 'with a Pi target' requirement sentence should be reworded too."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/orchestrator-boot-validates-the-refresh-token",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/spotify/mod.rs:108",
+          "note": "from_token_file is sync, 'no network I/O at construction — refresh runs lazily on first use'; only a missing/malformed file WARNs at boot."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "Lazy refresh has been the implementation since the first orchestrator-side Spotify commit."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/design.md:88",
+          "note": "Design D3 intended SpotifyClient::new to refresh immediately at boot."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-19-spotify-reliability-followups/design.md:63",
+          "note": "Later change still assumes a real boot refresh exists ('a 4xx on the boot refresh still produces WARN')."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/spotify-refresh-token-revoked/02-degraded-not-surfaced-on-health-or-verify.md",
+          "note": "2026-07 issue notes 'degraded flag only set lazily on first use' and leaves the post-restart gap uncovered (optional check not done, 'largely obsoleted by self-heal')."
+        }
+      ],
+      "reasoning": "The code clearly does not refresh at boot or log INFO on success. Intent conflicts: design D3 and the 2026-05-19 follow-up assumed a boot refresh, but the implementation deliberately chose lazy refresh for a sync constructor, and the 2026-07 revocation fix acknowledged the lazy behaviour and declined to close the gap. Neither a defect nor a stale spec is proven to the required bar.",
+      "question": "Should the orchestrator refresh the Spotify token at boot (spec + design D3; would make a revoked token visible on /health right after restart) or is lazy refresh on first use intended (code since 89e3b7c6, acknowledged in the 2026-07 revocation issue)? I lean lazy/spec-wrong; 'boot refresh' → defect: add a background boot refresh with INFO/WARN; 'lazy' → rewrite the scenario to describe lazy refresh."
+    },
+    {
+      "scenario_id": "spotify-playback/aggregator-init-stub-spotifyclient-does-not-emit-degraded-warnings",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "23b771e2",
+          "note": "'consolidate skill registration into one site': build_llm_aggregate and SpotifyClient::for_prompt_assembly() are gone; the aggregator reads the real SpotifySkill's static fragment and tool subset."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/server.rs:675",
+          "note": "LlmAggregate::from_registry(&registry); comment says no dummy SpotifyClient is needed."
+        }
+      ],
+      "reasoning": "The scenario describes a stub client built by build_llm_aggregate. Commit 23b771e2 (2026-05-21, after the 2026-05-19 change that added the scenario) deliberately removed both, so the premise and the scenario name are false. The goal still holds: only the real client's from_token_file can WARN, so there is at most one degraded WARN per boot. The name is changed because the stub no longer exists.",
+      "proposed_spec_text": "#### Scenario: Aggregator prompt assembly does not emit degraded warnings\n\n- **WHEN** the orchestrator boots and builds the LLM aggregate from the skill registry (`LlmAggregate::from_registry`)\n- **THEN** no extra `SpotifyClient` is constructed for prompt assembly; the aggregator reads `system_prompt_fragment` and `tool_subset` from the real registered `SpotifySkill`\n- **AND** the boot log shows at most one `SpotifyClient degraded` WARN per orchestrator boot, emitted only by the real client when `/var/lib/radiobox/spotify-token.json` is missing or malformed\n- **AND** the aggregator still receives the Spotify `system_prompt_fragment` and `tool_subset`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the requirement prose still describes the stub at length, so it could be read as a mandated design. Also, after fe557a1f's self-heal, the real client might WARN more than once per boot, which would break the 'at most one WARN per boot' clause and make part of this a defect. Checked: the only 'SpotifyClient degraded at boot' WARN is in from_token_file (spotify/mod.rs:119). Its only non-test production caller is server.rs:532, and SpotifyClient::for_prompt_assembly / build_llm_aggregate no longer exist anywhere in crates/. The later refresh-failure WARNs in token.rs:214-278 are runtime refresh logs, not the boot-degraded line, so the boot-WARN invariant holds. 23b771e2 deliberately removed the stub. The premise is obsolete and spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/degraded-state-produces-a-spoken-error-on-spotify-utterance",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/activations-buffer/spec.md:60",
+          "note": "The activations-buffer capability, which owns the record schema, defines outcome as \"success\" | \"error\" | \"refused\"; there is no degraded value."
+        },
+        {
+          "kind": "history",
+          "ref": "0752a838",
+          "note": "Outcome enum {Success, Error, Refused} landed with activations-buffer slice 1 (2026-05-11), before add-spotify-playback; that change never modified the activations-buffer spec or added a variant."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/activations.rs:54",
+          "note": "Outcome enum has only Success/Error/Refused."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs:144",
+          "note": "Degraded dispatch speaks the not-authorised line and returns a silent failure before any API call, recorded as outcome error."
+        }
+      ],
+      "reasoning": "Spoken text, the spotify claim and the absence of an API call all hold. The outcome = degraded clause could not be met as written: the activations-buffer spec defines a closed outcome set without degraded, and add-spotify-playback never proposed a change to it. The code records error, which is what the owning spec allows, so the clause is stale.",
+      "proposed_spec_text": "#### Scenario: Degraded state produces a spoken error on Spotify utterance\n\n- **WHEN** the orchestrator is in the Spotify-unauthorised degraded state\n- **AND** the user utters \"play the Beatles on Spotify\"\n- **THEN** the orchestrator returns a spoken response: \"Sorry, Spotify isn't authorised right now.\"\n- **AND** no Spotify Web API call is attempted\n- **AND** the activations record marks `route_path = claimed`, `skill = spotify`, `outcome = error` (the activations-buffer outcome set has no degraded value)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: a later archived change, 2026-06-15-stop-speaker-when-spotify-degraded design.md:49-55, explicitly picks a degraded-specific outcome tag ('result.outcome = \"degraded_force_stop\"'). So the owner does want degraded turns told apart in the activations buffer, and a `degraded` outcome on the play path could be intended but unimplemented (a defect). It fails: that tag is a skill-level `result.outcome` string on a success envelope for stop/pause, not the activations `Outcome` enum. The enum stays closed {success,error,refused} in activations.rs:54 and in the owning activations-buffer spec. add-spotify-playback never proposed an enum change. Its own task 8.4 maps degraded to error envelope kind `spotify_unauthorised`, which the code emits (skills/spotify/mod.rs:144-151), so the turn is still distinguishable through the error string. outcome=degraded was never implementable as written. Spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/skip-with-no-active-session-surfaces-a-typed-error",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-playback-control-skip-volume/design.md:90",
+          "note": "D3: Spotify skip failure, including no active session, gives a spoken error envelope; spoken confirmations are reserved for the BBC refusal (ok:true)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spotify-playback/spec.md",
+          "note": "The scenario's own requirement says a 404 returns { ok: false, error: { kind: spotify_no_active_session, message: \"nothing's playing on Spotify\" } }, which is an error envelope, not confirmation."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:91",
+          "note": "SpotifyNoActiveSession becomes a silent SkillFailure 'spotify_no_active_session: ...' with speak_error TTS 'nothing's playing on Spotify'."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/spotify/playback.rs:396",
+          "note": "404 maps to SpotifyError::NoActiveSession."
+        }
+      ],
+      "reasoning": "The 404 mapping and the spoken phrase hold. Only the transport is wrong: the scenario says the phrase travels in the confirmation field, but its own requirement prose and design D3 of the change that added it say it is an error envelope, which is what the code does. The 'confirmation field' wording was wrong when written.",
+      "proposed_spec_text": "#### Scenario: Skip with no active session surfaces a typed error\n\n- **WHEN** the Spotify Web API client is authorised\n- **AND** no Spotify session is active (idle device or device not found)\n- **AND** the orchestrator calls `SpotifyClient::next()`\n- **THEN** the Web API returns HTTP 404\n- **AND** `next()` returns `Err(SpotifyError::NoActiveSession)`\n- **AND** the orchestrator returns a failure envelope (`ok: false`, error naming `spotify_no_active_session`) and speaks \"nothing's playing on Spotify\" as its spoken error, not via the `confirmation` field",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the `confirmation` wording is not a one-off. The same delta (2026-05-17-playback-control-skip-volume/specs/spotify-playback/spec.md:33, 39) puts it in both this scenario and the restart-track requirement. Tasks section 14 also wired SkillOutcome.confirmation into the HTTP handler in that change, so speaking through confirmation was a real mechanism the author had in mind. It fails: design D3 of the same change (design.md:90) decides that Spotify skip failure, including no active session, speaks a 'spoken error envelope'. Confirmation was reserved for the ok:true BBC refusal (D2). The requirement prose in the same delta specifies { ok:false, error.kind: spotify_no_active_session }, which the code returns (skip.rs:91). The confirmation clause contradicts its own requirement and design, so it was wrong when written. Spec-wrong holds. The restart requirement prose has the same stale clause."
+      }
+    },
+    {
+      "scenario_id": "spotify-playback/zero-spotify-search-results-does-not-fall-back-to-bbc",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "The first Spotify implementation already spoke \"I couldn't find anything for {} on Spotify.\"; the wording has never changed."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-25-spotify-search-fallback-ladder",
+          "note": "Newer archived change (main spec lines 230-262, blame f973faec) quotes \"I couldn't find anything for <query> on Spotify.\" as 'the existing spoken response'."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs:111",
+          "note": "NoResults speaks \"I couldn't find anything for {query} on Spotify.\" with no play_audio reroute."
+        }
+      ],
+      "reasoning": "No BBC fallback exists, which is the point of the scenario. The only difference is the ' on Spotify' suffix. The code has always used it, and the newer fallback-ladder scenarios in the same spec quote the suffixed phrase as the existing response, so the shorter wording is stale design-doc text (D7).",
+      "proposed_spec_text": "#### Scenario: Zero Spotify search results does not fall back to BBC\n\n- **WHEN** the user utters \"play the foobar podcast\"\n- **AND** `GET /v1/search?type=show&q=foobar` returns zero shows\n- **THEN** the orchestrator SHALL surface the spoken response: \"I couldn't find anything for \\<query\\> on Spotify.\"\n- **AND** SHALL NOT route the request to `play_audio`\n- **AND** SHALL NOT consult `resolver/podcasts.yaml`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the short wording is the original intent, not stray text. add-spotify-playback task 4.6 and design D7 specify \"I couldn't find anything for <query>\", and the very commit that first implemented it (89e3b7c6) has a module doc comment quoting the short form, while the format! string beside it adds ' on Spotify'. So the code drifted from its own stated intent on day one. Later changes (add-spotify-podcasts 2026-05-30, spotify-soundalike-artist-match 2026-09-28) re-state the short form in their deltas. This is plausible but not confident. Those deltas carry the MODIFIED text forward rather than re-deciding it. The 2026-07-25 spotify-search-fallback-ladder delta (main spec :237, :262) is a later spec that deliberately quotes the suffixed form as 'the existing spoken response', which counts as a positive later record. The substantive clauses (no play_audio reroute, no podcasts.yaml) hold. Spec-wrong is the better-supported verdict."
+      }
+    }
+  ]
+}

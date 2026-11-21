@@ -1,0 +1,346 @@
+{
+ "capability": "content-resolution",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/mixed-script-title-cannot-be-auto-played-on-its-latin-token-alone",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "\"the fit programme\" vs \"FIT ज़िंदगी\" falls through to merged below HIGH_CONFIDENCE",
+     "line": 414
+    },
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "is Unicode-aware: non-Latin title tokens survive and count against reverse coverage",
+     "line": 451
+    }
+   ],
+   "reason": "The mergedSearch test asserts rankPathPre 'merged', no Tier 3 short-circuit, candidate present in the merged set with score < 0.9; the scorer test pins the Devanagari token surviving normalisation."
+  },
+  {
+   "scenario_id": "content-resolution/single-token-exact-match-keeps-working",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "short single-token query \"pm\" matches \"PM\"",
+     "line": 423
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "single-token exact match \"pm\" → \"PM\" still short-circuits",
+     "line": 439
+    }
+   ],
+   "reason": "scoreTitle('pm','PM') is 1 and mergedAudioSearch short-circuits with rankPathPre catalog_short_circuit."
+  },
+  {
+   "scenario_id": "content-resolution/subset-match-stays-blocked-from-the-auto-play-band",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "is symmetric: min-coverage in both directions",
+     "line": 446
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "subset title match does not short-circuit — \"today\" vs \"Farming Today\" falls through to merged",
+     "line": 151
+    }
+   ],
+   "reason": "Score 0.5 for today/Farming Today and no resolver short-circuit are asserted.",
+   "unproven": "The orchestrator side (not deterministic-cleared) is not asserted for this case."
+  },
+  {
+   "scenario_id": "content-resolution/the-orchestrator-never-recomputes-scores",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched crates/radiobox-orchestrator for a source-inspection/guard test and for scoring or normalisation tests; found none asserting the absence of scorers."
+  },
+  {
+   "scenario_id": "content-resolution/live-radio-tier-order-uses-url-producing-tier-2-first",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws tier_exhausted with tried=[tier2] when T2 fails (no T3 live fallback)",
+     "line": 179
+    }
+   ],
+   "reason": "The test asserts live radio failing at Tier 2 ends in tier_exhausted with tier3 skipped (live_radio_no_tier3), contradicting the scenario's fall back to Tier 3 browser resolution; tier2 tests also use HLS manifests rather than DASH."
+  },
+  {
+   "scenario_id": "content-resolution/on-demand-audio-runs-tier-1-and-tier-3-in-parallel-and-merges-candidates",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.1: a PID in BOTH the directory and the index yields ONE candidate, the tier1 one",
+     "line": 852
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "every merged candidate carries score = scoreTitle(query, title), in [0, 1]",
+     "line": 457
+    }
+   ],
+   "reason": "Dedup by programme_id with the Tier 1 candidate surviving, and candidates carrying score, are asserted.",
+   "unproven": "Concurrency of the two legs, no request-time RSS fetch, sort order by canonical score, tier annotation not serialised into the ranker prompt, and the no-CSS-selector rule are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/deterministic-clear-tier-1-hit-short-circuits-tier-3",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "9.2 high-confidence Tier 1 hit short-circuits; Tier 3 result is ignored",
+     "line": 106
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "5.2d: short-circuit on high-confidence Tier 1 hit means no Tier 3 probe runs at all",
+     "line": 260
+    }
+   ],
+   "reason": "A single high-confidence Tier 1 candidate is returned alone with Tier 3 never awaited.",
+   "unproven": "The MARGIN condition, the catalog_short_circuit: true log with programme_id, and cancellation of in-flight Tier 3 work are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/chosen-candidate-plays-via-the-carried-tier-with-no-post-hoc-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(win) + tier2(skip:tier1_path) + tier3(skip:tier1_path) and returns the RSS resolved object",
+     "line": 317
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(skip:tier3_candidate), tier3(win), tier2(win) for a tier3 candidate that resolves via VPID + MediaSelector",
+     "line": 462
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws tier_exhausted with tried=[tier2] when T3 succeeds but T2 fails (label fixed: was tier3 in pre-refactor copy)",
+     "line": 526
+    }
+   ],
+   "reason": "Tier 1 candidates play via RSS with tier2 skipped, Tier 3 candidates go VPID then MediaSelector, and a selectionunavailable failure is not retried via Tier 1.",
+   "unproven": "'Most recent enclosure' is not asserted here, and cascade tests show a tier1 empty_feed/not_found candidate falls through to a brand-JSON + MediaSelector path, narrower than 'never calls MediaSelector for tier1'."
+  },
+  {
+   "scenario_id": "content-resolution/network-proxy-failure-triggers-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws tier_exhausted with tried=[tier1] when RSS fails",
+     "line": 377
+    }
+   ],
+   "reason": "A tier failure is reported in tried[] with its reason on tier_exhausted.",
+   "unproven": "Network/browser/geo-block specific causes, logging of the reason, advancing to the next tier, and a failing leg counting as zero candidates in the merged path are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/content-not-found-does-not-trigger-fallback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier1 definitive miss (unknown episode) → 404 unchanged",
+     "line": 261
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws unknown_entity (404) when the merged search returns no candidates",
+     "line": 817
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws unknown_entity (404) when the station name is not in the catalog",
+     "line": 305
+    }
+   ],
+   "reason": "Definitive not-found and empty-result cases return 404 unknown_entity with the remaining tiers skipped, no fallback attempted."
+  },
+  {
+   "scenario_id": "content-resolution/low-confidence-on-demand-match-is-treated-as-not-found",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1426
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "ranking_below_floor_reaches_llm_and_plays",
+     "line": 1137
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays",
+     "line": 78
+    }
+   ],
+   "reason": "Each rank_path (low_confidence, llm_none, llm_invalid, fallback_low_confidence, fallback_no_opinion) is asserted with 404/refusal and no blind play; a populated below-floor set reaches the LLM.",
+   "unproven": "No test found for a confirmation offered and the window closing unanswered keeping its rank_path and confirm_trigger."
+  },
+  {
+   "scenario_id": "content-resolution/all-tiers-exhausted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "maps ResolverError(tier_exhausted) to its status code and includes tried[]",
+     "line": 713
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws tier_exhausted with tried=[tier1] when RSS fails",
+     "line": 377
+    }
+   ],
+   "reason": "tier_exhausted maps to HTTP 422 with a tried array of tier and reason."
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-available-tier-2-api-request-proceeds",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "uses the UK feed and does not mark degraded when VPN is GB",
+     "line": 229
+    }
+   ],
+   "reason": "With a GB exit live radio calls Tier 2 with the cookie on the UK feed.",
+   "unproven": "The in-netns geo-IP probe itself and the on-demand Tier 2 MediaSelector call under GB are not asserted here."
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-not-available-live-radio-degrades-to-the-international-feed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "degrades live radio to the WW feed when VPN is not GB, instead of failing",
+     "line": 204
+    },
+    {
+     "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+     "test_name": "resolveLiveRadio on the ww feed returns the WW URL without calling MediaSelector",
+     "line": 136
+    }
+   ],
+   "reason": "Non-GB exit resolves the WW stream URL, tier2 span carries outcome win, feed ww, degraded true, and the WW path never calls MediaSelector."
+  },
+  {
+   "scenario_id": "content-resolution/vpn-is-not-available-on-demand-is-refused",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected",
+     "line": 867
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN exit is not GB",
+     "line": 886
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "test_name": "vpn_unavailable_maps_to_geo_blocked",
+     "line": 504
+    }
+   ],
+   "reason": "On-demand with a down or non-UK VPN is refused with vpn_unavailable 503 and no tier attempted; the orchestrator maps it to a distinct GeoBlocked error.",
+   "unproven": "The spoken phrase content naming what degraded mode serves and Tier 1 podcasts remaining servable are not asserted (the tests show tier1 skipped for audio_search)."
+  },
+  {
+   "scenario_id": "content-resolution/health-check-cannot-be-determined-tier-2-api-request-is-deferred",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "raw readiness stays honest (connected:false check_timeout) while live radio resolves UK",
+     "line": 100
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected",
+     "line": 867
+    }
+   ],
+   "reason": "A probe timeout yields connected:false and on-demand with connected:false is refused with 503 vpn_unavailable.",
+   "unproven": "Falling back to Tier 1 when applicable is not asserted, and the timeout-to-refusal chain is not tested end to end."
+  },
+  {
+   "scenario_id": "content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "a timeout with a recent good GB resolves UK on the override basis",
+     "line": 36
+    },
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "N consecutive timeouts resolve WW",
+     "line": 46
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override",
+     "line": 254
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected",
+     "line": 867
+    }
+   ],
+   "reason": "The 10-minute and 3-timeout thresholds, deterministic UK URL without MediaSelector, span attrs including feed_basis timeout_recent_gb, and on-demand still refusing on connected:false are all asserted."
+  },
+  {
+   "scenario_id": "content-resolution/orchestrator-has-no-resolution-tier-code",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched crates, scripts and deploy for tier1_rss/tier2_api/tier3_browser references and for a source-layout guard test; none asserts the files' absence or the client's endpoints."
+  },
+  {
+   "scenario_id": "content-resolution/mcp-envelope-shape-is-unchanged",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "The play_live_radio tool posts kind live_radio with the station name to the resolver and returns ok true.",
+   "unproven": "The /play path, the station 'radio4' value, and the full envelope field set (tool, result, error) are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/resolver-unreachable-surfaces-as-a-typed-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "connection_level_resolver_unreachable",
+     "line": 416
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "inbound_resolve_error_mapping",
+     "line": 313
+    }
+   ],
+   "reason": "Connect-refused gives 503 resolver_unreachable and each typed resolver error maps to its envelope kind.",
+   "unproven": "Timeout and non-2xx unparseable-body cases are not tested at the MCP envelope level."
+  }
+ ]
+}

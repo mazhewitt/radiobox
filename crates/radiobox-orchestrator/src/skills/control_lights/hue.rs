@@ -762,6 +762,8 @@ mod tests {
         assert_eq!(body, json!({"on": {"on": true}}));
     }
 
+    // spec: light-control/colour-description-is-claimed-and-implies-on
+    // spec: light-control/named-colour-command-carries-on-color-dimming
     #[test]
     fn body_named_colour_carries_on_color_and_dimming() {
         // "sea green" resolved to its xy with brightness 50.
@@ -778,6 +780,7 @@ mod tests {
         assert!(body.get("color_temperature").is_none());
     }
 
+    // spec: light-control/white-tone-command-carries-on-color-temperature-dimming
     #[test]
     fn body_white_tone_carries_on_mirek_and_dimming() {
         // "candlelight" resolved to mirek 500 / brightness 20.
@@ -793,6 +796,7 @@ mod tests {
         assert!(body.get("color").is_none());
     }
 
+    // spec: light-control/party-mode-resolves-to-a-dynamic-loop
     #[test]
     fn body_dynamic_scene_requests_an_effect() {
         let cmd = LightCommand::Set(LightState {

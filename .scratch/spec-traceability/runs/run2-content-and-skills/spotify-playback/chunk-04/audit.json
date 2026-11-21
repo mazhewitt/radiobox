@@ -1,0 +1,18 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/monday-selects-the-most-recent-past-monday-s-episode",
+   "confirmed": true,
+   "reason": "date.rs asserts parse_relative_date(Monday,2026-05-31)==2026-05-25; mod.rs select_episode with RelativeDate(monday) from that date returns E3 (05-25) asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/no-episode-selector-keeps-the-latest-episode-default",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts latest episode returned via limit=1 and currently-playing expect(0), but nothing asserts no date is parsed.",
+   "unproven": "SHALL NOT parse any date clause (no assertion that date parsing is not invoked)."
+  }
+ ]
+}

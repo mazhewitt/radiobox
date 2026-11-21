@@ -1,0 +1,138 @@
+{
+  "capability": "weather-forecast",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "weather-forecast/what-s-the-weather-routes-to-weather-query-today-with-no-location",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/weather/outcome.rs:55",
+          "note": "weather_outcome always sets activation_args.location to the served name (household default on a no-location turn)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:703",
+          "note": "outcome.activation_args is passed straight into record_listen_activation, which stores it as intent.args (http/listen/activation.rs:86-90), so intent.args.location is the served name."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs:100",
+          "note": "Deliberate end-to-end test (8aad0e4f, 2026-05-13, weather-skill change task 3.1) asserts intent.args.location == \"Küsnacht\" for a no-location 'what's the weather' turn; it has stayed green through every later change."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/activations-buffer/spec.md:121",
+          "note": "Scenario 'Weather LLM record carries per-skill intent' requires intent.args.location to be the resolved location name for 'what's the weather today'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/weather-forecast/spec.md:541",
+          "note": "Same spec, scenario 'Default-location query envelope is unchanged': no-location query records activation_args.location = \"Küsnacht\" (activation_args is what becomes intent.args)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-24-weather-voice-location-override/design.md:209",
+          "note": "Design decision: default-location queries keep the existing envelope with location = Küsnacht; commit 4ebf0831 says 'Default-location queries (Küsnacht) unchanged'."
+        },
+        {
+          "kind": "history",
+          "ref": "4ebf0831",
+          "note": "The 'intent.args.location is absent' clause was added by the location-override change, which never changed the envelope code; it contradicts that change's own envelope requirement and the earlier activations-buffer scenario."
+        }
+      ],
+      "reasoning": "intent.args in the activation record is exactly the outcome's activation_args. Since the original weather skill (2026-05-13), activation_args has carried the resolved location, and a test checks this. The activations-buffer spec and this spec's own 'Default-location query envelope is unchanged' scenario both require it. The location-override change then added 'intent.args.location is absent' to the routing scenarios. It also said the envelope was unchanged and never touched the code. So the clause was never implementable alongside the rest of the spec. The positive evidence (design decision, envelope scenario, activations-buffer scenario, long-standing test) all says the code is the intended behaviour. The requirement prose at spec.md:16 ('when absent, the field SHALL be omitted from intent.args') needs the same correction. I kept the grade at minor.",
+      "proposed_spec_text": "#### Scenario: \"What's the weather\" routes to weather_query(today) with no location\n\n- **WHEN** the user says \"Hey Jarvis, what's the weather\"\n- **AND** the wake-phrase strip yields `\"what's the weather\"`\n- **THEN** Gemma emits a tool call `weather_query(horizon=\"today\")` with no `location` field\n- **AND** the orchestrator dispatches via `weather::dispatch_weather`\n- **AND** the activation record's `intent.skill` is `\"weather\"`\n- **AND** `intent.via` is `\"llm\"`\n- **AND** `intent.command` is `\"weather_query\"`\n- **AND** `intent.args.horizon` is `\"today\"`\n- **AND** `intent.args.location` is the household default location name (e.g. `\"Küsnacht\"`), the served location recorded from the outcome's `activation_args`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the 'intent.args.location is absent' clause is the NEWER text (added by 4ebf0831, 2026-05-24, after the 2026-05-13 envelope code), so the spec moved last and the code should be fixed to omit location on the default path. It fails: the same change's tasks.md:44 (task 5.7, ticked [x]) explicitly says 'On default-location path, set activation_args.location to the household default name ... assert it explicitly in weather_outcome', and proposal.md:18 says the envelope records the served location in activation_args.location. intent.args is literally outcome.activation_args (http/listen/mod.rs:703 -> activation.rs:86-90), so the change deliberately implemented the opposite of its own 'absent' clause; the absent clause (and the requirement prose at spec.md:16) is the internally inconsistent part. Code-wrong cannot be shown; spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "weather-forecast/weather-here-does-not-populate-location",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:232",
+          "note": "On the default-location path weather_outcome is called with served_name (the household default); outcome.rs:55 writes it into activation_args.location."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:703",
+          "note": "activation_args is recorded as intent.args (http/listen/activation.rs:86-90)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs:100",
+          "note": "Long-standing test asserts intent.args.location == \"Küsnacht\" for a no-location weather turn."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/weather-forecast/spec.md:541",
+          "note": "'Default-location query envelope is unchanged' requires activation_args.location = \"Küsnacht\" for a no-location query."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/activations-buffer/spec.md:121",
+          "note": "Weather activation record's intent.args.location is the resolved location name."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-24-weather-voice-location-override/design.md:209",
+          "note": "Design decision keeps location = Küsnacht in the default-query envelope."
+        }
+      ],
+      "reasoning": "This has the same root cause as the 'What's the weather' row. The scenario's real point is that Gemma leaves `location` out of the tool call for 'here' / 'in town' and the household default is served. Both still hold. Only the 'intent.args.location is absent' clause is wrong. It was added by the 2026-05-24 location-override change, and that change's own envelope requirement, its design decision, the activations-buffer spec and a test from 2026-05-13 all contradict it. intent.args is activation_args, which carries the served default. The name stays accurate because it is about the tool call, so it is unchanged. I kept the grade at minor.",
+      "proposed_spec_text": "#### Scenario: \"Weather here\" does not populate location\n\n- **WHEN** the user says \"what's the weather here\" or \"weather in town\"\n- **THEN** Gemma SHALL emit `weather_query(horizon=\"today\")` with no `location` field\n- **AND** the orchestrator serves the household default location\n- **AND** the activation record's `intent.args.location` is the household default location name (e.g. `\"Küsnacht\"`), not a user-supplied string",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the 'intent.args.location is absent' clause is the NEWER text (added by 4ebf0831, 2026-05-24, after the 2026-05-13 envelope code), so the spec moved last and the code should be fixed to omit location on the default path. It fails: the same change's tasks.md:44 (task 5.7, ticked [x]) explicitly says 'On default-location path, set activation_args.location to the household default name ... assert it explicitly in weather_outcome', and proposal.md:18 says the envelope records the served location in activation_args.location. intent.args is literally outcome.activation_args (http/listen/mod.rs:703 -> activation.rs:86-90), so the change deliberately implemented the opposite of its own 'absent' clause; the absent clause (and the requirement prose at spec.md:16) is the internally inconsistent part. Code-wrong cannot be shown; spec-wrong stands. The scenario's live intent (Gemma omits location for 'here'/'in town', default served) is unaffected by the correction."
+      }
+    },
+    {
+      "scenario_id": "weather-forecast/the-prose-call-carries-no-tools",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/ollama.rs:121",
+          "note": "chat_text POSTs to Ollama's native /api/chat with think:false and no tools/tool_choice."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/ollama.rs:159",
+          "note": "Response read as top-level message.content, not choices[0].message.content."
+        },
+        {
+          "kind": "history",
+          "ref": "c52a8c22",
+          "note": "Deliberate fix, 2026-05-13 12:07: 'chat_text → native /api/chat with think:false'. Under /v1/chat/completions gemma4 spent the whole token budget on reasoning and returned empty content. The commit says the response shape is now 'message.content directly rather than choices[0].message.content'."
+        },
+        {
+          "kind": "history",
+          "ref": "c9f6f90f",
+          "note": "The weather-forecast spec was archived later that day (14:22) from a change written before the fix, so it carried the old /v1/chat/completions + choices[0] text."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-23-weather-skill-followups/specs/weather-forecast/spec.md:141",
+          "note": "The followups delta (760d0e49) copied the stale choices[0] clause forward ten days after the code had moved."
+        }
+      ],
+      "reasoning": "The core of the scenario (no tools and no tool_choice) still holds. Only the response-shape clause is wrong. A deliberate, well-explained commit (c52a8c22) moved chat_text to the native /api/chat endpoint to get think:false. That endpoint returns message.content. The spec text predates the fix and was carried forward unchanged. The positive reason is the recorded production failure (empty prose under the OpenAI-compatible endpoint). The requirement prose at spec.md:136 ('POST /v1/chat/completions') needs the same correction. I kept the grade at minor.",
+      "proposed_spec_text": "#### Scenario: The prose call carries no tools\n\n- **WHEN** the weather skill invokes `ollama::chat_text` to compose prose\n- **THEN** the outgoing request is a POST to Ollama's native `/api/chat` endpoint\n- **AND** the request body contains no `tools` field and no `tool_choice` field\n- **AND** the request body sets `think: false`\n- **AND** the Gemma response is consumed as `message.content`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the spec (choices[0].message.content, and requirement prose spec.md:136 'POST /v1/chat/completions') was re-affirmed as late as the 2026-05-23 followups delta, so maybe the OpenAI-compatible endpoint is intended and chat_text regressed. It fails: c52a8c22 is a deliberate, explained move to native /api/chat for think:false (gemma burned the token budget on reasoning and returned empty content), it predates the spec archive c9f6f90f the same day, and the current code (crates/radiobox-voice/src/ollama.rs ~121 builds '{base}/api/chat', ~159 reads message.content) has never been moved back; no later change or .scratch decision asks to return to /v1/chat/completions. The followups delta merely copied stale text. Spec-wrong stands."
+      }
+    }
+  ]
+}

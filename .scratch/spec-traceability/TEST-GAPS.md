@@ -9,7 +9,481 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 254 gaps, 91 major.
+Total: 422 gaps, 107 major.
+
+## content-resolution (36 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `content-resolution/a-degraded-tool-call-probe-is-informational-only`
+  - Unproven: the whole scenario (no test found). No test records a degraded tool-call result and checks 200 and ranker block unchanged.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/status.rs:79`, `crates/radiobox-orchestrator/src/server.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())
+  - Why it is a gap, not an out-trade: Handler always returns Json (200) regardless of tool_call snapshot; ranker block built independently from its own state. (run `run2-content-and-skills`)
+- **minor** `content-resolution/both-play-and-resolve-invoke-the-same-cascade`
+  - Unproven: the whole scenario (no test found). No test issues /play and /resolve and compares span sequences.
+  - Implemented at: `resolver/src/playRoute.ts:123`, `resolver/src/resolveRoute.ts:75`
+  - Test goes in: resolver/tests/unit/resolverModule.test.ts or route test comparing span sequences
+  - Why it is a gap, not an out-trade: Both routes build the same audio_search query and call resolver.resolveContent, so the cascade is shared by construction. (run `run2-content-and-skills`)
+- **minor** `content-resolution/merged-path-log-line-when-the-catalog-does-not-win-outright`
+  - Unproven: the whole scenario (no test found). The log line fields are not asserted (only relevance_gate).
+  - Implemented at: `resolver/src/resolver/searchAudio.ts:53`, `resolver/src/mergedSearch.ts:627`
+  - Test goes in: resolver/tests/unit/searchAudioLog.test.ts
+  - Why it is a gap, not an out-trade: Merged path returns rankPathPre 'merged', tier1/tier3 counts, merged_count and shortCircuitedTier3 false, all logged. (run `run2-content-and-skills`)
+- **minor** `content-resolution/orchestrator-has-no-resolution-tier-code`
+  - Unproven: the whole scenario (no test found). absence of tier files and client endpoint set
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/candidates.rs:10`, `crates/radiobox-orchestrator/src/resolve/play.rs:44`
+  - Test goes in: a source-layout guard test in crates/radiobox-orchestrator (like the size-gate scripts)
+  - Why it is a gap, not an out-trade: No tier1_rss/tier2_api/tier3_browser files exist; resolve/ posts to /resolve/candidates, /resolve/chosen, /play, /play/chosen. (run `run2-content-and-skills`)
+- **minor** `content-resolution/short-circuit-log-line-on-a-curated-catalog-hit`
+  - Unproven: the whole scenario (no test found). No test asserts the emitted fields of the 'merged audio search' line on a short-circuit.
+  - Implemented at: `resolver/src/resolver/searchAudio.ts:53`, `resolver/src/mergedSearch.ts:574`
+  - Test goes in: resolver/tests/unit/searchAudioLog.test.ts
+  - Why it is a gap, not an out-trade: searchAudio logs rank_path_pre, tier1_count, short_circuited_tier3 and chosen_programme_id from the short-circuit result. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-candidate-echoed-back-to-the-resolver-is-accepted-whole`
+  - Unproven: No test posts phonetic:true or asserts it has no effect.
+  - Implemented at: `resolver/src/chosenCandidate.ts:34`
+  - Test goes in: resolver/tests/contract/routes.contract.test.ts or a chosenCandidate unit test posting phonetic:true
+  - Why it is a gap, not an out-trade: CHOSEN_CANDIDATE_BODY_SCHEMA declares phonetic as boolean and it is not used in resolving/playing. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-downstream-playlist-failure-does-not-re-select-a-different-child`
+  - Unproven: Null defaultAvailableVersion case does not assert children.json is not requested.
+  - Implemented at: `resolver/src/resolver/brandEpisode.ts:287`
+  - Test goes in: resolver/tests/unit/brandEpisode tests: strict fetch mock asserting children.json not requested for null defaultAvailableVersion
+  - Why it is a gap, not an out-trade: Playlist fetch sits outside the children fallback; non-200 or null defaultAvailableVersion returns null, then browser fallthrough. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-health-poll-never-invokes-the-tool-call-probe`
+  - Unproven: No test asserts tool_call block is served from the cached last outcome.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/status.rs:79`, `crates/radiobox-orchestrator/src/server.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs
+  - Why it is a gap, not an out-trade: get_health reads state.tool_call_probe.snapshot() only; no network call in handler. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-healthy-tool-call-probe-reports-ok`
+  - Unproven: /health tool_call ok shape and the INFO log line are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/ranker_probe.rs:215`, `crates/radiobox-orchestrator/src/http/status.rs:79`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())
+  - Why it is a gap, not an out-trade: probe_tool_call_once returns healthy on expected tool name and logs INFO 'tool-call liveness probe ok'; ToolCallHealth From impl gives ok + timestamp + no reason. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-model-that-answers-but-emits-no-tool-call-is-degraded-as-answered-wrong`
+  - Unproven: WARN line and /health tool_call block not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/ranker_probe.rs:244`, `crates/radiobox-orchestrator/src/ranker_probe.rs:285`
+  - Test goes in: crates/radiobox-orchestrator/src/ranker_probe.rs run-loop test plus health test
+  - Why it is a gap, not an out-trade: NoToolCall and wrong-name both give 'answered wrong' reasons; run_ranker_probe emits WARN 'tool-call liveness probe DEGRADED'. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-probe-that-has-never-run-reads-unknown-not-ok`
+  - Unproven: Nothing material; existing test not linked.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/status.rs:79`, `crates/radiobox-orchestrator/src/server.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs (already covers; add scenario tag)
+  - Why it is a gap, not an out-trade: RankerHealth From<None> gives unknown with null last_probe_at. Test health_includes_tool_call_block_alongside_an_unchanged_ranker_block (tests/http_tool_schemas.rs:224) already asserts this; the linker missed it, so this is only a link/annotation gap. (run `run2-content-and-skills`)
+- **minor** `content-resolution/a-responding-but-broken-ranker-is-distinguished-from-an-unreachable-one`
+  - Unproven: Out-of-range test only asserts reason.is_some(); /health block for answered-wrong cases not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/ranker_probe.rs:152`, `crates/radiobox-orchestrator/src/ranker_probe.rs:156`
+  - Test goes in: crates/radiobox-orchestrator/src/ranker_probe.rs tests plus ranker health test in tests/ranker_liveness_probe.rs
+  - Why it is a gap, not an out-trade: probe_once maps NoMatch/Invalid/Err to distinct degraded reasons (no match / malformed or out-of-range / unreachable); /health serialises it as status degraded. (run `run2-content-and-skills`)
+- **minor** `content-resolution/ambiguous-query-is-resolved-by-llm-ranking-over-the-merged-list`
+  - Unproven: Prompt content and default model name are not asserted by a test that inspects the request body.
+  - Implemented at: `crates/radiobox-voice/src/ranker.rs:84`, `crates/radiobox-orchestrator/src/on_demand.rs:473`
+  - Test goes in: crates/radiobox-voice/src/ranker.rs tests module (assert request body: system prompt, titles only) and VoiceConfig default test
+  - Why it is a gap, not an out-trade: rank_candidates sends numbered titles only (no tier or phonetic), asks for {index, reason}, model default gemma4:e4b-nvfp4 in VoiceConfig::default; llm_ranked log carries chosen_index and llm_reason. (run `run2-content-and-skills`)
+- **minor** `content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not`
+  - Unproven: Re-entry on a new epoch not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:146`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: assert epoch increments
+  - Why it is a gap, not an out-trade: ResolveNewTurn does epoch++; named candidate plays and out-of-set is discarded, both asserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/an-index-match-is-a-tier-3-candidate-not-a-tier-1-one`
+  - Unproven: No end-to-end assertion the index candidate skips RSS.
+  - Implemented at: `resolver/src/resolver/cascade.ts:188`, `resolver/src/resolver/cascade.ts:237`
+  - Test goes in: resolver/tests/unit/cascade or resolverModule.test.ts: tier3 brand candidate never touches RSS
+  - Why it is a gap, not an out-trade: Index entries become tier3 /sounds/brand/<pid> candidates; resolveViaTier3 does brand JSON then Tier 2, never RSS; tier1_count exclusion is asserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/an-unreachable-model-is-distinguishable-from-a-wrong-answer`
+  - Unproven: No test asserts /health tool_call degraded with the unreachable reason.
+  - Implemented at: `crates/radiobox-orchestrator/src/ranker_probe.rs:238`, `crates/radiobox-orchestrator/src/server.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())
+  - Why it is a gap, not an out-trade: OllamaUnreachable yields 'tool-call probe unreachable' vs 'answered wrong'/'malformed' reasons; surfaced via tool_call block. (run `run2-content-and-skills`)
+- **minor** `content-resolution/candidate-list-endpoint-emits-cascade-spans-for-the-search-step`
+  - Unproven: Remaining span combinations through the real /resolve/candidates route are not all asserted.
+  - Implemented at: `resolver/src/resolver/index.ts:60`
+  - Test goes in: resolver/tests/unit/resolverModule.test.ts
+  - Why it is a gap, not an out-trade: searchAudio runs tier1 (win iff tier1Count>0), tier2 skip search_only, tier3 skip catalog_short_circuit / win / miss. (run `run2-content-and-skills`)
+- **minor** `content-resolution/degraded-ranker-leaves-the-health-response-successful`
+  - Unproven: Only orchestrator.running checked for 'other blocks unaffected'.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/status.rs:79`, `crates/radiobox-orchestrator/src/server.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs
+  - Why it is a gap, not an out-trade: Handler returns 200 with ranker degraded; other blocks computed independently of the ranker snapshot. (run `run2-content-and-skills`)
+- **minor** `content-resolution/health-check-cannot-be-determined-tier-2-api-request-is-deferred`
+  - Unproven: Tier 1 fallback and timeout-to-503 chain end to end
+  - Implemented at: `resolver/src/vpn.ts:70`, `resolver/src/vpnGate.ts:7`
+  - Test goes in: resolver/tests (vpn gate / cascade)
+  - Why it is a gap, not an out-trade: A probe timeout yields connected:false, so ensureVpnReady throws 503; catalog tier1 candidates bypass the gate. (run `run2-content-and-skills`)
+- **minor** `content-resolution/low-confidence-on-demand-match-is-treated-as-not-found`
+  - Unproven: unanswered-confirmation refusal keeping rank_path and confirm_trigger
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:497`, `crates/radiobox-orchestrator/src/on_demand.rs:560`
+  - Test goes in: crates/radiobox-orchestrator/src/on_demand_tests.rs
+  - Why it is a gap, not an out-trade: rank_path/confirm_trigger are logged at selection time and Nothing verdict returns UnknownEntity; only the unanswered-window case lacks a test. (run `run2-content-and-skills`)
+- **minor** `content-resolution/mcp-envelope-shape-is-unchanged`
+  - Unproven: /play path, radio4 value, full envelope fields
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/play.rs:36`, `crates/radiobox-orchestrator/src/client.rs:35`
+  - Test goes in: crates/radiobox-orchestrator/src/resolve/play.rs tests / MCP contract test
+  - Why it is a gap, not an out-trade: play.rs posts {kind: live_radio, name} to /play; envelope field set unasserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/mpv-plays-the-signed-url-without-cookies-or-headers`
+  - Unproven: No assertion that mpv gets no --cookies flag, Authorization header or other auth config.
+  - Implemented at: `resolver/src/playRoute.ts:29`, `resolver/src/mpvArgs.ts:36`
+  - Test goes in: resolver/tests/unit mpvArgs/spawnPlayback tests
+  - Why it is a gap, not an out-trade: /play and /play/chosen set cookieRequired:false, so shouldAttachCookieHeader is false and buildMpvArgs adds no Cookie header; cookie jar is not fetched in spawnPlayback. (run `run2-content-and-skills`)
+- **minor** `content-resolution/non-brand-candidates-are-untouched`
+  - Unproven: /sounds/series untested; assertion is on a mocked lookup, not on no /programmes request.
+  - Implemented at: `resolver/src/soundsHref.ts:24`, `resolver/src/resolver/cascade.ts:237`
+  - Test goes in: resolver/tests/unit/resolverModule.test.ts: add /sounds/series/<pid> case
+  - Why it is a gap, not an out-trade: BRAND_HREF_RE only matches /sounds/brand/<pid>, so play, series and tier1 never issue a /programmes request. (run `run2-content-and-skills`)
+- **minor** `content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm`
+  - Unproven: llm_ranked log line with below_min_plausible=true and an end-to-end below-floor turn where the LLM picks (unit llm_pick_is_played_as_llm_ranked covers playing a pick).
+  - Implemented at: `crates/radiobox-orchestrator/src/ranking.rs:282`, `crates/radiobox-orchestrator/src/on_demand.rs:506`
+  - Test goes in: crates/radiobox-orchestrator/tests/level4_http_e2e.rs (add below-floor LLM-picks case)
+  - Why it is a gap, not an out-trade: Below-floor sets go whole to the LLM with below_min_plausible=true, logged on the llm_ranked line; a valid pick plays. (run `run2-content-and-skills`)
+- **minor** `content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick`
+  - Unproven: The log line carrying the Ollama failure reason is not asserted; voice-path confirmation not asserted (zero plays and 404 on MCP are).
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:59`, `crates/radiobox-orchestrator/src/on_demand.rs:490`
+  - Test goes in: crates/radiobox-orchestrator/src/on_demand_tests.rs
+  - Why it is a gap, not an out-trade: Err with plausible candidates maps to Play(0)+no_opinion, which verdict_for_outcome turns into Ambiguous (confirmation asked, nothing played); logs rank_path fallback_no_opinion with ollama_err. (run `run2-content-and-skills`)
+- **minor** `content-resolution/ollama-unreachable-with-nothing-plausible-is-refused`
+  - Unproven: The emitted log line with the Ollama failure reason is not asserted (only the in-memory label).
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:67`, `crates/radiobox-orchestrator/src/on_demand.rs:516`
+  - Test goes in: crates/radiobox-orchestrator/src/on_demand_tests.rs
+  - Why it is a gap, not an out-trade: Err below the floor maps to Refuse + fallback_low_confidence, logged with ollama_err, and the verdict Nothing returns UnknownEntity. (run `run2-content-and-skills`)
+- **minor** `content-resolution/on-demand-audio-runs-tier-1-and-tier-3-in-parallel-and-merges-candidates`
+  - Unproven: concurrency of legs, sort by score, tier annotation kept out of ranker prompt, no CSS selectors
+  - Implemented at: `resolver/src/mergedSearch.ts:538`, `resolver/src/mergedSearch.ts:534`
+  - Test goes in: resolver/tests/unit/mergedSearch.test.ts
+  - Why it is a gap, not an out-trade: mergedAudioSearch starts both legs concurrently, merges/dedupes with Tier 1 winning and sorts by score; the missing assertions are structural details. (run `run2-content-and-skills`)
+- **minor** `content-resolution/programmes-index-contributions-are-counted-separately`
+  - Unproven: That the log line itself carries programmes_index_count is not asserted (result fields are).
+  - Implemented at: `resolver/src/resolver/searchAudio.ts:61`, `resolver/src/mergedSearch.ts:632`
+  - Test goes in: resolver/tests/unit/searchAudioLog.test.ts
+  - Why it is a gap, not an out-trade: programmes_index_count is logged separately; tier1Count excludes index entries; short-circuit reports 0. (run `run2-content-and-skills`)
+- **minor** `content-resolution/resolver-calls-mediaselector-with-pc-cvid-for-on-demand`
+  - Unproven: Signed, time-limited hrefs are an upstream BBC property and are not asserted.
+  - Implemented at: `resolver/src/tiers/tier2MediaSelector.ts:58`
+  - Test goes in: resolver/tests/tiers/tier2MediaSelector.test.ts
+  - Why it is a gap, not an out-trade: URL built with the pc/cvid base and urn:bbc:pips:pid:<vpid>; no auth header or cookie sent for on-demand. (run `run2-content-and-skills`)
+- **minor** `content-resolution/resolver-unreachable-surfaces-as-a-typed-error`
+  - Unproven: timeout and unparseable non-2xx body cases at envelope level
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/errors.rs:61`, `crates/radiobox-orchestrator/src/http/errors.rs:402`
+  - Test goes in: crates/radiobox-orchestrator/src/resolve/errors.rs and http/errors.rs tests
+  - Why it is a gap, not an out-trade: Connect failures map to ResolverUnreachable and typed kinds map to envelope kinds; timeout and bad-body cases untested. (run `run2-content-and-skills`)
+- **minor** `content-resolution/silence-plays-nothing`
+  - Unproven: Unfulfilled-request ending and play endpoint never called not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:146`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs
+  - Why it is a gap, not an out-trade: Expired window resolves nothing and no play is issued; audible outcome (nothing plays) is asserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/single-token-exact-match-keeps-working`
+  - Unproven: orchestrator deterministic-clear eligibility for a 1.0 score
+  - Implemented at: `resolver/src/mergedSearch.ts:559`, `crates/radiobox-orchestrator/src/ranking.rs:262`
+  - Test goes in: crates/radiobox-orchestrator/src/ranking.rs unit tests (score 1.0 single candidate -> DeterministicClear)
+  - Why it is a gap, not an out-trade: Resolver short-circuits at score>=HIGH_CONFIDENCE and ranking.rs returns DeterministicClear for top>=high with margin; only the orchestrator half is unasserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/subset-match-stays-blocked-from-the-auto-play-band`
+  - Unproven: score 0.5 for today/Farming Today and orchestrator not deterministic-clearing it
+  - Implemented at: `resolver/src/mergedSearch.ts:559`, `crates/radiobox-orchestrator/src/ranking.rs:262`
+  - Test goes in: resolver/tests/unit/mergedSearch.test.ts plus ranking.rs unit test with score 0.5
+  - Why it is a gap, not an out-trade: Symmetric scorer gives 0.5, below the 0.9 gate in both processes; only the specific case is unasserted. (run `run2-content-and-skills`)
+- **minor** `content-resolution/the-fast-path-never-opens-a-window`
+  - Unproven: No assertion no window opens on fast path or catalog short-circuit.
+  - Implemented at: `crates/radiobox-orchestrator/src/ranking.rs:263`
+  - Test goes in: crates/radiobox-orchestrator/tests/level4_http_e2e.rs ranking_deterministic_clear_picks_without_llm
+  - Why it is a gap, not an out-trade: Phonetic guard in deterministic clear is implemented and tested; windows open only on an Ambiguous verdict. (run `run2-content-and-skills`)
+- **minor** `content-resolution/vpn-is-available-tier-2-api-request-proceeds`
+  - Unproven: in-netns geo-IP probe and on-demand MediaSelector under GB
+  - Implemented at: `resolver/src/vpn.ts:122`, `resolver/src/resolver/cascade.ts:98`
+  - Test goes in: resolver/tests (cascade / vpn tests)
+  - Why it is a gap, not an out-trade: Gate passes when connected and country GB, then MediaSelector proceeds; probe and on-demand leg lack direct assertion. (run `run2-content-and-skills`)
+- **minor** `content-resolution/vpn-is-not-available-on-demand-is-refused`
+  - Unproven: spoken phrase wording and tier1 podcasts remaining servable
+  - Implemented at: `resolver/src/vpnGate.ts:7`, `crates/radiobox-orchestrator/src/http/errors.rs:402`, `crates/radiobox-orchestrator/src/http/errors.rs:348`
+  - Test goes in: crates/radiobox-orchestrator/src/http/errors.rs tests and resolver cascade tests
+  - Why it is a gap, not an out-trade: 503 vpn_unavailable, GeoBlocked mapping and phrase naming live radio and podcasts all exist; catalog tier1 hits return before the gate. (run `run2-content-and-skills`)
+
+## episode-navigation (23 gaps, 1 major, of which 0 have no test at all)
+
+- **major** `episode-navigation/fewer-than-three-unheard`
+  - Unproven: a 'yes' reply to a one-title list offer plays E3
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc_window.rs:64`, `crates/radiobox-orchestrator/src/skills/episode_play.rs:234`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs next to one_unheard_is_offered_as_a_yes_no_question
+  - Why it is a gap, not an out-trade: A single-candidate list offer speaks 'The newest one you haven't heard is X. Shall I play it?' and opens a one-candidate PickFrom window the existing yes pre-check answers; only the yes-plays-E3 step has no test on a list offer. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-brief-listen-does-not-create-a-resume-point`
+  - Unproven: flags-level assertion for a 90 s stop
+  - Implemented at: `resolver/src/episodeMemory.ts:37`
+  - Test goes in: resolver/tests/unit/episodeMemory.test.ts: add observe(90s) then flags() case
+  - Why it is a gap, not an out-trade: DEFAULT_THRESHOLDS resumeFloorS 120 and 0.9 heard fraction give null resume and heard false at 90 s. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-channel-that-cannot-ask-plays-the-latest-and-says-so`
+  - Unproven: resume on this path and individual channels
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:651`
+  - Test goes in: bbc_tests.rs a_turn_that_cannot_ask_plays_the_latest_instead: add resume-point and per-channel cases
+  - Why it is a gap, not an out-trade: can_ask false plays latest with resume_point and HeardButCannotOffer announcement; may_open_window covers channel and is_follow_up. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-confident-topic-match-auto-plays-and-is-named`
+  - Unproven: spoken confirmation of topic match without resume
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:705`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs
+  - Why it is a gap, not an out-trade: Confident topic plays by pid with episode_confirmation naming the title. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-failed-seek-is-not-claimed-as-a-resume`
+  - Unproven: failure being logged
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:639`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs a_failed_seek_never_says_from_n_minutes_in: add log capture assertion
+  - Why it is a gap, not an out-trade: Seek failure is warn-logged, resume_from_s cleared, confirmation drops the suffix, episode keeps playing. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-failed-seek-on-a-stepped-to-episode-is-not-claimed`
+  - Unproven: failed seek on a stepping-selected episode
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:639`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs
+  - Why it is a gap, not an out-trade: Shared play path drops the position from the confirmation after a failed seek, regardless of selector. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-phrase-merely-containing-a-resume-phrase-is-still-a-topic`
+  - Unproven: that the classified topic token is scored against the listing
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:131`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs
+  - Why it is a gap, not an out-trade: A Topic selector is dispatched to plan_topic, which scores it against the listing. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-topic-search-spans-the-whole-feed`
+  - Unproven: match deep (300th) in feed found
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:334`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/episode_topic_tests.rs
+  - Why it is a gap, not an out-trade: plan_topic requests limit=2000 and scores every entry. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/a-topic-search-stays-in-the-cursor-s-edition`
+  - Unproven: other-edition higher scorer ignored
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:331`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs (or resolver edition filter test)
+  - Why it is a gap, not an out-trade: plan_topic passes the cursor as edition_of so the resolver filters other editions; orchestrator relies on it. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles`
+  - Unproven: 'no' asserts Dismiss
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc_window.rs:58`
+  - Test goes in: crates/radiobox-orchestrator/src/follow_up_tests.rs
+  - Why it is a gap, not an out-trade: Choose ask has on_dismiss None so 'no' yields Dismiss; prompt and candidates built here. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/bare-next-and-previous-verbs-are-still-refused`
+  - Unproven: spoken refusal wording
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:67`
+  - Test goes in: crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs or skills/playback_control tests
+  - Why it is a gap, not an out-trade: BbcNotSupported outcome speaks exactly 'there's nothing to skip on the radio'. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path`
+  - Unproven: newest-unheard plays and newest-part-heard resumes with the latest selector
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:64`, `crates/radiobox-orchestrator/src/skills/bbc_step.rs:97`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs next to latest_is_exactly_a_no_selector_turn
+  - Why it is a gap, not an out-trade: The latest selector is handled by the same heard-aware planning as no selector. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/listing-unavailable-falls-open-to-today-s-behaviour`
+  - Unproven: logging and timeout-twice case to the play
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:538`
+  - Test goes in: bbc_tests.rs a_listing_failure_falls_open_to_todays_behaviour: add timeout-twice end-to-end case and log assertion
+  - Why it is a gap, not an out-trade: Listing Err (incl. ResolverUnreachable after two timeouts) logs warn and returns EpisodePlan::AsToday. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/listing-unavailable-with-a-selector-falls-open-to-the-newest`
+  - Unproven: the warn log line
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:86`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs (log-capture test in its own binary per repo convention)
+  - Why it is a gap, not an out-trade: On listing error a tracing::warn is emitted and None returns, falling open to the plain play. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/next-plays-the-newer-neighbour-of-the-cursor`
+  - Unproven: next direction through the play path by pid and named confirmation
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/episode_step.rs:128`, `crates/radiobox-orchestrator/src/on_demand_plan.rs:190`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs (mirror the previous-direction test with next)
+  - Why it is a gap, not an out-trade: select_for returns Play(newer neighbour) and plan_selected_episode returns a named Play that play_known_episode plays by pid; the previous direction is proven through this same path. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/no-cursor-for-a-relative-ordinal-is-a-spoken-miss`
+  - Unproven: spoken line and no play for a no-cursor previous
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand_plan.rs:134`, `crates/radiobox-orchestrator/src/skills/bbc_step.rs:160`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs
+  - Why it is a gap, not an out-trade: No cursor with a relative ordinal returns Miss(NothingPlaying), which episode_miss_failure speaks as the not-found line with nothing played. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/no-plays-nothing`
+  - Unproven: window closing (Dismiss) on no
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:383`
+  - Test goes in: crates/radiobox-orchestrator/src/follow_up_tests.rs or skills/bbc_window tests
+  - Why it is a gap, not an out-trade: Dismissal with no on_dismiss fallback (BeforeNewest) yields FollowUpAction::Dismiss, which closes the window. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/silence-plays-nothing`
+  - Unproven: expiry of the episode offer window specifically
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:343`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: add expiry case for the episode offer window
+  - Why it is a gap, not an out-trade: on_dismiss fallback fires only on dismissal phrases; an expired window is simply not live so nothing plays. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/stepping-does-not-skip-heard-episodes`
+  - Unproven: heard=true neighbour end-to-end with no unheard question
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/episode_step.rs:128`, `crates/radiobox-orchestrator/src/on_demand_plan.rs:190`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs
+  - Why it is a gap, not an out-trade: Heard status is ignored by select_for; the neighbour is returned as Play with its own resume point and no Ask is produced on the step path. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/the-cursor-survives-a-resolver-restart`
+  - Unproven: last_played_at by value after reload and cursor stepping after restart
+  - Implemented at: `resolver/src/episodeMemory.ts:150`
+  - Test goes in: resolver/tests/unit/episodeMemory.test.ts
+  - Why it is a gap, not an out-trade: The memory file is loaded at construction including last_played_at; the orchestrator cursor derives from it. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/the-list-request-on-the-mcp-surface-returns-the-titles`
+  - Unproven: no follow-up window opens is not asserted directly
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:109`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_list_episodes.rs: assert the body carries no follow_up/window field
+  - Why it is a gap, not an out-trade: The list_episodes handler returns only programme_id and episodes and never builds a follow-up; nothing plays (asserted via expect(0)). (run `run2-content-and-skills`)
+- **minor** `episode-navigation/the-previous-one-after-the-episode-has-finished`
+  - Unproven: end-to-end bare phrase after a stopped state
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/episode_step.rs:24`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs
+  - Why it is a gap, not an out-trade: cursor_for falls back to greatest last_played_at when state is not active, so the step anchors on the finished episode. (run `run2-content-and-skills`)
+- **minor** `episode-navigation/yesterday-with-no-episode-that-day-picks-the-one-before`
+  - Unproven: yesterday token falling back to earlier episode
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/episode_step.rs:140`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/episode_step.rs tests
+  - Why it is a gap, not an out-trade: select_for delegates to select_episode, which picks nearest on or before the parsed date for any relative token incl. yesterday. (run `run2-content-and-skills`)
+
+## light-control (34 gaps, 6 major, of which 4 have no test at all)
+
+- **major** `light-control/all-kitchen-relays-unreachable`
+  - Unproven: the whole scenario (no test found). timeout-to-spoken-failure path is not asserted end to end
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:113`, `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:96`
+  - Test goes in: dispatch_tests.rs with timing-out Shelly wiremock + capturing Piper stub
+  - Why it is a gap, not an out-trade: Shelly timeouts yield AllFailed and dispatch_zone speaks "{zone} lights aren't responding". (run `run2-content-and-skills`)
+- **major** `light-control/colour-command-confirmation`
+  - Unproven: the whole scenario (no test found). spoken confirmation text entirely unasserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:153`
+  - Test goes in: dispatch_tests.rs: capture Piper speech for sea green via alias
+  - Why it is a gap, not an out-trade: dispatch_zone speaks 'Setting the {zone} lights to {desc}.' with canonical zone name; no test asserts the spoken text. (run `run2-content-and-skills`)
+- **major** `light-control/kitchen-on`
+  - Unproven: the whole scenario (no test found). the spoken confirmation text is never asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:104`
+  - Test goes in: dispatch_tests.rs with a capturing Piper stub asserting 'kitchen lights on'
+  - Why it is a gap, not an out-trade: dispatch_zone speaks format!("{} lights {}") via speak_error (Piper) on success. (run `run2-content-and-skills`)
+- **major** `light-control/two-of-three-shelly-relays-succeed`
+  - Unproven: the whole scenario (no test found). real ShellyZone partial-failure outcome (still success) is never exercised; only a TestZone copy of the loop is
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:160`, `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:172`
+  - Test goes in: shelly.rs wiremock test with three devices (two 200, one 500) plus a dispatch_tests case for spoken text
+  - Why it is a gap, not an out-trade: Real ShellyZone::set returns Ok with partial_failures and warns per failed device; dispatch_zone speaks success. (run `run2-content-and-skills`)
+- **major** `light-control/bridge-unreachable-at-startup-no-cache`
+  - Unproven: the periodic rediscovery loop that self-heals the zones is not tested
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:76`, `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:346`
+  - Test goes in: hue.rs test of spawn_rediscovery with paused tokio time and wiremock that comes up later
+  - Why it is a gap, not an out-trade: Degraded outcome registers zones inactive, warns, and spawn_rediscovery retries every 60 s. (run `run2-content-and-skills`)
+- **major** `light-control/colour-command-to-a-shelly-zone-refuses-without-side-effects`
+  - Unproven: spoken refusal not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:131`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:173`
+  - Test goes in: dispatch_tests.rs with a Shelly-like zone returning Unsupported, assert spoken text
+  - Why it is a gap, not an out-trade: ShellyZone returns Unsupported before any HTTP; dispatch speaks 'the {zone} lights can't change colour'. Only the first half is tested. (run `run2-content-and-skills`)
+- **minor** `light-control/balcony-off-using-an-alias`
+  - Unproven: the whole scenario (no test found). canonical-not-alias wording in the spoken confirmation is not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:104`, `crates/radiobox-orchestrator/src/skills/control_lights/mod.rs:86`
+  - Test goes in: dispatch_tests.rs: alias utterance through ControlLightsSkill::dispatch, assert spoken 'balcony lights off'
+  - Why it is a gap, not an out-trade: Zone name used in speech is zone.name() (canonical), not the spoken alias. (run `run2-content-and-skills`)
+- **minor** `light-control/bridge-unreachable-at-startup-cache-present`
+  - Unproven: the whole scenario (no test found). cache fallback at startup with unreachable bridge is not exercised
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:320`
+  - Test goes in: hue.rs: build_groups_map against a dead address with a cache file written
+  - Why it is a gap, not an out-trade: build_groups_map loads the cache and warns on a transient error. (run `run2-content-and-skills`)
+- **minor** `light-control/discovery-helper-emits-a-yaml-skeleton`
+  - Unproven: the whole scenario (no test found). YAML skeleton output unasserted
+  - Implemented at: `crates/radiobox-orchestrator/src/bin/hue_list_zones.rs:45`
+  - Test goes in: bin/hue_list_zones.rs: extract skeleton formatter and unit test it
+  - Why it is a gap, not an out-trade: Helper prints name, empty aliases, backend hue, hue_name per room/zone; operator tooling with no tests. (run `run2-content-and-skills`)
+- **minor** `light-control/internet-outage-does-not-break-local-lighting`
+  - Unproven: the whole scenario (no test found). no test asserts independence from upstream internet; VPN-namespace routing is deployment config
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:91`, `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:71`
+  - Test goes in: existing wiremock backend tests already show local-only; a dedicated test is of low value
+  - Why it is a gap, not an out-trade: Shelly and Hue calls go direct to LAN IPs via plain reqwest clients with no cloud dependency. (run `run2-content-and-skills`)
+- **minor** `light-control/link-button-not-pressed-in-time`
+  - Unproven: the whole scenario (no test found). timeout error and non-zero exit are not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/bin/hue_pair.rs:137`, `crates/radiobox-orchestrator/src/bin/hue_pair.rs:203`
+  - Test goes in: hue_pair.rs: make timeout injectable and test the error
+  - Why it is a gap, not an out-trade: pair_via_link_button bails after LINK_TIMEOUT 30 s with a retry message; main returns Err for non-zero exit. (run `run2-content-and-skills`)
+- **minor** `light-control/same-name-resolves-to-both-a-room-and-a-zone`
+  - Unproven: the whole scenario (no test found). existing test re-implements the loop so the real ambiguity check is unproven
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:208`
+  - Test goes in: rewrite discover_detects_room_zone_ambiguity to call discover_groups against wiremock
+  - Why it is a gap, not an out-trade: discover_groups bails on a duplicate room/zone name and classify treats it as Fatal. (run `run2-content-and-skills`)
+- **minor** `light-control/two-shelly-relays-in-one-zone-receive-the-command-in-parallel`
+  - Unproven: the whole scenario (no test found). no test measures concurrency (max vs sum latency) on the real ShellyZone
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:146`
+  - Test goes in: shelly.rs tests: two wiremock devices each delayed, assert elapsed < sum
+  - Why it is a gap, not an out-trade: ShellyZone::set spawns one JoinSet task per device and joins them. (run `run2-content-and-skills`)
+- **minor** `light-control/a-newly-configured-hue-room-is-voice-addressable`
+  - Unproven: config load and spoken name not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/intent.rs:45`, `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:1`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:156`
+  - Test goes in: init_tests.rs: load YAML with study zone, then claim and confirm
+  - Why it is a gap, not an out-trade: Zones come from config and are matched by name/alias; confirmation uses zone.name(). (run `run2-content-and-skills`)
+- **minor** `light-control/all-devices-in-a-zone-fail`
+  - Unproven: multi-device all-fail/timeout and the spoken failure confirmation are not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:166`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:113`
+  - Test goes in: dispatch_tests.rs: failing zone asserts spoken failure text
+  - Why it is a gap, not an out-trade: set returns AllFailed when successes==0 and dispatch_zone speaks the failure line. (run `run2-content-and-skills`)
+- **minor** `light-control/bridge-reachable-but-app-key-rejected-4xx-at-startup`
+  - Unproven: init-level abort pointing at the pairing tool is not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:316`, `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:78`
+  - Test goes in: init_tests.rs with a 401 wiremock bridge expecting init Err
+  - Why it is a gap, not an out-trade: build_groups_map returns Err on 4xx and init propagates it with a re-pair hint. (run `run2-content-and-skills`)
+- **minor** `light-control/common-colour-word-normalises-to-an-in-vocabulary-colour`
+  - Unproven: banana non-claim, LLM mapping (manual eval), spoken confirmation
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs:62`, `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:413`
+  - Test goes in: intent.rs: banana non-claim; dispatch_tests.rs spoken text
+  - Why it is a gap, not an out-trade: Prompt carries vocabulary; yellow resolves via colour::resolve; banana is not in the table so not claimed. (run `run2-content-and-skills`)
+- **minor** `light-control/configured-name-does-not-exist-on-the-bridge`
+  - Unproven: startup failure at the init level is not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:127`, `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:407`
+  - Test goes in: init_tests.rs with wiremock bridge lacking 'Garden'
+  - Why it is a gap, not an out-trade: init bails naming the missing group and listing bridge names when the map is non-empty. (run `run2-content-and-skills`)
+- **minor** `light-control/conflicting-cues-resolve-in-favour-of-the-colour-noun`
+  - Unproven: spoken confirmation not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:153`, `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:413`
+  - Test goes in: dispatch_tests.rs: assert spoken text for cold amber
+  - Why it is a gap, not an out-trade: Canonical amber asserted; confirmation built from canonical. (run `run2-content-and-skills`)
+- **minor** `light-control/no-hue-zones-no-app-key-file`
+  - Unproven: absence of Hue initialisation is only implied
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:70`
+  - Test goes in: init_tests.rs: Shelly-only config asserting no Hue initialisation
+  - Why it is a gap, not an out-trade: hue_state is None unless a Hue zone is configured, so no app_key read happens. (run `run2-content-and-skills`)
+- **minor** `light-control/non-css-household-colour-still-resolves`
+  - Unproven: amber shade value not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:56`
+  - Test goes in: colour.rs: assert amber xy equals hex_to_xy(#FFBF00)
+  - Why it is a gap, not an out-trade: amber is a household extra at [255,191,0] resolved deterministically. (run `run2-content-and-skills`)
+- **minor** `light-control/off-command-to-a-gen1-shelly-device`
+  - Unproven: url string is asserted but the actual GET request from set() is not
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:92`, `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:46`
+  - Test goes in: shelly.rs wiremock test calling set() asserting GET and query
+  - Why it is a gap, not an out-trade: ShellyDevice::url builds /relay/<ch>?turn=off and send_relay issues http.get. (run `run2-content-and-skills`)
+- **minor** `light-control/off-command-to-a-hue-group`
+  - Unproven: off body and PUT/header are tested separately, not composed in one request
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:531`, `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:436`
+  - Test goes in: hue.rs wiremock test calling set(LightCommand::Off) asserting body {on:{on:false}}
+  - Why it is a gap, not an out-trade: HueZone::set PUTs grouped_light_body to /clip/v2/resource/grouped_light/<id> with hue-application-key. (run `run2-content-and-skills`)
+- **minor** `light-control/off-maps-to-set-false`
+  - Unproven: utterance-to-zone Off composed through dispatch
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/intent.rs:45`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:103`
+  - Test goes in: dispatch_tests.rs
+  - Why it is a gap, not an out-trade: match_intent claims off and dispatch_zone issues LightCommand::Off; halves tested separately. (run `run2-content-and-skills`)
+- **minor** `light-control/on-command-to-a-gen1-shelly-device`
+  - Unproven: url string is asserted but the actual GET request from set() is not
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:92`, `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:46`
+  - Test goes in: shelly.rs wiremock test calling set() asserting GET and query
+  - Why it is a gap, not an out-trade: ShellyDevice::url builds /relay/<ch>?turn=on and send_relay issues http.get. (run `run2-content-and-skills`)
+- **minor** `light-control/on-maps-to-set-true`
+  - Unproven: utterance-to-zone On composed through dispatch
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/intent.rs:45`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:100`
+  - Test goes in: dispatch_tests.rs: utterance to On command on the zone
+  - Why it is a gap, not an out-trade: match_intent claims on and dispatch_zone issues LightCommand::On; both halves tested separately. (run `run2-content-and-skills`)
+- **minor** `light-control/on-off-still-works-on-the-same-shelly-zone`
+  - Unproven: relay-on after colour refusal on a real ShellyZone
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:131`
+  - Test goes in: shelly.rs tests: real ShellyZone On after a refused colour
+  - Why it is a gap, not an out-trade: Only Set returns Unsupported; On/Off drive the relay. (run `run2-content-and-skills`)
+- **minor** `light-control/perceptually-dim-colour-gets-an-intensity-adjustment`
+  - Unproven: xy and brightness not asserted in one result
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:127`, `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:413`
+  - Test goes in: colour.rs tests: assert xy and 40 in one resolve('violet') result
+  - Why it is a gap, not an out-trade: Dim table gives violet 40; resolve uses it and the xy conversion. (run `run2-content-and-skills`)
+- **minor** `light-control/qualified-w3c-colour-name-keeps-its-qualifier`
+  - Unproven: spoken confirmation not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:94`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:153`
+  - Test goes in: dispatch_tests.rs: assert spoken text for light cyan
+  - Why it is a gap, not an out-trade: Longest-run matching gives light cyan; confirmation uses canonical. (run `run2-content-and-skills`)
+- **minor** `light-control/spoken-room-synonym-snaps-to-the-configured-zone`
+  - Unproven: regex non-claim, LLM mapping, spoken name
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/scoped.rs:62`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:156`
+  - Test goes in: intent.rs: sitting room non-claim; dispatch_tests.rs spoken text
+  - Why it is a gap, not an out-trade: Scoped prompt instructs closest-zone mapping; dispatch is strict and confirms with canonical name. (run `run2-content-and-skills`)
+- **minor** `light-control/successful-pairing`
+  - Unproven: the poll-to-file flow is not run end to end
+  - Implemented at: `crates/radiobox-orchestrator/src/bin/hue_pair.rs:137`, `crates/radiobox-orchestrator/src/bin/hue_pair.rs:271`
+  - Test goes in: hue_pair.rs tests with a mock bridge granting success on second poll
+  - Why it is a gap, not an out-trade: Pairing polls POST /api, then write_app_key_file writes app_key and bridge_ip at 0640. (run `run2-content-and-skills`)
+- **minor** `light-control/unknown-zone-is-not-claimed`
+  - Unproven: fall-through to the aggregator is not asserted, only match_intent returning None
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/mod.rs:75`, `crates/radiobox-orchestrator/src/skills/control_lights/intent.rs:60`
+  - Test goes in: skill registry routing test with a lights runtime (garden not configured) reaching the aggregator
+  - Why it is a gap, not an out-trade: claim() returns None when match_intent finds no alias, so the registry falls through. (run `run2-content-and-skills`)
+- **minor** `light-control/verbose-input-is-trimmed-to-canonical-slots`
+  - Unproven: spoken sentence not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:153`, `crates/radiobox-orchestrator/src/skills/control_lights/colour.rs:413`
+  - Test goes in: dispatch_tests.rs: assert spoken text for a verbose description
+  - Why it is a gap, not an out-trade: Canonical description is asserted; dispatch_zone formats it into the confirmation. (run `run2-content-and-skills`)
+- **minor** `light-control/yaml-names-balcony-bridge-has-a-room-called-balcony`
+  - Unproven: construction via init with a live bridge is not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:407`, `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:138`
+  - Test goes in: init_tests.rs with wiremock bridge returning room 'Balcony'
+  - Why it is a gap, not an out-trade: Name lookup is case-insensitive and HueZone resolves the UUID from the shared map. (run `run2-content-and-skills`)
 
 ## live-radio (18 gaps, 3 major, of which 0 have no test at all)
 
@@ -968,6 +1442,229 @@ Total: 254 gaps, 91 major.
   - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs: assert start_timer 600 with Ollama unreachable
   - Why it is a gap, not an out-trade: The timer regex resolves 'set a 10 minute timer' to StartTimer 600 and dispatch_timer arms the timer with no LLM call; only the regex match is tested, not /listen dispatch without Ollama. (run `run1-core-voice`)
 
+## spotify-playback (44 gaps, 6 major, of which 1 have no test at all)
+
+- **major** `spotify-playback/episode-selection-is-identical-on-the-aggregator-path`
+  - Unproven: the whole scenario (no test found). no test drives the aggregator path with an episode selector
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/aggregator.rs:24`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:119`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: dispatch_play_spotify forwards episode into the same resolve_and_play -> resolve_show_episode path. (run `run2-content-and-skills`)
+- **major** `spotify-playback/bare-play-spotify-cold-replays-this-session-s-last-content`
+  - Unproven: That the PUT carries the remembered context and the spoken text
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:62`, `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:77`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:150`
+  - Test goes in: skills/spotify_bare_play_tests.rs (match the play body against the remembered track; assert the text)
+  - Why it is a gap, not an out-trade: On warm 404 the remembered last_spotify uri/kind is played via lookup_device_and_play and Resuming Spotify is spoken. (run `run2-content-and-skills`)
+- **major** `spotify-playback/coarse-release-date-precision-degrades-date-selection-to-an-error`
+  - Unproven: spoken 'I can't pick an episode by day for that show.' and no play
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:94`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:216`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: CoarsePrecision spoken via speak_silent_failure and play not reached. (run `run2-content-and-skills`)
+- **major** `spotify-playback/previous-with-nothing-playing-speaks-an-error`
+  - Unproven: spoken 'I couldn't find that episode.' and no PUT play
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:178`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:83`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:212`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: NothingPlaying maps to SelectorMiss::NotFound, spoken via speak_silent_failure before any play. (run `run2-content-and-skills`)
+- **major** `spotify-playback/selector-that-resolves-nothing-speaks-does-not-fall-back-to-latest`
+  - Unproven: spoken text and absence of PUT play
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:102`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:205`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: OutOfRange -> NotFound spoken; no latest fallback. (run `run2-content-and-skills`)
+- **major** `spotify-playback/show-name-overlapping-bbc-tier1-catalog-routes-spotify-when-marker-present`
+  - Unproven: show extraction, no /play call, which provider plays
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:77`, `crates/radiobox-orchestrator/src/skills/spotify/mod.rs:141`
+  - Test goes in: crates/radiobox-orchestrator/tests/level4_http_e2e.rs or router_tests.rs (play-the-in-our-time-podcast snapshot, assert play_spotify show='in our time' and no resolver /play)
+  - Why it is a gap, not an out-trade: The podcast keyword claims the utterance; dispatch uses a scoped play_spotify extraction and plays via Spotify with no resolver /play call or podcasts.yaml read. Only the claim regex is tested; the level4 snapshot is pending a recording. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/bootstrap-with-pi-host-surfaces-a-clear-error-when-sudo-install-fails`
+  - Unproven: the whole scenario (no test found). error names the failing step, non-zero exit, remote rm not run after install failure
+  - Implemented at: `crates/radiobox-orchestrator/src/bin/spotify_auth.rs:419`, `crates/radiobox-orchestrator/src/bin/spotify_auth.rs:427`
+  - Test goes in: crates/radiobox-orchestrator/src/bin/spotify_auth.rs tests module (add a failing CommandRunner)
+  - Why it is a gap, not an out-trade: scp_to_pi_with_runner wraps each step in with_context ('scp staging step failed' / 'sudo install step failed on remote') and returns before the remote rm, so the staged file is left on the Pi; main returns Err so the process exits non-zero. Existing tests use an always-Ok runner. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/librespot-starts-at-volume-100-on-the-pi`
+  - Unproven: the whole scenario (no test found). rendered --initial-volume 100 from host_vars
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-librespot.container.j2:103`, `deploy/ansible/inventory/host_vars/radiobox-pi.yml:99`
+  - Test goes in: deploy/_lib/tests (render the Quadlet with the Pi host_vars and assert --initial-volume 100)
+  - Why it is a gap, not an out-trade: Quadlet passes --initial-volume {{ librespot_initial_volume }} and host_vars/radiobox-pi.yml sets it to "100" (group default 75). (run `run2-content-and-skills`)
+- **minor** `spotify-playback/a-show-dominant-search-with-a-stray-secondary-field-never-issues-a-garbled-free-text-retry`
+  - Unproven: Spoken text 'I couldn't find anything for Hard Fork on Spotify.'
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:593`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:112`
+  - Test goes in: extend show_dominant_stray_field_structured_miss_sends_no_second_search in crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs to assert spoken text
+  - Why it is a gap, not an out-trade: build_freetext_query short-circuits to the show name, identical to the structured query, so the retry is skipped; NoResults speaks the sentence. Only the spoken wording is unasserted. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/a-spotify-api-error-while-checking-a-bare-play-s-resumability-is-mapped-like-any-other-spotify-error`
+  - Unproven: No cold replay on a 5xx when memory exists; spoken text
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:68`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:204`
+  - Test goes in: skills/spotify_bare_play_tests.rs (seed remembered content then 5xx the warm resume)
+  - Why it is a gap, not an out-trade: Any non-404 resume error returns map_spotify_error_ctx before the memory lookup, so no cold replay occurs. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/a-structured-search-hit-does-not-trigger-the-free-text-retry`
+  - Unproven: That the picked track URI is the one sent to play; only state playing is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:156`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:91`
+  - Test goes in: extend the structured-hit test in crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs to match the play body on the picked track URI
+  - Why it is a gap, not an out-trade: A non-Empty first outcome is returned immediately with no second search; the picked result is then played. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/absolute-ordinal-indexes-the-newest-first-page`
+  - Unproven: PUT play body uris [E4]
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:130`, `crates/radiobox-orchestrator/src/episode_selector/mod.rs:243`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: select_episode indexes page 1-based newest-first; episode plays via uris. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/bare-play-spotify-cold-replay-recovers-a-hijacked-drifted-kitchen-device-exactly-like-an-entity-ful-play`
+  - Unproven: Timeout branch speaking offline error on the bare path, and Resuming Spotify text plus provider flip on recovery
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:62`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:150`, `crates/radiobox-orchestrator/src/skills/spotify/recovery.rs:1`
+  - Test goes in: skills/spotify_bare_play_tests.rs (add reclaim-timeout and confirmation-text assertions)
+  - Why it is a gap, not an out-trade: Cold replay goes through the shared lookup_device_and_play so reclaim, drift recovery and terminal offline error are identical to the entity path. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/bare-play-spotify-with-nothing-to-resume-opens-a-clarification-not-a-validation-error`
+  - Unproven: Exact prompt wording and absence of an error TTS span
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:103`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:205`
+  - Test goes in: skills/spotify_bare_play_tests.rs
+  - Why it is a gap, not an out-trade: With no memory try_resume_bare_play returns None and the outcome carries the exact prompt as a follow-up, confirmation None. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/both-the-structured-and-free-text-searches-miss`
+  - Unproven: Exact spoken text and that no third search call is made.
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:156`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:112`
+  - Test goes in: extend crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs both_rungs_empty_keeps_existing_no_results_error with expect(2) on /v1/search and the spoken text
+  - Why it is a gap, not an out-trade: search_structured retries once with the free-text rendering then returns Empty; play.rs maps Empty to NoResults and failure.rs speaks the exact sentence. Only the exact text and no-third-search count are unasserted. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/device-lookup-precedes-every-play`
+  - Unproven: GET devices issued on every play, id not cached across plays
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/play.rs:178`, `crates/radiobox-orchestrator/src/spotify/http_client.rs:93`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs or tests/mcp_spotify_contract.rs (two plays, expect two GET /devices before play)
+  - Why it is a gap, not an out-trade: lookup_device_and_play calls lookup_device_by_name before every play_context and passes the DeviceInfo by value; nothing is cached. Tests cover the name filter and use of the id. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/device-not-found-and-reclaim-fails-returns-a-spoken-error`
+  - Unproven: exact spoken sentence
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/play.rs:196`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:203`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs (missing_stamp_times_out_with_offline_error_and_no_play)
+  - Why it is a gap, not an out-trade: On lookup miss and failed reclaim the code speaks SPOTIFY_SPEAKER_OFFLINE ('The kitchen speaker isn't online for Spotify.') via speak_error and returns before transfer/play; the test asserts no calls and the diagnostic, not the sentence. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/episode-list-lookup-failure-falls-back-to-the-show-context`
+  - Unproven: transport/5xx case and the PUT context_uri body through dispatch
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:163`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:171`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: Err or empty page returns the show pick, played via context_uri (playback.rs:107). (run `run2-content-and-skills`)
+- **minor** `spotify-playback/episode-lookup-failure-falls-back-to-the-show-context`
+  - Unproven: End-to-end PUT with show context_uri after lookup failure
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:36`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:45`, `crates/radiobox-orchestrator/src/spotify/playback.rs:105`
+  - Test goes in: skills/spotify_search_fallback_tests.rs or skills/spotify/episodes.rs (dispatch a show with a 5xx episodes mock)
+  - Why it is a gap, not an out-trade: expand_show_to_latest_episode returns the show pick on error or empty and play_context sends a context_uri show body. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-album-marker-play-the-x-album-on-spotify`
+  - Unproven: LLM marker and wake-phrase stripping, album PUT body at this seam
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:41`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:53`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/prompt_tests.rs; spotify/playback.rs for album body
+  - Why it is a gap, not an out-trade: Search builds album:"Sam's Town" type=album; prompt tells the LLM to strip wake phrase and marker noun. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-playlist-marker-play-the-x-playlist-on-spotify`
+  - Unproven: LLM marker stripping and playlist PUT body
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:395`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:41`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/prompt_tests.rs; spotify/playback.rs
+  - Why it is a gap, not an out-trade: Playlist search prefers spotify owner, prompt strips the marker noun. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-podcast-marker-play-the-podcast-x-plays-the-latest-episode`
+  - Unproven: LLM emission with marker stripped and the chain as one turn
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:40`, `crates/radiobox-orchestrator/src/spotify/search.rs:514`, `crates/radiobox-orchestrator/src/spotify/episodes.rs:110`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:36`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/episodes.rs tests / skills/spotify_search_fallback_tests.rs (one-turn podcast case)
+  - Why it is a gap, not an out-trade: Claim regex matches podcast; show search type=show, limit=1 latest-episode fetch and uris episode body are implemented via resolve_and_play. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-podcast-marker-play-the-x-podcast-plays-the-latest-episode`
+  - Unproven: LLM emission with marker stripped and the chain as one turn
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:40`, `crates/radiobox-orchestrator/src/spotify/search.rs:514`, `crates/radiobox-orchestrator/src/spotify/episodes.rs:110`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:36`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/episodes.rs tests / skills/spotify_search_fallback_tests.rs (one-turn podcast case)
+  - Why it is a gap, not an out-trade: Claim regex matches podcast; show search type=show, limit=1 latest-episode fetch and uris episode body are implemented via resolve_and_play. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-podcast-marker-x-podcast-plays-the-latest-episode`
+  - Unproven: LLM emission with marker stripped and the chain as one turn
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:40`, `crates/radiobox-orchestrator/src/spotify/search.rs:514`, `crates/radiobox-orchestrator/src/spotify/episodes.rs:110`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:36`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/episodes.rs tests / skills/spotify_search_fallback_tests.rs (one-turn podcast case)
+  - Why it is a gap, not an out-trade: Claim regex matches podcast; show search type=show, limit=1 latest-episode fetch and uris episode body are implemented via resolve_and_play. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/explicit-track-marker-without-the-word-spotify`
+  - Unproven: LLM emission with marker stripped
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:37`, `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify/prompt_tests.rs
+  - Why it is a gap, not an out-trade: Claim regex matches the track keyword; prompt example gives track=Wet Dream, artist=Wet Leg; query and uris body implemented. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/forced-focus-on-another-device-still-routes-playback-to-radiobox`
+  - Unproven: transfer issued before play
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/playback.rs:58`, `crates/radiobox-orchestrator/src/spotify/playback.rs:100`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/playback.rs tests (play_context_routes_to_radiobox_when_phone_is_focused: assert received request order)
+  - Why it is a gap, not an out-trade: The transfer to the Radiobox id is awaited before the play request in play_context; the test asserts the transfer body and play device_id with a phone active, only ordering is implicit. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/latest-episode-default-is-identical-on-the-aggregator-path`
+  - Unproven: No test dispatches a show through the aggregator path
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/aggregator.rs:21`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:97`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:36`
+  - Test goes in: skills/spotify/aggregator.rs (add a dispatch_play_spotify show test) or spotify_search_fallback_tests.rs
+  - Why it is a gap, not an out-trade: dispatch_play_spotify calls the same resolve_and_play, so latest-episode and show-context fallback are shared. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/latest-is-stripped-from-the-show-field`
+  - Unproven: Actual LLM output show=hard fork (model behaviour); the q=hard%20fork half is already deterministic
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:40`, `crates/radiobox-orchestrator/src/spotify/search.rs:514`
+  - Test goes in: skills/spotify/prompt_tests.rs / query_tests.rs
+  - Why it is a gap, not an out-trade: Prompt instructs stripping latest/newest/the; show-only search q is the bare show name. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/no-episode-selector-keeps-the-latest-episode-default`
+  - Unproven: no assertion that date parsing is not invoked (not observable)
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:137`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:31`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/episodes.rs tests
+  - Why it is a gap, not an out-trade: No selector returns expand_show_to_latest_episode (limit=1) with no date parse or currently-playing read. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/no-exact-or-sound-alike-artist-keeps-the-fallback`
+  - Unproven: Spotify-owned playlist step, fallback-playlist step, and absence of spoken confirmation
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:419`, `crates/radiobox-orchestrator/src/spotify/search.rs:455`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:146`
+  - Test goes in: spotify/search_soundalike_tests.rs (add spotify-owned-playlist-first and no-confirmation cases)
+  - Why it is a gap, not an out-trade: With no exact or phonetic artist the cascade falls to Spotify-owned playlist, top album, then first playlist, and only PhoneticArtist yields a confirmation. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/previous-selects-the-older-neighbour-of-the-playing-episode`
+  - Unproven: PUT play body uris [E3] through the full dispatch
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:130`, `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:178`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: resolve_show_episode_pick reads currently-playing?additional_types=episode, steps to index+1; play uses uris for episodes (playback.rs). (run `run2-content-and-skills`)
+- **minor** `spotify-playback/refresh-token-rotation-is-persisted`
+  - Unproven: mode 0600 and that the next refresh sends the rotated token
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/token.rs:34`, `crates/radiobox-orchestrator/src/spotify/token.rs:252`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/token.rs tests (extend refresh_persists_rotated_refresh_token: check mode 0600 and that a second refresh posts the new token)
+  - Why it is a gap, not an out-trade: atomic_write_token writes a temp file, sets mode 0600 and renames; the rotated token replaces guard.persisted so later refreshes use it. refresh_persists_rotated_refresh_token asserts the file content only. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/restart-succeeds-against-an-active-spotify-track`
+  - Unproven: no request body
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/playback.rs:367`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/playback.rs tests (restart_track_puts_seek_to_position_zero)
+  - Why it is a gap, not an out-trade: restart_track PUTs /v1/me/player/seek?position_ms=0&device_id=<id> with no body, Ok on 204; test lacks a no-body matcher. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/restart-with-no-active-session-surfaces-a-typed-error`
+  - Unproven: spoken sentence
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/restart.rs:146`, `crates/radiobox-orchestrator/src/spotify/playback.rs:396`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/playback_control/restart.rs tests (spotify_restart_no_active_session_returns_spoken_error)
+  - Why it is a gap, not an out-trade: 404 maps to NoActiveSession and restart.rs speaks 'nothing's playing on Spotify'; the test only checks the failure message. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/scoped-llm-emits-no-structured-fields-fallback-to-freeform-query`
+  - Unproven: Playing the picked context on the device and LLM emission
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:419`, `crates/radiobox-orchestrator/src/spotify/search.rs:555`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:37`
+  - Test goes in: skills/spotify_search_fallback_tests.rs
+  - Why it is a gap, not an out-trade: Freeform query builds a bare q with type=artist,album,playlist, never show, then the legacy heuristic. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/skip-succeeds-against-a-live-spotify-session`
+  - Unproven: no request body
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/playback.rs:350`, `crates/radiobox-orchestrator/src/spotify/http_client.rs:64`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/playback.rs tests (next_posts_to_next_endpoint_with_device_id: add empty-body matcher)
+  - Why it is a gap, not an out-trade: next() resolves the device and POSTs /v1/me/player/next?device_id=<id> with no body (Content-Length: 0), returning Ok on 204. Test lacks a no-body matcher. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/spotify-mobile-app-slider-drift-is-accepted`
+  - Unproven: delta_percent 10 at the skill layer
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:30`, `crates/radiobox-orchestrator/src/playback_ops/volume.rs:40`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/playback_control/volume.rs (spotify_volume_up_posts_to_volume_host_not_spotify_api: add body_json delta 10)
+  - Why it is a gap, not an out-trade: volume_up POSTs delta_percent 10 to the resolver /volume/host and never calls Spotify volume endpoints; playback_ops/volume.rs asserts body 10 one layer down and the skill test asserts no Spotify calls. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/transfer-always-precedes-play-regardless-of-reported-is-active`
+  - Unproven: transfer-before-play ordering, same device_id on play when active, transfer body when inactive
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/playback.rs:52`, `crates/radiobox-orchestrator/src/spotify/playback.rs:58`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/playback.rs tests (play_context_always_transfers: add body_json and order check)
+  - Why it is a gap, not an out-trade: play_context unconditionally PUTs /v1/me/player {device_ids:[id], play:false} then PUTs /play with the same device_id; is_active is never read. Tests assert one transfer and one play but not ordering or full bodies. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/unmarkered-show-name-continues-to-route-to-bbc`
+  - Unproven: claim of 'play in our time' and aggregator picking play_audio
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:77`, `crates/radiobox-common/src/skill_prompts.rs:86`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs (add the exact utterance) and the corpus routing matrix for the LLM leg
+  - Why it is a gap, not an out-trade: Claim regex needs spotify/album/track/artist/playlist/podcast so 'play in our time' goes to the aggregator, whose prompt has the example 'play In Our Time' -> play_audio. LLM selection is model-dependent and untested for this utterance. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/user-asks-to-play-a-genre-or-mood`
+  - Unproven: LLM emission and the play step
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:353`, `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: spotify/search.rs tests (already cover search); skills/spotify_search_fallback_tests.rs for the turn
+  - Why it is a gap, not an out-trade: genre:/year: filters, type=track,album, album-else-track pick and play on the device are all implemented. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/user-asks-to-play-a-named-playlist`
+  - Unproven: else-top-by-any-owner branch, PUT playlist body, LLM emission
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:395`, `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: spotify/search.rs tests (add a no-spotify-owner playlist case); spotify/playback.rs for a playlist context_uri body
+  - Why it is a gap, not an out-trade: Spotify-owner preference then top-by-any-owner implemented in resolve_outcome; context_uri body for Playlist in play_context. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/user-asks-to-play-a-track-by-a-specific-artist`
+  - Unproven: Scoped LLM emission and the search-to-PUT composition as one turn
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/spotify/search.rs:305`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:37`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: skills/spotify_search_fallback_tests.rs (add a track+artist turn through resolve_and_play); skills/spotify/prompt_tests.rs for emission
+  - Why it is a gap, not an out-trade: Query builder, top-track pick and uris body are each implemented and individually tested; the composed turn is not. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/user-asks-to-play-an-artist`
+  - Unproven: PUT context_uri spotify:artist body and LLM emission
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/search.rs:419`, `crates/radiobox-orchestrator/src/spotify/search.rs:500`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:108`, `crates/radiobox-orchestrator/src/spotify/playback.rs:98`
+  - Test goes in: spotify/playback.rs tests (add an Artist context_uri body case)
+  - Why it is a gap, not an out-trade: Exact artist match wins, Artist kind maps to a context_uri body, and no confirmation unless a phonetic pick. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/yesterday-selects-the-episode-released-on-or-before-yesterday`
+  - Unproven: PUT play with the picked episode uris
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:130`, `crates/radiobox-orchestrator/src/episode_selector/mod.rs:243`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
+  - Why it is a gap, not an out-trade: parse_relative_date + nearest on-or-before selection implemented. (run `run2-content-and-skills`)
+
 ## wake-word-loop (65 gaps, 19 major, of which 2 have no test at all)
 
 - **major** `wake-word-loop/satellite-container-ships-the-canned-phrase-set-including-the-tick-cue`
@@ -1295,3 +1992,161 @@ Total: 254 gaps, 91 major.
   - Implemented at: `satellite/src/http_server.py:189`
   - Test goes in: satellite/tests/test_wakeword_health.py (assert bind address) 
   - Why it is a gap, not an out-trade: The server binds 127.0.0.1 only, so the LAN cannot reach it. (run `run1-core-voice`)
+
+## weather-forecast (31 gaps, 3 major, of which 2 have no test at all)
+
+- **major** `weather-forecast/gemma-timeout-falls-back-to-the-template`
+  - Unproven: the whole scenario (no test found). 4 s bound, template spoken, timeout WARN: no test at all.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:17`, `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:204`
+  - Test goes in: weather dispatch test with a slow Gemma stub (paused tokio time)
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **major** `weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none`
+  - Unproven: the whole scenario (no test found). that the forecast is spoken via dispatch_confirmation exactly once and confirmation is None
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:221`, `crates/radiobox-orchestrator/src/skills/weather/outcome.rs:54`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs (assert TTS dispatch recorded and outcome.confirmation None)
+  - Why it is a gap, not an out-trade: On Voice the prose goes through dispatch_confirmation and outcome sets confirmation: None; no test asserts the prose is spoken once or that confirmation is None. (run `run2-content-and-skills`)
+- **major** `weather-forecast/two-consecutive-http-failures-speak-the-not-found-template`
+  - Unproven: dispatch_weather with a 503ing geocoder: spoken, no open-meteo call, WARN chain
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:77`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs
+  - Why it is a gap, not an out-trade: The GeocodeError::Http arm warns with the {e:#} chain, speaks the not-found template and returns before any forecast fetch; only the client-level retry is tested. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/canonical-name-corrects-asr-mistranscriptions-in-prose`
+  - Unproven: the whole scenario (no test found). Forecast.location_name and prose contain canonical name
+  - Implemented at: `crates/radiobox-orchestrator/src/weather_client.rs:554`, `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:51`
+  - Test goes in: skills/weather/geocode_bias_tests.rs
+  - Why it is a gap, not an out-trade: canonical_name from the geocoder hit becomes served_name and Forecast.location_name; no test checks Forecast.location_name or prose after a fuzzy match. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/default-location-is-pre-seeded-into-the-geocoder-cache`
+  - Unproven: the whole scenario (no test found). server-constructed Geocoder holds the default entry and issues no HTTP for it
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:515`, `crates/radiobox-orchestrator/src/weather_client.rs:460`
+  - Test goes in: crates/radiobox-orchestrator/tests/preferences_plumbing.rs
+  - Why it is a gap, not an out-trade: ServerState construction calls geocoder.prime(default location); prime itself is tested with Lugano but not the server wiring. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/radio-resumes-after-the-weather-response-when-playback-was-ducked`
+  - Unproven: the whole scenario (no test found). weather turn composed with resume
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:222`, `crates/radiobox-orchestrator/src/conversation.rs:1`
+  - Test goes in: crates/radiobox-orchestrator/src/conversation_tests.rs
+  - Why it is a gap, not an out-trade: Weather returns a plain outcome and the generic end-of-listen path resumes ListenDucked playback; generic resume covered by conversation tests, not through a weather turn. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/radio-stays-stopped-after-the-weather-response-when-user-previously-stopped`
+  - Unproven: the whole scenario (no test found). weather turn composed with UserStopped
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:1`
+  - Test goes in: crates/radiobox-orchestrator/src/conversation_tests.rs
+  - Why it is a gap, not an out-trade: UserStopped is honoured by generic end-of-listen; tested via note_user_stopped_during_listen, not through weather. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/both-attempts-fail-and-the-error-chain-is-logged`
+  - Unproven: WARN err chain content.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:105`
+  - Test goes in: dispatch tests with log capture (own test binary)
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/default-location-query-envelope-is-unchanged`
+  - Unproven: activation_args.location equal to default name not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/outcome.rs:55`, `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:112`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_weather.rs
+  - Why it is a gap, not an out-trade: Default path uses default_loc.name as served_name, which weather_outcome writes to activation_args.location. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/first-attempt-transient-failure-is-masked-by-the-retry`
+  - Unproven: No WARN logged for masked failure; only 503 case.
+  - Implemented at: `crates/radiobox-orchestrator/src/weather_client.rs:280`
+  - Test goes in: crates/radiobox-orchestrator/src/weather_client_retry_tests.rs
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/gemma-error-falls-back-to-the-today-template`
+  - Unproven: Exact template form and WARN line.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:198`, `crates/radiobox-orchestrator/src/skills/weather/format.rs:12`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/format.rs tests
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/global-fallback-when-no-result-is-in-the-bias-list`
+  - Unproven: spoken prose says 'in London'
+  - Implemented at: `crates/radiobox-orchestrator/src/weather_client.rs:548`
+  - Test goes in: skills/weather/geocode_bias_tests.rs
+  - Why it is a gap, not an out-trade: Selection falls back to results[0] (London tested at the geocoder level); spoken prose not asserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/late-evening-today-query-falls-through-to-tomorrow`
+  - Unproven: Tomorrow system message and 24-hour slice in prose payload.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:150`, `crates/radiobox-orchestrator/src/skills/weather/payload.rs:13`
+  - Test goes in: existing late-evening dispatch test
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/malformed-preferences-file-falls-back-to-defaults-with-a-warning`
+  - Unproven: WARN log carrying path and parse error
+  - Implemented at: `crates/radiobox-orchestrator/src/preferences.rs:116`
+  - Test goes in: preferences.rs tests (capture log)
+  - Why it is a gap, not an out-trade: Malformed JSON gives warn! with path and err, then default(). (run `run2-content-and-skills`)
+- **minor** `weather-forecast/missing-preferences-file-uses-k-snacht-defaults-and-default-bias-list`
+  - Unproven: the INFO log on missing file
+  - Implemented at: `crates/radiobox-orchestrator/src/preferences.rs:91`
+  - Test goes in: crates/radiobox-orchestrator/src/preferences.rs tests (capture log)
+  - Why it is a gap, not an out-trade: load_or_default logs info! 'preferences file not found' and returns default(). (run `run2-content-and-skills`)
+- **minor** `weather-forecast/non-weather-utterances-do-not-invoke-weather-query`
+  - Unproven: Which specific non-weather tool call is dispatched per utterance; weather not invoked is asserted.
+  - Implemented at: `crates/radiobox-voice/src/tools.rs:100`
+  - Test goes in: crates/radiobox-orchestrator/tests (routing tests per utterance)
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure`
+  - Unproven: skill-level template and fetch_failed for an HTTP 500
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:126`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_weather.rs (add a 500 open-meteo variant)
+  - Why it is a gap, not an out-trade: Any WeatherClient::fetch Err (including HTTP 500 after retry) goes to the error_template branch with state fetch_failed; only the connection-refused case is tested at skill level. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/partially-populated-preferences-file-falls-back-to-defaults`
+  - Unproven: WARN log on the missing-location case
+  - Implemented at: `crates/radiobox-orchestrator/src/preferences.rs:116`
+  - Test goes in: preferences.rs tests
+  - Why it is a gap, not an out-trade: Missing weather.location fails serde deserialisation, hitting the same WARN + default branch. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/satellite-404-on-the-interstitial-does-not-block-the-forecast`
+  - Unproven: WARN naming the id and prose dispatch after the 404
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:103`
+  - Test goes in: skills/weather/channel_dispatch_tests.rs
+  - Why it is a gap, not an out-trade: Err from play_canned logs warn! and continues to fetch. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/successful-gemma-prose-is-spoken-verbatim`
+  - Unproven: dispatch_confirmation call on Voice channel.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:213`, `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:222`
+  - Test goes in: orchestrator voice-channel weather dispatch test
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/successful-per-query-override-records-canonical-name`
+  - Unproven: activation_args.horizon under override and canonical-vs-spoken difference not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/outcome.rs:55`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs
+  - Why it is a gap, not an out-trade: weather_outcome sets activation_args horizon and canonical served location. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/this-week-template-uses-the-dry-clause-when-all-days-are-dry`
+  - Unproven: Ends with 'mostly dry.' and no rain clause.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/format.rs:36`
+  - Test goes in: format.rs tests
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/this-week-template-uses-the-uniform-shape`
+  - Unproven: Exact sentence shape and absence of 'mostly dry'.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/format.rs:32`
+  - Test goes in: format.rs tests
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/thisweek-prose-carries-5-day-daily-aggregates-only`
+  - Unproven: System message is WEATHER_PROSE_SYSTEM_WEEK.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:186`, `crates/radiobox-orchestrator/src/skills/weather/payload.rs:113`
+  - Test goes in: dispatch weather prose test
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/today-horizon-requests-one-forecast-day-with-hourly-and-current-weather`
+  - Unproven: Full hourly parameter list.
+  - Implemented at: `crates/radiobox-orchestrator/src/weather_client.rs:150`
+  - Test goes in: weather_client tests
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/today-prose-carries-current-weather-and-a-from-now-hourly-slice`
+  - Unproven: System message is WEATHER_PROSE_SYSTEM_TODAY.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:186`, `crates/radiobox-orchestrator/src/skills/weather/payload.rs:83`
+  - Test goes in: dispatch weather prose test
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/tomorrow-horizon-requests-two-days-with-hourly-and-the-hourly-is-sliced-to-tomorrow`
+  - Unproven: Full hourly parameter list.
+  - Implemented at: `crates/radiobox-orchestrator/src/weather_client.rs:150`
+  - Test goes in: weather_client tests
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/tomorrow-prose-carries-tomorrow-s-24-hour-slice-and-no-current-weather`
+  - Unproven: System message is WEATHER_PROSE_SYSTEM_TOMORROW.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:186`, `crates/radiobox-orchestrator/src/skills/weather/payload.rs:97`
+  - Test goes in: dispatch weather prose test
+  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/voice-channel-location-dispatch-overlaps-interstitial-and-geocode`
+  - Unproven: concurrent overlap of the two calls (timing) not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:259`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/location_override_tests.rs
+  - Why it is a gap, not an out-trade: resolve_location_override joins interstitial and geocoder with tokio::join!, and the forecast fetch follows the awaited result. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/voice-turn-fires-the-interstitial-before-fetch`
+  - Unproven: ordering before the open-meteo request
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:98`
+  - Test goes in: skills/weather/channel_dispatch_tests.rs
+  - Why it is a gap, not an out-trade: Voice default-location path awaits play_canned('weather_fetching') before fetch; tests assert the call happens but not its order before open-meteo. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/whatsapp-inbound-does-not-fire-the-interstitial`
+  - Unproven: wa_reply_to fan-out unchanged
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:97`
+  - Test goes in: skills/weather/channel_dispatch_tests.rs
+  - Why it is a gap, not an out-trade: Interstitial gated on Channel::Voice; Whatsapp test asserts no satellite calls. (run `run2-content-and-skills`)

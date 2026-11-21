@@ -176,6 +176,7 @@ mod tests {
     /// §7.3: `template_summary` works for both shapes of `Forecast` —
     /// hourly/current present (Today/Tomorrow path) AND absent (ThisWeek
     /// path). The template ignores hourly/current in both cases.
+    // spec: weather-forecast/template-ignores-hourly-and-current-weather
     #[test]
     fn template_summary_ignores_hourly_and_current() {
         let with_intraday = forecast_today_with_hourly();

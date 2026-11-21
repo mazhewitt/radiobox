@@ -82,6 +82,8 @@ async fn mock_listings(resolver: &MockServer, episodes: Vec<Value>) {
         .await;
 }
 
+// spec: episode-navigation/previous-plays-the-older-neighbour-of-the-cursor
+// spec: episode-navigation/the-cursor-survives-finishing-the-episode
 #[tokio::test]
 async fn play_audio_with_an_episode_selector_plays_the_older_neighbour() {
     let _guard = lock_env();
@@ -135,6 +137,7 @@ async fn play_audio_with_an_episode_selector_plays_the_older_neighbour() {
     );
 }
 
+// spec: episode-navigation/a-miss-on-a-surface-that-cannot-ask-is-a-typed-error
 #[tokio::test]
 async fn play_audio_with_a_selector_that_resolves_nothing_is_a_404_and_plays_nothing() {
     let _guard = lock_env();
@@ -279,6 +282,7 @@ async fn play_audio_with_a_confident_topic_plays_that_episode() {
     assert_eq!(body["result"]["episode_pid"], "m001");
 }
 
+// spec: episode-navigation/ambiguous-topic-on-a-surface-that-cannot-ask-is-a-typed-error
 #[tokio::test]
 async fn play_audio_with_an_ambiguous_topic_is_a_404_naming_the_candidates() {
     let _guard = lock_env();

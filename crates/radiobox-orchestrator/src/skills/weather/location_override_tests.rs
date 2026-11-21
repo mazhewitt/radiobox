@@ -84,6 +84,8 @@ async fn voice_channel_location_fires_interstitial_geocoder_and_openmeteo_to_fli
 /// 7.3: Unknown location triggers geocode-failed outcome. Open-meteo
 /// is never called. Satellite gets exactly weather_fetching (tts is
 /// disabled so dispatch_confirmation is a no-op).
+// spec: weather-forecast/empty-geocoder-results-speak-the-not-found-template
+// spec: weather-forecast/geocode-failure-does-not-fall-back-to-the-default-location
 #[tokio::test]
 async fn voice_channel_unknown_location_speaks_not_found_template_and_skips_openmeteo() {
     let (sat_url, sat_calls) = spawn_satellite_202().await;
@@ -168,6 +170,7 @@ async fn voice_channel_no_location_does_not_call_geocoder() {
 
 /// 7.5: Say channel + location override — geocoder and open-meteo called
 /// serially, no satellite calls at all.
+// spec: weather-forecast/say-channel-skips-the-interstitial-geocode-runs-serially
 #[tokio::test]
 async fn say_channel_with_location_calls_geocoder_and_openmeteo_serially_no_satellite() {
     let lugano_geocode = json!({"results": [

@@ -112,6 +112,7 @@ beforeEach(() => {
 })
 
 describe('tier span characterisation — live radio', () => {
+  // spec: content-resolution/live-radio-resolve-emits-all-three-tier-spans
   it('tier2 hit (uk, probe basis): tier1 skip, tier2 win wrapping cookie+MediaSelector, tier3 skip', async () => {
     vi.mocked(t2Live).mockImplementation(work('t2Live', () => t2Ok) as any)
     const { result } = await run({}, r => r.resolveContent({ kind: 'live_radio', name: 'Radio 4' }))
@@ -258,6 +259,7 @@ describe('tier span characterisation — audio_candidate tier1 path', () => {
     ])
   })
 
+  // spec: content-resolution/content-not-found-does-not-trigger-fallback
   it('tier1 definitive miss (unknown episode) → 404 unchanged', async () => {
     vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(
       new ResolverError('unknown_entity', 404, 'no episode', undefined, 'unknown_episode'))) as any)
@@ -303,6 +305,7 @@ describe('tier span characterisation — audio_candidate tier3 path', () => {
     ])
   })
 
+  // spec: content-resolution/tier-3-candidate-failure-emits-a-tier-exhausted-traceable-span-sequence
   it('tier3 brand-json miss → browser hit → tier2 miss', async () => {
     vi.mocked(resolveBrandEpisodeVpid).mockImplementation(work('brand', () => null) as any)
     vi.mocked(vpidExtract).mockImplementation(work('vpid', () => ({ vpid: 'p0vpid', title: 'IOT', id: 'b006qykl' })) as any)

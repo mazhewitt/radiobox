@@ -1,0 +1,150 @@
+{
+ "capability": "content-resolution",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/a-responding-but-broken-ranker-is-distinguished-from-an-unreachable-one",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 156
+    }
+   ],
+   "reason": "probe_once maps NoMatch/Invalid/Err to distinct degraded reasons (no match / malformed or out-of-range / unreachable); /health serialises it as status degraded.",
+   "test_surface": "crates/radiobox-orchestrator/src/ranker_probe.rs tests plus ranker health test in tests/ranker_liveness_probe.rs",
+   "unproven": "Out-of-range test only asserts reason.is_some(); /health block for answered-wrong cases not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-healthy-tool-call-probe-reports-ok",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 215
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 79
+    }
+   ],
+   "reason": "probe_tool_call_once returns healthy on expected tool name and logs INFO 'tool-call liveness probe ok'; ToolCallHealth From impl gives ok + timestamp + no reason.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())",
+   "unproven": "/health tool_call ok shape and the INFO log line are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/an-unreachable-model-is-distinguishable-from-a-wrong-answer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 238
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 205
+    }
+   ],
+   "reason": "OllamaUnreachable yields 'tool-call probe unreachable' vs 'answered wrong'/'malformed' reasons; surfaced via tool_call block.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())",
+   "unproven": "No test asserts /health tool_call degraded with the unreachable reason."
+  },
+  {
+   "scenario_id": "content-resolution/a-model-that-answers-but-emits-no-tool-call-is-degraded-as-answered-wrong",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 244
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "line": 285
+    }
+   ],
+   "reason": "NoToolCall and wrong-name both give 'answered wrong' reasons; run_ranker_probe emits WARN 'tool-call liveness probe DEGRADED'.",
+   "test_surface": "crates/radiobox-orchestrator/src/ranker_probe.rs run-loop test plus health test",
+   "unproven": "WARN line and /health tool_call block not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-probe-that-has-never-run-reads-unknown-not-ok",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 79
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 205
+    }
+   ],
+   "reason": "RankerHealth From<None> gives unknown with null last_probe_at. Test health_includes_tool_call_block_alongside_an_unchanged_ranker_block (tests/http_tool_schemas.rs:224) already asserts this; the linker missed it, so this is only a link/annotation gap.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (already covers; add scenario tag)",
+   "unproven": "Nothing material; existing test not linked."
+  },
+  {
+   "scenario_id": "content-resolution/a-health-poll-never-invokes-the-tool-call-probe",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 79
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 205
+    }
+   ],
+   "reason": "get_health reads state.tool_call_probe.snapshot() only; no network call in handler.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+   "unproven": "No test asserts tool_call block is served from the cached last outcome."
+  },
+  {
+   "scenario_id": "content-resolution/a-degraded-tool-call-probe-is-informational-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 79
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 205
+    }
+   ],
+   "reason": "Handler always returns Json (200) regardless of tool_call snapshot; ranker block built independently from its own state.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (health tests; seed state.tool_call_probe via record())",
+   "unproven": "No test records a degraded tool-call result and checks 200 and ranker block unchanged."
+  },
+  {
+   "scenario_id": "content-resolution/degraded-ranker-leaves-the-health-response-successful",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 79
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 205
+    }
+   ],
+   "reason": "Handler returns 200 with ranker degraded; other blocks computed independently of the ranker snapshot.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+   "unproven": "Only orchestrator.running checked for 'other blocks unaffected'."
+  }
+ ]
+}

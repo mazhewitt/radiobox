@@ -1,0 +1,172 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/previous-selects-the-older-neighbour-of-the-playing-episode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 130
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 178
+    }
+   ],
+   "reason": "resolve_show_episode_pick reads currently-playing?additional_types=episode, steps to index+1; play uses uris for episodes (playback.rs).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "PUT play body uris [E3] through the full dispatch"
+  },
+  {
+   "scenario_id": "spotify-playback/absolute-ordinal-indexes-the-newest-first-page",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 130
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "line": 243
+    }
+   ],
+   "reason": "select_episode indexes page 1-based newest-first; episode plays via uris.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "PUT play body uris [E4]"
+  },
+  {
+   "scenario_id": "spotify-playback/yesterday-selects-the-episode-released-on-or-before-yesterday",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 130
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "line": 243
+    }
+   ],
+   "reason": "parse_relative_date + nearest on-or-before selection implemented.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "PUT play with the picked episode uris"
+  },
+  {
+   "scenario_id": "spotify-playback/previous-with-nothing-playing-speaks-an-error",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 178
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 83
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 212
+    }
+   ],
+   "reason": "NothingPlaying maps to SelectorMiss::NotFound, spoken via speak_silent_failure before any play.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "spoken 'I couldn't find that episode.' and no PUT play"
+  },
+  {
+   "scenario_id": "spotify-playback/coarse-release-date-precision-degrades-date-selection-to-an-error",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 94
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 216
+    }
+   ],
+   "reason": "CoarsePrecision spoken via speak_silent_failure and play not reached.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "spoken 'I can't pick an episode by day for that show.' and no play"
+  },
+  {
+   "scenario_id": "spotify-playback/selector-that-resolves-nothing-speaks-does-not-fall-back-to-latest",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 102
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 205
+    }
+   ],
+   "reason": "OutOfRange -> NotFound spoken; no latest fallback.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "spoken text and absence of PUT play"
+  },
+  {
+   "scenario_id": "spotify-playback/episode-list-lookup-failure-falls-back-to-the-show-context",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 163
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 171
+    }
+   ],
+   "reason": "Err or empty page returns the show pick, played via context_uri (playback.rs:107).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "transport/5xx case and the PUT context_uri body through dispatch"
+  },
+  {
+   "scenario_id": "spotify-playback/no-episode-selector-keeps-the-latest-episode-default",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 137
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/episodes.rs",
+     "line": 31
+    }
+   ],
+   "reason": "No selector returns expand_show_to_latest_episode (limit=1) with no date parse or currently-playing read.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/episodes.rs tests",
+   "unproven": "no assertion that date parsing is not invoked (not observable)"
+  },
+  {
+   "scenario_id": "spotify-playback/episode-selection-is-identical-on-the-aggregator-path",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/aggregator.rs",
+     "line": 24
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 119
+    }
+   ],
+   "reason": "dispatch_play_spotify forwards episode into the same resolve_and_play -> resolve_show_episode path.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)",
+   "unproven": "no test drives the aggregator path with an episode selector"
+  }
+ ]
+}

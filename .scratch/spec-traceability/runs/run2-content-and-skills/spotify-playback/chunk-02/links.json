@@ -1,0 +1,57 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/both-the-structured-and-free-text-searches-miss",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "both_rungs_empty_keeps_existing_no_results_error",
+     "line": 223
+    }
+   ],
+   "reason": "Asserts both searches empty yields spotify_no_results failure and no device/play call (expect(0)).",
+   "unproven": "The exact spoken text and that no third search is made (search mock has no call-count expectation); the query strings are not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/a-structured-search-hit-does-not-trigger-the-free-text-retry",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "structured_hit_issues_exactly_one_search_call",
+     "line": 180
+    }
+   ],
+   "reason": "Search mock has expect(1) so a second search fails the test, and the outcome asserts state playing for the same utterance fields."
+  },
+  {
+   "scenario_id": "spotify-playback/a-structured-album-search-misses-and-the-free-text-retry-finds-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "album_freetext_hit_plays",
+     "line": 374
+    }
+   ],
+   "reason": "Mocks structured type=album q=album:\"Sam's Town\" (zero, expect 1) then q=Sam's Town (hit, expect 1), and asserts the album context_uri is played."
+  },
+  {
+   "scenario_id": "spotify-playback/a-show-dominant-search-with-a-stray-secondary-field-never-issues-a-garbled-free-text-retry",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "show_dominant_stray_field_structured_miss_sends_no_second_search",
+     "line": 323
+    }
+   ],
+   "reason": "Search mock expect(1) proves no second search, no device/play call, and spotify_no_results failure.",
+   "unproven": "The spoken text 'I couldn't find anything for Hard Fork on Spotify.' is not asserted (only the failure message code)."
+  }
+ ]
+}

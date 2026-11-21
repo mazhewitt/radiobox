@@ -1,0 +1,49 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/bootstrap-with-pi-host-delivers-the-token-into-place-in-a-single-command",
+   "confirmed": true,
+   "reason": "scp_to_pi_staged_then_install_shape asserts scp to /tmp staged path, ssh sudo install -o root -g root -m 600 to the token path, then ssh rm -f of the staged path; exactly 3 calls so no extra manual step."
+  },
+  {
+   "scenario_id": "spotify-playback/transfer-always-precedes-play-regardless-of-reported-is-active",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Mocks with expect(1) assert one transfer and one play for both is_active cases, but the active case does not check the play device_id and the inactive case does not check the transfer body; neither asserts transfer happens before play.",
+   "unproven": "Ordering of transfer before play; same device_id on play in the is_active=true case; transfer body in the is_active=false case; context_uri content."
+  },
+  {
+   "scenario_id": "spotify-playback/forced-focus-on-another-device-still-routes-playback-to-radiobox",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts transfer body targets kitchen-id and play has device_id=kitchen-id with phone active.",
+   "unproven": "That the transfer is issued before the play call (no ordering assertion)."
+  },
+  {
+   "scenario_id": "spotify-playback/device-hijacked-reclaim-restores-it-and-the-play-retries",
+   "confirmed": true,
+   "reason": "bare_play test: device absent first then present, asserts reclaim trigger file written, exactly one transfer and one play, outcome Ok/playing; drift test adds a retried transfer. Success outcome means no spoken error."
+  },
+  {
+   "scenario_id": "spotify-playback/skip-succeeds-against-a-live-spotify-session",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Mock expects one POST /next with device_id=kitchen-id returning 204 and next() Ok.",
+   "unproven": "The 'with no body' clause is not asserted (no body matcher)."
+  },
+  {
+   "scenario_id": "spotify-playback/previous-succeeds-against-a-live-spotify-session",
+   "confirmed": true,
+   "reason": "Mock expects exactly one POST /previous with device_id=kitchen-id and previous() returns Ok."
+  },
+  {
+   "scenario_id": "spotify-playback/restart-succeeds-against-an-active-spotify-track",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Mock expects one PUT /seek with position_ms=0 and device_id=kitchen-id returning 204; restart_track() Ok.",
+   "unproven": "The 'with no body' clause is not asserted (no body matcher)."
+  }
+ ]
+}

@@ -485,6 +485,7 @@ fn ask(query: &str, options: &[(&str, &str)]) -> crate::on_demand::AskUser {
     }
 }
 
+// spec: content-resolution/the-confirmation-is-closed-and-candidate-backed
 #[test]
 fn pick_from_outcome_opens_a_closed_candidate_backed_window() {
     // Task 4.1. The first CLOSED clarification anyone has ever constructed in
@@ -529,6 +530,7 @@ fn pick_from_outcome_opens_a_closed_candidate_backed_window() {
     assert_eq!(outcome.tool, None);
 }
 
+// spec: content-resolution/the-confirmation-is-closed-and-candidate-backed
 #[test]
 fn every_bbc_follow_up_outcome_honours_the_confirmation_mutual_exclusion() {
     // The documented invariant `/listen` `debug_assert!`s: when `follow_up` is
@@ -1049,6 +1051,7 @@ mod episode_navigation {
         }
     }
 
+    // spec: episode-navigation/newest-episode-unheard-plays-from-the-start
     #[tokio::test]
     async fn newest_unheard_plays_from_the_start_with_no_seek_and_no_suffix() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1089,6 +1092,7 @@ mod episode_navigation {
         );
     }
 
+    // spec: episode-navigation/newest-episode-part-heard-resumes-and-says-so
     #[tokio::test]
     async fn newest_part_heard_resumes_and_says_so() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1122,6 +1126,7 @@ mod episode_navigation {
         );
     }
 
+    // spec: episode-navigation/a-newer-episode-wins-over-an-older-part-heard-one
     #[tokio::test]
     async fn a_newer_episode_wins_over_an_older_part_heard_one() {
         // The regression pin, end to end: the older part-heard episode is
@@ -1196,6 +1201,8 @@ mod episode_navigation {
         assert!(result.get("spoken_confirmation").is_none());
     }
 
+    // spec: episode-navigation/tier-3-brand-plays-without-a-question
+    // spec: episode-navigation/a-selector-on-a-tier-3-programme-is-a-spoken-miss
     #[tokio::test]
     async fn a_tier3_pick_never_consults_the_listing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1226,6 +1233,7 @@ mod episode_navigation {
         assert!(result.get("episode_pid").is_none());
     }
 
+    // spec: episode-navigation/everything-recent-heard
     #[tokio::test]
     async fn everything_heard_announces_and_plays_the_latest() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1302,6 +1310,7 @@ mod episode_navigation {
             .await;
     }
 
+    // spec: episode-navigation/the-offer-skips-heard-items-and-other-editions
     #[tokio::test]
     async fn a_heard_latest_asks_over_the_edition_filtered_listing_and_plays_nothing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1366,6 +1375,7 @@ mod episode_navigation {
         );
     }
 
+    // spec: episode-navigation/offer-cannot-be-built
     #[tokio::test]
     async fn a_failed_edition_listing_announces_and_plays_the_latest() {
         // The offer cannot be built (the `edition_of` call failed), so the
@@ -1412,6 +1422,7 @@ mod episode_navigation {
         );
     }
 
+    // spec: episode-navigation/offer-cannot-be-built
     #[tokio::test]
     async fn a_failed_edition_listing_keeps_the_latests_own_resume_point() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1675,6 +1686,7 @@ mod episode_offer_window {
         with(entry, "resume_from_s", json!(resume))
     }
 
+    // spec: episode-navigation/yes-plays-the-newest-unheard-episode-and-names-it
     #[tokio::test]
     async fn yes_plays_the_offered_episode_and_names_it() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1781,6 +1793,7 @@ mod episode_offer_window {
         );
     }
 
+    // spec: episode-navigation/yes-to-a-part-heard-candidate-resumes-it
     #[tokio::test]
     async fn yes_to_a_part_heard_candidate_resumes_it() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1823,6 +1836,7 @@ mod episode_offer_window {
         );
     }
 
+    // spec: episode-navigation/no-plays-the-latest-anyway
     #[tokio::test]
     async fn no_plays_the_latest_anyway_through_the_dismissal_fallback() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2184,6 +2198,7 @@ mod episode_stepping {
         }
     }
 
+    // spec: episode-navigation/previous-plays-the-older-neighbour-of-the-cursor
     #[tokio::test]
     async fn previous_plays_the_older_neighbour_by_pid_and_names_it() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2255,6 +2270,7 @@ mod episode_stepping {
     /// the two Radio 4 episodes, and only the edition listing excludes it.
     /// Selecting over the unfiltered listing would land on `w3ct01`, which
     /// the `/play/chosen` matcher rejects.
+    // spec: episode-navigation/stepping-skips-other-editions
     #[tokio::test]
     async fn stepping_skips_other_editions_because_it_runs_over_the_edition_listing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2310,6 +2326,7 @@ mod episode_stepping {
     /// and with none it anchors the edition on the NEWEST listing entry. The
     /// unfiltered feed has a World Service cut published exactly on the
     /// target date, so selecting over it would play `w3ct01`.
+    // spec: episode-navigation/last-saturday-s-picks-the-episode-published-on-or-before-that-saturday
     #[tokio::test]
     async fn a_relative_date_without_a_cursor_anchors_the_edition_on_the_newest_entry() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2370,6 +2387,7 @@ mod episode_stepping {
 
     /// Spec: "A date older than the listing is a spoken miss" — on the
     /// `execute` path, not just in `select_for`.
+    // spec: episode-navigation/a-date-older-than-the-listing-is-a-spoken-miss
     #[tokio::test]
     async fn a_date_older_than_the_listing_is_a_miss_on_the_execute_path() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2413,6 +2431,7 @@ mod episode_stepping {
         drop(resolver);
     }
 
+    // spec: episode-navigation/stepping-off-the-older-end-is-a-spoken-miss
     #[tokio::test]
     async fn stepping_off_the_older_end_is_a_miss_that_plays_nothing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2443,6 +2462,7 @@ mod episode_stepping {
         }
     }
 
+    // spec: episode-navigation/a-selector-on-a-tier-3-programme-is-a-spoken-miss
     #[tokio::test]
     async fn a_selector_on_a_tier3_pick_is_a_miss_and_never_consults_a_listing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2507,6 +2527,7 @@ mod episode_stepping {
         assert!(result.get("spoken_confirmation").is_none());
     }
 
+    // spec: episode-navigation/a-number-is-not-a-selector-on-bbc
     #[tokio::test]
     async fn an_unrecognised_selector_is_exactly_a_no_selector_turn() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2554,6 +2575,7 @@ mod episode_stepping {
     /// the next step anchors on where the first one landed: with `/state`
     /// reflecting the first play, two consecutive "previous" turns land two
     /// positions below the original cursor rather than repeating one step.
+    // spec: episode-navigation/two-steps-in-a-row-walk-the-listing
     #[tokio::test]
     async fn two_consecutive_steps_land_two_positions_below_the_original_cursor() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2640,6 +2662,7 @@ mod episode_stepping {
     /// Spec: "Stepping back to a half-heard episode resumes it" — the stepped-to
     /// episode's OWN `resume_from_s` (above the 120 s floor) is seeked to, and
     /// the confirmation says so after the title.
+    // spec: episode-navigation/stepping-back-to-a-half-heard-episode-resumes-it
     #[tokio::test]
     async fn stepping_back_to_a_half_heard_episode_seeks_and_says_so() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2746,6 +2769,7 @@ mod episode_stepping {
     /// correspondent where I left off"): a resume phrase plays the CURSOR
     /// episode by pid from its own `resume_from_s`, named — never a topic
     /// search that 404s.
+    // spec: episode-navigation/a-resume-phrase-with-a-cursor-resumes-the-cursor-episode
     #[tokio::test]
     async fn a_resume_phrase_with_a_cursor_resumes_the_cursor_episode() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2809,6 +2833,7 @@ mod episode_stepping {
     /// A cursor older than the default 50-entry listing (e.g. reached by a
     /// topic search, then paused) is looked up in the whole-feed listing and
     /// resumed by pid; it never silently becomes the newest episode.
+    // spec: episode-navigation/a-resume-phrase-finds-a-cursor-older-than-the-default-listing
     #[tokio::test]
     async fn a_resume_phrase_finds_a_cursor_outside_the_default_listing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -2886,6 +2911,7 @@ mod episode_stepping {
 
     /// No cursor: a resume phrase is exactly a no-selector turn (heard-aware
     /// newest), never a miss.
+    // spec: episode-navigation/a-resume-phrase-with-no-cursor-plays-as-no-selector
     #[tokio::test]
     async fn a_resume_phrase_with_no_cursor_is_exactly_a_no_selector_turn() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3214,6 +3240,8 @@ mod episode_stepping_dispatch {
         ctx
     }
 
+    // spec: episode-navigation/a-date-older-than-the-listing-is-a-spoken-miss
+    // spec: episode-navigation/a-selector-on-a-tier-3-programme-is-a-spoken-miss
     #[tokio::test]
     async fn a_selector_miss_speaks_i_couldnt_find_that_episode_and_refuses() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3302,6 +3330,9 @@ mod episode_stepping_dispatch {
     /// wording is SPOKEN and the turn fails as `unknown_entity`, with nothing
     /// played. `episode_miss_failure` is unit-tested in isolation above; this
     /// is the wiring.
+    // spec: episode-navigation/a-date-older-than-the-listing-is-a-spoken-miss
+    // spec: episode-navigation/no-topic-match-is-a-spoken-miss
+    // spec: episode-navigation/stepping-off-the-older-end-is-a-spoken-miss
     #[tokio::test]
     async fn dispatch_audio_speaks_the_miss_when_the_selector_resolves_nothing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3346,6 +3377,7 @@ mod episode_stepping_dispatch {
 
     /// The dispatch layer classifies the token itself: BBC feeds carry no
     /// episode numbers, so a number or a word ordinal is not a selector.
+    // spec: episode-navigation/a-number-is-not-a-selector-on-bbc
     #[test]
     fn the_dispatch_layer_classifies_the_token_with_the_bbc_vocabulary() {
         use crate::episode_selector::{Direction, EpisodeSelector};
@@ -3368,6 +3400,7 @@ mod episode_stepping_dispatch {
     /// `/say` and WhatsApp drop `follow_up` on the floor, so "next on the
     /// newest" has nowhere to ask: the turn is the miss, never a replay of the
     /// newest episode.
+    // spec: episode-navigation/next-on-the-newest-via-a-channel-that-cannot-ask
     #[tokio::test]
     async fn next_on_the_newest_via_a_channel_that_cannot_ask_is_the_miss() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3449,6 +3482,7 @@ mod episode_stepping_dispatch {
         );
     }
 
+    // spec: episode-navigation/yes-plays-the-one-before
     #[tokio::test]
     async fn yes_to_the_before_newest_window_plays_the_one_before_by_pid() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3684,6 +3718,7 @@ mod episode_step_claim {
         }
     }
 
+    // spec: episode-navigation/the-bare-phrase-is-not-claimed-while-spotify-is-current
     // spec: skill-routing/bare-stepping-phrase-is-not-claimed-while-spotify-is-current
     #[tokio::test]
     async fn a_bare_stepping_phrase_is_not_claimed_while_spotify_is_current() {
@@ -3937,6 +3972,7 @@ mod episode_step_claim {
     /// The wire: a claimed bare phrase plays the OLDER NEIGHBOUR by pid, with
     /// no `/resolve/candidates` call at all — the programme travels as the
     /// remembered pid, never as a title to re-resolve.
+    // spec: episode-navigation/play-the-one-before-steps-the-playing-programme
     #[tokio::test]
     async fn a_claimed_bare_phrase_plays_the_older_neighbour_by_pid() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -4387,6 +4423,7 @@ mod plan_selected_episode_topic {
     }
 
     /// A confident match resumes from its saved position.
+    // spec: episode-navigation/an-unrecognised-token-is-a-topic-phrase-not-a-plain-play
     #[tokio::test]
     async fn a_confident_topic_match_carries_its_resume_point() {
         let topic = vec![
@@ -4415,6 +4452,7 @@ mod plan_selected_episode_topic {
     /// End to end through the skill: the confident match's saved position is
     /// seeked to and SPOKEN ("…, from 14 minutes in"), not just carried on
     /// the plan (critic finding, 2026-09-13).
+    // spec: episode-navigation/a-topic-match-resumes-a-part-heard-episode
     #[tokio::test]
     async fn a_confident_topic_match_speaks_its_resume_suffix() {
         use super::contract_stubs::{candidates, play_chosen};
@@ -4533,6 +4571,8 @@ mod plan_selected_episode_topic {
     }
 
     /// Nothing scores: a miss, and NOT the newest episode.
+    // spec: episode-navigation/no-topic-match-is-a-spoken-miss
+    // spec: episode-navigation/an-unrecognised-token-is-a-topic-phrase-not-a-plain-play
     #[tokio::test]
     async fn a_topic_that_matches_nothing_is_a_miss_not_the_newest() {
         let plan = plan(state_idle(), feed(), None, feed(), "about the Moon landing").await;
@@ -4702,6 +4742,7 @@ mod topic_window {
 
     /// (1) The end-to-end ask: an ambiguous topic opens a three-candidate
     /// window and plays nothing.
+    // spec: episode-navigation/unheard-outranks-heard-at-equal-score
     #[tokio::test]
     async fn an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -5128,6 +5169,7 @@ mod list_episodes {
     }
 
     /// Spec: "The three newest unheard titles are spoken and offered".
+    // spec: episode-navigation/the-three-newest-unheard-titles-are-spoken-and-offered
     #[tokio::test]
     async fn the_three_newest_unheard_are_spoken_and_offered() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -5232,6 +5274,7 @@ mod list_episodes {
     }
 
     /// Spec scenario "Everything recent heard": no window at all.
+    // spec: episode-navigation/every-listed-episode-already-heard
     #[tokio::test]
     async fn everything_heard_speaks_and_opens_no_window() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -5259,6 +5302,7 @@ mod list_episodes {
     }
 
     /// Spec scenario "A Tier 3 programme cannot be listed".
+    // spec: episode-navigation/a-tier-3-programme-cannot-be-listed
     #[tokio::test]
     async fn a_tier3_programme_cannot_be_listed() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -5354,6 +5398,7 @@ mod list_episodes {
     }
 
     /// Spec: "replying 'the last one' … plays E1 by pid and names it".
+    // spec: episode-navigation/the-three-newest-unheard-titles-are-spoken-and-offered
     #[tokio::test]
     async fn the_last_one_plays_the_third_candidate_by_pid_and_names_it() {
         let dir = tempfile::TempDir::new().expect("tempdir");

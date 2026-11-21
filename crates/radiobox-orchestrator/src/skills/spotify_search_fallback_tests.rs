@@ -119,6 +119,7 @@ fn mount_device_and_play(api: &MockServer) -> impl std::future::Future<Output = 
 /// (`track:"music fashion film"`) returns an empty tracks page; the
 /// free-text retry (`music fashion film`, same `type=track`) returns the
 /// real track. Exactly two `/v1/search` calls, in order, and the turn plays.
+// spec: spotify-playback/structured-search-miss-falls-back-to-a-free-text-retry-f6-replay
 #[tokio::test]
 async fn f6_replay_structured_miss_freetext_hit_plays() {
     let dir = TempDir::new().unwrap();
@@ -265,6 +266,7 @@ async fn both_rungs_empty_keeps_existing_no_results_error() {
 /// Regression vs F10: a bare "play spotify" (empty structured query, no
 /// freeform query) never calls the search ladder at all — it resumes/
 /// clarifies before search is ever reached.
+// spec: spotify-playback/bare-play-spotify-resumes-a-live-session
 #[tokio::test]
 async fn bare_play_does_not_invoke_the_search_ladder() {
     let dir = TempDir::new().unwrap();
@@ -370,6 +372,7 @@ async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
 /// SHOULD-FIX 1 (critic review): the freetext ladder also covers `album`
 /// searches, not just `track`. Structured `album:"Sam's Town"` misses;
 /// free-text `Sam's Town` (same `type=album`) hits.
+// spec: spotify-playback/a-structured-album-search-misses-and-the-free-text-retry-finds-it
 #[tokio::test]
 async fn album_freetext_hit_plays() {
     let dir = TempDir::new().unwrap();
@@ -524,6 +527,7 @@ async fn dispatch_artist_only(artists: serde_json::Value) -> radiobox_voice::ski
         .expect("artist-only play resolves")
 }
 
+// spec: spotify-playback/a-sound-alike-artist-plays-and-is-named
 #[tokio::test]
 async fn phonetic_artist_pick_plays_and_names_the_artist() {
     let outcome = dispatch_artist_only(json!([
@@ -537,6 +541,7 @@ async fn phonetic_artist_pick_plays_and_names_the_artist() {
     assert_eq!(spoken.text, "Playing Luvcat");
 }
 
+// spec: spotify-playback/an-exact-artist-match-beats-a-sound-alike
 #[tokio::test]
 async fn exact_artist_pick_stays_silent() {
     let outcome = dispatch_artist_only(json!([

@@ -1,0 +1,191 @@
+{
+ "capability": "content-resolution",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/a-working-ranker-reports-healthy",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "healthy_when_model_returns_a_valid_in_range_index",
+     "line": 375
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "never_run_probe_is_distinguishable_from_a_passed_one",
+     "line": 146
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_probe_boot_wiring.rs",
+     "test_name": "run_server_wires_the_background_probe_so_health_goes_unknown_then_ok",
+     "line": 59
+    }
+   ],
+   "reason": "Probe test asserts ok with no reason and a timestamp for a valid index; the health tests assert ranker.status ok, last_probe_at, and no reason key, and the boot test shows a real probe flipping /health to ok with a string timestamp."
+  },
+  {
+   "scenario_id": "content-resolution/an-unreachable-ranker-reports-degraded-not-silence",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "degraded_on_transport_error",
+     "line": 384
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "degraded_ranker_does_not_flip_health_status",
+     "line": 111
+    }
+   ],
+   "reason": "Transport-failure probe is degraded with a reason naming unreachable/POST; the health test shows a degraded block carrying that reason and the probe timestamp."
+  },
+  {
+   "scenario_id": "content-resolution/a-responding-but-broken-ranker-is-distinguished-from-an-unreachable-one",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "degraded_on_malformed_json",
+     "line": 396
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "degraded_on_out_of_range_index",
+     "line": 408
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "degraded_on_null_index",
+     "line": 416
+    }
+   ],
+   "reason": "Malformed and explicit-null cases assert reasons distinct from transport (malformed/out-of-range, no match).",
+   "unproven": "Out-of-range test only asserts reason.is_some(), not that it differs from a transport reason; the /health block for these answered-wrong cases is not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-probe-that-has-never-run-is-not-reported-as-healthy",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "never_run_probe_is_distinguishable_from_a_passed_one",
+     "line": 146
+    }
+   ],
+   "reason": "Asserts /health ranker.status is unknown and last_probe_at is null before any probe, and ok after one is recorded."
+  },
+  {
+   "scenario_id": "content-resolution/the-probe-does-not-fire-on-a-health-poll",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "health_poll_never_invokes_the_ranker",
+     "line": 74
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "degraded_ranker_does_not_flip_health_status",
+     "line": 111
+    }
+   ],
+   "reason": "Five /health polls cause zero /api/chat calls; the degraded test shows the block is served from a recorded cached result."
+  },
+  {
+   "scenario_id": "content-resolution/degraded-ranker-leaves-the-health-response-successful",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "degraded_ranker_does_not_flip_health_status",
+     "line": 111
+    }
+   ],
+   "reason": "Records a degraded probe, asserts HTTP 200, ranker status degraded with reason, and that orchestrator.running is still true."
+  },
+  {
+   "scenario_id": "content-resolution/a-healthy-tool-call-probe-reports-ok",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "tool_call_probe_healthy_when_the_expected_tool_comes_back",
+     "line": 540
+    }
+   ],
+   "reason": "Probe function returns ok with no reason and a timestamp for the expected tool.",
+   "unproven": "GET /health tool_call.status/last_probe_at shape is not asserted, and the INFO line 'tool-call liveness probe ok' is not asserted (only the ranker's log line is)."
+  },
+  {
+   "scenario_id": "content-resolution/an-unreachable-model-is-distinguishable-from-a-wrong-answer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "tool_call_probe_degraded_on_transport_error",
+     "line": 549
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "tool_call_probe_degraded_answered_wrong_on_a_different_tool_name",
+     "line": 561
+    }
+   ],
+   "reason": "Transport failure yields a degraded reason containing 'unreachable', distinct from the 'answered wrong' reasons.",
+   "unproven": "No test asserts the tool_call block on GET /health reports degraded with that reason."
+  },
+  {
+   "scenario_id": "content-resolution/a-model-that-answers-but-emits-no-tool-call-is-degraded-as-answered-wrong",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "tool_call_probe_degraded_when_the_model_replies_with_prose",
+     "line": 574
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "tool_call_probe_degraded_answered_wrong_on_a_different_tool_name",
+     "line": 561
+    }
+   ],
+   "reason": "Prose reply and wrong tool name both degrade with 'answered wrong' and name what came back.",
+   "unproven": "The WARN line 'tool-call liveness probe DEGRADED' and the /health tool_call block are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/a-probe-that-has-never-run-reads-unknown-not-ok",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/ranker_probe.rs",
+     "test_name": "a_never_run_tool_call_probe_has_no_snapshot",
+     "line": 660
+    }
+   ],
+   "reason": "Asserts the tool-call state has no snapshot before the first probe.",
+   "unproven": "GET /health tool_call.status unknown and null last_probe_at are not asserted; only the ranker block's equivalent is tested."
+  },
+  {
+   "scenario_id": "content-resolution/a-health-poll-never-invokes-the-tool-call-probe",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "health_poll_never_invokes_the_ranker",
+     "line": 74
+    }
+   ],
+   "reason": "The counting stub counts every /api/chat call (the endpoint a tool-calling request also uses), so polls issuing zero calls rules out an inline tool-call inference.",
+   "unproven": "No test asserts the tool_call block is served from the cached last probe outcome."
+  },
+  {
+   "scenario_id": "content-resolution/a-degraded-tool-call-probe-is-informational-only",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched tests/ and src for tool_call health assertions; only the ranker degraded-stays-200 test exists, and nothing records a degraded tool-call probe and checks /health status or ranker block unchanged."
+  }
+ ]
+}

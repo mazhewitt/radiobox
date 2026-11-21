@@ -145,6 +145,7 @@ describe('tier1Rss.resolvePodcast episode selection', () => {
     expect(resolved.title).toBe('more or less — Newest episode')
   })
 
+  // spec: episode-navigation/play-by-pid-selects-that-item
   it('plays the item matching a given episode pid instead of the newest', async () => {
     stubFeed()
 
@@ -154,6 +155,7 @@ describe('tier1Rss.resolvePodcast episode selection', () => {
     expect(resolved.title).toBe('more or less — Middle episode')
   })
 
+  // spec: episode-navigation/unknown-pid-is-a-typed-miss
   it('maps an episode pid that is not in the feed to a 404 unknown_entity miss', async () => {
     stubFeed()
 

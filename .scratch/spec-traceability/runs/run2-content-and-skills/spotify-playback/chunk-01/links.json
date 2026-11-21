@@ -1,0 +1,444 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-a-track-by-a-specific-artist",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_track_field_picks_top_track",
+     "line": 743
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_track_uses_uris_body",
+     "line": 626
+    }
+   ],
+   "reason": "Search asserts type=track and q=track:\"running up that hill\" artist:placebo and the top-track pick; play_context asserts the uris body.",
+   "unproven": "Scoped LLM emission, the wiring of the pick into the PUT with the librespot device id as one turn, and ALSA streaming."
+  },
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-an-album-by-a-specific-artist",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "album_plus_artist_uses_field_filters_and_album_type",
+     "line": 1179
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_album_field_picks_top_album",
+     "line": 777
+    }
+   ],
+   "reason": "Tests assert q=album:\"white album\" artist:\"the beatles\" (quoted, with 'the'), whereas the scenario states artist:beatles."
+  },
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-a-named-playlist",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_playlist_field_prefers_spotify_owner",
+     "line": 841
+    }
+   ],
+   "reason": "Asserts type=playlist, q=release radar and that the spotify-owned playlist is preferred.",
+   "unproven": "LLM emission, the else-top-by-any-owner branch, and the PUT context_uri body for a playlist."
+  },
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-an-artist",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_artist_only_uses_bare_query",
+     "line": 810
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "exact_artist_pick_stays_silent",
+     "line": 541
+    }
+   ],
+   "reason": "Asserts type=artist,album,playlist q=the Beatles, artist pick, and no confirmation on an exact pick.",
+   "unproven": "PUT body {context_uri: spotify:artist:<id>} is not asserted (only track/album/show/episode bodies are), nor the LLM emission."
+  },
+  {
+   "scenario_id": "spotify-playback/a-sound-alike-artist-plays-and-is-named",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search_soundalike_tests.rs",
+     "test_name": "soundalike_artist_is_picked_by_popularity_and_flagged_phonetic",
+     "line": 41
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "phonetic_artist_pick_plays_and_names_the_artist",
+     "line": 528
+    }
+   ],
+   "reason": "Dispatch test with q=love cat searches the artist type set, plays spotify:artist:LUVCAT with no clarification and asserts spoken text 'Playing Luvcat'; resolver test pins popularity pick."
+  },
+  {
+   "scenario_id": "spotify-playback/an-exact-artist-match-beats-a-sound-alike",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search_soundalike_tests.rs",
+     "test_name": "strict_exact_wren_beats_popular_ren",
+     "line": 101
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search_soundalike_tests.rs",
+     "test_name": "non_first_exact_artist_match_wins_as_plain_pick",
+     "line": 70
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "exact_artist_pick_stays_silent",
+     "line": 541
+    }
+   ],
+   "reason": "Wren (pop 2) beats Ren (pop 70) regardless of position, as a plain Pick, and an exact pick produces no confirmation."
+  },
+  {
+   "scenario_id": "spotify-playback/no-exact-or-sound-alike-artist-keeps-the-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search_soundalike_tests.rs",
+     "test_name": "no_exact_or_phonetic_artist_keeps_the_fallback",
+     "line": 113
+    }
+   ],
+   "reason": "Lovecats/Lovecat Tribute fall through to the album pick (non-spotify playlist skipped).",
+   "unproven": "Spotify-owned playlist first and fallback-playlist steps, and absence of a spoken confirmation on this path."
+  },
+  {
+   "scenario_id": "spotify-playback/user-asks-to-play-a-genre-or-mood",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_genre_and_year_picks_top_album_over_playlist",
+     "line": 923
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_genre_only_falls_back_to_top_track_when_no_album",
+     "line": 960
+    }
+   ],
+   "reason": "Asserts type=track,album q=genre:jazz year:1960-1969, top album over playlist, and top-track fallback.",
+   "unproven": "LLM emission and the play on the librespot device."
+  },
+  {
+   "scenario_id": "spotify-playback/scoped-llm-emits-no-structured-fields-fallback-to-freeform-query",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_freeform_fallback_uses_legacy_heuristic",
+     "line": 1096
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "freeform_fallback_does_not_include_show_in_type",
+     "line": 1283
+    }
+   ],
+   "reason": "Asserts bare q with type=artist,album,playlist, the legacy heuristic pick and that show is not in the type list.",
+   "unproven": "Playing the picked context on the librespot device and the LLM emission."
+  },
+  {
+   "scenario_id": "spotify-playback/no-matching-content-for-a-spotify-query",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "both_rungs_empty_keeps_existing_no_results_error",
+     "line": 223
+    }
+   ],
+   "reason": "Both rungs empty gives the spotify_no_results failure and no device lookups (expect 0), so playback does not start.",
+   "unproven": "The spoken text 'I couldn't find anything for <query>.' (failure.rs formats it with a trailing 'on Spotify.' and no test asserts the string)."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-album-marker-play-the-x-album-on-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_explicit_album_marker_picks_top_album",
+     "line": 989
+    }
+   ],
+   "reason": "Asserts type=album q=album:\"Sam's Town\" and top album pick.",
+   "unproven": "LLM marker/wake-phrase stripping, and the PUT context_uri body for an album at this seam."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-playlist-marker-play-the-x-playlist-on-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_explicit_playlist_marker_picks_top_playlist",
+     "line": 1023
+    }
+   ],
+   "reason": "Asserts type=playlist q=best of the Killers and spotify-owner preference.",
+   "unproven": "LLM marker stripping and the PUT context_uri body for a playlist."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-track-marker-without-the-word-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_explicit_track_marker_picks_top_track",
+     "line": 1062
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_track_uses_uris_body",
+     "line": 626
+    }
+   ],
+   "reason": "Claim regex claims 'play the track Wet Dream by Wet Leg'; search asserts the quoted track/artist q and top track; uris body asserted.",
+   "unproven": "LLM emission with the marker noun stripped."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-podcast-marker-play-the-podcast-x-plays-the-latest-episode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_show_field_picks_top_show",
+     "line": 1245
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_returns_latest_episode_on_success",
+     "line": 390
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_episode_uses_uris_body",
+     "line": 763
+    }
+   ],
+   "reason": "Claim regex covers the podcast utterance; show search q and type=show, limit=1 latest-episode fetch and uris episode body are each asserted in separate tests (the Pivot phrasing is not itself exercised in these tests).",
+   "unproven": "LLM emission with marker stripped, and the chain as one turn."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-podcast-marker-play-the-x-podcast-plays-the-latest-episode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_show_field_picks_top_show",
+     "line": 1245
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_returns_latest_episode_on_success",
+     "line": 390
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_episode_uses_uris_body",
+     "line": 763
+    }
+   ],
+   "reason": "Claim regex covers the podcast utterance; show search q and type=show, limit=1 latest-episode fetch and uris episode body are each asserted in separate tests (the Pivot phrasing is not itself exercised in these tests).",
+   "unproven": "LLM emission with marker stripped, and the chain as one turn."
+  },
+  {
+   "scenario_id": "spotify-playback/explicit-podcast-marker-x-podcast-plays-the-latest-episode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "test_name": "search_show_field_picks_top_show",
+     "line": 1245
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_returns_latest_episode_on_success",
+     "line": 390
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_episode_uses_uris_body",
+     "line": 763
+    }
+   ],
+   "reason": "Claim regex covers the podcast utterance; show search q and type=show, limit=1 latest-episode fetch and uris episode body are each asserted in separate tests (the Pivot phrasing is not itself exercised in these tests).",
+   "unproven": "LLM emission with marker stripped, and the chain as one turn."
+  },
+  {
+   "scenario_id": "spotify-playback/latest-is-stripped-from-the-show-field",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/prompt_tests.rs",
+     "test_name": "scoped_prompt_strips_show_recency_filler",
+     "line": 190
+    }
+   ],
+   "reason": "Only asserts the prompt text contains the strip-filler instruction.",
+   "unproven": "Actual LLM output show='hard fork' and the resulting search q=hard%20fork."
+  },
+  {
+   "scenario_id": "spotify-playback/episode-lookup-failure-falls-back-to-the-show-context",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_falls_back_on_5xx",
+     "line": 418
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_falls_back_on_empty_items",
+     "line": 441
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "play_context_show_uses_context_uri_body",
+     "line": 710
+    }
+   ],
+   "reason": "Failure or empty episodes returns the unchanged show pick, and a Show pick plays via context_uri body."
+  },
+  {
+   "scenario_id": "spotify-playback/latest-episode-default-is-identical-on-the-aggregator-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "expand_show_returns_latest_episode_on_success",
+     "line": 390
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_empty_page_falls_back_to_show_context",
+     "line": 713
+    }
+   ],
+   "reason": "Shared resolution helpers are tested (the comment says both entry points share them).",
+   "unproven": "No test dispatches a show through dispatch_play_spotify on the aggregator path and asserts the episode uris play."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-resumes-a-live-session",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_with_live_session_warm_resumes_and_confirms",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "bare_play_does_not_invoke_the_search_ladder",
+     "line": 269
+    }
+   ],
+   "reason": "Asserts bodyless PUT, zero device lookups and transfers, 'resuming' confirmation, provider Spotify; search ladder is never hit."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-cold-replays-this-session-s-last-content",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_with_no_live_session_but_local_memory_cold_replays_on_kitchen_device",
+     "line": 208
+    }
+   ],
+   "reason": "Warm 404, then device lookup, one transfer, play, confirmation present and provider Spotify."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-cold-replay-recovers-a-hijacked-drifted-kitchen-device-exactly-like-an-entity-ful-play",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_cold_replay_device_miss_triggers_reclaim_and_retried_play_succeeds",
+     "line": 411
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_cold_replay_transfer_500_recovers_via_drift_and_retries",
+     "line": 486
+    }
+   ],
+   "reason": "Both recovery legs (reclaim for absent, force-stop for drift) and single retry success are asserted.",
+   "unproven": "Timeout branch speaking the terminal offline error for the bare path, and the 'Resuming Spotify.' text and provider flip on recovery."
+  },
+  {
+   "scenario_id": "spotify-playback/bare-play-spotify-with-nothing-to-resume-opens-a-clarification-not-a-validation-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_with_no_session_clarifies_not_validation_error",
+     "line": 269
+    }
+   ],
+   "reason": "Asserts an Ok outcome with a follow-up clarification mentioning spotify and no confirmation.",
+   "unproven": "Exact prompt wording, and absence of an error TTS span."
+  },
+  {
+   "scenario_id": "spotify-playback/a-spotify-api-error-while-checking-a-bare-play-s-resumability-is-mapped-like-any-other-spotify-error",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_api_5xx_during_resume_check_keeps_existing_error_mapping",
+     "line": 378
+    }
+   ],
+   "reason": "5xx on warm resume yields spotify_unreachable Internal failure, not a clarification or cold replay."
+  },
+  {
+   "scenario_id": "spotify-playback/structured-search-miss-falls-back-to-a-free-text-retry-f6-replay",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_search_fallback_tests.rs",
+     "test_name": "f6_replay_structured_miss_freetext_hit_plays",
+     "line": 123
+    }
+   ],
+   "reason": "Mounts the structured q and the plain-words q (each expect 1) and asserts the track plays."
+  }
+ ]
+}

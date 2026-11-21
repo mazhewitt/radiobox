@@ -70,6 +70,7 @@ async fn get_health(app: Router) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&body).expect("json"))
 }
 
+// spec: content-resolution/the-probe-does-not-fire-on-a-health-poll
 #[tokio::test]
 async fn health_poll_never_invokes_the_ranker() {
     let (ollama, chat_calls) = spawn_counting_ollama().await;
@@ -107,6 +108,8 @@ async fn health_poll_never_invokes_the_ranker() {
     );
 }
 
+// spec: content-resolution/an-unreachable-ranker-reports-degraded-not-silence
+// spec: content-resolution/the-probe-does-not-fire-on-a-health-poll
 #[tokio::test]
 async fn degraded_ranker_does_not_flip_health_status() {
     let state = ServerState::new(test_config()).expect("server state");
@@ -142,6 +145,8 @@ async fn degraded_ranker_does_not_flip_health_status() {
     assert_eq!(json["orchestrator"]["running"], Value::Bool(true));
 }
 
+// spec: content-resolution/a-working-ranker-reports-healthy
+// spec: content-resolution/a-probe-that-has-never-run-is-not-reported-as-healthy
 #[tokio::test]
 async fn never_run_probe_is_distinguishable_from_a_passed_one() {
     // Never run: status "unknown", null timestamp. "The probe says ok" is

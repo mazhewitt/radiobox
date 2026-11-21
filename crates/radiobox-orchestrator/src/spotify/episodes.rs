@@ -580,6 +580,7 @@ mod tests {
     /// `limit=1` latest lookup is mounted: a selector path would request
     /// `limit=50` (unmocked → show-context fallback) and the assertion
     /// below would fail.
+    // spec: episode-navigation/spotify-is-unaffected-by-resume-phrases
     #[tokio::test]
     async fn pick_topic_phrase_is_not_a_spotify_selector_and_plays_latest() {
         let (_dir, token_path, accounts, api) = standard_search_setup().await;

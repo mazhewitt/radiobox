@@ -1,0 +1,380 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/finishing-an-episode-marks-it-heard",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "markEof sets heard and pins the positions to the duration",
+     "line": 123
+    },
+    {
+     "file": "resolver/tests/unit/episodeMemoryHooks.test.ts",
+     "test_name": "marks eof and writes the file on eof-reached",
+     "line": 87
+    },
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "round-trips observed records through a file",
+     "line": 85
+    }
+   ],
+   "reason": "markEof yields heard:true with positions pinned to duration; the eof hook calls markEof and saves; the store round-trips through a file on load."
+  },
+  {
+   "scenario_id": "episode-navigation/stopping-late-marks-it-heard-without-end-of-file",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "is true at exactly 90% of a known duration and false just below",
+     "line": 18
+    },
+    {
+     "file": "resolver/tests/unit/episodeMemoryHooks.test.ts",
+     "test_name": "writes the file on stop",
+     "line": 101
+    }
+   ],
+   "reason": "deriveHeard flips true at 90% with no eof; the stop hook observes the position and saves."
+  },
+  {
+   "scenario_id": "episode-navigation/stopping-part-way-records-a-resume-position",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "round-trips observed records through a file",
+     "line": 85
+    },
+    {
+     "file": "resolver/tests/unit/episodeMemoryHooks.test.ts",
+     "test_name": "writes the file on stop",
+     "line": 101
+    }
+   ],
+   "reason": "Observing 840 of 1680 gives flags heard:false, resume_from_s:840 after reload; stop writes the position."
+  },
+  {
+   "scenario_id": "episode-navigation/a-brief-listen-does-not-create-a-resume-point",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "is null at 119 s and the position at 120 s",
+     "line": 38
+    }
+   ],
+   "reason": "deriveResumeFrom is null below the 120 s floor (tested at 119, not 90).",
+   "unproven": "No flags-level assertion that a 90 s stop yields heard:false and no resume_from_s."
+  },
+  {
+   "scenario_id": "episode-navigation/rewinding-moves-the-resume-point-but-not-the-heard-judgement",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/episodeMemory.test.ts",
+     "test_name": "keeps the furthest position when the user rewinds",
+     "line": 115
+    }
+   ],
+   "reason": "Observes 1200 then 300: max_position_s stays 1200 and resume_from_s is 300."
+  },
+  {
+   "scenario_id": "episode-navigation/listing-a-programme-returns-newest-first-with-flags",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "lists newest-first, caps at 50 and joins memory flags",
+     "line": 54
+    },
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "carries last_played_at on played entries and null elsewhere, through edition_of",
+     "line": 159
+    },
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "carries a markup-stripped description, null when the item has none",
+     "line": 84
+    }
+   ],
+   "reason": "HTTP 200, newest-first, 50 cap, heard flags from memory, last_played_at set/null, description text or null are all asserted."
+  },
+  {
+   "scenario_id": "episode-navigation/edition-filter-keeps-the-list-to-the-anchor-s-edition",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "edition_of keeps only same-prefix items in the anchor duration band, then caps",
+     "line": 216
+    }
+   ],
+   "reason": "Fixture interleaves m0/w3ct/p0 strands; edition_of returns only m0 pids at the anchor duration."
+  },
+  {
+   "scenario_id": "episode-navigation/a-limit-raises-the-cap-for-a-whole-feed-search",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "limit=2000 returns every entry with a pid, newest-first",
+     "line": 101
+    },
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "limit=%s is 400 validation",
+     "line": 129
+    }
+   ],
+   "reason": "limit=2000 returns all entries newest-first; 0 and 5000 give 400 with error.kind validation."
+  },
+  {
+   "scenario_id": "episode-navigation/unknown-programme",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "returns 404 unknown_entity for a non-catalog id without fetching the feed",
+     "line": 262
+    }
+   ],
+   "reason": "404 unknown_entity asserted and the feed is never fetched (no fallback)."
+  },
+  {
+   "scenario_id": "episode-navigation/newest-episode-unheard-plays-from-the-start",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "newest_unheard_plays_from_the_start_with_no_seek_and_no_suffix",
+     "line": 1053
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "confirmation_phrasing_table",
+     "line": 660
+    }
+   ],
+   "reason": "Plays the newest by pid, zero seeks, no spoken_confirmation override (default wording), and the table pins 'Playing More or Less'; outcome is Played so no question."
+  },
+  {
+   "scenario_id": "episode-navigation/newest-episode-part-heard-resumes-and-says-so",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "newest_part_heard_resumes_and_says_so",
+     "line": 1093
+    }
+   ],
+   "reason": "Seeks to 840 and asserts the confirmation ends 'from 14 minutes in' with the episode title."
+  },
+  {
+   "scenario_id": "episode-navigation/a-failed-seek-is-not-claimed-as-a-resume",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_failed_seek_never_says_from_n_minutes_in",
+     "line": 1457
+    }
+   ],
+   "reason": "Seek 500: resume_from_s null and no suffix/title in confirmation, episode still played.",
+   "unproven": "The failure being logged is not asserted."
+  },
+  {
+   "scenario_id": "episode-navigation/a-newer-episode-wins-over-an-older-part-heard-one",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_newer_episode_wins_over_an_older_part_heard_one",
+     "line": 1126
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "a_newer_episode_wins_over_an_older_part_heard_one",
+     "line": 562
+    }
+   ],
+   "reason": "Newest plays from the start, seek expected 0 times, no confirmation mentioning the older one."
+  },
+  {
+   "scenario_id": "episode-navigation/resume-position-under-the-floor-plays-from-the-start",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "a_resume_point_under_the_floor_plays_from_the_start",
+     "line": 548
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "confirmation_phrasing_table",
+     "line": 660
+    }
+   ],
+   "reason": "90 s resume yields PlayLatest with resume None, and a sub-floor position never reaches the spoken form."
+  },
+  {
+   "scenario_id": "episode-navigation/listing-unavailable-falls-open-to-today-s-behaviour",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_listing_failure_falls_open_to_todays_behaviour",
+     "line": 1167
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/episodes.rs",
+     "test_name": "slow_resolver_maps_to_unreachable_after_one_retry",
+     "line": 274
+    }
+   ],
+   "reason": "A 500 listing plays the candidate with the pre-capability body; two timeouts give ResolverUnreachable.",
+   "unproven": "Failure logging is not asserted, and the timeout-twice case is not tested end to end to the play."
+  },
+  {
+   "scenario_id": "episode-navigation/a-listing-that-times-out-once-is-retried-not-abandoned",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/episodes.rs",
+     "test_name": "a_listing_that_times_out_once_is_retried_and_succeeds",
+     "line": 309
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/episodes.rs",
+     "test_name": "connection_refused_maps_to_unreachable",
+     "line": 367
+    }
+   ],
+   "reason": "First request times out, second is used; refused connection fails fast with no retry."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-plays-the-newest-unheard-episode-and-names-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "yes_plays_the_offered_episode_and_names_it",
+     "line": 1679
+    }
+   ],
+   "reason": "Reply 'yes' plays m001 by pid with confirmation 'Playing more or less, Is every card shuffle unique?' and no seek."
+  },
+  {
+   "scenario_id": "episode-navigation/yes-to-a-part-heard-candidate-resumes-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "yes_to_a_part_heard_candidate_resumes_it",
+     "line": 1785
+    }
+   ],
+   "reason": "Seeks to 300 and confirmation ends 'from 5 minutes in'."
+  },
+  {
+   "scenario_id": "episode-navigation/the-offer-skips-heard-items-and-other-editions",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "the_offer_skips_heard_items_and_other_editions",
+     "line": 595
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_heard_latest_asks_over_the_edition_filtered_listing_and_plays_nothing",
+     "line": 1306
+    },
+    {
+     "file": "resolver/tests/unit/programmesRoute.test.ts",
+     "test_name": "edition_of keeps only same-prefix items in the anchor duration band, then caps",
+     "line": 216
+    }
+   ],
+   "reason": "First unheard item wins, the offer comes from the edition_of listing (World Service never offered), and the resolver filters editions."
+  },
+  {
+   "scenario_id": "episode-navigation/no-plays-the-latest-anyway",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "no_plays_the_latest_anyway_through_the_dismissal_fallback",
+     "line": 1827
+    }
+   ],
+   "reason": "'no' plays the latest m002 with confirmation 'Playing more or less'."
+  },
+  {
+   "scenario_id": "episode-navigation/silence-plays-nothing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing",
+     "line": 681
+    }
+   ],
+   "reason": "An expired PickFrom window is not live and plays nothing.",
+   "unproven": "Not run for the episode offer window itself (on_dismiss fallback must not fire on expiry), nor that it closes silently."
+  },
+  {
+   "scenario_id": "episode-navigation/everything-recent-heard",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "everything_heard_announces_and_plays_the_latest",
+     "line": 1230
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/episode_play.rs",
+     "test_name": "everything_heard_announces_and_plays_the_latest",
+     "line": 614
+    }
+   ],
+   "reason": "Confirmation is exactly 'You've heard everything recent, playing the latest.', the newest plays, and the outcome is Played (no window)."
+  },
+  {
+   "scenario_id": "episode-navigation/a-channel-that-cannot-ask-plays-the-latest-and-says-so",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_turn_that_cannot_ask_plays_the_latest_instead",
+     "line": 1334
+    }
+   ],
+   "reason": "can_ask=false plays the latest by pid with 'You've already listened to the latest episode, playing it anyway.'",
+   "unproven": "Resume-if-resume-point on this path and the individual channels (MCP, /say, spent follow-up round) are not tested."
+  },
+  {
+   "scenario_id": "episode-navigation/offer-cannot-be-built",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_failed_edition_listing_announces_and_plays_the_latest",
+     "line": 1370
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_failed_edition_listing_keeps_the_latests_own_resume_point",
+     "line": 1416
+    }
+   ],
+   "reason": "Failed edition_of listing plays m002 with the 'playing it anyway' sentence, also with resume suffix; never silent."
+  }
+ ]
+}

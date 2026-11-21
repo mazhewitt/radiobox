@@ -42,6 +42,7 @@ async fn voice_channel_fires_interstitial_exactly_once() {
 
 /// §5.4: a Say-channel weather dispatch records ZERO satellite calls
 /// — no interstitial, no prose-side `dispatch_confirmation` traffic.
+// spec: weather-forecast/text-only-say-turn-does-not-fire-the-interstitial
 #[tokio::test]
 async fn say_channel_records_zero_satellite_calls() {
     let (sat_url, sat_calls) = spawn_satellite_202().await;

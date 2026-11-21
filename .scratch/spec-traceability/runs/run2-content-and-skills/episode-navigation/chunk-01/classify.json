@@ -1,0 +1,76 @@
+{
+ "capability": "episode-navigation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "episode-navigation/a-brief-listen-does-not-create-a-resume-point",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/episodeMemory.ts",
+     "line": 37
+    }
+   ],
+   "reason": "DEFAULT_THRESHOLDS resumeFloorS 120 and 0.9 heard fraction give null resume and heard false at 90 s.",
+   "test_surface": "resolver/tests/unit/episodeMemory.test.ts: add observe(90s) then flags() case",
+   "unproven": "flags-level assertion for a 90 s stop"
+  },
+  {
+   "scenario_id": "episode-navigation/a-failed-seek-is-not-claimed-as-a-resume",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 639
+    }
+   ],
+   "reason": "Seek failure is warn-logged, resume_from_s cleared, confirmation drops the suffix, episode keeps playing.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs a_failed_seek_never_says_from_n_minutes_in: add log capture assertion",
+   "unproven": "failure being logged"
+  },
+  {
+   "scenario_id": "episode-navigation/listing-unavailable-falls-open-to-today-s-behaviour",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 538
+    }
+   ],
+   "reason": "Listing Err (incl. ResolverUnreachable after two timeouts) logs warn and returns EpisodePlan::AsToday.",
+   "test_surface": "bbc_tests.rs a_listing_failure_falls_open_to_todays_behaviour: add timeout-twice end-to-end case and log assertion",
+   "unproven": "logging and timeout-twice case to the play"
+  },
+  {
+   "scenario_id": "episode-navigation/silence-plays-nothing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 343
+    }
+   ],
+   "reason": "on_dismiss fallback fires only on dismissal phrases; an expired window is simply not live so nothing plays.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: add expiry case for the episode offer window",
+   "unproven": "expiry of the episode offer window specifically"
+  },
+  {
+   "scenario_id": "episode-navigation/a-channel-that-cannot-ask-plays-the-latest-and-says-so",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_plan.rs",
+     "line": 651
+    }
+   ],
+   "reason": "can_ask false plays latest with resume_point and HeardButCannotOffer announcement; may_open_window covers channel and is_follow_up.",
+   "test_surface": "bbc_tests.rs a_turn_that_cannot_ask_plays_the_latest_instead: add resume-point and per-channel cases",
+   "unproven": "resume on this path and individual channels"
+  }
+ ]
+}

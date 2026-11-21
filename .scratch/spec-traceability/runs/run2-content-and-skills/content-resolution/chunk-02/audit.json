@@ -1,0 +1,57 @@
+{
+ "capability": "content-resolution",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/episode-results-carry-episode-aware-titles",
+   "confirmed": true,
+   "reason": "Fixture parse asserts exact composed title, programme_id lookup m002xjkx and href /sounds/play/m002xjkx."
+  },
+  {
+   "scenario_id": "content-resolution/deterministic-clear-match-is-selected-without-llm",
+   "confirmed": true,
+   "reason": "select returns DeterministicClear; e2e with Ollama stub that would yield null (refusal) still plays 200; log contract pins rank_path, programme_id, title, score."
+  },
+  {
+   "scenario_id": "content-resolution/llm-returns-no-confident-match",
+   "confirmed": true,
+   "reason": "Log contract asserts llm_none and llm_invalid (out-of-range) refused as unknown_entity lines with 404; unit tests map NoMatch/Invalid to Refuse."
+  },
+  {
+   "scenario_id": "content-resolution/empty-candidate-list-is-refused-as-low-confidence",
+   "confirmed": true,
+   "reason": "select(&[]) is LowConfidence; log contract pins low_confidence line with candidate_count=0 and 404; populated declines log llm_none/llm_invalid instead."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Unit asserts Ambiguous verdict with no_opinion trigger and label; e2e asserts zero plays and 404 on MCP surface.",
+   "unproven": "The log line carrying the Ollama failure reason is not asserted by the named tests (only the classify label); the confirmation actually being sought on the voice path is not asserted."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-with-nothing-plausible-is-refused",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Unit asserts Refuse + label fallback_low_confidence; e2e asserts 404 for below-floor unreachable Ollama.",
+   "unproven": "That the log is emitted with the Ollama failure reason is not asserted by the named tests (only the in-memory label)."
+  },
+  {
+   "scenario_id": "content-resolution/mpv-plays-the-signed-url-without-cookies-or-headers",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Tests assert cookieRequired:false is passed to startPlayback and that buildMpvArgs omits the Cookie header when cookieRequired=false.",
+   "unproven": "No assertion that mpv gets no --cookies flag, no Authorization header or other auth config, nor that the cookie jar is not passed."
+  },
+  {
+   "scenario_id": "content-resolution/live-radio-resolve-emits-all-three-tier-spans",
+   "confirmed": true,
+   "reason": "resolverModule test asserts spans stages exactly [tier1,tier2,tier3] with outcome/skip_reason attrs; characterisation test asserts same ordered events."
+  },
+  {
+   "scenario_id": "content-resolution/tier-3-candidate-failure-emits-a-tier-exhausted-traceable-span-sequence",
+   "confirmed": true,
+   "reason": "Characterisation test asserts ordered events T1 skip tier3_candidate, T3 win, T2 miss, and error kind tier_exhausted status 422 for selectionunavailable."
+  }
+ ]
+}

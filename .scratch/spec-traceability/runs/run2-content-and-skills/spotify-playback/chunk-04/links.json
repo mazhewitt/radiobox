@@ -1,0 +1,138 @@
+{
+ "capability": "spotify-playback",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-playback/previous-selects-the-older-neighbour-of-the-playing-episode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_previous_with_cursor_selects_older_neighbour",
+     "line": 513
+    }
+   ],
+   "reason": "Mocks currently-playing (additional_types=episode) at E4 and asserts the resolved pick is E3.",
+   "unproven": "The PUT /v1/me/player/play with {uris:[E3]} is not asserted; test stops at resolve_show_episode_pick."
+  },
+  {
+   "scenario_id": "spotify-playback/absolute-ordinal-indexes-the-newest-first-page",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_second_indexes_one_based_newest_first",
+     "line": 608
+    }
+   ],
+   "reason": "Asserts 'second' resolves to E4 on a newest-first page.",
+   "unproven": "The PUT play body with uris [E4] is not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/yesterday-selects-the-episode-released-on-or-before-yesterday",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_yesterday_matches_release_date",
+     "line": 630
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/date.rs",
+     "test_name": "yesterday_is_one_day_back",
+     "line": 97
+    }
+   ],
+   "reason": "Asserts 'yesterday' with today 2026-05-31 resolves to E5 (05-30); date.rs tests yesterday parsing.",
+   "unproven": "The PUT play with that episode's uris is not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/monday-selects-the-most-recent-past-monday-s-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/date.rs",
+     "test_name": "weekday_from_sunday_picks_most_recent_past_monday",
+     "line": 113
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "test_name": "relative_date_picks_nearest_on_or_before_not_exact",
+     "line": 607
+    }
+   ],
+   "reason": "parse_relative_date('Monday', 2026-05-31) = 2026-05-25 asserted, and select_episode for Monday from that date picks the episode on 05-25 (nearest on-or-before)."
+  },
+  {
+   "scenario_id": "spotify-playback/previous-with-nothing-playing-speaks-an-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "test_name": "relative_ordinal_without_cursor_is_nothing_playing",
+     "line": 540
+    }
+   ],
+   "reason": "Selector asserts NothingPlaying when there is no cursor (mapped to NotFound in resolve_show_episode_pick).",
+   "unproven": "The spoken 'I couldn't find that episode.' and the absence of any PUT play are not asserted; the item-not-in-page / currently-playing-null wire path is not driven."
+  },
+  {
+   "scenario_id": "spotify-playback/coarse-release-date-precision-degrades-date-selection-to-an-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/episode_selector/mod.rs",
+     "test_name": "relative_date_coarse_precision_errs",
+     "line": 706
+    }
+   ],
+   "reason": "Asserts month precision with 'yesterday' yields CoarsePrecision.",
+   "unproven": "The spoken 'I can't pick an episode by day for that show.' and no play are not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/selector-that-resolves-nothing-speaks-does-not-fall-back-to-latest",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_out_of_range_ordinal_is_not_found",
+     "line": 652
+    }
+   ],
+   "reason": "Asserts an out-of-range ordinal returns SelectorMiss::NotFound (no latest fallback at resolve level).",
+   "unproven": "Spoken text 'I couldn't find that episode.' and absence of PUT play are not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/episode-list-lookup-failure-falls-back-to-the-show-context",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_empty_page_falls_back_to_show_context",
+     "line": 713
+    }
+   ],
+   "reason": "Asserts an empty items page with selector 'previous' returns the show pick (Show kind) for context_uri fallback.",
+   "unproven": "Transport error / 5xx case through the pick not tested; the PUT with context_uri and play starting on the librespot device are not asserted."
+  },
+  {
+   "scenario_id": "spotify-playback/no-episode-selector-keeps-the-latest-episode-default",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/episodes.rs",
+     "test_name": "pick_no_selector_never_reads_currently_playing",
+     "line": 676
+    }
+   ],
+   "reason": "With no selector it resolves the limit=1 latest episode (position 0) and currently-playing is mounted with expect(0), so a read fails the test; no date parse is observable."
+  },
+  {
+   "scenario_id": "spotify-playback/episode-selection-is-identical-on-the-aggregator-path",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched dispatch_play_spotify / PlaySpotify tests; none drive the aggregator path with an episode selector. Tests only cover the shared resolve_show_episode_pick helper, with no assertion of the aggregator path or its PUT body."
+  }
+ ]
+}

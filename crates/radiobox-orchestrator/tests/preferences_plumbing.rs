@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 const PROSE: &str = "Forecast prose (unused — we only assert the URL).";
 
+// spec: weather-forecast/valid-preferences-file-overrides-the-default
 #[tokio::test]
 async fn server_state_threads_non_default_location_into_open_meteo() {
     let _guard = env_guard();

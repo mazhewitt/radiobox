@@ -96,6 +96,7 @@ mod tests {
 
     /// Spotify (Numerals::Accept) is byte-identical: resume phrases stay
     /// the Topic class its skill already treats as "no selector".
+    // spec: episode-navigation/spotify-is-unaffected-by-resume-phrases
     #[test]
     fn classify_resume_phrases_unchanged_for_spotify() {
         for token in [

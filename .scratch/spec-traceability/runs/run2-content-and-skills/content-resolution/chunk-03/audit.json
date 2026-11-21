@@ -1,0 +1,100 @@
+{
+ "capability": "content-resolution",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "content-resolution/radio-brands-and-series-are-indexed-everything-else-is-dropped",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/titles-come-from-the-nested-programme-already-un-inverted",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-pid-listed-under-several-letters-yields-one-entry",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-title-matching-several-pids-resolves-by-kind-then-recency",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/malformed-entries-are-skipped-not-fatal",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/an-index-sourced-phonetic-hit-is-flagged-as-phonetic",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/the-ranker-s-pick-plays-at-any-score",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/the-confirmation-is-closed-and-candidate-backed",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Tests assert the named (second) candidate's PID is the only /play/chosen, window closed, scoped-LLM re-entry once, and an out-of-set id is discarded with nothing played. No assertion on the epoch.",
+   "unproven": "Re-entry 'on a new epoch' is never asserted (no epoch check in http_listen_follow_up.rs)."
+  },
+  {
+   "scenario_id": "content-resolution/a-brand-candidate-plays-via-the-json-path-with-no-browser-call",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-brand-with-no-broadcasts-resolves-via-the-children-list",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-downstream-playlist-failure-does-not-re-select-a-different-child",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "The playlist.json non-200 case asserts children.json is never requested and fall-through to the browser is covered in resolverModule. The null defaultAvailableVersion case only asserts a null result; an unmocked third fetch would be swallowed to null, so the test would still pass if children.json were requested.",
+   "unproven": "No assertion that children.json is not requested when playlist.json returns a null defaultAvailableVersion."
+  },
+  {
+   "scenario_id": "content-resolution/no-playable-child-anywhere-falls-through-to-the-browser",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/a-child-with-no-expiry-date-is-still-playable",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  },
+  {
+   "scenario_id": "content-resolution/the-tier3-span-records-how-the-vpid-was-obtained",
+   "confirmed": true,
+   "reason": "Named tests assert each THEN/AND clause of the scenario under its WHEN conditions."
+  }
+ ]
+}
