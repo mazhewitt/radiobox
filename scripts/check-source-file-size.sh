@@ -19,7 +19,8 @@
 # with a stale-high advisory, because a dead band that wide is how the gate
 # gets gamed (move the inline test mod out, keep the old anchor).
 #
-# COUNTING includes inline `#[cfg(test)]` blocks. That is deliberate, not a
+# COUNTING skips spec-traceability tag lines (SPEC_TAG_RE below) and nothing
+# else. It includes inline `#[cfg(test)]` blocks. That is deliberate, not a
 # bug: it matches the issue's own audit command, is identical across
 # .rs/.ts/.py, needs no parser, and the read cost applies to inline tests too.
 # bbc.rs is 1830 lines with its first #[cfg(test)] at line 945.
@@ -43,6 +44,13 @@
 set -euo pipefail
 
 BOUND=800
+# A whole-line `// spec: <capability>/<scenario-slug>` or `# spec: ...` tag,
+# exactly as scripts/spec_trace.py writes and recognises it. These link a test
+# to the OpenSpec scenario it proves; a tool writes them, one per linked test.
+# They are NOT counted, so annotating inline tests cannot use up a file's
+# growth band or trip the gate on a diff that changed no code. Nothing else is
+# exempt: a comment that merely starts `spec:`, or a tag after code, counts.
+SPEC_TAG_RE='^[[:space:]]*(//|#)[[:space:]]*spec:[[:space:]]*[a-z0-9-]+/[a-z0-9-]+[[:space:]]*$'
 GROWTH_SLACK=100
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -142,10 +150,13 @@ fi
 # file slips under the 800 bound — a silent exemption of exactly the kind this
 # gate exists to prevent. Python sources and hand-edited files routinely lack
 # the trailing newline that rustfmt/prettier enforce.
+#
+# Spec-traceability tag lines (see SPEC_TAG_RE) are not counted: awk still
+# sees a ragged last line as a record, so the no-trailing-newline rule holds.
 : > "$WORK/counts"
 while IFS= read -r p; do
   [[ -n "$p" && -f "$p" ]] || continue
-  printf '%s\t%s\n' "$(awk 'END { print NR }' "$p")" "$p" >> "$WORK/counts"
+  printf '%s\t%s\n' "$(awk -v tag="$SPEC_TAG_RE" '$0 !~ tag { n++ } END { print n + 0 }' "$p")" "$p" >> "$WORK/counts"
 done < "$WORK/paths"
 
 checked="$(wc -l < "$WORK/counts" | tr -d ' ')"

@@ -289,6 +289,44 @@ else
   bad "ragged 11-line file slipped under the bound; rc=$rc out=$out"
 fi
 
+# ── 13b. spec-traceability tag lines are not counted ────────────────────────
+# `// spec: <capability>/<scenario-slug>` (scripts/spec_trace.py) links a test
+# to the OpenSpec scenario it proves. The tags are written by a tool, one line
+# per linked test, into files with inline tests. Counting them would let
+# annotations use up a file's growth band and trip the gate on a diff that
+# changed no code. Only the exact tag form is exempt: any other comment,
+# including one that merely starts `spec:`, still counts.
+R="$(mkrepo spec-tags)"
+mkdir -p "$R/crates/demo/src" "$R/satellite/src"
+{ for ((i = 0; i < 10; i++)); do printf 'line\n'; done
+  printf '    // spec: live-radio/unknown-station-name\n'
+  printf '// spec: playback/stop-does-not-switch-the-provider\n'; } \
+  > "$R/crates/demo/src/tagged.rs"
+{ for ((i = 0; i < 10; i++)); do printf 'line\n'; done
+  printf '# spec: wake-word-loop/a-different-utterance-still-supersedes\n'; } \
+  > "$R/satellite/src/tagged.py"
+mkbaseline "$R"
+out="$(gate "$R" 2>&1)"; rc=$?
+if [[ $rc -eq 0 ]]; then
+  ok "10 code lines plus spec tag lines pass a 10-line bound (tags are not counted)"
+else
+  bad "spec tag lines were counted against the bound; rc=$rc out=$out"
+fi
+R="$(mkrepo spec-lookalikes)"
+mkdir -p "$R/crates/demo/src"
+{ for ((i = 0; i < 10; i++)); do printf 'line\n'; done
+  printf '// spec: only a RESOLVED follow-up\n'; } > "$R/crates/demo/src/prose.rs"
+{ for ((i = 0; i < 10; i++)); do printf 'line\n'; done
+  printf 'let x = 1; // spec: live-radio/unknown-station-name\n'; } > "$R/crates/demo/src/trailing.rs"
+mkbaseline "$R"
+out="$(gate "$R" 2>&1)"; rc=$?
+if [[ $rc -ne 0 ]] && grep -q 'crates/demo/src/prose.rs' <<<"$out" \
+   && grep -q 'crates/demo/src/trailing.rs' <<<"$out"; then
+  ok "a comment that only resembles a tag, or a tag after code, still counts"
+else
+  bad "a non-tag line was exempted from the count; rc=$rc out=$out"
+fi
+
 # ── 14. --update-baseline generates a header when the baseline has none ─────
 # Every other fixture calls mkbaseline, which writes a '# fixture baseline'
 # comment first, so only the preserve-existing-header branch gets exercised.
