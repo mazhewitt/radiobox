@@ -9,19 +9,19 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - `{ "position_s": integer }` — absolute seek (used for on-demand restart). Equivalent to mpv IPC `seek <position_s> absolute`. The `position_s` SHALL be in `[0, duration_s]`; values outside the range SHALL clamp to the nearest valid position.
 - `{ "position_s": integer, "mode": "relative_back_from_live" }` — for live HLS streams, seek backwards by `position_s` seconds from the live edge. Behaviour depends on which URL mpv is currently playing:
   - **mpv is on BBC's master live URL** (live mode): the resolver SHALL kill mpv and restart it on the local shim URL (`/live-shim/<station>.m3u8`) **positioned `position_s` before the end of the new snapshot at open time** (mpv `--start=-<max(1, position_s)>`; a `position_s` beyond the snapshot lands on its oldest point). The placement SHALL be at least 1 s, because mpv reads `--start=-0` as the snapshot's *start*, its oldest point; a live `restart` in a programme's first second sends `position_s: 0`. Where playback lands SHALL NOT depend on how quickly mpv reports the new manifest's duration: a slow manifest fetch delays the start, it never moves it. The resolver SHALL wait a bounded time (5 s) for mpv to report the snapshot's duration and respond `{ "ok": true, "rewound_s": min(position_s, duration), "swapped": true }`; when no duration has been reported by then it SHALL still respond `ok: true`, with `rewound_s = position_s`, because mpv applies the start position whenever the manifest loads. If the shim replacement cannot be spawned, the response SHALL be `{ "ok": false, "error": { "kind": "internal", "message": <reason> } }` with HTTP 200, and `/state` SHALL settle as for any failed replacement. This swap SHALL NOT leave mpv playing the shim from any position other than the requested one (an unpositioned shim opens at its oldest point, ~6 h behind live).
-  - **mpv is already on the shim URL** (rewound mode): the resolver SHALL issue an mpv IPC `seek -<position_s> relative` directly, with no respawn. The resolver SHALL pre-check the seek target against `demuxer-cache-state.seekable-ranges` (NOT `demuxer-cache-time`). If the target falls outside the seekable window, the response SHALL be `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <earliest-seekable-distance-from-now> } }` without attempting the seek.
+  - **mpv is already on the shim URL** (rewound mode): the resolver SHALL issue an mpv IPC `seek -<position_s> relative` directly, with no respawn. The resolver SHALL pre-check the seek target against mpv's `seekable` and `time-pos` (the shim manifest is VOD-shaped, so the reachable history is `time-pos`; `demuxer-cache-state.seekable-ranges` is only the fallback when `seekable` is not `true`, and NOT `demuxer-cache-time`). If the target falls outside the seekable window, the response SHALL be `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <earliest-seekable-distance-from-now> } }` without attempting the seek.
 - `{ "mode": "live_edge" }` — return to the current wall-clock live edge.
   - **mpv is on the shim URL** (rewound): the resolver SHALL kill mpv and restart it on BBC's master live URL. Response is `{ "ok": true, "mode": "live_edge", "swapped": true }` once mpv reaches `playing` on the master URL.
   - **mpv is already on the master live URL**: the resolver SHALL NOT kill or respawn mpv. Response is `{ "ok": true, "mode": "live_edge", "swapped": false }` (no-op).
   - **no live-radio session active** (state `idle`/`stopped`, or current content is not live): response is HTTP 409 with `{ "ok": false, "error": { "kind": "no_active_live_playback" } }`.
-- `{ "delta_s": integer, "mode": "relative_on_demand" }` — for finite-duration on-demand content, the resolver SHALL read mpv's current `time-pos`, compute `target = clamp(time-pos + delta_s, 0, duration_s - 2)`, and issue `seek <target> absolute`. The response SHALL be `{ "ok": true, "result": { "position_s": <target>, "clamped": "begin"|"end"|null } }` where `clamped` is `"begin"` if `time-pos + delta_s < 0`, `"end"` if `time-pos + delta_s >= duration_s`, else `null`. If the current playing item is live (not on-demand), the response SHALL be HTTP 409 with `{ "ok": false, "error": { "kind": "wrong_kind", "expected": "on_demand" } }`.
+- `{ "delta_s": integer, "mode": "relative_on_demand" }` — for finite-duration on-demand content, the resolver SHALL read mpv's current `time-pos`, compute `target = clamp(time-pos + delta_s, 0, duration_s - 2)`, and issue `seek <target> absolute`. The response SHALL be `{ "ok": true, "position_s": <target>, "clamped": "begin"|"end"|null }` where `clamped` is `"begin"` if `time-pos + delta_s < 0`, `"end"` if `time-pos + delta_s >= duration_s`, else `null`. If the current playing item is live (not on-demand), the response SHALL be HTTP 409 with `{ "ok": false, "error": { "kind": "wrong_kind", "expected": "on_demand" } }`.
 - `{ "delta_s": integer, "mode": "relative_within_buffer" }` — for live HLS streams, branches by mpv's current URL:
-  - **mpv is on the master live URL**: `delta_s < 0` SHALL be treated equivalently to `{ "position_s": -delta_s, "mode": "relative_back_from_live" }` (kill+restart on shim). `delta_s >= 0` SHALL respond `{ "ok": true, "result": { "status": "at_live_edge" } }` without mutating mpv state.
-  - **mpv is on the shim URL**: the resolver SHALL read `demuxer-cache-state.seekable-ranges` and:
-    - if `delta_s < 0` and the target is within the seekable window, issue `seek <delta_s> relative` and respond `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`;
-    - if `delta_s < 0` and the target is outside the seekable window, respond `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <observed> } }` without mutating mpv state;
-    - if `delta_s >= 0` and `time-pos + delta_s` is strictly less than the live-edge position, issue `seek <delta_s> relative` and respond `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`;
-    - if `delta_s >= 0` and `time-pos + delta_s` is at or past the live-edge position, kill mpv and restart it on the master URL (reuses the `live_edge` machinery), and respond `{ "ok": true, "result": { "status": "swapped_to_live" } }` once mpv reaches `playing` on the master URL.
+  - **mpv is on the master live URL**: `delta_s < 0` SHALL be treated equivalently to `{ "position_s": -delta_s, "mode": "relative_back_from_live" }` (kill+restart on shim). `delta_s >= 0` SHALL respond `{ "ok": true, "status": "at_live_edge" }` without mutating mpv state.
+  - **mpv is on the shim URL**: for the rewind branch the resolver SHALL act as `relative_back_from_live` and pre-check against mpv's `seekable` and `time-pos`; for the forward branch the resolver SHALL read `demuxer-cache-state.seekable-ranges` and:
+    - if `delta_s < 0` and the target is within the rewind window, issue `seek <delta_s> relative` and respond `{ "ok": true, "status": "seeked", "rewound_s": <n> }`;
+    - if `delta_s < 0` and the target is outside the rewind window, respond `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <observed> } }` without mutating mpv state;
+    - if `delta_s >= 0` and `time-pos + delta_s` is strictly less than the live-edge position, issue `seek <delta_s> relative` and respond `{ "ok": true, "status": "seeked", "position_s": <new> }`;
+    - if `delta_s >= 0` and `time-pos + delta_s` is at or past the live-edge position, kill mpv and restart it on the master URL (reuses the `live_edge` machinery), and respond `{ "ok": true, "status": "swapped_to_live" }` once mpv reaches `playing` on the master URL.
   - **no live-radio session active**: response is HTTP 409 with `{ "ok": false, "error": { "kind": "no_active_live_playback" } }`.
 
 `error.kind == "seek_out_of_buffer"` is reserved for a target outside the seekable window. Any other failure that the resolver answers with HTTP 200 and `ok: false` SHALL carry `error.kind == "internal"` and a `message`; clients SHALL NOT read it as out-of-buffer (see "A failed live seek is reported as a failure, not as out of buffer").
@@ -73,11 +73,11 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 
 #### Scenario: POST /seek with relative_back_from_live on already-shim playback is a pure seek
 
-- **WHEN** mpv is already playing the shim URL (a prior rewind landed it there) with a seekable range of approximately 6 hours
+- **WHEN** mpv is already playing the shim URL (a prior rewind landed it there), reporting `seekable == true` and `time-pos` of approximately 6 hours
 - **AND** a client POSTs `{ "position_s": 600, "mode": "relative_back_from_live" }` to `/seek`
-- **THEN** the resolver reads `demuxer-cache-state.seekable-ranges` and confirms 600s is within the seekable window
+- **THEN** the resolver reads mpv's `seekable` and `time-pos` (the shim manifest is VOD-shaped, so the reachable history is `time-pos`; `demuxer-cache-state.seekable-ranges` only reports mpv's RAM cache) and confirms 600s is not more than `time-pos`
 - **AND** the resolver issues mpv IPC `seek -600 relative` with no respawn
-- **AND** the response is `{ "ok": true, "rewound_s": 600, "swapped": false }` with HTTP 200
+- **AND** the response is `{ "ok": true, "rewound_s": 600 }` with HTTP 200 (no `swapped` key; consumers treat its absence as no swap)
 
 #### Scenario: POST /seek with relative_back_from_live past the rewind window
 
@@ -129,7 +129,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(300, 0, 1798) == 300`
 - **AND** issues mpv IPC `seek 300 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 300, "clamped": null } }`
+- **AND** the response is `{ "ok": true, "position_s": 300, "clamped": null }`
 
 #### Scenario: POST /seek with relative_on_demand clamps at end and signals clamped="end"
 
@@ -137,7 +137,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": 120, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(1870, 0, 1798) == 1798`
 - **AND** issues mpv IPC `seek 1798 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 1798, "clamped": "end" } }`
+- **AND** the response is `{ "ok": true, "position_s": 1798, "clamped": "end" }`
 
 #### Scenario: POST /seek with relative_on_demand clamps at begin and signals clamped="begin"
 
@@ -145,7 +145,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(-240, 0, duration_s - 2) == 0`
 - **AND** issues mpv IPC `seek 0 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 0, "clamped": "begin" } }`
+- **AND** the response is `{ "ok": true, "position_s": 0, "clamped": "begin" }`
 
 #### Scenario: POST /seek with relative_on_demand on a live session returns wrong_kind
 
@@ -159,7 +159,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **WHEN** mpv is on the BBC shim URL, 600s behind the snapshot's live edge
 - **AND** a client POSTs `{ "delta_s": 120, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver issues mpv IPC `seek +120 relative`
-- **AND** the response is `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`
+- **AND** the response is `{ "ok": true, "status": "seeked", "position_s": <new> }`
 - **AND** mpv remains on the shim URL (no respawn)
 
 #### Scenario: POST /seek with relative_within_buffer forward across the live edge swaps to master
@@ -168,22 +168,22 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": 600, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver observes that the target is at or past the live edge
 - **AND** kills mpv and restarts on the master URL (reuses the `live_edge` machinery)
-- **AND** the response is `{ "ok": true, "result": { "status": "swapped_to_live" } }` once mpv reaches `playing` on the master URL
+- **AND** the response is `{ "ok": true, "status": "swapped_to_live" }` once mpv reaches `playing` on the master URL
 
 #### Scenario: POST /seek with relative_within_buffer forward on master URL is at_live_edge
 
 - **WHEN** mpv is on the BBC master live URL
 - **AND** a client POSTs `{ "delta_s": 60, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver does NOT mutate mpv state
-- **AND** the response is `{ "ok": true, "result": { "status": "at_live_edge" } }`
+- **AND** the response is `{ "ok": true, "status": "at_live_edge" }`
 
 #### Scenario: POST /seek with relative_within_buffer negative on shim path reuses rewind precheck
 
-- **WHEN** mpv is on the BBC shim URL with a seekable range of approximately 600s
+- **WHEN** mpv is on the BBC shim URL, reporting `seekable == true` and `time-pos` of approximately 600s
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_within_buffer" }` to `/seek`
-- **THEN** the resolver reads `demuxer-cache-state.seekable-ranges`, confirms 300s is within the window
+- **THEN** the resolver handles it as `{ "position_s": 300, "mode": "relative_back_from_live" }`: it reads mpv's `seekable` and `time-pos` and confirms 300s is not more than `time-pos`
 - **AND** issues mpv IPC `seek -300 relative`
-- **AND** the response is `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`
+- **AND** the response is `{ "ok": true, "status": "seeked", "rewound_s": 300 }`
 
 #### Scenario: POST /seek with relative_within_buffer negative past the rewind window
 

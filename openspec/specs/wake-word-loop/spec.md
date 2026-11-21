@@ -112,15 +112,15 @@ The wake-word fixture test suite SHALL include a fixture-mode check that starts 
 - **AND** resolver `/state` eventually reports `idle` or `stopped`
 - **AND** the orchestrator does NOT call resolver `/unpause` after the stop command
 
-#### Scenario: Live-mode wake stop pauses, plays boop, captures, plays tick, defers ack, gets cancelled by canned stop, does not unpause
+#### Scenario: Live-mode wake stop pauses, captures, plays tick, defers ack, gets cancelled by canned stop, does not unpause
 
 - **WHEN** playback has been started through the deployed voice path
 - **AND** resolver `/state` reports `playing`
 - **AND** the wakeword service is running in `alsa` mode and a wake event is triggered (live mic or injected via ALSA loopback)
 - **AND** the captured utterance resolves to `Playback(Stop)`
 - **THEN** wakeword logs report calling `/listening/start` and receiving `paused: true`
-- **AND** wakeword logs report playing the pre-capture boop cue before opening capture
-- **AND** wakeword logs report opening the capture immediately after the boop returns
+- **AND** wakeword logs report opening the capture (`wake.capture_open`) immediately after `/listening/start` resolves, with no audio cue played in between
+- **AND** wakeword logs do NOT report playing the boop for this turn (the boop is only the late cue on a first-window no-speech bail)
 - **AND** wakeword logs report playing the speech-end tick after VAD endpoint
 - **AND** wakeword logs report scheduling the deferred speech ack at `T_end + RADIOBOX_ACK_GRACE_MS`
 - **AND** orchestrator logs report `/listen` with `source=wakeword`
@@ -302,7 +302,7 @@ Additionally, before window 1 opens, the service SHALL check whether the last `R
 
 A canned phrase set SHALL be defined in `sounds/canned/manifest.toml` (phrase id → utterance text), and pre-rendered into committed WAVs at `sounds/canned/<phrase_id>.wav` by a deterministic build-time bake target. The bake target SHALL run the same Piper binary and voice model that is shipped to the runtime TTS container (currently `en_GB-northern_english_male-medium` in `tts/Containerfile`), so baked WAVs and runtime Piper output are voice-consistent. The bake target SHALL run from a fresh checkout with no Pi or running service required, and SHALL be invokable as a single Make target. The satellite container image SHALL include `sounds/canned/` so the WAVs are present on the Pi at startup.
 
-The bake target SHALL skip the `[cues]` section of the manifest. Entries under `[cues]` are non-speech assets (e.g. the pre-capture boop tone, the speech-end tick) that are not Piper-renderable from text; their WAVs are produced by separate dedicated generators (e.g. `scripts/gen-boop.py`, `scripts/gen-tick.py`) and committed alongside the script. Piper-rendering a cue id would overwrite the committed tone asset with TTS output and is forbidden.
+The bake target SHALL skip the `[cues]` section of the manifest. Entries under `[cues]` are non-speech assets (e.g. the late-boop tone, the speech-end tick) that are not Piper-renderable from text; their WAVs are produced by separate dedicated generators (e.g. `scripts/gen-boop.py`, `scripts/gen-tick.py`) and committed alongside the script. Piper-rendering a cue id would overwrite the committed tone asset with TTS output and is forbidden.
 
 #### Scenario: Bake target produces all manifest WAVs from a fresh checkout
 
@@ -506,7 +506,7 @@ Whenever the satellite has POSTed `/listening/start` for a wake event AND the wa
 
 - **After-boop second-window no-speech**: the first VAD window terminates with `speech_seen=false`, the late-boop fires and opens a second window, AND that second window also bails on no-speech (the `wake.no_speech_after_boop` event) — the terminal "we gave up" branch for this wake event.
 
-- **First-window bail with the late-boop suppressed**: when running with the late-boop disabled (fixture mode, missing boop asset), the satellite SHALL POST `/listening/cancel` immediately on the first-window no-speech event (there is no second window to await).
+- **First-window bail with the late-boop suppressed**: when running in `alsa` mode with the late-boop disabled (missing boop asset), the satellite SHALL POST `/listening/cancel` immediately on the first-window no-speech event (there is no second window to await). Fixture mode never POSTs `/listening/start`, so its first-window bail POSTs no cancel.
 
 The POST SHALL be fire-and-forget with a short timeout (e.g. 500 ms). On failure (orchestrator unreachable, timeout, non-2xx response), the satellite SHALL log a WARN diagnostic and continue the wake loop — the orchestrator's watchdog backstop covers this case.
 
@@ -526,11 +526,13 @@ When the wake-loop decision tree DOES dispatch `/listen` (first-window speech or
 
 #### Scenario: First-window no-speech POSTs cancel when late-boop is suppressed
 
-- **WHEN** the first-window VAD bails on no-speech
-- **AND** the late-boop is suppressed (fixture mode OR missing boop asset)
+- **WHEN** the service runs in `alsa` mode and has POSTed `/listening/start` for the wake event
+- **AND** the first-window VAD bails on no-speech
+- **AND** the late-boop is suppressed because the `boop` asset is missing
 - **THEN** the satellite POSTs `/listening/cancel` immediately on the first-window bail
 - **AND** does NOT open a second window
 - **AND** returns to the wake-listening state
+- **AND** in `fixture` mode (which never POSTs `/listening/start` and never plays the boop) a first-window no-speech bail POSTs no cancel and simply returns to the wake-listening state
 
 #### Scenario: Cancel POST failure is logged and ignored
 

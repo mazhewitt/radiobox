@@ -83,7 +83,8 @@ The value SHALL be readable by `playback_control` and `now_playing` for backend 
 
 - **WHEN** the orchestrator container is restarted
 - **THEN** `current_provider` initialises to `Provider::Bbc`
-- **AND** the first stop/pause/resume after restart routes to the BBC backend (a no-op if no BBC playback is active)
+- **AND** the first stop/pause after restart routes to the resolver (a no-op if no BBC playback is active)
+- **AND** a bare resume after restart, before any BBC play this session, calls no backend and fails with `playback_failed` "no previous playback to resume"
 
 ### Requirement: playback_control routes by current_provider
 
@@ -198,7 +199,7 @@ Spotify has no separate "stop" semantics distinct from "pause"; for the Spotify 
 
 ### Requirement: BBC next/previous returns a graceful refusal
 
-When `current_provider == Bbc` and a `playback_control` action of `next` or `previous` is received, the orchestrator SHALL NOT call the resolver, SHALL NOT call the Spotify Web API, and SHALL return an `ok: true` envelope describing the refusal. The envelope's `confirmation` field SHALL carry a spoken phrase (default: "there's nothing to skip on the radio") so the user receives audible acknowledgement that the system heard the command and chose not to act.
+When `current_provider == Bbc` and a `playback_control` action of `next` or `previous` is received, the orchestrator SHALL NOT call the resolver, SHALL NOT call the Spotify Web API, and SHALL return an `ok: true` envelope describing the refusal. On the voice path, the outcome's `confirmation` SHALL carry a spoken phrase (default: "there's nothing to skip on the radio") so the user receives audible acknowledgement that the system heard the command and chose not to act. The MCP envelope has no `confirmation` field and speaks nothing.
 
 The envelope's `result.status` SHALL be `"not_supported_for_provider"` and `result.provider` SHALL be `"bbc"`. The activations buffer entry SHALL record `route_path` as the regex-fast path that claimed the utterance and the action attempted.
 
@@ -210,15 +211,16 @@ The envelope's `result.status` SHALL be `"not_supported_for_provider"` and `resu
 - **THEN** the orchestrator does NOT call the resolver
 - **AND** the orchestrator does NOT call the Spotify Web API
 - **AND** the response envelope is `{ "ok": true, "tool": "playback_control", "result": { "action": "next", "status": "not_supported_for_provider", "provider": "bbc" }, "error": null }`
-- **AND** the response envelope's `confirmation` field instructs the satellite to speak "there's nothing to skip on the radio"
+- **AND** the MCP envelope carries no `confirmation` field (the MCP `Envelope` has no such slot)
+- **AND** when the same refusal comes from a voice "next" / "skip", the voice outcome's confirmation speaks "there's nothing to skip on the radio"
 - **AND** BBC playback is unaffected (resolver `getState()` still reports `playing`)
 
 #### Scenario: Previous while current provider is BBC returns a refusal envelope and speaks
 
 - **WHEN** `current_provider == Bbc`
 - **AND** an MCP client POSTs `{ "action": "previous" }`
-- **THEN** the response envelope is `{ "ok": true, ..., "result": { "action": "previous", "status": "not_supported_for_provider", "provider": "bbc" }, ... }`
-- **AND** the spoken confirmation is "there's nothing to skip on the radio"
+- **THEN** the response envelope is `{ "ok": true, ..., "result": { "action": "previous", "status": "not_supported_for_provider", "provider": "bbc" }, ... }` with no `confirmation` field
+- **AND** when the same refusal comes from a voice "previous" / "go back", the spoken confirmation is "there's nothing to skip on the radio"
 
 ### Requirement: BBC live restart routing
 
@@ -301,19 +303,19 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - `{ "position_s": integer }` — absolute seek (used for on-demand restart). Equivalent to mpv IPC `seek <position_s> absolute`. The `position_s` SHALL be in `[0, duration_s]`; values outside the range SHALL clamp to the nearest valid position.
 - `{ "position_s": integer, "mode": "relative_back_from_live" }` — for live HLS streams, seek backwards by `position_s` seconds from the live edge. Behaviour depends on which URL mpv is currently playing:
   - **mpv is on BBC's master live URL** (live mode): the resolver SHALL kill mpv, restart it on the local shim URL (`/live-shim/<station>.m3u8`), wait for mpv to reach `playing` on the new manifest, then issue `seek <new_duration - position_s> absolute`. The resolver SHALL respond once mpv reports `playing` post-seek.
-  - **mpv is already on the shim URL** (rewound mode): the resolver SHALL issue an mpv IPC `seek -<position_s> relative` directly, with no respawn. The resolver SHALL pre-check the seek target against `demuxer-cache-state.seekable-ranges` (NOT `demuxer-cache-time`). If the target falls outside the seekable window, the response SHALL be `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <earliest-seekable-distance-from-now> } }` without attempting the seek.
+  - **mpv is already on the shim URL** (rewound mode): the resolver SHALL issue an mpv IPC `seek -<position_s> relative` directly, with no respawn. The resolver SHALL pre-check the seek target against mpv's `seekable` and `time-pos` (the shim manifest is VOD-shaped, so the reachable history is `time-pos`; `demuxer-cache-state.seekable-ranges` is only the fallback when `seekable` is not `true`, and NOT `demuxer-cache-time`). If the target falls outside the seekable window, the response SHALL be `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <earliest-seekable-distance-from-now> } }` without attempting the seek.
 - `{ "mode": "live_edge" }` — return to the current wall-clock live edge.
   - **mpv is on the shim URL** (rewound): the resolver SHALL kill mpv and restart it on BBC's master live URL. Response is `{ "ok": true, "mode": "live_edge", "swapped": true }` once mpv reaches `playing` on the master URL.
   - **mpv is already on the master live URL**: the resolver SHALL NOT kill or respawn mpv. Response is `{ "ok": true, "mode": "live_edge", "swapped": false }` (no-op).
   - **no live-radio session active** (state `idle`/`stopped`, or current content is not live): response is HTTP 409 with `{ "ok": false, "error": { "kind": "no_active_live_playback" } }`.
-- `{ "delta_s": integer, "mode": "relative_on_demand" }` — for finite-duration on-demand content, the resolver SHALL read mpv's current `time-pos`, compute `target = clamp(time-pos + delta_s, 0, duration_s - 2)`, and issue `seek <target> absolute`. The response SHALL be `{ "ok": true, "result": { "position_s": <target>, "clamped": "begin"|"end"|null } }` where `clamped` is `"begin"` if `time-pos + delta_s < 0`, `"end"` if `time-pos + delta_s >= duration_s`, else `null`. If the current playing item is live (not on-demand), the response SHALL be HTTP 409 with `{ "ok": false, "error": { "kind": "wrong_kind", "expected": "on_demand" } }`.
+- `{ "delta_s": integer, "mode": "relative_on_demand" }` — for finite-duration on-demand content, the resolver SHALL read mpv's current `time-pos`, compute `target = clamp(time-pos + delta_s, 0, duration_s - 2)`, and issue `seek <target> absolute`. The response SHALL be `{ "ok": true, "position_s": <target>, "clamped": "begin"|"end"|null }` where `clamped` is `"begin"` if `time-pos + delta_s < 0`, `"end"` if `time-pos + delta_s >= duration_s`, else `null`. If the current playing item is live (not on-demand), the response SHALL be HTTP 409 with `{ "ok": false, "error": { "kind": "wrong_kind", "expected": "on_demand" } }`.
 - `{ "delta_s": integer, "mode": "relative_within_buffer" }` — for live HLS streams, branches by mpv's current URL:
-  - **mpv is on the master live URL**: `delta_s < 0` SHALL be treated equivalently to `{ "position_s": -delta_s, "mode": "relative_back_from_live" }` (kill+restart on shim). `delta_s >= 0` SHALL respond `{ "ok": true, "result": { "status": "at_live_edge" } }` without mutating mpv state.
-  - **mpv is on the shim URL**: the resolver SHALL read `demuxer-cache-state.seekable-ranges` and:
-    - if `delta_s < 0` and the target is within the seekable window, issue `seek <delta_s> relative` and respond `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`;
-    - if `delta_s < 0` and the target is outside the seekable window, respond `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <observed> } }` without mutating mpv state;
-    - if `delta_s >= 0` and `time-pos + delta_s` is strictly less than the live-edge position, issue `seek <delta_s> relative` and respond `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`;
-    - if `delta_s >= 0` and `time-pos + delta_s` is at or past the live-edge position, kill mpv and restart it on the master URL (reuses the `live_edge` machinery), and respond `{ "ok": true, "result": { "status": "swapped_to_live" } }` once mpv reaches `playing` on the master URL.
+  - **mpv is on the master live URL**: `delta_s < 0` SHALL be treated equivalently to `{ "position_s": -delta_s, "mode": "relative_back_from_live" }` (kill+restart on shim). `delta_s >= 0` SHALL respond `{ "ok": true, "status": "at_live_edge" }` without mutating mpv state.
+  - **mpv is on the shim URL**: for the rewind branch the resolver SHALL act as `relative_back_from_live` and pre-check against mpv's `seekable` and `time-pos`; for the forward branch the resolver SHALL read `demuxer-cache-state.seekable-ranges` and:
+    - if `delta_s < 0` and the target is within the rewind window, issue `seek <delta_s> relative` and respond `{ "ok": true, "status": "seeked", "rewound_s": <n> }`;
+    - if `delta_s < 0` and the target is outside the rewind window, respond `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <observed> } }` without mutating mpv state;
+    - if `delta_s >= 0` and `time-pos + delta_s` is strictly less than the live-edge position, issue `seek <delta_s> relative` and respond `{ "ok": true, "status": "seeked", "position_s": <new> }`;
+    - if `delta_s >= 0` and `time-pos + delta_s` is at or past the live-edge position, kill mpv and restart it on the master URL (reuses the `live_edge` machinery), and respond `{ "ok": true, "status": "swapped_to_live" }` once mpv reaches `playing` on the master URL.
   - **no live-radio session active**: response is HTTP 409 with `{ "ok": false, "error": { "kind": "no_active_live_playback" } }`.
 
 `POST /seek` SHALL execute through `playbackSerial` so it cannot race with concurrent `/pause`/`/duck`/`/stop` operations. The mode-swap branches (`relative_back_from_live` on master URL → shim URL, `relative_within_buffer` on shim URL → master URL, and `live_edge` on shim URL → master URL) share the same kill+restart machinery used by the auto-swap (see "Resolver auto-swaps back to live URL near shim EOF" requirement).
@@ -338,11 +340,11 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 
 #### Scenario: POST /seek with relative_back_from_live on already-shim playback is a pure seek
 
-- **WHEN** mpv is already playing the shim URL (a prior rewind landed it there) with a seekable range of approximately 6 hours
+- **WHEN** mpv is already playing the shim URL (a prior rewind landed it there), reporting `seekable == true` and `time-pos` of approximately 6 hours
 - **AND** a client POSTs `{ "position_s": 600, "mode": "relative_back_from_live" }` to `/seek`
-- **THEN** the resolver reads `demuxer-cache-state.seekable-ranges` and confirms 600s is within the seekable window
+- **THEN** the resolver reads mpv's `seekable` and `time-pos` (the shim manifest is VOD-shaped, so the reachable history is `time-pos`; `demuxer-cache-state.seekable-ranges` only reports mpv's RAM cache) and confirms 600s is not more than `time-pos`
 - **AND** the resolver issues mpv IPC `seek -600 relative` with no respawn
-- **AND** the response is `{ "ok": true, "rewound_s": 600, "swapped": false }` with HTTP 200
+- **AND** the response is `{ "ok": true, "rewound_s": 600 }` with HTTP 200 (no `swapped` key; consumers treat its absence as no swap)
 
 #### Scenario: POST /seek with relative_back_from_live past the rewind window
 
@@ -394,7 +396,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(300, 0, 1798) == 300`
 - **AND** issues mpv IPC `seek 300 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 300, "clamped": null } }`
+- **AND** the response is `{ "ok": true, "position_s": 300, "clamped": null }`
 
 #### Scenario: POST /seek with relative_on_demand clamps at end and signals clamped="end"
 
@@ -402,7 +404,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": 120, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(1870, 0, 1798) == 1798`
 - **AND** issues mpv IPC `seek 1798 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 1798, "clamped": "end" } }`
+- **AND** the response is `{ "ok": true, "position_s": 1798, "clamped": "end" }`
 
 #### Scenario: POST /seek with relative_on_demand clamps at begin and signals clamped="begin"
 
@@ -410,7 +412,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_on_demand" }` to `/seek`
 - **THEN** the resolver computes `target = clamp(-240, 0, duration_s - 2) == 0`
 - **AND** issues mpv IPC `seek 0 absolute`
-- **AND** the response is `{ "ok": true, "result": { "position_s": 0, "clamped": "begin" } }`
+- **AND** the response is `{ "ok": true, "position_s": 0, "clamped": "begin" }`
 
 #### Scenario: POST /seek with relative_on_demand on a live session returns wrong_kind
 
@@ -424,7 +426,7 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **WHEN** mpv is on the BBC shim URL, 600s behind the snapshot's live edge
 - **AND** a client POSTs `{ "delta_s": 120, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver issues mpv IPC `seek +120 relative`
-- **AND** the response is `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`
+- **AND** the response is `{ "ok": true, "status": "seeked", "position_s": <new> }`
 - **AND** mpv remains on the shim URL (no respawn)
 
 #### Scenario: POST /seek with relative_within_buffer forward across the live edge swaps to master
@@ -433,22 +435,22 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 - **AND** a client POSTs `{ "delta_s": 600, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver observes that the target is at or past the live edge
 - **AND** kills mpv and restarts on the master URL (reuses the `live_edge` machinery)
-- **AND** the response is `{ "ok": true, "result": { "status": "swapped_to_live" } }` once mpv reaches `playing` on the master URL
+- **AND** the response is `{ "ok": true, "status": "swapped_to_live" }` once mpv reaches `playing` on the master URL
 
 #### Scenario: POST /seek with relative_within_buffer forward on master URL is at_live_edge
 
 - **WHEN** mpv is on the BBC master live URL
 - **AND** a client POSTs `{ "delta_s": 60, "mode": "relative_within_buffer" }` to `/seek`
 - **THEN** the resolver does NOT mutate mpv state
-- **AND** the response is `{ "ok": true, "result": { "status": "at_live_edge" } }`
+- **AND** the response is `{ "ok": true, "status": "at_live_edge" }`
 
 #### Scenario: POST /seek with relative_within_buffer negative on shim path reuses rewind precheck
 
-- **WHEN** mpv is on the BBC shim URL with a seekable range of approximately 600s
+- **WHEN** mpv is on the BBC shim URL, reporting `seekable == true` and `time-pos` of approximately 600s
 - **AND** a client POSTs `{ "delta_s": -300, "mode": "relative_within_buffer" }` to `/seek`
-- **THEN** the resolver reads `demuxer-cache-state.seekable-ranges`, confirms 300s is within the window
+- **THEN** the resolver handles it as `{ "position_s": 300, "mode": "relative_back_from_live" }`: it reads mpv's `seekable` and `time-pos` and confirms 300s is not more than `time-pos`
 - **AND** issues mpv IPC `seek -300 relative`
-- **AND** the response is `{ "ok": true, "result": { "status": "seeked", "position_s": <new> } }`
+- **AND** the response is `{ "ok": true, "status": "seeked", "rewound_s": 300 }`
 
 #### Scenario: POST /seek with relative_within_buffer negative past the rewind window
 
@@ -728,9 +730,9 @@ The auto-swap procedure SHALL kill mpv and restart it on BBC's master live URL (
 
 When `current_provider == Bbc` AND resolver `GET /state` reports the playing item is live radio AND a `playback_control` action of `back_to_live` is received, the orchestrator SHALL POST `{ "mode": "live_edge" }` to the resolver's `POST /seek` endpoint.
 
-To cover the audible gap during the shim → master URL swap, the orchestrator SHALL speak the Piper TTS confirmation ("returning to live") in parallel with the POST so the TTS plays during the mpv kill-and-respawn window. When the resolver responds with `swapped: false` (mpv was already on the master URL, no respawn occurred), the orchestrator MAY suppress or shorten the TTS — implementation may choose either behaviour.
+To cover the audible gap during the shim → master URL swap, on the voice path the orchestrator SHALL speak the Piper TTS confirmation ("returning to live") in parallel with the POST so the TTS plays during the mpv kill-and-respawn window. When the resolver responds with `swapped: false` (mpv was already on the master URL, no respawn occurred), the orchestrator MAY suppress or shorten the TTS — implementation may choose either behaviour. The MCP path makes the same POST sequentially and speaks nothing.
 
-If the resolver returns success, the response envelope SHALL be `{ "ok": true, "tool": "playback_control", "result": { "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": <bool>, "tts": <piper-diagnostic> }, "error": null }`. The Piper TTS speaks "returning to live" in parallel with the POST and the `tts` diagnostic is captured in `result.tts`. Because the TTS has already played, the envelope's `confirmation` field SHALL be `null` for the success path (no duplicate deferred speech). Refusal envelopes (idle, on-demand, Spotify) populate `confirmation` normally as they don't fire parallel TTS.
+If the resolver returns success on the voice path, the outcome's `result` SHALL be `{ "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": <bool>, "tts": <piper-diagnostic> }`. The Piper TTS speaks "returning to live" in parallel with the POST and the `tts` diagnostic is captured in `result.tts`. Because the TTS has already played, the outcome's `confirmation` field SHALL be `null` for the success path (no duplicate deferred speech). On the MCP path the success envelope is `{ "ok": true, "tool": "playback_control", "result": { "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": <bool> }, "error": null }`, with no `tts` field. Refusal outcomes (idle, on-demand, Spotify) populate `confirmation` normally as they don't fire parallel TTS.
 
 When the current playing item is NOT live radio (on-demand, current_provider is Spotify, or nothing is playing), the orchestrator SHALL return an `ok: true` graceful-refusal envelope with `result.status == "not_applicable"` and spoken text "nothing to catch up to" (or "nothing's playing" for the idle case).
 
@@ -740,12 +742,13 @@ If resolver `GET /state` returns a network error or timeout, the orchestrator SH
 
 - **WHEN** `current_provider == Bbc`
 - **AND** the resolver is playing BBC Radio 4 via the shim URL (rewound)
-- **AND** an MCP client POSTs `{ "action": "back_to_live" }` to `/mcp/tools/playback_control`
+- **AND** the voice tool layer dispatches `PlaybackAction::BackToLive` (the user says "back to live")
 - **THEN** the orchestrator POSTs `{ "mode": "live_edge" }` to the resolver's `/seek` endpoint
 - **AND** in parallel speaks "returning to live" via Piper TTS so the speech covers the kill+respawn gap
 - **AND** the resolver kills mpv and restarts on BBC's master live URL
-- **AND** the response envelope is `{ "ok": true, "tool": "playback_control", "result": { "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": true, "tts": {...} }, ... }`
-- **AND** the envelope's `confirmation` field is null (the TTS already fired in parallel)
+- **AND** the result is `{ "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": true, "tts": {...} }`
+- **AND** the outcome's `confirmation` is null (the TTS already fired in parallel)
+- **AND** when an MCP client instead POSTs `{ "action": "back_to_live" }` to `/mcp/tools/playback_control`, the orchestrator makes the same `/seek` call sequentially with no Piper TTS and returns `{ "ok": true, "tool": "playback_control", "result": { "action": "back_to_live", "provider": "bbc", "kind": "live", "swapped": true }, ... }` with no `tts` field
 
 #### Scenario: Back-to-live on on-demand BBC content returns not_applicable
 
@@ -843,7 +846,7 @@ The orchestrator's `playback_control` MCP tool SHALL accept an action of `seek_r
 - **`current_provider == Bbc` AND on-demand:** POST `{ "delta_s": <delta_s>, "mode": "relative_on_demand" }` to the resolver's `/seek` endpoint.
 - **`current_provider == Bbc` AND live AND `delta_s < 0`:** POST `{ "position_s": <-delta_s>, "mode": "relative_back_from_live" }` to `/seek` (reuses existing behaviour).
 - **`current_provider == Bbc` AND live AND `delta_s > 0`:** POST `{ "delta_s": <delta_s>, "mode": "relative_within_buffer" }` to `/seek`.
-- **`current_provider == Spotify`:** read current position via `GET /v1/me/player`, compute `new_ms = clamp(progress_ms + delta_s*1000, 0, duration_ms - 2000)`, then call `PUT /v1/me/player/seek?position_ms=<new_ms>&device_id=<librespot>`.
+- **`current_provider == Spotify`:** read current position via `GET /v1/me/player/currently-playing`, compute `new_ms = clamp(progress_ms + delta_s*1000, 0, duration_ms - 2000)`, then call `PUT /v1/me/player/seek?position_ms=<new_ms>&device_id=<librespot>`.
 - **nothing playing (`current_provider == Idle` OR resolver state `idle`/`stopped`):** return an `ok: true` graceful-refusal envelope with `result.status == "nothing_playing"` and spoken text "nothing's playing to seek".
 
 `delta_s == 0` SHALL return an `ok: true` graceful-refusal envelope with `result.status == "missing_amount"` and spoken text matching the verb family ("rewind how much?" for rewind verbs, "forward how much?" for forward verbs). The orchestrator infers the verb family from the dispatch site (regex path) or from the LLM tool call shape (aggregator path); when both are unavailable, default spoken text SHALL be "by how much?".
@@ -916,7 +919,7 @@ The orchestrator's `playback_control` MCP tool SHALL accept an action of `seek_r
 
 - **WHEN** `current_provider == Spotify` and a Spotify track is playing at `progress_ms == 90000`, `duration_ms == 200000`
 - **AND** the orchestrator dispatches `seek_relative` with `delta_s == -60`
-- **THEN** the orchestrator GETs `/v1/me/player`, reads `progress_ms == 90000`
+- **THEN** the orchestrator GETs `/v1/me/player/currently-playing`, reads `progress_ms == 90000` and `item.duration_ms == 200000`
 - **AND** PUTs `/v1/me/player/seek?position_ms=30000&device_id=<librespot>`
 - **AND** the spoken confirmation is "rewound 1 minute"
 
@@ -953,7 +956,7 @@ On success, the response envelope SHALL be `{ "ok": true, "tool": "playback_cont
 
 If `level` is outside `0..=10`, the orchestrator SHALL NOT call the resolver. It SHALL return an `ok: true` graceful-refusal envelope with `result.status == "level_out_of_range"`, `result.action == "volume_set"`, and a spoken `confirmation` of "volume goes from zero to ten". This convention matches the existing BBC `next` / `previous` refusal envelopes.
 
-If the resolver returns an error, the orchestrator SHALL return `ok: false` with `error.kind == "resolver_volume_failed"` and a spoken error of "Sorry, I couldn't adjust the volume." — matching the existing `volume_up` / `volume_down` resolver-error path.
+If the resolver returns an error, the orchestrator SHALL return `ok: false` with `error.kind == "playback_failed"` and an `error.message` prefixed `resolver_volume_failed:` — matching the existing `volume_up` / `volume_down` resolver-error path. On the voice path the turn SHALL speak "Sorry, I couldn't adjust the volume."; the MCP path does not speak.
 
 The voice surface SHALL claim the following utterances via regex on the fast path (after wake-phrase strip), with the level captured as both digit forms (`0`–`10`) and word forms (`zero`, `one`, `two`, `three`, `four`, `five`, `six`, `seven`, `eight`, `nine`, `ten`):
 
@@ -1030,10 +1033,10 @@ The voice surface SHALL claim the following utterances via regex on the fast pat
 
 #### Scenario: Resolver volume failure surfaces as ok:false with spoken error
 
-- **WHEN** an MCP client POSTs `{ "action": "volume_set", "level": 5 }`
+- **WHEN** a `volume_set` with `level == 5` is dispatched
 - **AND** the resolver `POST /volume/host` returns HTTP 500
-- **THEN** the response envelope is `{ "ok": false, "tool": "playback_control", "error": { "kind": "resolver_volume_failed", ... } }`
-- **AND** the envelope carries a Piper TTS diagnostic for "Sorry, I couldn't adjust the volume."
+- **THEN** on the MCP path (an MCP client POSTs `{ "action": "volume_set", "level": 5 }`) the response envelope is `{ "ok": false, "tool": "playback_control", "error": { "kind": "playback_failed", "message": "resolver_volume_failed: ..." } }`, matching the MCP `volume_up` / `volume_down` resolver-error path, with no TTS diagnostic (the MCP path does not speak)
+- **AND** on the voice path ("set volume 5") the turn fails with an `error.message` prefixed `resolver_volume_failed:`, and Piper speaks "Sorry, I couldn't adjust the volume.", carried as the envelope's TTS diagnostic
 
 ### Requirement: A stream swap keeps a paused session paused
 

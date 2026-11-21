@@ -7,7 +7,7 @@ TBD - created by archiving change radiobox-voice-gemma4. Update Purpose after ar
 
 ### Requirement: Intent recognition from utterances
 
-The system SHALL interpret a user utterance — supplied as either a text string, a WAV audio file uploaded by the CLI, or a WAV captured by the on-device wakeword service after a wake event — and emit a single structured command drawn from the supported BBC audio operations and timer/shopping/weather/Spotify tool set. The pipeline SHALL produce identical envelopes regardless of utterance source; the source is a diagnostic, not a behavioural switch.
+The system SHALL interpret a user utterance — supplied as either a text string, a WAV audio file uploaded by the CLI, or a WAV captured by the on-device wakeword service after a wake event — and emit a single structured command drawn from the supported BBC audio operations and timer/shopping/weather/Spotify tool set. The pipeline SHALL produce identical envelopes regardless of utterance source, except that `source=wakeword` captures pass through the wake-phrase strip and the empty-transcript late-boop short-circuit; otherwise the source is a diagnostic, not a behavioural switch.
 
 For WAV-bearing inputs (`/listen` from CLI or wakeword), the system SHALL transcribe the WAV via the ASR server before any LLM invocation; the LLM sees only the (wake-phrase-stripped) transcript text. For text inputs (`/say`), the text is used verbatim. In both cases, the LLM call is text-only — `content` is always a JSON string and never a multimodal content array.
 
@@ -50,7 +50,7 @@ For WAV-bearing inputs (`/listen` from CLI or wakeword), the system SHALL transc
 
 ### Requirement: Entity resolution to canonical IDs
 
-The system SHALL resolve human-readable entity names emitted by the model (e.g. "Radio 4", "Desert Island Discs") to the canonical IDs used by the orchestrator and existing `radiobox-common` mappings. Resolution MUST be case-insensitive and tolerate alias variants.
+The system SHALL resolve human-readable entity names emitted by the model (e.g. "Radio 4", "Desert Island Discs") to the canonical IDs used by the orchestrator and existing `radiobox-common` mappings, except on-demand programme names, which the voice side passes through unchanged for the resolver's Tier 1 catalog to resolve (see "Podcast name matches existing mapping"). Resolution MUST be case-insensitive and tolerate alias variants.
 
 #### Scenario: Station alias resolves correctly
 
@@ -59,8 +59,9 @@ The system SHALL resolve human-readable entity names emitted by the model (e.g. 
 
 #### Scenario: Podcast name matches existing mapping
 
-- **WHEN** the model emits podcast `"In Our Time"`
-- **THEN** the resolver produces the canonical programme ID registered for In Our Time in `radiobox-common`
+- **WHEN** the model emits `play_audio` with name `"In Our Time"`
+- **THEN** the voice-side resolution passes the name through unchanged as on-demand audio, with no local `radiobox-common` lookup
+- **AND** the resolver service's Tier 1 catalog (see the `podcasts` capability) resolves it to the canonical In Our Time programme
 
 #### Scenario: Minor transcription variants tolerated
 
@@ -229,12 +230,12 @@ The speech-understanding pipeline SHALL resolve audio that says "stop" to `playb
 
 #### Scenario: Wakeword-captured stop audio resolves to the same command
 
-- **WHEN** the wakeword service captures a post-wake utterance saying "stop"
+- **WHEN** the wakeword service captures a post-wake utterance saying "stop" (the WAV includes the wake-phrase preroll)
 - **AND** posts the captured WAV to orchestrator `/listen` with source `wakeword`
 - **AND** resolver playback is currently `playing`
-- **THEN** the orchestrator runs the same speech-understanding path as CLI audio
+- **THEN** the orchestrator strips the wake phrase from the ASR transcript (the `source=wakeword` step in "Wake-phrase strip before LLM invocation") and routes the remaining transcript through the same speech-understanding path as CLI audio
 - **AND** the response resolves to `playback_control` action `stop`
-- **AND** the source is treated as diagnostic metadata, not as a behavioral switch
+- **AND** apart from the wakeword-only wake-phrase strip and its empty-transcript late-boop short-circuit, the source does not change how the command is resolved
 
 ### Requirement: Gemma exposes atomic timer tools
 
@@ -248,22 +249,24 @@ The orchestrator SHALL register seven atomic timer tools in the Gemma function-c
 - `query_timer(heard_text: string)`
 - `stop_everything(heard_text: string)`
 
-Gemma SHALL convert natural-language duration phrases (e.g. "ten minutes", "twenty-five minute timer", "an hour and a half", "thirty seconds") to total integer seconds in `duration_secs` / `delta_secs` directly. The orchestrator SHALL trust the converted value; no further string parsing of duration words SHALL happen on the Rust side.
+Gemma SHALL convert natural-language duration phrases (e.g. "ten minutes", "twenty-five minute timer", "an hour and a half", "thirty seconds") that reach it to total integer seconds in `duration_secs` / `delta_secs` directly. The orchestrator SHALL trust the converted value. A phrase the timer skill's regex claims SHALL be converted by the shared Rust duration parser before any LLM call, and Gemma is not called for it.
 
 The system prompt SHALL include explicit examples for each tool plus disambiguation rules covering bare `stop` / `pause` / `resume` (which MUST route to `playback_control`, not the timer tools).
 
 #### Scenario: Set-timer phrase reaches Gemma and produces a tool call
 
-- **WHEN** the user says "set a 10 minute timer" via `/listen` or `/say`
-- **THEN** Gemma transcribes the utterance and selects the `start_timer` tool
-- **AND** Gemma populates `duration_secs: 600` and `heard_text: "set a 10 minute timer"`
-- **AND** the orchestrator's `tool_call_to_command` parser produces `Command::StartTimer { duration_secs: 600, heard_text: ... }`
+- **WHEN** the user asks for a timer in words the timer skill's regex does not claim (for example "I need a timer for ten minutes") via `/listen` or `/say`
+- **THEN** ASR transcribes the utterance and the transcript text (never the audio) reaches Gemma, which selects the `start_timer` tool
+- **AND** Gemma populates `duration_secs: 600` and `heard_text` with the transcript
+- **AND** the orchestrator's `tool_call_to_command` parser produces `StartTimer { duration_secs: 600 }`
+- **AND** a phrase the regex does claim, such as "set a 10 minute timer", is dispatched without calling Gemma (see "Timer phrases match the regex")
 
 #### Scenario: Word-form duration is converted by Gemma
 
-- **WHEN** the user says "set a twenty-five minute timer"
-- **THEN** Gemma emits `start_timer(duration_secs=1500, heard_text="set a twenty-five minute timer")`
+- **WHEN** the user asks for a timer with a word-form duration in a phrasing the timer skill's regex does not claim (for example "I need a twenty-five minute timer")
+- **THEN** Gemma, given the transcript text, emits `start_timer(duration_secs=1500, heard_text=...)`
 - **AND** the orchestrator dispatches a 25-minute (1500-second) timer
+- **AND** when the regex does claim the phrase (for example "set a twenty-five minute timer"), the shared Rust duration parser converts "twenty-five minute" to 1500 seconds and Gemma is not called; the dispatched timer is the same
 
 #### Scenario: Bare `stop` is NOT a timer tool
 
@@ -273,19 +276,21 @@ The system prompt SHALL include explicit examples for each tool plus disambiguat
 
 ### Requirement: Orchestrator dispatches timer tool calls directly to TimerService
 
-For each timer tool returned by Gemma, the orchestrator's `execute_voice_resolved_command` SHALL invoke the corresponding `TimerService` method (set / cancel / pause / resume / extend / snapshot) and return a JSON envelope carrying the canned-WAV filename or a Piper fallback phrase. No intermediate parser, classifier, or override layer SHALL sit between Gemma's tool choice and the `TimerService` call.
+For each timer tool returned by Gemma, the orchestrator's `execute_voice_resolved_command` SHALL invoke the corresponding `TimerService` method (set / cancel / pause / resume / extend / snapshot) and return a JSON envelope; the spoken acknowledgement (a canned WAV, or a Piper fallback phrase) SHALL go through the confirmation seam (`POST /play-canned/<id>` to the satellite) rather than being carried in the envelope. No intermediate parser, classifier, or override layer SHALL sit between Gemma's tool choice and the `TimerService` call.
 
 #### Scenario: Cancel-timer dispatch path
 
-- **WHEN** Gemma emits `cancel_timer(heard_text="cancel the timer")` and a timer is running
-- **THEN** the orchestrator calls `TimerService::cancel()` returning the prior `Timer`
-- **AND** the response envelope has `tool: "cancel_timer"`, `result.command: "cancel_timer"`, `result.had_timer: true`, `result.canned_ack: "timer-cancelled.wav"`
+- **WHEN** `cancel_timer` is resolved for "cancel the timer" (by the timer skill's regex or by Gemma's tool call) and a timer is running
+- **THEN** the orchestrator calls `TimerService::cancel()` addressing the most recently set timer and receives the prior `Timer`
+- **AND** the response envelope has `tool: "cancel_timer"`, `result.command: "cancel_timer"`, `result.had_timer: true`, `result.state: "cancelled"`
+- **AND** the `timer-cancelled` canned acknowledgement is played through the confirmation seam (`POST /play-canned/timer-cancelled` to the satellite); the envelope carries no `canned_ack` field
 
 #### Scenario: Cancel-timer with no running timer
 
-- **WHEN** Gemma emits `cancel_timer` and no timer is running
-- **THEN** the orchestrator calls `TimerService::cancel()` returning `None`
-- **AND** the response envelope has `result.had_timer: false`, `result.canned_ack: "no-timer-running.wav"`
+- **WHEN** `cancel_timer` is resolved, no timer is running, and no timer chime is ringing
+- **THEN** the orchestrator calls `TimerService::cancel()` and receives `None`
+- **AND** the response envelope has `result.had_timer: false`, `result.state: "no_timer"`
+- **AND** the `no-timer-running` canned acknowledgement is played through the confirmation seam (`POST /play-canned/no-timer-running` to the satellite); the envelope carries no `canned_ack` field
 
 ### Requirement: Chime context override on bare playback-stop while chime is firing
 
@@ -416,7 +421,7 @@ This requirement makes the text-only contract enforceable at the type-system lay
 #### Scenario: Scoped-skill dispatch sends a text-only chat message
 
 - **WHEN** a scoped skill (e.g. `TimerSkill::dispatch`) is invoked with a transcript "set a 12 second timer" via `/listen` (post-ASR)
-- **THEN** the outbound POST to Ollama `/v1/chat/completions` has `messages[1].content` as a JSON string equal to `"set a 12 second timer"`
+- **THEN** the outbound POST to Ollama's native `/api/chat` has `messages[1].content` as a JSON string equal to `"set a 12 second timer"`
 - **AND** the request body contains no `input_audio` content part
 
 #### Scenario: Aggregator LLM fallthrough sends a text-only chat message
@@ -746,7 +751,8 @@ The shared header (preamble + `heard_text` contract + wake-phrase rule) MAY rema
 #### Scenario: Global SYSTEM_PROMPT and tool_definitions remain absent
 
 - **WHEN** the codebase is searched after this slice lands
-- **THEN** there is no module-level `SYSTEM_PROMPT` constant in `radiobox-voice` and no `tool_definitions()` function in `radiobox-common` that returns the union of all tool schemas
+- **THEN** there is no public module-level `SYSTEM_PROMPT` constant in `radiobox-voice` serving as a global intent prompt, and no `tool_definitions()` function in `radiobox-common` that returns the union of all tool schemas
+- **AND** private prompt constants for non-intent LLM calls (e.g. the on-demand ranker's prompt in `ranker.rs`) are not covered by this rule
 
 #### Scenario: Every picker-advertised skill has both a scoped prompt and an aggregator registration
 
@@ -757,7 +763,7 @@ The shared header (preamble + `heard_text` contract + wake-phrase rule) MAY rema
 
 ### Requirement: Playback control action vocabulary covers the full runtime enum
 
-The `playback_control` tool schema's `action` enum SHALL include all seven wire values the runtime `PlaybackAction` enum accepts (snake_case names from its `#[serde(rename_all = "snake_case")]`): `pause`, `resume`, `stop`, `volume_up`, `volume_down`, `next`, `previous`. The intent parser SHALL emit any of these seven values when the corresponding utterance is recognised. The prompt fragment for `PlaybackControlSkill` SHALL list human trigger phrases for each value (e.g. "turn it up" / "louder" → `volume_up`; "turn it down" / "quieter" → `volume_down`; "skip" / "next" → `next`; "go back" / "previous" → `previous`).
+The `playback_control` tool schema's `action` enum SHALL include all ten wire values (snake_case names from the wire enum's `#[serde(rename_all = "snake_case")]`): `pause`, `resume`, `stop`, `next`, `previous`, `restart`, `back_to_live`, `volume_up`, `volume_down`, `seek_relative`. The intent parser SHALL emit any of these ten values when the corresponding utterance is recognised. The prompt fragment for `PlaybackControlSkill` SHALL list human trigger phrases for each value (e.g. "turn it up" / "louder" → `volume_up`; "turn it down" / "quieter" → `volume_down`; "skip" / "next" → `next`; "go back" / "previous" → `previous`).
 
 #### Scenario: Louder utterance produces playback_control(action="volume_up")
 
@@ -784,8 +790,8 @@ The `playback_control` tool schema's `action` enum SHALL include all seven wire 
 #### Scenario: Schema enum matches the runtime enum
 
 - **WHEN** the `playback_control` tool schema is inspected
-- **THEN** the `action` field's `enum` list equals `["pause","resume","stop","volume_up","volume_down","next","previous"]` in some order
-- **AND** every value in that enum deserialises to a `PlaybackAction` runtime variant via the existing snake_case `serde` rename
+- **THEN** the `action` field's `enum` list equals `["pause","resume","stop","next","previous","restart","back_to_live","volume_up","volume_down","seek_relative"]` in some order
+- **AND** every value in that enum deserialises to a `PlaybackControlRequestAction` wire variant via its snake_case `serde` rename
 
 ### Requirement: Aggregator footer carries the cross-skill disambiguation rules
 

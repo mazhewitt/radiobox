@@ -340,7 +340,7 @@ The orchestrator SHALL construct exactly one `SkillRegistry` at boot from the li
 #### Scenario: A skill's manifest determines all three of its routing properties
 
 - **WHEN** a skill `FooSkill` is registered with `manifest = { claims_via_regex: false, picker_advertised: true, aggregator_order: Some(50), before: &[] }`
-- **THEN** `FooSkill` does NOT appear in the claim-phase short-circuit (its `claim` is never given precedence)
+- **THEN** `FooSkill` appears in the claim-phase dispatch list at the position derived from `before` and registration order; `claims_via_regex` is declarative only (the registry and router do not branch on it), so `FooSkill`'s `claim` is still called during the claim phase and a `claims_via_regex: false` skill stays out of that phase by returning `None` from `claim`
 - **AND** `FooSkill`'s id appears in the picker's option set
 - **AND** `FooSkill`'s `system_prompt_fragment` and `tool_subset` appear in the aggregator at position 50
 
