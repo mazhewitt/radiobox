@@ -171,6 +171,7 @@ function setup(): void {
 // ── Swap seeks on a paused session ───────────────────────────────────────────
 
 describe('a swap /seek on a paused session keeps it paused', () => {
+  // spec: playback/a-paused-rewind-from-live-swaps-to-the-shim-and-stays-paused
   it('a rewind from the master: the shim is spawned paused, the seek answers once it has loaded paused at the target, and /unpause straight after resumes it in place', async () => {
     setup()
     const master = await playingMaster()
@@ -210,6 +211,8 @@ describe('a swap /seek on a paused session keeps it paused', () => {
     expect(shim.sent('seek')).toEqual([])
   })
 
+  // spec: playback/back-to-live-from-a-paused-rewind-ends-playing
+  // spec: playback/a-paused-back-to-live-swaps-to-the-master-url-and-stays-paused
   it('live_edge from the shim: the master is spawned paused, the seek answers once it has loaded paused, and /unpause resumes it at the live edge in place', async () => {
     setup()
     const shim = await playingShim()
@@ -308,6 +311,7 @@ describe('the automatic shim → live swap', () => {
 // ── The end-of-stream retry on a paused shim ─────────────────────────────────
 
 describe('the EOF retry on a paused shim keeps it paused', () => {
+  // spec: playback/the-end-of-stream-retry-on-a-paused-shim-keeps-it-paused
   it('an eof-reached near the snapshot edge while paused swaps to the master paused; /unpause resumes it in place', async () => {
     setup()
     const shim = await playingShim()

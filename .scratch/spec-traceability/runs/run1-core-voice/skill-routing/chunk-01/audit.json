@@ -1,0 +1,91 @@
+{
+ "capability": "skill-routing",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/picker-prompt-does-not-advertise-spotifyskill",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/previous-claims-to-playbackcontrolskill-with-playbackaction-previous",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/restart-the-track-claims-to-playbackcontrolskill-with-playbackaction-restart",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/play-again-routes-to-restart-not-to-a-content-provider-replay",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/back-to-live-claims-to-playbackcontrolskill-with-playbackaction-backtolive",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/bare-live-does-not-claim-to-playbackcontrolskill",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/rewind-5-minutes-claims-to-playbackcontrolskill-with-seekrelative-300",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/go-back-30-seconds-claims-to-playbackcontrolskill-with-seekrelative-30",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/rewind-an-hour-claims-with-the-shared-parse-duration",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/fast-forward-twenty-five-minutes-claims-with-a-number-word",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/rewind-a-bit-does-not-claim-unparseable-duration",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/play-it-again-does-not-trigger-a-new-spotify-search",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/turn-it-down-a-bit-claims-volumedown",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/a-bit-louder-claims-volumeup",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/quieten-claims-volumedown",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/extended-volume-patterns-do-not-steal-non-volume-utterances",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  },
+  {
+   "scenario_id": "skill-routing/unrecoverable-token-falls-through-cleanly",
+   "confirmed": true,
+   "reason": "Test assertions (claim/action equality or none-claim, plus router/dispatch assertions where named) cover the scenario's outcome under its WHEN; picker/aggregator skip follows from the claim result."
+  }
+ ]
+}

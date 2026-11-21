@@ -1,0 +1,38 @@
+{
+ "capability": "playback",
+ "chunk": 5,
+ "rows": [
+  {
+   "scenario_id": "playback/set-volume-10-lands-at-host-master-100",
+   "confirmed": true,
+   "reason": "wiremock body_json {absolute_percent:100} with expect(1) plus assert value[volume_percent]==100."
+  },
+  {
+   "scenario_id": "playback/voice-utterance-set-the-volume-to-3-parses-to-level-3",
+   "confirmed": true,
+   "reason": "assert_eq!(match_action('set the volume to 3'), VolumeSet(3))."
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-voice-surfaces-the-spoken-refusal",
+   "confirmed": false,
+   "reason": "Test dispatches VolumeSet(12) directly; asserts status, 'zero to ten' substring, no resolver call. The THEN that 'set volume 15' parses to VolumeSet(15) via regex is not asserted (the spec note says the regex cannot produce it), and the full phrase 'volume goes from zero to ten' is only substring-checked.",
+   "revised_verdict": "partial",
+   "unproven": "The regex parse of 'set volume 15' to VolumeSet(15) is not asserted; confirmation checked only for 'zero to ten', not the full phrase."
+  },
+  {
+   "scenario_id": "playback/a-paused-rewind-from-live-swaps-to-the-shim-and-stays-paused",
+   "confirmed": true,
+   "reason": "Asserts shim spawned --pause with --start -600, answer {ok,rewound_s:600,swapped:true}, state paused, no audio for 30s, and unpauseInPlace resumes with no new spawn."
+  },
+  {
+   "scenario_id": "playback/a-paused-back-to-live-swaps-to-the-master-url-and-stays-paused",
+   "confirmed": true,
+   "reason": "Asserts master URL replacement spawned paused, answer swapped:true live_edge, state paused, silent, and unpauseInPlace resumes it in place."
+  },
+  {
+   "scenario_id": "playback/the-end-of-stream-retry-on-a-paused-shim-keeps-it-paused",
+   "confirmed": true,
+   "reason": "Asserts eof-reached while paused replaces shim with master paused, state paused, silent for 30s, unpauseInPlace resumes."
+  }
+ ]
+}

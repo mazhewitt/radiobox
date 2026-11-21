@@ -1,0 +1,83 @@
+{
+ "capability": "skill-routing",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/on-the-bbc-clue-claims-to-bbc",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 324
+    }
+   ],
+   "reason": "BbcSkill::claim returns Some(Claim::empty()) with diagnostic bbc-keyword when \\bbbc\\b matches; claim path records RoutePath::Claimed with no picker call (skills/mod.rs:376). Only the regex was tested.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs (route 'play the archers on the bbc', assert claimed, no picker)"
+  },
+  {
+   "scenario_id": "skill-routing/on-spotify-clue-claims-to-spotify",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/intent.rs",
+     "line": 77
+    }
+   ],
+   "reason": "SpotifySkill::claim returns Some(Claim::empty()) when the claim regex matches; claimed turns skip the picker.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs or spotify_bare_play_tests.rs"
+  },
+  {
+   "scenario_id": "skill-routing/a-station-phrase-with-a-trailing-clue-is-not-a-regex-station-match",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 150
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 324
+    }
+   ],
+   "reason": "match_regex is anchored so it returns None, then claim falls to the bbc keyword branch returning a claim with no resolved command, so dispatch runs the scoped intent call.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (assert claim is Some with no resolved for 'play radio 4 on the bbc')"
+  },
+  {
+   "scenario_id": "skill-routing/play-the-news-plays-the-news-bulletin",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 172
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 308
+    }
+   ],
+   "reason": "GENERIC_PATTERNS 'news' resolves to Audio(p002vsmz) in claim before probe/picker; only the resolution is tested, not probe/picker bypass for news.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs or router_tests.rs (news bypasses picker and probe, like radio 4)"
+  },
+  {
+   "scenario_id": "skill-routing/the-vocabulary-is-exact-longer-titles-are-not-hijacked",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 150
+    }
+   ],
+   "reason": "Generic patterns are fully anchored so longer titles do not claim and the turn proceeds to the catalog probe; the continuation to the probe is untested.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs (play the news quiz reaches the probe)"
+  }
+ ]
+}

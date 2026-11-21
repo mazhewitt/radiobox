@@ -1,0 +1,52 @@
+# playback: write the missing tests (54 gaps, 11 major, of which 2 have no test at all)
+
+Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, in the order below. Offline-verifiable, clear test surface, no design decisions)
+Priority: medium (major gaps), low (the rest)
+Reported: 2026-11-22
+Reporter: claude (spec-trace run 1)
+
+The list, with the code location and the target test file for each gap, is the
+`playback` section of `.scratch/spec-traceability/TEST-GAPS.md`. That file is
+generated; this ticket is the work order.
+
+A test gap is a scenario the code appears to implement but no test proves in
+full. Most are one unasserted clause of a scenario whose other clauses are
+tested, so the usual change is an extra assertion or one more case in an
+existing test file.
+
+## Order
+
+One gap per scratch-loop iteration, in the order `TEST-GAPS.md` lists them for
+`playback`:
+
+1. major gaps where no test covers the scenario at all;
+2. major gaps where a test covers part of it;
+3. minor gaps.
+
+"Major" means a regression would change what someone hears or whether a
+spoken command works. Skip a gap whose scenario can only be proven against
+real hardware or a live model; note it under Comments.
+
+## Rules for every unit
+
+- **Mutation-test the new test.** Break the code path it claims to cover,
+  confirm it goes red, restore the code byte-for-byte, confirm green. A test
+  that has not been seen to fail does not count.
+- **A new test that fails on unchanged code is not a test gap.** "The code
+  implements it" was a judgement from reading the code. If the honest test is
+  red, stop, do not adjust the test to pass, set this unit aside with a note
+  under Comments, and report it: the scenario goes back to adjudication as an
+  out-trade.
+- **Link it.** Put `// spec: <scenario id>` above the test and add the ledger
+  row as verified by mutation:
+  `python3 scripts/spec_trace.py apply --by <who> <links file>` then
+  `python3 scripts/spec_trace.py promote --method mutation --by <who> <scenario id>`.
+  A links file is `{"capability": ..., "chunk": ..., "rows": [{"scenario_id",
+  "verdict": "linked", "tests": [{"file", "test_name", "line"}], "reason"}]}`
+  (`.scratch/spec-traceability/03-spec-trace-tool-interface.md`).
+- Regenerate the list afterwards:
+  `python3 .scratch/spec-traceability/tools/gen_test_gaps.py`.
+- Do not edit `openspec/specs/` from this ticket. If a scenario turns out to be
+  wrong, that is an out-trade for the main session.
+
+## Comments

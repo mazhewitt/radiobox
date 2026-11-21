@@ -1,0 +1,128 @@
+{
+ "capability": "skill-routing",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/a-skill-s-manifest-determines-all-three-of-its-routing-properties",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/mod.rs:372",
+     "note": "SkillRouter walks every skill in the dispatch list and calls claim(); nothing reads claims_via_regex. The registry (registry.rs:116 build) puts every registered skill in dispatch regardless of the flag."
+    },
+    {
+     "kind": "history",
+     "ref": "23b771e2",
+     "note": "The same commit that wrote this scenario wrote the SkillManifest doc comment (crates/radiobox-voice/src/skill.rs:270): 'Currently declarative only - the registry and router do not branch on this field at runtime ... so future work can enforce'. The gating the scenario describes was deliberately not built; the scenario was aspirational from day one."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-21-consolidate-skill-registration/design.md",
+     "note": "Design defines claims_via_regex as 'True iff the skill's claim does cheap regex matching and may return Some' - a description, never a router gate; goal was byte-for-byte routing preservation."
+    },
+    {
+     "kind": "intent",
+     "ref": ".scratch/archive/architecture-debt-survey/04-parallel-command-enums-and-skill-registration.md",
+     "note": "Re-verified 2026-08-31 and 2026-09-27 (no production read, 'declarative only'); 2026-09-28 Maz decision parks claims_via_regex on-touch (trigger = next new skill) - status quo kept."
+    },
+    {
+     "kind": "intent",
+     "ref": "design/routing-explainer.html:171",
+     "note": "Design explainer: 'Declarative tag ... Today it's documentation only; the router doesn't branch on it.'"
+    }
+   ],
+   "reasoning": "The classifier is right: a claims_via_regex:false skill is still in the dispatch list and its claim() is called; it stays out of the claim phase only because its claim returns None (weather, maths, help). The commit that introduced the scenario simultaneously documented the field as declarative-only, the design explainer repeats that, and the owner's 2026-09-28 decision deliberately left the field inert pending the per-skill-module work. So the shipped behaviour is the intended one today and the scenario's 'does NOT appear in the claim-phase short-circuit' never held. If the router later starts consulting the field, that change would rewrite this scenario. Grade kept minor: no user-visible routing differs, since every real claims_via_regex:false skill returns None from claim.",
+   "proposed_spec_text": "#### Scenario: A skill's manifest determines all three of its routing properties\n\n- **WHEN** a skill `FooSkill` is registered with `manifest = { claims_via_regex: false, picker_advertised: true, aggregator_order: Some(50), before: &[] }`\n- **THEN** `FooSkill` appears in the claim-phase dispatch list at the position derived from `before` and registration order; `claims_via_regex` is declarative only (the registry and router do not branch on it), so `FooSkill`'s `claim` is still called during the claim phase and a `claims_via_regex: false` skill stays out of that phase by returning `None` from `claim`\n- **AND** `FooSkill`'s id appears in the picker's option set\n- **AND** `FooSkill`'s `system_prompt_fragment` and `tool_subset` appear in the aggregator at position 50",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case tried (defect): the SkillManifest doc comment (crates/radiobox-voice/src/skill.rs:270-274) says the field exists 'so future work can enforce', and the 2026-09-28 decision in .scratch/archive/architecture-debt-survey/04-parallel-command-enums-and-skill-registration.md only PARKS claims_via_regex on-touch rather than dropping it, so one could argue the spec is the intended target and the code is merely unfinished. It fails: the 'future work' the doc comment names is enforcing 'claim MUST NOT call an LLM', not excluding claims_via_regex:false skills from the dispatch list; the same commit (23b771e2) that wrote this scenario wrote the declarative-only comment; the archived consolidate-skill-registration design.md set byte-for-byte routing preservation as the goal (gating weather/maths out of dispatch was never part of it); and a grep today finds no production read of claims_via_regex (only skill.rs:564, courtesy.rs:106, reclaim_speaker.rs:243 test asserts). No later archived delta touches this scenario. The scenario was never implemented as written, which meets the spec-wrong bar."
+   }
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-order-is-preserved-with-waste-collection-appended",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs:204",
+     "note": "registry_aggregator_order_matches_pre_change pins the ten ids plus trailing 'help'; :351 registry_aggregator_order_pins_control_lights_at_position_10 pins control_lights (10) between waste-collection and help when lights are configured."
+    },
+    {
+     "kind": "history",
+     "ref": "67e3d82c",
+     "note": "feat(voice-help) deliberately registered HelpSkill at aggregator_order Some(11) (help.rs:126) and updated the pinned test; archived as openspec/changes/archive/2026-07-27-voice-help (help is aggregator-only by design, design.md decision 2)."
+    },
+    {
+     "kind": "history",
+     "ref": "3aba1870",
+     "note": "control_lights skill added with aggregator_order Some(10) (control_lights/mod.rs:67); archived change 2026-05-25-control-lights-skill registers it as an aggregator tool by design."
+    },
+    {
+     "kind": "intent",
+     "ref": ".scratch/archive/architecture-debt-survey/04-parallel-command-enums-and-skill-registration.md:92",
+     "note": "04-A record: 'Deferred: openspec/specs/skill-routing/spec.md aggregator order still omits control-lights and help (needs a change delta)' - the spec is acknowledged stale."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/web-query-skill/specs/skill-routing/spec.md",
+     "note": "In-flight delta restates this requirement with help (11) and control_lights (10) in the order, matching the shipped code."
+    }
+   ],
+   "reasoning": "The scenario's list was correct when waste-collection landed (2026-05-23) but later deliberate, archived changes added help at slot 11 and control_lights at slot 10, each updating the pinned snapshot tests. No archived delta modified this requirement afterwards, and a recorded note explicitly defers the spec fix. The code is the intended behaviour; the spec is stale. Note: the in-flight web-query-skill delta replaces this requirement and renames the scenario; whichever lands first, the other must be reconciled. Grade kept minor.",
+   "proposed_spec_text": "#### Scenario: Aggregator order is preserved with waste-collection appended\n\n- **WHEN** the orchestrator boots with the manifest-based registry including `WasteCollectionSkill` and `HelpSkill`, without lights configured\n- **AND** `LlmAggregate::from_registry` assembles the system prompt and tool union\n- **THEN** the aggregator-ordered skill ids equal `bbc, playback-control, now-playing, shopping-list, timer, stop-everything, weather, spotify, maths, waste-collection, help`\n- **AND** when lights are configured, `control_lights` (slot 10) sits between `waste-collection` and `help`, as pinned by `registry_aggregator_order_pins_control_lights_at_position_10`\n- **AND** `registry_aggregator_order_matches_pre_change` passes against the updated expected list\n- **AND** `per_skill_tool_ownership_is_exclusive` passes",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case tried (defect or archive-damage): perhaps a later change deliberately updated this list and an archive dropped it, or help/control_lights were never meant to sit in the aggregator. Checked: only two archived deltas ever touch this requirement (2026-05-21-consolidate-skill-registration and 2026-05-23-add-waste-collection-skill); git log on openspec/specs/skill-routing/spec.md shows the voice-help archive (2995e784) ADDED a separate requirement 'Help tool joins the aggregator union', which itself states help contributes to the aggregator union, so the order list here is contradicted by a newer requirement in the same spec rather than damaged. control_lights (2026-05-25-control-lights-skill) is likewise an aggregator tool by design. Nothing suggests the ten-id list is the intended current order; the scenario is a change-scoped snapshot that went stale. Spec-wrong holds."
+   }
+  },
+  {
+   "scenario_id": "skill-routing/dispatch-order-is-preserved-with-waste-collection-appended",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs:153",
+     "note": "registry_dispatch_order_matches_pre_change_order pins now-playing, playback-control, speaker-zone, bbc, spotify, reclaim-speaker, stop-everything, timer, shopping-list, weather, maths, waste-collection, help; :290 and :314 pin control_lights and speaker-zone ahead of bbc and spotify."
+    },
+    {
+     "kind": "history",
+     "ref": "a8650c45",
+     "note": "pipewire-airplay-zones deliberately added speaker-zone with before:[bbc, spotify] and updated the pin (archived 2026-06-11-pipewire-airplay-zones tasks 8.1)."
+    },
+    {
+     "kind": "history",
+     "ref": "1f1d7218",
+     "note": "reclaim-kitchen-spotify-speaker deliberately registered ReclaimSpeakerSkill after Spotify and updated the snapshot pins (archived 2026-06-13-reclaim-kitchen-spotify-speaker tasks 6.1, 6.3)."
+    },
+    {
+     "kind": "history",
+     "ref": "67e3d82c",
+     "note": "voice-help registered HelpSkill last and added it to the pinned dispatch list."
+    },
+    {
+     "kind": "history",
+     "ref": "3d3e0e56",
+     "note": "courtesy phrases deliberately pre-claimed: CourtesySkill registered first in server.rs:638 (production only, not in the snapshot registry)."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/web-query-skill/specs/skill-routing/spec.md",
+     "note": "In-flight delta restates the dispatch order with speaker-zone, reclaim-speaker, help, courtesy-first in production, and control_lights ahead of bbc/spotify - matching the code."
+    }
+   ],
+   "reasoning": "Every extra id in the shipped dispatch order comes from a deliberate, archived change that also updated the pinned test; none of those changes modified this requirement, so the spec list froze at the waste-collection change. The claim-precedence half of the scenario still holds. Code is intended; spec is stale. The in-flight web-query-skill delta also rewrites this requirement, so it must be reconciled with this correction. Grade kept minor.",
+   "proposed_spec_text": "#### Scenario: Dispatch order is preserved with waste-collection appended\n\n- **WHEN** the registry derives the claim-phase dispatch list without lights configured\n- **THEN** the order is `now-playing, playback-control, speaker-zone, bbc, spotify, reclaim-speaker, stop-everything, timer, shopping-list, weather, maths, waste-collection, help` (production additionally registers `courtesy` first)\n- **AND** when lights are configured, `control_lights` (registered after `waste-collection`, with `before: [\"bbc\", \"spotify\"]`) dispatches ahead of `bbc` and `spotify`\n- **AND** `registry_dispatch_order_matches_pre_change_order` passes\n- **AND** the existing claim-precedence scenarios (e.g. `\"play it again\"` → PlaybackControl, `\"play that BBC track\"` → BBC) continue to pass byte-for-byte",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case tried (defect): the requirement title says existing dispatch order is 'preserved', so inserting speaker-zone and reclaim-speaker could be read as violating it. Fails: each insertion came from a deliberate archived change (2026-06-11-pipewire-airplay-zones, 2026-06-13-reclaim-kitchen-spotify-speaker, 2026-07-27-voice-help, 2026-09-20-courtesy-phrase-turns) that also updated the pinned snapshot test, and the spec itself carries a newer requirement (ControlLightsSkill registered earlier than BBC/Spotify, added with 3aba1870) that already contradicts the frozen list. Only the consolidate and waste-collection deltas ever touched this requirement, so no archive replaced newer prose. The relative order of the original ten ids and the claim-precedence half still hold; only the enumerated list is stale. Spec-wrong holds."
+   }
+  }
+ ]
+}

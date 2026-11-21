@@ -1,0 +1,294 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/text-utterance-requesting-a-live-station",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/tests/live_ollama.rs",
+     "test_name": "text_play_radio_4_round_trip",
+     "line": 10
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "station_radio_four_word_form",
+     "line": 105
+    }
+   ],
+   "reason": "The live-Ollama test asserts `play Radio 4` yields LiveStation bbc_radio_fourfm, but it is #[ignore]d (needs Ollama); the resolve tests only cover the alias mapping.",
+   "unproven": "No default-run test drives real text-to-command extraction for `play Radio 4`; the model leg is only in an ignored live test."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-requesting-a-curated-podcast",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "level4_http_e2e_golden_wavs_match_snapshot_contract",
+     "line": 359
+    }
+   ],
+   "reason": "Golden WAV e2e with stubbed Ollama/ASR asserts play_audio with programme Desert Island Discs (case-insensitive) through /listen.",
+   "unproven": "Does not assert the outbound LLM chat request carries text-only content, nor a real ASR transcription step."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-requesting-a-non-curated-brand",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "resolve_audio_passes_name_through",
+     "line": 359
+    }
+   ],
+   "reason": "Asserts resolve() passes name 'the kitchen cabinet' through unchanged for the Audio playable.",
+   "unproven": "The LLM extraction of the name from the utterance and the no-defaulting-to-a-curated-brand outcome are not asserted end-to-end."
+  },
+  {
+   "scenario_id": "speech-understanding/wake-word-captured-utterance-requesting-a-live-station",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_wakeword_metadata_keeps_response_envelope_unchanged_for_equivalent_wav",
+     "line": 134
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "level4_http_e2e_golden_wavs_match_snapshot_contract",
+     "line": 359
+    }
+   ],
+   "reason": "Envelope identity between cli and wakeword source is asserted (134) and the golden e2e asserts play_live_radio station_id for the WAV.",
+   "unproven": "The envelope test uses an unreachable Ollama and the golden test has no source=wakeword, so station resolution under wakeword is not proven."
+  },
+  {
+   "scenario_id": "speech-understanding/playback-control-utterance",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "playback_control_pause",
+     "line": 450
+    },
+    {
+     "file": "crates/radiobox-voice/tests/live_ollama.rs",
+     "test_name": "text_playback_control_pause",
+     "line": 22
+    }
+   ],
+   "reason": "tool_call_to_command maps a playback_control pause call to Playback(Pause); the live test asserts the same from the utterance 'pause' but is ignored.",
+   "unproven": "No default-run test goes from the spoken/text 'pause' through the model to the command, nor the audio/wakeword path."
+  },
+  {
+   "scenario_id": "speech-understanding/conversational-wrapping-is-ignored",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/tests/corpus_replay.rs",
+     "test_name": "replay_aggregator_path_matches_fixture",
+     "line": 84
+    }
+   ],
+   "reason": "Replay of recorded model outputs includes 'can you play radio 4' routed as expected.",
+   "unproven": "Fixture utterance is 'can you play radio 4', not 'Can you put on BBC Radio 4 please', and it replays recorded LLM output rather than exercising the model."
+  },
+  {
+   "scenario_id": "speech-understanding/station-alias-resolves-correctly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "station_radio_four_word_form",
+     "line": 105
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "station_bbc_prefix_stripped",
+     "line": 110
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "station_case_insensitive",
+     "line": 115
+    }
+   ],
+   "reason": "resolve_station asserts 'Radio Four', 'BBC Radio 4', 'radio 4' all give bbc_radio_fourfm."
+  },
+  {
+   "scenario_id": "speech-understanding/podcast-name-matches-existing-mapping",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolve.rs, voice and resolver tests for In Our Time canonical ID; resolve passes the name through (no local mapping to radiobox-common) and the resolver tests are about search ranking, not a registered ID mapping."
+  },
+  {
+   "scenario_id": "speech-understanding/minor-transcription-variants-tolerated",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for 'Disks' / 'Desert Island Disks' across crates and resolver tests; no test asserts the misspelling resolves to the canonical programme."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-accompanies-a-live-radio-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "every_tool_carries_heard_text_verbatim_into_the_wrapper",
+     "line": 1094
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "resolve_command_play_live_radio",
+     "line": 140
+    }
+   ],
+   "reason": "Tests assert heard_text from the tool-call args is carried into the command for play_live_radio.",
+   "unproven": "No test that the transcript for 'Can you put on BBC Radio 4 please' substantially matches; heard_text is only copied from stubbed model arguments."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-accompanies-a-text-mode-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "every_tool_carries_heard_text_verbatim_into_the_wrapper",
+     "line": 1094
+    }
+   ],
+   "reason": "heard_text is carried verbatim from the tool-call arguments into the command wrapper.",
+   "unproven": "heard_text comes from the model's argument, and no test asserts it equals the verbatim text input 'play Radio 4'."
+  },
+  {
+   "scenario_id": "speech-understanding/no-tool-matches-the-utterance",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_no_toolcall_resumes_when_prior_listen_window_ducked",
+     "line": 185
+    }
+   ],
+   "reason": "The test asserts a no-route turn returns 200 OK with ok:false, tool null and error == null (a graceful no_speech non-event), versus the scenario's non-zero exit with an error message including heard_text."
+  },
+  {
+   "scenario_id": "speech-understanding/tool-identified-but-entity-cannot-be-resolved",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "resolve_unresolved_station_error_is_byte_identical",
+     "line": 169
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "test_name": "resolve_command_unresolved_station_errors",
+     "line": 154
+    }
+   ],
+   "reason": "Asserts the resolve error names 'Station Xyzzy' and the tool, for station Xyzzy.",
+   "unproven": "Error text does not include heard_text, and non-zero CLI exit is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/weather-utterance-is-no-longer-unresolvable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_tomorrow_routes_with_tomorrow_horizon",
+     "line": 86
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "weather_today_happy_path_speaks_gemma_prose",
+     "line": 60
+    }
+   ],
+   "reason": "/say 'what's the weather tomorrow' returns 200 with tool weather_query and horizon tomorrow; the happy-path test asserts a spoken forecast in the envelope."
+  },
+  {
+   "scenario_id": "speech-understanding/text-mode-warm-latency",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for a 1500 ms latency assertion; only the voice README claims it is met. No test asserts it."
+  },
+  {
+   "scenario_id": "speech-understanding/cold-start-latency-is-reported-not-silently-tolerated",
+   "verdict": "none",
+   "tests": [],
+   "reason": "voice_model_warmup.rs tests warm-at-startup, but no test asserts the cold-load duration is logged or reported."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-drives-bbc-sounds-playback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "level4_http_e2e_golden_wavs_match_snapshot_contract",
+     "line": 359
+    }
+   ],
+   "reason": "Golden WAV e2e posts to /listen on the orchestrator and asserts play_live_radio with station_id for Radio 4 via a resolver stub.",
+   "unproven": "CLI upload from the laptop with RADIOBOX_ORCHESTRATOR_URL and actual audio playback are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/text-utterance-drives-the-same-pipeline-over-say",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic",
+     "line": 16
+    }
+   ],
+   "reason": "POST /say {\"text\":\"play Radio 4\"} yields tool play_live_radio and resolver playback state playing.",
+   "unproven": "The CLI's request and its printing of heard_text, tool and result are not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/spoken-confirmation-is-orchestrator-behavior-not-speech-understanding-behavior",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic",
+     "line": 16
+    }
+   ],
+   "reason": "With TTS enabled the orchestrator invokes TTS for the /say play confirmation.",
+   "unproven": "That radiobox-voice does not call Piper directly is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/orchestrator-unreachable-from-the-laptop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "client.rs map_transport_error emits 'orchestrator unreachable at ...' but I found no test for the CLI error, exit code or lack of stack trace."
+  },
+  {
+   "scenario_id": "speech-understanding/eval-runs-the-corpus-and-reports-results",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/eval.rs",
+     "test_name": "report_maps_to_result_cases",
+     "line": 557
+    }
+   ],
+   "reason": "Asserts Report entries map to per-case pass/fail with expected and actual tool.",
+   "unproven": "Total pass rate, per-tool pass rate, and the printed list of mismatching files (print/per_tool) are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-divergence-is-flagged",
+   "verdict": "none",
+   "tests": [],
+   "reason": "eval.rs diff() sets transcript_divergence, but no test asserts divergence is flagged separately from tool/entity mismatches."
+  },
+  {
+   "scenario_id": "speech-understanding/empty-or-missing-corpus-is-an-explicit-error",
+   "verdict": "none",
+   "tests": [],
+   "reason": "eval::load_manifest bails on a missing file or empty entries, but no test exercises either error; manifest_loads_when_present skips when absent."
+  }
+ ]
+}

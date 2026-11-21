@@ -1,0 +1,296 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-while-armed-cancels-the-timer",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel_ack.py",
+     "test_name": "test_cancel_ack_with_armed_timer_returns_202_and_logs",
+     "line": 49
+    }
+   ],
+   "reason": "Arms a real deferred-ack timer, POSTs /cancel-ack, asserts 202, timer cleared and the INFO log ack.cancelled_by_orchestrator_speech; a cleared timer means no ack plays."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-with-no-armed-timer-is-a-no-op",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel_ack.py",
+     "test_name": "test_cancel_ack_with_no_armed_timer_returns_202_no_side_effects",
+     "line": 88
+    }
+   ],
+   "reason": "Asserts 202 with no WARN+ logs and no cancellation event when nothing is armed."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-while-ack-is-mid-playback-does-not-interrupt",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel_ack.py",
+     "test_name": "test_cancel_ack_mid_playback_returns_202_and_does_not_interrupt",
+     "line": 130
+    }
+   ],
+   "reason": "Cancel POSTed during in-flight ack playback returns 202 and playback is not interrupted."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-endpoint-is-loopback-only",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No satellite test asserts the 127.0.0.1-only bind or that LAN connections are refused (http_server.py binds LoopbackThreadedServer but tests only hit 127.0.0.1)."
+  },
+  {
+   "scenario_id": "wake-word-loop/residual-rms-is-logged-continuously-during-normal-operation-on-a-hardware-aec-host",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_alsa_frames_stereo_yields_mono_l_and_residual_rms_reported",
+     "line": 103
+    },
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_run_loop_emits_one_aec_residual_log_per_125_frames",
+     "line": 295
+    },
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_alsa_frames_zero_r_channel_reports_floor",
+     "line": 218
+    }
+   ],
+   "reason": "Stereo open, L-only mono frames yielded, R RMS within 1 dB, one aec.residual rms_db= log per 125 frames (10 s), and the -120 dB floor on silence."
+  },
+  {
+   "scenario_id": "wake-word-loop/non-aec-host-keeps-mono-capture-unchanged",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_alsa_frames_mono_opens_channels_1_and_no_residual",
+     "line": 168
+    },
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_run_loop_no_aec_residual_log_on_mono_path",
+     "line": 335
+    }
+   ],
+   "reason": "Mono path opens channels=1, reports no residual and emits zero aec.residual lines."
+  },
+  {
+   "scenario_id": "wake-word-loop/residual-logging-does-not-perturb-wake-detection",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_aec_residual.py",
+     "test_name": "test_alsa_frames_stereo_yields_mono_l_and_residual_rms_reported",
+     "line": 103
+    }
+   ],
+   "reason": "The L channel is yielded unchanged on the stereo path, so detection input is identical.",
+   "unproven": "No test asserts a wake on a hardware-AEC host dispatches to /listen with the unchanged contract, retries or timing."
+  },
+  {
+   "scenario_id": "wake-word-loop/sustained-unhealthy-health-triggers-a-container-restart",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_endpoint_503_on_stalled_loop",
+     "line": 157
+    }
+   ],
+   "reason": "Satellite returns 503 on a stalled loop; the Quadlet HealthRetries=2/HealthOnFailure=kill config is untested.",
+   "unproven": "Container restart after two failing probes and recovery to 200 with audio_loop_alive=true are not asserted by any test."
+  },
+  {
+   "scenario_id": "wake-word-loop/healthy-service-is-not-restarted",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_endpoint_200_when_alive",
+     "line": 179
+    }
+   ],
+   "reason": "Health returns 200 when the loop is alive.",
+   "unproven": "That the container is not restarted by the healthcheck is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Wakeword Quadlet template sets a start-limit guard but no test checks it for the wakeword unit (only the gluetun backoff test exists)."
+  },
+  {
+   "scenario_id": "wake-word-loop/each-wake-dispatch-carries-an-increasing-epoch",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_dispatch_forwards_epoch_field",
+     "line": 440
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "token_is_monotonic",
+     "line": 66
+    }
+   ],
+   "reason": "dispatch() sends the epoch field on /listen with source; orchestrator token is monotonic.",
+   "unproven": "Strictly greater epoch on a superseding wake end to end and epoch on trace spans next to turn_id are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/epoch-dispatch-is-additive-to-the-existing-contract",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts source, capture_ms, wake_confidence and wake_model are all present unchanged alongside epoch; the epoch test checks only the epoch field."
+  },
+  {
+   "scenario_id": "wake-word-loop/stale-epoch-playback-request-is-dropped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_stale_epoch_dropped",
+     "line": 157
+    }
+   ],
+   "reason": "Epoch 1 request vs active 2 returns a stale_epoch drop naming both epochs and plays no audio.",
+   "unproven": "The stale-epoch log diagnostic and continued availability for current playback and /chime/* are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/superseding-wake-kills-in-flight-superseded-playback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_result_kill.py",
+     "test_name": "test_advancing_epoch_stops_in_flight_result",
+     "line": 58
+    },
+    {
+     "file": "satellite/tests/test_wakeword_result_kill.py",
+     "test_name": "test_stop_result_playback_kills_tracked_process",
+     "line": 21
+    },
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_current_epoch_plays",
+     "line": 176
+    }
+   ],
+   "reason": "Advancing the epoch calls stop_result_playback, which kills the tracked process; current-epoch playback still plays."
+  },
+  {
+   "scenario_id": "wake-word-loop/current-epoch-playback-is-unaffected-by-the-gate",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_current_epoch_plays",
+     "line": 176
+    }
+   ],
+   "reason": "Request at active epoch plays and returns dispatched true with no drop marker."
+  },
+  {
+   "scenario_id": "wake-word-loop/buffered-retry-audio-does-not-replay-as-a-ghost-wake",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_capture_flush.py",
+     "test_name": "test_flush_drops_all_buffered_frames",
+     "line": 37
+    },
+    {
+     "file": "satellite/tests/test_wakeword_capture_flush.py",
+     "test_name": "test_run_loop_flushes_capture_queue_after_a_turn",
+     "line": 96
+    }
+   ],
+   "reason": "Every turn's cleanup flushes the capture queue and the flush drops all buffered frames.",
+   "unproven": "No test shows retry audio during an in-flight turn is not detected as a second wake or that a single response reaches the speaker."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-genuinely-new-wake-after-the-turn-still-triggers",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_capture_flush.py",
+     "test_name": "test_flush_preserves_frames_arriving_after_it",
+     "line": 54
+    }
+   ],
+   "reason": "Frames arriving after the flush are preserved, so a fresh wake phrase is still seen by the detector."
+  },
+  {
+   "scenario_id": "wake-word-loop/re-ask-of-an-in-flight-turn-coalesces-instead-of-cancelling",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "re_ask_of_resolving_turn_coalesces_and_promotes_epoch",
+     "line": 512
+    }
+   ],
+   "reason": "A re-ask of a resolving turn coalesces and the in-flight answer is promoted so the gates let it through.",
+   "unproven": "Exactly one response reaching the speaker is not asserted here."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-different-utterance-still-supersedes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "different_utterance_does_not_coalesce",
+     "line": 544
+    }
+   ],
+   "reason": "A different utterance does not coalesce.",
+   "unproven": "The new turn carrying a greater epoch and the prior response being gated out are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/an-expecting-follow-up-response-re-arms-a-no-wake-capture",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_follow_up.py",
+     "test_name": "test_follow_up_dispatches_source_follow_up_and_epoch",
+     "line": 229
+    },
+    {
+     "file": "satellite/tests/test_wakeword_follow_up.py",
+     "test_name": "test_run_loop_drives_follow_up_window_when_armed",
+     "line": 478
+    }
+   ],
+   "reason": "An armed window captures without OpenWakeWord and dispatches source=follow_up with the originating epoch.",
+   "unproven": "capture_ms, wake_model and wake_confidence=0.0 on the follow-up request are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-reply-before-the-deadline-returns-to-wake-listening",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_follow_up.py",
+     "test_name": "test_no_speech_times_out_and_cancels",
+     "line": 308
+    }
+   ],
+   "reason": "No speech before the deadline dispatches nothing, signals timeout via listening cancel, and the window returns."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-follow-up-dispatch-does-not-chain-another-window",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The one-hop rule is stated in windows.py but no follow-up test asserts a source=follow_up dispatch never arms another window (the one-hop test is for re-prompt)."
+  }
+ ]
+}

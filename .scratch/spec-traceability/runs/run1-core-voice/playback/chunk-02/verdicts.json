@@ -1,0 +1,308 @@
+{"capability": "playback", "chunk": 2, "rows": [
+{
+ "scenario_id": "playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window",
+ "verdict": "defect",
+ "grade": "major",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs:60",
+   "note": "BbcLiveOk always speaks format!(\"going back to the start of {programme_title}\"); rewound_s is put in the envelope but never compared with the requested delta_s."
+  },
+  {
+   "kind": "code",
+   "ref": "crates/radiobox-orchestrator/src/playback_ops/restart.rs:187",
+   "note": "Passes the resolver's real rewound_s (unwrap_or(delta_s)) through as BbcLiveOk without any fell-short signal."
+  },
+  {
+   "kind": "intent",
+   "ref": ".scratch/spec-trace-followups/03-live-restart-out-of-reach-says-so.md",
+   "note": "Maz's decision 2026-11-22: 'go back as far as it can and say so' is the right behaviour; ticket ready-for-agent says the spec is ahead of the code."
+  },
+  {
+   "kind": "history",
+   "ref": "c7b50375",
+   "note": "Spec scenario written 2026-11-22 from that decision; the commit says 'The spec is now ahead of the code'. The resolver's clamp-to-snapshot-start reporting the real rewind is deliberate (resolver/tests/unit/playback-behaviour/liveShim.test.ts:177)."
+  }
+ ],
+ "reasoning": "The scenario was written from an explicit owner decision (spec moved last, on purpose, ahead of the code), and the relayed user request restates it. The orchestrator path is concrete: a resolver answer of rewound_s 21600 for a delta_s of 25200 still produces 'going back to the start of <title>', which the scenario forbids. Spec is the intended behaviour, code is wrong. Grade stays major: the listener is told something false about where playback is.",
+ "defect_summary": "Live 'restart the programme' for a programme older than the ~6 h rewind window lands ~6 h back (part-way through) but the box says 'going back to the start of <title>'. The orchestrator ignores a rewound_s shorter than delta_s in skills/playback_control/restart.rs:60 (via playback_ops/restart.rs:187). Fix is already filed as .scratch/spec-trace-followups/03 (ready-for-agent).",
+ "refutation": {
+  "stance": "agrees",
+  "confident": true,
+  "argument": "Opposing case tried: spec-wrong, because the resolver's clamp-to-snapshot-start with the real rewound_s is deliberate (liveShim.test.ts:177) and the orchestrator's single 'going back to the start of <title>' line has been the shipped behaviour since restart was added, so the new scenario could be called an unimplemented wish. It fails: the scenario was written last, on purpose, from a recorded owner decision (c7b50375, .scratch/spec-trace-followups/03, ticket ready-for-agent stating the spec is ahead of the code), and the user request relayed to this workflow restates it verbatim ('go back as far as it can and say so' is the right behaviour). The code path is concrete: skills/playback_control/restart.rs:60 speaks the start-of-programme line regardless of rewound_s < delta_s. Defect stands."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-back-from-live-on-already-shim-playback-is-a-pure-seek",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:176",
+   "note": "On the shim the pre-check reads mpv 'seekable' and 'time-pos'; comment: the shim manifest is VOD-shaped so [0, duration] is reachable, while seekable-ranges is mpv's RAM cache, 'typically a narrow window around the current position'. Returns { ok: true, rewoundS } with no swapped key."
+  },
+  {
+   "kind": "history",
+   "ref": "7da64a71",
+   "note": "The same commit that introduced this scenario shipped the time-pos pre-check with that comment, and its message records the decision: the pre-check switched to 'seekable-ranges / time-pos, since the shim's VOD manifest is fully seekable but mpv only buffers a window around the play head'. That code never returned swapped:false on this path."
+  },
+  {
+   "kind": "code",
+   "ref": "crates/radiobox-orchestrator/src/resolve/schedule.rs:134",
+   "note": "The orchestrator reads swapped as optional (back_to_live.rs:102 unwrap_or(false)), so an absent swapped means no swap."
+  },
+  {
+   "kind": "history",
+   "ref": "af36c14e",
+   "note": "The open change live-rewind-lands-on-target copied this scenario unchanged into its delta, so the correction must also go into openspec/changes/live-rewind-lands-on-target/specs/playback/spec.md or archiving will restore the stale text."
+  }
+ ],
+ "reasoning": "Code and scenario landed in the same commit, and the code carries a recorded design reason for not using seekable-ranges on the shim: as the scenario describes it, the seekable-ranges pre-check would wrongly refuse rewinds the VOD-shaped shim can serve. The response has had no swapped key from the start, and its consumer treats it as optional. So the code is the intended behaviour and the scenario text is stale. The requirement's prose bullet ('mpv is already on the shim URL') has the same stale seekable-ranges wording and should be fixed in the same edit. Grade stays minor: this is internal wire detail, nothing a listener notices.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_back_from_live on already-shim playback is a pure seek\n\n- **WHEN** mpv is already playing the shim URL (a prior rewind landed it there), reporting `seekable == true` and `time-pos` of approximately 6 hours\n- **AND** a client POSTs `{ \"position_s\": 600, \"mode\": \"relative_back_from_live\" }` to `/seek`\n- **THEN** the resolver reads mpv's `seekable` and `time-pos` (the shim manifest is VOD-shaped, so the reachable history is `time-pos`; `demuxer-cache-state.seekable-ranges` only reports mpv's RAM cache) and confirms 600s is not more than `time-pos`\n- **AND** the resolver issues mpv IPC `seek -600 relative` with no respawn\n- **AND** the response is `{ \"ok\": true, \"rewound_s\": 600 }` with HTTP 200 (no `swapped` key; consumers treat its absence as no swap)",
+ "refutation": {
+  "stance": "agrees",
+  "confident": false,
+  "argument": "Opposing case tried: defect, because resolver/src/seek.ts still contains a `demuxer-cache-state.seekable-ranges` pre-check (the fallback after the time-pos branch, used when mpv does not report seekable==true), so the scenario's seekable-ranges read is not fictional, and `swapped:false` could be argued as the intended explicit signal. It fails: on the shim the primary branch (seek.ts ~176) deliberately uses seekable+time-pos with an in-code rationale that seekable-ranges is only mpv's RAM cache, landed in 7da64a71 with the commit message recording that decision; the fallback only runs when the VOD-shaped premise of this scenario is absent. The orchestrator treats a missing `swapped` as false (back_to_live.rs unwrap_or(false)) and the generated contract rewind-from-live.json never carries swapped:false. Spec-wrong holds; confidence false only because the fallback means part of the scenario text still describes a reachable path."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-on-demand-moves-on-demand-position-by-signed-delta",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:55",
+   "note": "One flat wire builder for every /seek mode: position_s and clamped are top-level keys; there is no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "The commit that added relative_on_demand and archived this scenario (2026-05-22-add-time-based-seek) itself added wire.clamped / wire.status as top-level keys. The flat body was the shipped design from day one; the nested form came from that change's design.md, which borrowed the orchestrator's MCP envelope shape."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "The later archived change generated contracts/resolver/seek/on-demand.json ({ok, position_s, clamped}, flat) from the real handler, and resolve/contracts.rs:368 SeekMirror pins that flat body with deny_unknown_fields, so a result key would fail the contract tests. CLAUDE.md makes these fixtures the only source of resolver response shapes."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:85",
+   "note": "Computes the clamp as specified and issues seek <target> absolute; only the envelope differs."
+  }
+ ],
+ "reasoning": "The arithmetic and the IPC call match the scenario, so only the envelope differs. The flat body was written deliberately in the same commit as the scenario, is consistent with every other /seek scenario in this requirement (absolute, rewind, live_edge are all flat), and a later archived change pinned it in generated contract fixtures under deny_unknown_fields. So the code is the intended shape and the nested result in the scenario is stale design-doc text. The requirement prose bullet for relative_on_demand needs the same fix. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_on_demand moves on-demand position by signed delta\n\n- **WHEN** mpv is playing an on-demand BBC episode at `time-pos == 600`, `duration_s == 1800`\n- **AND** a client POSTs `{ \"delta_s\": -300, \"mode\": \"relative_on_demand\" }` to `/seek`\n- **THEN** the resolver computes `target = clamp(300, 0, 1798) == 300`\n- **AND** issues mpv IPC `seek 300 absolute`\n- **AND** the response is `{ \"ok\": true, \"position_s\": 300, \"clamped\": null }`",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-end-and-signals-clamped-end",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:55",
+   "note": "Flat wire builder: position_s and clamped are top-level keys, no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "Same commit as the scenario deliberately added clamped as a top-level wire key."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "Generated contract seek/on-demand.json is flat; resolve/contracts.rs:368 SeekMirror (deny_unknown_fields) pins it."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:84",
+   "note": "clamped = 'end' when raw >= duration; target clamped to duration - 2; seek <target> absolute, as the scenario says."
+  }
+ ],
+ "reasoning": "The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_on_demand clamps at end and signals clamped=\"end\"\n\n- **WHEN** mpv is playing an on-demand BBC episode at `time-pos == 1750`, `duration_s == 1800`\n- **AND** a client POSTs `{ \"delta_s\": 120, \"mode\": \"relative_on_demand\" }` to `/seek`\n- **THEN** the resolver computes `target = clamp(1870, 0, 1798) == 1798`\n- **AND** issues mpv IPC `seek 1798 absolute`\n- **AND** the response is `{ \"ok\": true, \"position_s\": 1798, \"clamped\": \"end\" }`",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-begin-and-signals-clamped-begin",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:55",
+   "note": "Flat wire builder: position_s and clamped are top-level keys, no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "Same commit as the scenario deliberately added clamped as a top-level wire key."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "Generated contract seek/on-demand.json is flat; resolve/contracts.rs:368 SeekMirror (deny_unknown_fields) pins it."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:83",
+   "note": "clamped = 'begin' when raw < 0; target 0; seek 0 absolute, as the scenario says."
+  }
+ ],
+ "reasoning": "The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_on_demand clamps at begin and signals clamped=\"begin\"\n\n- **WHEN** mpv is playing an on-demand BBC episode at `time-pos == 60`\n- **AND** a client POSTs `{ \"delta_s\": -300, \"mode\": \"relative_on_demand\" }` to `/seek`\n- **THEN** the resolver computes `target = clamp(-240, 0, duration_s - 2) == 0`\n- **AND** issues mpv IPC `seek 0 absolute`\n- **AND** the response is `{ \"ok\": true, \"position_s\": 0, \"clamped\": \"begin\" }`",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-inside-the-buffer-is-a-pure-seek",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:142",
+   "note": "Issues seek <delta_s> relative on the shim (no respawn) and returns { ok: true, status: 'seeked', positionS }."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:60",
+   "note": "status and position_s go out as top-level keys; no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "Same commit as the scenario deliberately added wire.status as a top-level key."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "Generated contract seek/within-buffer.json ({ok, status}, flat) and the deny_unknown_fields SeekMirror (resolve/contracts.rs:368) pin the flat body."
+  }
+ ],
+ "reasoning": "The behaviour matches the scenario: a relative forward seek on the shim with no respawn and status seeked. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale; the open change live-rewind-lands-on-target carries the same nested text in its delta and needs the same fix. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_within_buffer forward inside the buffer is a pure seek\n\n- **WHEN** mpv is on the BBC shim URL, 600s behind the snapshot's live edge\n- **AND** a client POSTs `{ \"delta_s\": 120, \"mode\": \"relative_within_buffer\" }` to `/seek`\n- **THEN** the resolver issues mpv IPC `seek +120 relative`\n- **AND** the response is `{ \"ok\": true, \"status\": \"seeked\", \"position_s\": <new> }`\n- **AND** mpv remains on the shim URL (no respawn)",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-across-the-live-edge-swaps-to-master",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:134",
+   "note": "deltaS >= available forward \u2192 shimToMasterInlineBody('live_edge'), then returns { ok: true, status: 'swapped_to_live' }."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:60",
+   "note": "status goes out as a top-level key; no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "Same commit as the scenario deliberately added wire.status as a top-level key."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "Generated seek contracts are flat, and the deny_unknown_fields SeekMirror (resolve/contracts.rs:368) would reject a result key."
+  }
+ ],
+ "reasoning": "The behaviour matches the scenario: it swaps to master via the live_edge machinery and reports swapped_to_live. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_within_buffer forward across the live edge swaps to master\n\n- **WHEN** mpv is on the BBC shim URL, 300s behind the snapshot's live edge\n- **AND** a client POSTs `{ \"delta_s\": 600, \"mode\": \"relative_within_buffer\" }` to `/seek`\n- **THEN** the resolver observes that the target is at or past the live edge\n- **AND** kills mpv and restarts on the master URL (reuses the `live_edge` machinery)\n- **AND** the response is `{ \"ok\": true, \"status\": \"swapped_to_live\" }` once mpv reaches `playing` on the master URL",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-on-master-url-is-at-live-edge",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:122",
+   "note": "Not on the shim URL \u2192 returns { ok: true, status: 'at_live_edge' } without touching mpv."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seekRoute.ts:60",
+   "note": "status goes out as a top-level key; no result wrapper."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "Same commit as the scenario deliberately added wire.status as a top-level key."
+  },
+  {
+   "kind": "intent",
+   "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes",
+   "note": "Generated seek contracts are flat, and the deny_unknown_fields SeekMirror (resolve/contracts.rs:368) would reject a result key."
+  }
+ ],
+ "reasoning": "The behaviour matches the scenario: no mpv mutation, status at_live_edge. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale, and the requirement prose bullet for the master URL needs the same fix. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_within_buffer forward on master URL is at_live_edge\n\n- **WHEN** mpv is on the BBC master live URL\n- **AND** a client POSTs `{ \"delta_s\": 60, \"mode\": \"relative_within_buffer\" }` to `/seek`\n- **THEN** the resolver does NOT mutate mpv state\n- **AND** the response is `{ \"ok\": true, \"status\": \"at_live_edge\" }`",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape."
+ }
+},
+{
+ "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-on-shim-path-reuses-rewind-precheck",
+ "verdict": "spec-wrong",
+ "grade": "minor",
+ "evidence": [
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:108",
+   "note": "Negative delta goes through seekPlaybackBody(-deltaS, 'relative_back_from_live') (comment: 'reuse the existing back-from-live path') and returns { ok: true, status: 'seeked', rewoundS }, with no position_s."
+  },
+  {
+   "kind": "code",
+   "ref": "resolver/src/seek.ts:176",
+   "note": "That rewind path pre-checks against mpv 'seekable' + 'time-pos' on the VOD-shaped shim, with a comment saying seekable-ranges is only mpv's RAM cache."
+  },
+  {
+   "kind": "history",
+   "ref": "7da64a71",
+   "note": "The time-pos pre-check and its rationale were committed two days BEFORE this scenario was written (c7a7f230), so the scenario described the reused pre-check wrongly from day one."
+  },
+  {
+   "kind": "history",
+   "ref": "c7a7f230",
+   "note": "The commit that wrote this scenario implemented the delegation and the { status: 'seeked', rewoundS } result deliberately; seekRoute.ts:55 puts both on the flat wire."
+  }
+ ],
+ "reasoning": "The scenario's own name says the negative path reuses the rewind pre-check, and the code does reuse it. But the rewind pre-check had already moved to time-pos, for a recorded reason, before this scenario was written. The same commit that wrote the scenario chose the flat { status: seeked, rewound_s } result, consistent with the contract-pinned flat /seek wire. So the code is the intended behaviour and the scenario describes it wrongly. The requirement prose ('mpv is on the shim URL: the resolver SHALL read demuxer-cache-state.seekable-ranges') needs the same correction. Grade stays minor.",
+ "proposed_spec_text": "#### Scenario: POST /seek with relative_within_buffer negative on shim path reuses rewind precheck\n\n- **WHEN** mpv is on the BBC shim URL, reporting `seekable == true` and `time-pos` of approximately 600s\n- **AND** a client POSTs `{ \"delta_s\": -300, \"mode\": \"relative_within_buffer\" }` to `/seek`\n- **THEN** the resolver handles it as `{ \"position_s\": 300, \"mode\": \"relative_back_from_live\" }`: it reads mpv's `seekable` and `time-pos` and confirms 300s is not more than `time-pos`\n- **AND** issues mpv IPC `seek -300 relative`\n- **AND** the response is `{ \"ok\": true, \"status\": \"seeked\", \"rewound_s\": 300 }`",
+ "refutation": {
+  "stance": "disagrees",
+  "confident": false,
+  "argument": "Opposing case tried: the consumer was written to the nested shape. In the same commit that wrote this scenario (c7a7f230), crates/radiobox-orchestrator/src/resolve/schedule.rs:241 reads `parsed.get(\"result\").unwrap_or(&parsed)`, i.e. the orchestrator looks for the `result` wrapper FIRST and only falls back to the flat body, and add-time-based-seek/design.md:57-74 specifies the wrapper. So the nested form was the designed wire and the flat resolver body could be the deviation; the SeekMirror comment at resolve/contracts.rs:363 only says it mirrors what the code reads, and the sibling StateMirror comment explicitly says such pins record the shipped wire 'not fixed here', so the 2026-11-15 contract fixtures pin reality rather than ratify intent. This was not weighed by the original verdict. It does not overturn it, though: the resolver has emitted the flat body since the very commit that wrote the scenario, every other /seek scenario in the requirement is flat, the orchestrator accepts the flat body, and the nested wrapper carries no listener-visible meaning. Plausibility-level only, so not confident; at most it argues for `unsure` on the wire shape. Additionally, seek.ts still has a seekable-ranges fallback in the reused rewind path, so the scenario's 'reads demuxer-cache-state.seekable-ranges' is reachable when mpv does not report seekable==true; but the scenario's premise (shim URL) is exactly the case the time-pos branch was built for in 7da64a71, so this also does not overturn spec-wrong."
+ }
+}
+]}

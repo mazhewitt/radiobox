@@ -234,6 +234,7 @@ describe('POST /seek — no active playback (task 3.4)', () => {
 // ── Task 3.5: Seek outcomes ────────────────────────────────────────────────────
 
 describe('POST /seek — success responses (tasks 3.2, 3.5)', () => {
+  // spec: playback/post-seek-with-absolute-position-0-on-an-on-demand-episode
   it('absolute seek to 0 returns HTTP 200 with ok=true and position_s', async () => {
     vi.mocked(seekPlayback).mockResolvedValue({ ok: true, positionS: 0 })
     const server = await makeServer()

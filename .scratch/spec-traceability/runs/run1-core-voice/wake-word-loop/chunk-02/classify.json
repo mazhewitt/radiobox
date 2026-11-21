@@ -1,0 +1,306 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/wake-captures-speech-and-endpoints-on-trailing-silence-alsa-mode",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 98
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 138
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 201
+    }
+   ],
+   "reason": "Code POSTs /listening/start with 0.5 s default timeout, opens capture with no cue, prepends the preroll slice, VAD-endpoints on tail, dispatches async, tick+ack in parallel.",
+   "test_surface": "satellite/tests (wake_turn / detect_loop service-level test)",
+   "unproven": "End-to-end composition of the 500 ms timeout, no intervening cue, preroll prepend and tick+ack-in-parallel is not proven in one test."
+  },
+  {
+   "scenario_id": "wake-word-loop/one-shot-command-spoken-across-the-wake-word-is-captured-intact",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 136
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 303
+    }
+   ],
+   "reason": "Preroll slice plus live capture are concatenated by preroll_plus_capture_wav; no boop is played before capture.",
+   "test_surface": "satellite/tests dispatch test using preroll_plus_capture_wav",
+   "unproven": "Combined WAV contents (wake phrase plus full command, no boop tone) not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-short-command-spoken-promptly-after-the-wake-word-straddling-the-capture-boundary-is-not-lost-to-a-no-speech-bail",
+   "class": "in-flight",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 161
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 180
+    }
+   ],
+   "reason": "Code primes the VAD, relaxes window 1 gate to 0 and records preroll_boundary_speech, but the configured gate it relaxes is RADIOBOX_WAKE_VAD_ONSET_MIN_SPEECH_MS (128), not MIN_SPEECH_MS (200) as the scenario says; the open change rewrites this scenario to ONSET_MIN_SPEECH_MS.",
+   "change": "window1-onset-gate-for-quieter-voices"
+  },
+  {
+   "scenario_id": "wake-word-loop/a-wake-word-only-utterance-whose-trailing-decay-crosses-the-boundary-dispatches-and-the-orchestrator-s-boop-re-prompts-for-the-command",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 243
+    },
+    {
+     "file": "satellite/src/follow_up.py",
+     "line": 77
+    }
+   ],
+   "reason": "Satellite second window plan with reprompt=True plays no boop, same patience, allow_reprompt=False (one hop); expecting_reprompt is consumed in follow_up.",
+   "test_surface": "satellite/tests for turn_policy.plan_second_window and follow_up reprompt dispatch under originating turn_id",
+   "unproven": "Cross-component chain (boop then reprompt window, same turn_id/epoch/confidence, one-hop) not proven end to end."
+  },
+  {
+   "scenario_id": "wake-word-loop/capture-is-bounded-by-the-hard-cap-when-speech-runs-long",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 226
+    },
+    {
+     "file": "satellite/src/vad_capture.py",
+     "line": 150
+    }
+   ],
+   "reason": "vad_endpointed_capture is called with max_frames=capture_frames sized from RADIOBOX_WAKE_CAPTURE_MS (4000 default) and the result is dispatched regardless of tail silence.",
+   "test_surface": "satellite/tests/test_wakeword_vad*.py",
+   "unproven": "Cap boundary at T_capture_open + CAPTURE_MS and dispatch plus tick/ack on cap are not asserted together."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-speech-bail-out-runs-the-boop-then-listen-decision-tree",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 277
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 215
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 320
+    }
+   ],
+   "reason": "No-speech bail logs wake.no_speech at INFO, suppresses tick/ack, opens second window after late boop, or GIVE_UP with listening/cancel when boop asset missing.",
+   "test_surface": "satellite/tests for decide_after_first_window and wake_turn driver",
+   "unproven": "Full decision tree incl. INFO log and missing-boop cancel branch not covered together."
+  },
+  {
+   "scenario_id": "wake-word-loop/bake-target-produces-all-manifest-wavs-from-a-fresh-checkout",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "scripts/bake-canned.sh",
+     "line": 38
+    }
+   ],
+   "reason": "Needs podman and the Piper image build; run `make canned` manually. Committed WAVs for every non-cue id exist, but the bake itself cannot be exercised offline.",
+   "unproven": "No test runs the bake; read-only review cannot confirm fresh-checkout reproducibility."
+  },
+  {
+   "scenario_id": "wake-word-loop/bake-target-leaves-cues-entries-untouched",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "scripts/bake-canned.sh",
+     "line": 30
+    }
+   ],
+   "reason": "Script skips the [cues] section and logs 'skipping non-Piper section [cues]' to stderr, so no Piper call or overwrite for cue ids.",
+   "test_surface": "scripts/tests (bake-canned parser harness)",
+   "unproven": "Piper not invoked for cues, cue WAVs not overwritten and skip log are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/initial-phrase-set-covers-acks-markers-playback-verbs-live-station-confirms-and-the-tick-cue",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "sounds/canned/manifest.toml",
+     "line": 16
+    }
+   ],
+   "reason": "Manifest lists all required ids and a committed WAV exists for each, plus boop.wav and tick.wav under [cues].",
+   "test_surface": "satellite/tests manifest-vs-WAV presence test",
+   "unproven": "No test asserts every required id has a WAV and cues remain."
+  },
+  {
+   "scenario_id": "wake-word-loop/satellite-container-ships-the-canned-phrase-set-including-the-tick-cue",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/Containerfile",
+     "line": 27
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 27
+    }
+   ],
+   "reason": "Containerfile COPYs sounds/canned/ to /opt/radiobox/canned/; loader builds the section and flat id->path views from manifest.toml at startup.",
+   "test_surface": "static test over satellite/Containerfile plus manifest/WAV presence",
+   "unproven": "Container contents are not inspected by any test; missing WAVs would silence acks and cues."
+  },
+  {
+   "scenario_id": "wake-word-loop/known-canned-id-is-dispatched-and-returns-immediately",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 172
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 188
+    }
+   ],
+   "reason": "Handler calls play_canned_by_id which spawns a background thread on the canned-ack sink and returns 202 {id, dispatched:true} without blocking.",
+   "test_surface": "satellite/tests/test_http_server*.py",
+   "unproven": "50 ms bound, canned-ack sink choice and continued availability during playback not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/unknown-canned-id-returns-404",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 178
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 188
+    }
+   ],
+   "reason": "Unknown id returns 404 with unknown_canned_id body; play_cue is called with warn_if_missing=False so nothing is logged at WARN.",
+   "test_surface": "satellite/tests/test_http_server*.py",
+   "unproven": "No-audio and no-WARN-or-above assertions missing."
+  },
+  {
+   "scenario_id": "wake-word-loop/empty-manifest-returns-503",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 152
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 45
+    }
+   ],
+   "reason": "503 manifest_empty when the id map is empty; WARN is logged at load for a missing or unparseable manifest.",
+   "test_surface": "satellite/tests for canned loading and http_server",
+   "unproven": "Startup WARN for the failure case not asserted; a present-but-empty file logs no WARN."
+  },
+  {
+   "scenario_id": "wake-word-loop/canned-playback-runs-concurrently-with-an-in-flight-chime",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 172
+    },
+    {
+     "file": "satellite/src/chime_control.py",
+     "line": 216
+    }
+   ],
+   "reason": "Canned playback is its own thread/sink; stop_chime interrupts only the chime handle.",
+   "test_surface": "satellite/tests/test_http_server*.py",
+   "unproven": "Concurrency and independence of /chime/stop vs canned playback not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-includes-the-wake-phrase",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/config.py",
+     "line": 63
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 138
+    }
+   ],
+   "reason": "DEFAULT_PREROLL_MS=600 and slice_from(wake_detect - preroll_ms) is prepended to the dispatched WAV.",
+   "test_surface": "satellite/tests for wake_turn preroll slice and preroll_plus_capture_wav",
+   "unproven": "Default 600 ms and WAV start at T-600 ms not asserted end to end."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-captures-barged-in-command-audio-between-wake-detect-and-capture-open",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 138
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 141
+    }
+   ],
+   "reason": "Preroll slice is taken after /listening/start resolves, so it covers T-preroll through capture open; it is then followed by the live capture.",
+   "test_surface": "satellite/tests for wake_turn preroll slice",
+   "unproven": "Audio between T and T+80 ms preserved in the dispatched WAV not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-buffer-cold-start-logs-partial-slice",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/vad_capture.py",
+     "line": 54
+    },
+    {
+     "file": "satellite/src/vad_capture.py",
+     "line": 58
+    }
+   ],
+   "reason": "slice_from returns whatever is available and logs wake.preroll_partial at DEBUG; capture continues.",
+   "test_surface": "satellite/tests/test_wakeword_vad*.py",
+   "unproven": "DEBUG level and continuing into capture without crashing at service level not asserted."
+  }
+ ]
+}

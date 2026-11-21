@@ -1,0 +1,142 @@
+{
+ "capability": "skill-routing",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/utterance-containing-spotify-claim-routes-to-spotifyskill",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 373
+    }
+   ],
+   "reason": "SpotifySkill::claim returns Some on the keyword regex; route_claimed_at dispatches the first claimer with RoutePath::Claimed, no picker call, and logs the skill id.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs (real-registry route with 'play the Beatles on Spotify' asserting route_path=Claimed, skill_id=spotify)",
+   "unproven": "route_path=claimed, no picker call, activations record"
+  },
+  {
+   "scenario_id": "skill-routing/utterance-containing-a-music-account-noun-claim-routes-to-spotifyskill",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/intent.rs",
+     "line": 78
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 373
+    }
+   ],
+   "reason": "Regex includes the noun set and the router attributes the claim to skill id spotify.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+   "unproven": "activations skill=spotify"
+  },
+  {
+   "scenario_id": "skill-routing/bbc-keyword-beats-spotify-music-account-noun",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 643
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 324
+    }
+   ],
+   "reason": "BbcSkill is registered before SpotifySkill (server.rs) and the router takes the first claim; BBC claims on \\bbbc\\b.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs or assembly_snapshot_tests.rs (route through a registry in production order)",
+   "unproven": "router order skipping SpotifySkill::claim; skill=bbc"
+  },
+  {
+   "scenario_id": "skill-routing/utterance-not-containing-the-keyword-set-does-not-reach-spotifyskill",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/intent.rs",
+     "line": 82
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 373
+    }
+   ],
+   "reason": "Claim is None for 'play some music' so routing proceeds to probe/picker/aggregator; play_spotify is only reachable via claim or aggregator.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+   "unproven": "fall-through to picker/aggregator; play_spotify not invoked"
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-tool-union-includes-play-spotify",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 93
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/mod.rs",
+     "line": 186
+    }
+   ],
+   "reason": "Manifest has aggregator_order Some(7) and tool_subset returns spotify_tools(); claimed turns return before the aggregator.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs (assert play_spotify in assembled aggregator tools)",
+   "unproven": "assembled tool union; aggregator dispatch of play_spotify; claim turns skip aggregator"
+  },
+  {
+   "scenario_id": "skill-routing/skip-forward-1-minute-claims-to-playbackcontrolskill-with-seekrelative-60",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 163
+    }
+   ],
+   "reason": "Regex ^(?:forward|fast forward|skip ahead|skip forward) <dur> with parse_duration gives +60 for '1 minute'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests (add match_action('skip forward 1 minute'))",
+   "unproven": "exact utterance 'skip forward 1 minute'"
+  },
+  {
+   "scenario_id": "skill-routing/bare-rewind-does-not-claim-falls-through-to-aggregator",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 155
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 40
+    }
+   ],
+   "reason": "Bare 'rewind' fails the seek regex (needs a duration); an aggregator seek with delta 0 yields missing_amount 'by how much?'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests (add 'rewind to the beginning' non-match is wrong: it matches Restart; add fall-through assertion in router_tests.rs)",
+   "unproven": "fall-through to aggregator; '^rewind to the beginning$' non-match"
+  },
+  {
+   "scenario_id": "skill-routing/bounded-near-miss-snap-is-conservative",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 673
+    }
+   ],
+   "reason": "Optional (MAY) conditional scenario; no snap is implemented, only a test comment saying nothing snaps.",
+   "spec_says": "When a fuzzy near-miss snap is enabled, a single token within bounded edit distance of a volume verb MAY claim VolumeUp/VolumeDown and multi-token utterances are never snapped.",
+   "code_does": "no implementation found; searched playback_control, classifier.rs, mod.rs for edit distance/levenshtein/fuzzy/snap; only a comment says no heuristic snaps."
+  }
+ ]
+}

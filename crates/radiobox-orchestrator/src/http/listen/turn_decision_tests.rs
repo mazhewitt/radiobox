@@ -23,6 +23,7 @@ fn thank_you_jarvis_strip_keeps_courtesy_and_frees_the_command() {
     );
 }
 
+// spec: speech-understanding/whitespace-only-post-strip-transcript-is-treated-as-empty
 #[test]
 fn strip_decision_table() {
     let cases: Vec<(&str, &str, StripOutcome, StripDecision)> = vec![

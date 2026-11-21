@@ -1,0 +1,174 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 5,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/one-definition-site",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 634
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 665
+    }
+   ],
+   "reason": "Only skill_prompts.rs defines the calculate and convert schemas; other hits are dispatch matches and tests.",
+   "test_surface": "New workspace-grep guard test in crates/radiobox-common (skill_prompts.rs tests)",
+   "unproven": "That no other crate redefines either schema inline."
+  },
+  {
+   "scenario_id": "speech-understanding/static-intent-path-carries-vocabulary-without-a-live-roster",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 1012
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 840
+    }
+   ],
+   "reason": "default_intent_tools builds control_lights schema from CONTROL_LIGHTS_COLOUR_VOCAB and representative zones.",
+   "test_surface": "crates/radiobox-common/src/skill_prompts.rs tests: assert the control_lights schema text lists vocab and representative zones",
+   "unproven": "That the static schema text actually contains the colour vocabulary and a zone list."
+  },
+  {
+   "scenario_id": "speech-understanding/confident-wakeword-miss-speaks-an-apology",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 722
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 749
+    }
+   ],
+   "reason": "No-route with confident wake calls speak_error(no_route_teaching) then end_listen; e2e test covers speech but not duck release.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: extend listen_confident_no_route_speaks_the_teaching_line to assert the duck is released",
+   "unproven": "Listen window duck release after the spoken teaching line."
+  },
+  {
+   "scenario_id": "speech-understanding/low-confidence-wakeword-miss-stays-silent",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 722
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 749
+    }
+   ],
+   "reason": "Low-confidence wakeword no-route yields NoRouteResponse::Silent and end_listen is called.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: extend listen_low_confidence_no_route_stays_silent to assert duck release",
+   "unproven": "Listen window duck release on the silent path."
+  },
+  {
+   "scenario_id": "speech-understanding/threshold-is-env-tunable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 484
+    }
+   ],
+   "reason": "Config reads RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE (default 0.80) into the decision; the test only sets the config field directly.",
+   "test_surface": "crates/radiobox-orchestrator/src/config.rs tests: env var parse to threshold",
+   "unproven": "That the env var is actually parsed into the threshold."
+  },
+  {
+   "scenario_id": "speech-understanding/tool-call-turns-are-unaffected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 711
+    }
+   ],
+   "reason": "The teaching backstop is only spoken inside the Err no-route branch; the Ok path never calls it.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: successful tool-call turn asserts no teaching line via Piper",
+   "unproven": "That a successful turn never speaks the teaching backstop."
+  },
+  {
+   "scenario_id": "speech-understanding/the-two-no-route-outcomes-stay-distinguishable-in-logs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 276
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 771
+    }
+   ],
+   "reason": "no_route_response attr is set to teaching/silent while outcome and route_path stay as before.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: assert route_path unchanged on both paths",
+   "unproven": "route_path is unchanged on the no-route span (outcome only checked on the confident path)."
+  },
+  {
+   "scenario_id": "speech-understanding/a-bare-reply-is-understood-as-the-implied-action",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 644
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 363
+    }
+   ],
+   "reason": "Bare station replies resolve to Command/RunCommand via resolve_decision and classify; the full follow-up turn is not exercised end to end.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: source=follow_up 'Radio 4' after a which-station clarification plays Radio 4 in the same conversation",
+   "unproven": "End-to-end play of Radio 4 in the same conversation from a bare reply."
+  },
+  {
+   "scenario_id": "speech-understanding/a-complete-command-is-understood-even-when-it-does-not-answer-the-question",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 644
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 439
+    }
+   ],
+   "reason": "Open-prompt complete commands become RunCommand with the raw utterance and are routed normally.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs: open prompt + 'play Billie Eilish on Spotify' runs Spotify play",
+   "unproven": "The specific Spotify command not being discarded for lacking a BBC station."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-prefix-on-a-real-command-routes-normally",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/courtesy.rs",
+     "line": 58
+    }
+   ],
+   "reason": "is_courtesy_phrase uses exact matching, so 'thank you, play radio 4' is not courtesy and routes normally.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs: e2e 'thank you, play Radio 4' routes to bbc and is not outcome=courtesy",
+   "unproven": "End-to-end routing through the normal pipeline."
+  }
+ ]
+}

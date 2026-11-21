@@ -1,0 +1,322 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-while-ack-is-mid-playback-does-not-interrupt",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/ack.py",
+     "line": 170
+    }
+   ],
+   "reason": "cancel_pending_ack only cancels the timer and logs; it holds no playback handle and never kills a playing ack.",
+   "test_surface": "satellite/tests/test_wakeword_cancel_ack.py (use a real killable subprocess handle, assert it survives /cancel-ack)",
+   "unproven": "That cancel-ack does not stop real ack playback."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-endpoint-is-loopback-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 189
+    }
+   ],
+   "reason": "Server binds LoopbackThreadedServer to 127.0.0.1 only.",
+   "test_surface": "satellite/tests/test_wakeword_cancel_ack.py (assert server.server_address[0]=='127.0.0.1')",
+   "unproven": "The 127.0.0.1-only bind."
+  },
+  {
+   "scenario_id": "wake-word-loop/non-aec-host-keeps-mono-capture-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/capture.py",
+     "line": 184
+    }
+   ],
+   "reason": "n_channels is 1 unless hardware_aec; residual only accumulated when hardware_aec.",
+   "test_surface": "satellite/tests/test_wakeword_aec_residual.py",
+   "unproven": "Unchanged wake detection, dispatch and fixture behaviour on non-AEC hosts."
+  },
+  {
+   "scenario_id": "wake-word-loop/residual-logging-does-not-perturb-wake-detection",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/capture.py",
+     "line": 198
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 100
+    }
+   ],
+   "reason": "Only the R channel feeds the residual accumulator; L goes to the detector and dispatch carries the usual fields.",
+   "test_surface": "satellite/tests/test_wakeword_aec_residual.py or test_wakeword_dispatch.py",
+   "unproven": "Wake on a hardware-AEC host dispatches under the unchanged /listen contract."
+  },
+  {
+   "scenario_id": "wake-word-loop/sustained-unhealthy-health-triggers-a-container-restart",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 77
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 79
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 81
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 88
+    }
+   ],
+   "reason": "Quadlet sets HealthCmd on /health, HealthRetries=2, HealthOnFailure=kill and Restart=on-failure.",
+   "test_surface": "deploy/_lib/tests/ (new test beside test_gluetun_restart_backoff.py rendering the wakeword Quadlet template)",
+   "unproven": "Restart after two failing probes and recovery to 200 (the live recovery part is covered only by verify-pi/manual)."
+  },
+  {
+   "scenario_id": "wake-word-loop/healthy-service-is-not-restarted",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 77
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 81
+    }
+   ],
+   "reason": "Kill only occurs on failing health; healthy probes do nothing.",
+   "test_surface": "deploy/_lib/tests/ (new test beside test_gluetun_restart_backoff.py rendering the wakeword Quadlet template)",
+   "unproven": "Healthcheck does not restart a healthy container."
+  },
+  {
+   "scenario_id": "wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 11
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 12
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 88
+    }
+   ],
+   "reason": "StartLimitIntervalSec=300s, StartLimitBurst=10 in [Unit] with Restart=on-failure.",
+   "test_surface": "deploy/_lib/tests/ (new test beside test_gluetun_restart_backoff.py rendering the wakeword Quadlet template)",
+   "unproven": "Start-limit guard on the wakeword unit."
+  },
+  {
+   "scenario_id": "wake-word-loop/each-wake-dispatch-carries-an-increasing-epoch",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 115
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 117
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 197
+    }
+   ],
+   "reason": "Orchestrator begin_turn mints a rising epoch returned to the satellite, which stamps it on /listen; the orchestrator sets epoch on the recv span.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py plus crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "Strictly greater epoch on a superseding wake end to end; epoch on spans beside turn_id."
+  },
+  {
+   "scenario_id": "wake-word-loop/epoch-dispatch-is-additive-to-the-existing-contract",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 100
+    }
+   ],
+   "reason": "files list always carries source, capture_ms, wake_confidence, wake_model and appends epoch.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py",
+   "unproven": "All legacy fields present alongside epoch."
+  },
+  {
+   "scenario_id": "wake-word-loop/stale-epoch-playback-request-is-dropped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 24
+    },
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 156
+    }
+   ],
+   "reason": "Stale request returns 202 dropped:stale_epoch with LOG.warning naming both epochs; handler stays up.",
+   "test_surface": "satellite/tests/test_wakeword_play_canned.py",
+   "unproven": "Stale-epoch log diagnostic and continued current-epoch and /chime service."
+  },
+  {
+   "scenario_id": "wake-word-loop/current-epoch-playback-is-unaffected-by-the-gate",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 156
+    }
+   ],
+   "reason": "Gate drops only request<active; equal epoch plays with no warning.",
+   "test_surface": "satellite/tests/test_wakeword_play_canned.py (caplog assert no stale drop)",
+   "unproven": "No stale-epoch diagnostic for current epoch."
+  },
+  {
+   "scenario_id": "wake-word-loop/buffered-retry-audio-does-not-replay-as-a-ghost-wake",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/detect_loop.py",
+     "line": 37
+    },
+    {
+     "file": "satellite/src/capture.py",
+     "line": 131
+    }
+   ],
+   "reason": "_per_turn_cleanup resets the model and flushes the capture queue after each turn.",
+   "test_surface": "satellite/tests/test_wakeword_capture_flush.py (loop-level: buffered retry audio yields no second wake)",
+   "unproven": "Retry audio is not detected as a second wake; single response."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-genuinely-new-wake-after-the-turn-still-triggers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/capture.py",
+     "line": 135
+    }
+   ],
+   "reason": "Flush drops only already-buffered frames; later frames reach the detector.",
+   "test_surface": "satellite/tests/test_wakeword_capture_flush.py",
+   "unproven": "Detector detects new wake and opens a capture window after flush."
+  },
+  {
+   "scenario_id": "wake-word-loop/re-ask-of-an-in-flight-turn-coalesces-instead-of-cancelling",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 236
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 641
+    }
+   ],
+   "reason": "try_coalesce matches normalised utterance against the resolving turn and promotes the epoch so one answer survives.",
+   "test_surface": "crates/radiobox-orchestrator tests for conversation coalesce (listen-level)",
+   "unproven": "Exactly one response reaches the speaker."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-different-utterance-still-supersedes",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 536
+    }
+   ],
+   "reason": "Non-matching utterance begins a new turn with a higher epoch; prior epoch is gated out.",
+   "test_surface": "crates/radiobox-orchestrator conversation tests",
+   "unproven": "Greater epoch on the new turn and prior response gated out."
+  },
+  {
+   "scenario_id": "wake-word-loop/an-expecting-follow-up-response-re-arms-a-no-wake-capture",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/follow_up.py",
+     "line": 129
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 245
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 100
+    }
+   ],
+   "reason": "Follow-up window runs VAD capture without OWW; dispatch with source=follow_up carries capture_ms, wake_model, confidence default 0.0 and epoch.",
+   "test_surface": "satellite/tests/test_wakeword_follow_up.py",
+   "unproven": "capture_ms, wake_model and wake_confidence=0.0 on follow-up request."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-reply-before-the-deadline-returns-to-wake-listening",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 295
+    },
+    {
+     "file": "satellite/src/detect_loop.py",
+     "line": 265
+    }
+   ],
+   "reason": "On TIMED_OUT the window posts listening cancel and returns to the detect loop.",
+   "test_surface": "satellite/tests/test_wakeword_follow_up.py",
+   "unproven": "Return to ordinary wake-gated listening after timeout."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-follow-up-dispatch-does-not-chain-another-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 245
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 100
+    }
+   ],
+   "reason": "Follow-up window never calls arm_follow_up; one-hop documented.",
+   "test_surface": "satellite/tests/test_wakeword_follow_up.py",
+   "unproven": "source=follow_up dispatch never arms another window."
+  }
+ ]
+}

@@ -405,6 +405,8 @@ async fn current_provider_can_flip_to_spotify_and_back() {
 // these utterances; BbcSkill and SpotifySkill return None. This means even
 // if registration order changes, the claim logic itself is correct.
 
+// spec: skill-routing/play-again-routes-to-restart-not-to-a-content-provider-replay
+// spec: skill-routing/play-it-again-does-not-trigger-a-new-spotify-search
 #[tokio::test]
 async fn play_it_again_claims_playback_control_not_bbc_or_spotify() {
     use crate::skills::{BbcSkill, PlaybackControlSkill, SpotifySkill};
@@ -431,6 +433,7 @@ async fn play_it_again_claims_playback_control_not_bbc_or_spotify() {
 /// `back to live` (and synonyms) must be claimed by `PlaybackControlSkill`
 /// ahead of `BbcSkill` / `SpotifySkill`. Covers the skill-routing spec
 /// scenario "back to live does not trigger a BBC live-station claim".
+// spec: skill-routing/back-to-live-claims-to-playbackcontrolskill-with-playbackaction-backtolive
 #[tokio::test]
 async fn back_to_live_claims_playback_control_not_bbc_or_spotify() {
     use crate::skills::{BbcSkill, PlaybackControlSkill, SpotifySkill};
@@ -518,6 +521,8 @@ async fn spotify_keyword_alone_routes_to_spotify() {
 // This test builds a production-mirror SkillRouter to assert the end-to-end
 // routing, not just individual claim() calls.
 
+// spec: skill-routing/previous-claims-to-playbackcontrolskill-with-playbackaction-previous
+// spec: skill-routing/restart-the-track-claims-to-playbackcontrolskill-with-playbackaction-restart
 #[tokio::test]
 async fn playback_control_routes_before_spotify_in_production_order() {
     let ctx = test_ctx();
@@ -650,6 +655,7 @@ async fn short_resume_shortcut_leaves_resume_timer_to_timer_skill() {
 // in its manifest pushes it earlier in the dispatch order; this test pins
 // the end-to-end behaviour through the real `SkillRouter`.
 
+// spec: skill-routing/lights-utterance-is-not-stolen-by-spotify-keyword-claim
 #[tokio::test]
 async fn lights_utterance_routes_to_control_lights_not_spotify() {
     use crate::skills::control_lights::runtime::LightsRuntime;
@@ -995,6 +1001,8 @@ mod index_probe_tests {
     /// assertion — the picker is never consulted: the mock "ollama" server
     /// backing the picker receives zero `/api/chat` requests, and the
     /// fallthrough is never dispatched either.
+    // spec: skill-routing/a-strong-catalog-match-routes-to-bbc-without-the-picker
+    // spec: skill-routing/the-probe-queries-the-subject-not-the-utterance
     #[tokio::test]
     async fn confident_match_dispatches_bbc_and_skips_picker_entirely() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1092,6 +1100,7 @@ mod index_probe_tests {
     /// throughout this module), `confirmation::speak_for_voice` returns
     /// `None` before the confirmation string is ever built, so the suite
     /// was structurally blind to this class of bug.
+    // spec: skill-routing/a-strong-catalog-match-routes-to-bbc-without-the-picker
     #[tokio::test]
     async fn confident_match_confirmation_speaks_the_title_not_the_pid() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1161,6 +1170,7 @@ mod index_probe_tests {
 
     /// A match below the 0.9 threshold is discarded — the turn falls
     /// through to the picker exactly as if the probe had missed.
+    // spec: skill-routing/a-below-threshold-or-no-match-probe-falls-through-to-the-picker
     #[tokio::test]
     async fn match_below_threshold_falls_through_to_picker() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1217,6 +1227,8 @@ mod index_probe_tests {
 
     /// `None` (resolver miss, or resolver unreachable) also falls through
     /// to the picker exactly as today.
+    // spec: skill-routing/a-below-threshold-or-no-match-probe-falls-through-to-the-picker
+    // spec: skill-routing/probe-failure-falls-through-to-the-picker
     #[tokio::test]
     async fn probe_miss_falls_through_to_picker() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1301,6 +1313,7 @@ mod index_probe_tests {
 
     /// A non-play utterance never issues a probe call at all — zero
     /// requests against the mock `/catalog/match` endpoint.
+    // spec: skill-routing/the-probe-runs-only-on-play-shaped-utterances
     #[tokio::test]
     async fn non_play_utterance_never_probes() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -1327,6 +1340,7 @@ mod index_probe_tests {
 
     /// With no picker configured at all, a probe miss still falls through
     /// to the aggregator exactly as today.
+    // spec: skill-routing/a-below-threshold-or-no-match-probe-falls-through-to-the-picker
     #[tokio::test]
     async fn probe_miss_with_no_picker_falls_through_to_aggregator() {
         let dir = tempfile::TempDir::new().expect("tempdir");

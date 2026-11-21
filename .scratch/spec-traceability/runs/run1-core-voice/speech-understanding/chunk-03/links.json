@@ -1,0 +1,334 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/scoped-skill-dispatch-sends-a-text-only-chat-message",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "test_name": "chat_targets_native_api_with_think_and_keep_alive",
+     "line": 561
+    }
+   ],
+   "reason": "Asserts messages[1].content is the JSON string 'set a 12 second timer' for ollama::chat called directly.",
+   "unproven": "Not driven via TimerSkill::dispatch/ /listen; no assertion that no input_audio part exists; test targets /api/chat not /v1/chat/completions."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-llm-fallthrough-sends-a-text-only-chat-message",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for input_audio / base64 WAV assertions in aggregator tests; none found."
+  },
+  {
+   "scenario_id": "speech-understanding/listen-with-no-asr-url-fails-fast-at-boot",
+   "verdict": "none",
+   "tests": [],
+   "reason": "config.rs errors when RADIOBOX_ASR_URL is unset, but no test asserts the error or non-zero exit (tests only set the var)."
+  },
+  {
+   "scenario_id": "speech-understanding/listen-always-invokes-asr-on-a-wake-captured-wav",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Many http_listen tests use an ASR stub, but none assert ASR is called before any LLM call or that the stripped transcript is the only text reaching the LLM/router."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-server-unreachable-triggers-piper-error-tts-and-5xx",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs",
+     "test_name": "asr_unavailable_records_an_error_activation",
+     "line": 102
+    }
+   ],
+   "reason": "Asserts 5xx status, outcome=error and error='asr unavailable' with AsrFallback::Error.",
+   "unproven": "Piper apology TTS and absence of any LLM call are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/stop-the-timer-matches-cancel-timer-not-playback-control",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/stop_everything.rs",
+     "test_name": "does_not_match_stop_the_timer",
+     "line": 167
+    }
+   ],
+   "reason": "Only asserts StopEverything does not claim 'stop the timer'; TimerSkill regex has a stop-timer arm but no test asserts it resolves to CancelTimer.",
+   "unproven": "That 'stop the timer' yields CancelTimer and not PlaybackControl(Stop)."
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-matches-playback-control",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only found StopEverything not matching bare 'stop'; nothing asserting PlaybackControl(Stop) for 'stop'."
+  },
+  {
+   "scenario_id": "speech-understanding/fast-path-emits-asr-regex-match-no-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts voice.asr / voice.regex_match span emission or absence of voice.intent on a regex-claimed turn."
+  },
+  {
+   "scenario_id": "speech-understanding/fallback-path-emits-asr-regex-match-intent",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    }
+   ],
+   "reason": "Asserts voice.intent span emitted on an LLM-routed turn.",
+   "unproven": "voice.asr and voice.regex_match (matched=false) spans are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/default-strip-removes-the-wake-phrase-from-a-one-shot-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "maybe_strip_applies_strip_for_wakeword_source",
+     "line": 480
+    }
+   ],
+   "reason": "Asserts 'hey jarvis play radio 4' strips to 'play radio 4' for source=wakeword.",
+   "unproven": "LLM prompt value and the per-turn diagnostic fields (raw/stripped transcript, stripped_fuzzy=false) not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-handles-common-mis-transcriptions",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "default_strip_handles_ay_jarvis_mis_transcription",
+     "line": 375
+    }
+   ],
+   "reason": "Asserts 'ay jarvis what's the time' strips to \"what's the time\".",
+   "unproven": "Pure strip only; LLM invocation with the stripped text not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/j-word-wildcard-covers-whisper-mis-hearings-of-jarvis",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_handles_jarvis_misheard_as_java",
+     "line": 511
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_handles_arbitrary_j_word_mishearing",
+     "line": 578
+    }
+   ],
+   "reason": "Strip handles 'hey, java stong.' and javid/jevis/jarbis variants.",
+   "unproven": "Exact 'hey, java stop.' -> 'stop.' and LLM invocation not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/a-short-trailing-j-word-utterance-is-the-wake-phrase-whatever-the-asr-made-of-the-hey",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "wake_only_utterance_strips_however_whisper_heard_the_hey",
+     "line": 328
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "wake_only_utterance_rule_is_wakeword_source_only",
+     "line": 367
+    }
+   ],
+   "reason": "Asserts happy/stay/i'm dave jarvis yield StrippedEmpty for wakeword and Missed for follow_up.",
+   "unproven": "Handler-level: LLM not invoked, boop/re-prompt short-circuit and wake.strip_wake_only_utterance log unasserted."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-phrase-addressed-to-the-wake-name-ends-silently-instead-of-re-prompting",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+     "test_name": "courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt",
+     "line": 174
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "strip_decision_table",
+     "line": 27
+    }
+   ],
+   "reason": "'Thank you, jarvis.' ends silently: no reprompt, Piper uncalled, outcome=courtesy; decision table keeps wake-only utterances short-circuiting.",
+   "unproven": "wake.stripped_empty_courtesy log unasserted; genuine 'happy jarvis.' boop/re-prompt only covered at decision level."
+  },
+  {
+   "scenario_id": "speech-understanding/a-j-word-with-content-after-it-is-a-request-not-a-wake-phrase",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "wake_only_utterance_leaves_anything_after_the_j_word_alone",
+     "line": 349
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_does_not_strip_play_jarvis_artist_name",
+     "line": 841
+    }
+   ],
+   "reason": "Asserts 'play jarvis cocker' is not StrippedEmpty and stays Missed (unstripped).",
+   "unproven": "Handler-level: transcript reaching the LLM intact not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/find-last-match-eats-whisper-hallucinations-before-the-wake-phrase",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_handles_whisper_hallucinated_nothing_prefix",
+     "line": 427
+    }
+   ],
+   "reason": "Asserts '- nothing. - hey, jarvis.' gives StrippedEmpty.",
+   "unproven": "Empty post-strip short-circuit in the handler not asserted by this test."
+  },
+  {
+   "scenario_id": "speech-understanding/repeated-wake-phrases-collapse-to-whatever-follows-the-last-one",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_handles_command_after_doubled_wake",
+     "line": 593
+    }
+   ],
+   "reason": "Asserts 'hey jarvis hey jarvis stop' strips to 'stop', the remainder the LLM receives."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-miss-falls-through-unstripped-with-diagnostic",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_misses_on_no_wake_prefix",
+     "line": 410
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_leaves_no_wake_residue_transcript_unchanged",
+     "line": 860
+    }
+   ],
+   "reason": "Asserts 'play radio 4' returns Missed with no removal.",
+   "unproven": "wake.strip_miss DEBUG log and LLM receiving the unmodified text not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-does-not-apply-to-non-wakeword-sources",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "maybe_strip_bypasses_strip_for_non_wakeword_source",
+     "line": 472
+    }
+   ],
+   "reason": "Asserts source=cli with 'hey jarvis play radio 4' returns Missed (no strip).",
+   "unproven": "LLM invoked with unmodified transcript not asserted at handler level."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-catches-non-j-word-wake-phrase-renderings",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_strips_my_job_is_prefix_small_en",
+     "line": 715
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript",
+     "line": 892
+    }
+   ],
+   "reason": "Unit test asserts 'my job is resume.' -> 'resume.' with removed 'my job is'; handler test shows fuzzy-stripped remainder reaches routing.",
+   "unproven": "Per-turn diagnostic stripped_fuzzy=true/fuzzy_removed in logs not asserted; handler test uses 'louder.'."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-covers-medium-en-s-residual-wake-prefix-renderings",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_strips_your_job_is_prefix_medium_en",
+     "line": 763
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_strips_the_day_job_is_prefix_medium_en",
+     "line": 771
+    }
+   ],
+   "reason": "Each test asserts the medium.en rendering strips to the clean command."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-entry-does-not-eat-content-initial-utterances-that-merely-resemble-it",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_does_not_mangle_similar_words_mid_utterance",
+     "line": 816
+    }
+   ],
+   "reason": "Asserts strip_fuzzy_wake_prefix('play the my job is done podcast') is None.",
+   "unproven": "Falling through to the regex pass is not asserted (test comment notes the regex pass itself matches this transcript)."
+  },
+  {
+   "scenario_id": "speech-understanding/no-table-entry-strips-a-legitimate-play-jarvis-name-command",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_does_not_strip_play_jarvis_artist_name",
+     "line": 841
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_does_not_strip_play_jarvis_artist_name_with_provider_suffix",
+     "line": 849
+    }
+   ],
+   "reason": "Both transcripts return None from the fuzzy pass and Missed from strip_wakeword with no removal, i.e. unmodified."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-only-transcript-short-circuits-the-same-as-a-regex-only-match",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_prefix_only_transcript_is_stripped_empty",
+     "line": 809
+    }
+   ],
+   "reason": "Asserts 'my job is.' gives StrippedEmpty with a removed value.",
+   "unproven": "Handler short-circuit and stripped_fuzzy=true in the diagnostic not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/follow-up-transcripts-never-use-the-fuzzy-table",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "fuzzy_not_applied_for_follow_up_source",
+     "line": 877
+    }
+   ],
+   "reason": "Asserts 'great jarvis, increased volume.' is Missed for source=follow_up.",
+   "unproven": "LLM invoked with the unmodified transcript not asserted."
+  }
+ ]
+}

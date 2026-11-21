@@ -194,6 +194,7 @@ def test_fixture_mode_no_speech_is_nothing_no_cancel():
 # --- Second window ----------------------------------------------------------
 
 
+# spec: wake-word-loop/tick-is-suppressed-on-after-boop-second-window-dispatch
 def test_second_window_speech_dispatches_capture_only_no_cues():
     # Spec "Tick is suppressed on after-boop second-window dispatch": no tick,
     # no ack, no preroll.
@@ -247,6 +248,7 @@ from turn_policy import (  # noqa: E402
 _MIN = 250
 
 
+# spec: wake-word-loop/the-relaxed-min-speech-gate-and-priming-are-alsa-only-fixture-mode-is-unaffected
 @pytest.mark.parametrize("input_mode", ["alsa", "fixture"])
 @pytest.mark.parametrize("boundary", [True, False])
 @pytest.mark.parametrize("speech_ms", [_MIN - 1, _MIN, _MIN + 1])

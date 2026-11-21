@@ -267,6 +267,7 @@ describe('rewind while already on the shim', () => {
     expect(shim.sent('seek')).toEqual([['seek', -1800, 'relative']])
   })
 
+  // spec: playback/post-seek-with-relative-back-from-live-past-the-rewind-window
   it('refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking', async () => {
     setup()
     shimDuration(21_600)
@@ -301,6 +302,7 @@ describe('rewind while already on the shim', () => {
 // ── Back to live: live_edge ───────────────────────────────────────────────────
 
 describe('back to live (live_edge)', () => {
+  // spec: playback/post-seek-with-mode-live-edge-swaps-shim-master-url
   it('from the shim: kills it and spawns the master URL, with no probe', async () => {
     setup()
     shimDuration(21_600)
@@ -350,6 +352,7 @@ describe('back to live (live_edge)', () => {
     expect(fakeMpv.latest().url).toBe(SHIM_URL)
   })
 
+  // spec: playback/post-seek-with-mode-live-edge-on-already-live-playback-is-a-no-op
   // spec: live-radio/back-to-live-when-already-on-the-master-live-url-is-a-no-op
   it('on the master already: a no-op, swapped false', async () => {
     setup()
@@ -514,6 +517,7 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
     expect(shim.signals).toEqual(['SIGTERM'])
   })
 
+  // spec: playback/auto-swap-does-not-fire-when-the-user-is-rewound-mid-snapshot
   // spec: live-radio/rewound-listener-mid-snapshot-is-not-auto-swapped
   it('does not fire while the listener is well behind the snapshot edge', async () => {
     setup()
@@ -542,6 +546,7 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
     expect(child.signals).toEqual([])
   })
 
+  // spec: playback/auto-swap-does-not-fire-on-master-url-playback
   it('does not fire on the master URL', async () => {
     setup()
     fakeMpv.defaults({ properties: { duration: 5400 } })
@@ -742,6 +747,7 @@ describe('EOF on the shim near its edge (the retry after a failed auto-swap)', (
 // ── The seek arithmetic the shim path shares (no station, or no VOD shape) ───
 
 describe('relative_back_from_live without the VOD shape: seekable-ranges headroom and the post-check', () => {
+  // spec: playback/pre-check-refuses-a-seek-beyond-seekable-ranges
   it('refuses seek_out_of_buffer when the request exceeds time-pos - earliest range start, without seeking', async () => {
     setup()
     const child = await playing(EPISODE)
@@ -807,6 +813,7 @@ describe('relative_back_from_live without the VOD shape: seekable-ranges headroo
 })
 
 describe('absolute and relative_on_demand seeks', () => {
+  // spec: playback/post-seek-with-absolute-position-0-on-an-on-demand-episode
   it('absolute: seek <n> absolute, echoing position_s', async () => {
     setup()
     const child = await playing(EPISODE)
@@ -852,6 +859,7 @@ describe('absolute and relative_on_demand seeks', () => {
     expect(res.json()).toEqual({ ok: true, position_s: 900, clamped: null })
   })
 
+  // spec: playback/post-seek-with-relative-on-demand-on-a-live-session-returns-wrong-kind
   it('relative_on_demand on live radio: 409 wrong_kind, expected on_demand', async () => {
     setup()
     const master = await playing(LIVE_UK)
@@ -863,6 +871,7 @@ describe('absolute and relative_on_demand seeks', () => {
     expect(master.sent('seek')).toEqual([])
   })
 
+  // spec: playback/post-seek-with-relative-on-demand-on-a-live-session-returns-wrong-kind
   it('relative_on_demand on the shim: 409 wrong_kind', async () => {
     setup()
     shimDuration(5400)

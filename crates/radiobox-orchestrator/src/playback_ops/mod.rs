@@ -102,6 +102,8 @@ mod tests {
     /// `#[cfg(test)]` marker (so test-only code is allowed to call the
     /// forbidden APIs for fixtures), and asserts the production region is
     /// free of the forbidden patterns.
+    // spec: playback/provider-aware-verbs-route-through-playback-ops-not-direct-provider-calls
+    // spec: playback/voice-skip-on-spotify-and-mcp-skip-on-spotify-produce-the-same-provider-call
     #[test]
     fn adapters_do_not_call_forbidden_provider_apis_directly() {
         use regex::Regex;

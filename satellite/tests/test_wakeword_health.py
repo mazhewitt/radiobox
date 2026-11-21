@@ -154,6 +154,7 @@ class TestAudioLoopLiveness:
         assert snapshot["audio_loop_alive"] is False
         assert snapshot["audio_loop_last_tick_ms_ago"] > health.FREEZE_THRESHOLD_MS
 
+    # spec: wake-word-loop/stalled-audio-loop-returns-http-503
     def test_health_endpoint_503_on_stalled_loop(self, base_config):
         """/health flips to HTTP 503 (well-formed JSON) when the loop stalls."""
         health._audio_loop_started = True

@@ -151,6 +151,7 @@ async fn user_paused(ctx: &OrchestratorContext) -> PlaybackIntent {
 
 // ── BBC: a successful seek resumes ───────────────────────────────────────────
 
+// spec: playback/a-voice-rewind-while-a-stall-s-recovery-respawn-is-held-plays-from-the-new-position
 #[tokio::test]
 async fn on_demand_seek_resumes_a_paused_episode() {
     let (resolver, ctx) = bbc(contract("state/paused")).await;
@@ -252,6 +253,7 @@ async fn live_forward_past_the_edge_swaps_to_live_and_resumes() {
     assert_resumed_after_seek(&resolver, &ctx).await;
 }
 
+// spec: playback/back-to-live-from-a-paused-rewind-ends-playing
 #[tokio::test]
 async fn back_to_live_with_a_swap_resumes() {
     let (resolver, ctx) =
@@ -377,6 +379,7 @@ async fn nothing_playing_does_not_resume() {
     assert_nothing_resumed(&resolver, &ctx, before).await;
 }
 
+// spec: playback/a-refused-seek-does-not-resume
 #[tokio::test]
 async fn a_rewind_past_the_buffer_does_not_resume() {
     let (resolver, ctx) =
@@ -592,6 +595,7 @@ async fn a_back_to_live_whose_swap_failed_keeps_its_seek_failed_refusal() {
 /// Scenario "An in-stream voice seek during the listen window ends playing":
 /// the wake paused the episode (the resolver answers `paused`), the in-stream
 /// seek keeps mpv paused, and the turn must still end playing.
+// spec: playback/an-in-stream-voice-seek-during-the-listen-window-ends-playing
 #[tokio::test]
 async fn an_in_stream_seek_during_the_listen_window_ends_playing() {
     let (resolver, ctx) = bbc(contract("state/paused")).await;
@@ -633,6 +637,7 @@ async fn wait_for_request(server: &MockServer, request: &str) {
 /// resume: its `/unpause` would run after the new wake's `/pause` and play the
 /// programme over the new utterance. The new window owes the resume and sends
 /// it when it ends.
+// spec: playback/a-voice-seek-that-lands-after-a-new-wake-leaves-the-new-wake-s-pause
 #[tokio::test]
 async fn a_seek_that_lands_after_a_barge_in_wake_leaves_the_new_wake_paused() {
     let (resolver, ctx) = bbc(contract("state/paused")).await;
@@ -924,6 +929,7 @@ async fn a_failed_spotify_seek_does_not_resume() {
 }
 
 /// Scenario "A voice seek on Spotify during the listen window ends playing".
+// spec: playback/a-voice-seek-on-spotify-during-the-listen-window-ends-playing
 #[tokio::test]
 async fn a_spotify_seek_during_the_listen_window_ends_playing() {
     let (dir, accounts, api, resolver) = (

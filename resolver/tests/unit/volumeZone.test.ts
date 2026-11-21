@@ -77,6 +77,7 @@ describe('living_room absolute volume (via sidecar, capped)', () => {
 })
 
 describe('living_room delta volume (via sidecar, capped)', () => {
+  // spec: playback/post-volume-host-targets-the-pyatv-sidecar-when-zone-is-living-room
   it('+10 from 30% reads current then sets 40%; no amixer', async () => {
     vi.mocked(getAirplayStatus).mockResolvedValue({ reachable: true, volumePercent: 30 })
     vi.mocked(setAirplayVolume).mockResolvedValue(40)

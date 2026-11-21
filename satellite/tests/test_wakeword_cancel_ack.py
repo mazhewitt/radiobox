@@ -46,6 +46,8 @@ def _start_server(base_config, port):
     return t
 
 
+# spec: wake-word-loop/cancel-ack-while-armed-cancels-the-timer
+# spec: wake-word-loop/piper-fallback-cancel-ack-suppresses-the-deferred-ack-on-dynamic-prose-turns
 def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, monkeypatch, tmp_path):
     """Task 1.1 — armed timer: 202 + cancel_pending_ack invoked with
     reason `orchestrator_speech` + INFO log `ack.cancelled_by_orchestrator_speech`."""
@@ -85,6 +87,7 @@ def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, m
     )
 
 
+# spec: wake-word-loop/cancel-ack-with-no-armed-timer-is-a-no-op
 def test_cancel_ack_with_no_armed_timer_returns_202_no_side_effects(base_config, caplog):
     """Task 1.2 — no armed timer: 202 + no error log + no side effects."""
     _start_server(base_config, 18202)

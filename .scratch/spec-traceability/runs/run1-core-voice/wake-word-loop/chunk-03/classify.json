@@ -1,0 +1,374 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/boop-then-listen-captures-the-user-s-follow-up-command",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 158
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 160
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 213
+    }
+   ],
+   "reason": "Boop, 250 ms drain, second window with the configured patience, dispatch with no tick or ack all implemented.",
+   "test_surface": "satellite/tests wake loop second-window test: assert sleep(0.25) and the wake.boop_then_listen_dispatch caplog line",
+   "unproven": "~250 ms drain and the dispatch log line"
+  },
+  {
+   "scenario_id": "wake-word-loop/second-window-also-times-out-and-the-box-speaks-a-double-bail-cue",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 231
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 240
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 241
+    }
+   ],
+   "reason": "Give-up branch logs wake.no_speech_after_boop, plays i-didnt-catch-that once via play_cue and returns; no further window or boop is opened.",
+   "test_surface": "same second-window loop test: assert caplog wake.no_speech_after_boop and one boop only",
+   "unproven": "log line, no second boop/third window, sink routing"
+  },
+  {
+   "scenario_id": "wake-word-loop/double-bail-cue-degrades-gracefully-when-the-asset-is-missing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/canned.py",
+     "line": 235
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 164
+    }
+   ],
+   "reason": "play_didnt_catch_that goes through play_cue, which WARNs once per id and returns False without raising.",
+   "test_surface": "satellite/tests canned/wake loop double-bail test with the id absent from the manifest",
+   "unproven": "WARN-once and return to listening via double-bail path"
+  },
+  {
+   "scenario_id": "wake-word-loop/late-boop-suppressed-in-fixture-mode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 171
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 172
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 276
+    }
+   ],
+   "reason": "Fixture mode returns NOTHING (no boop, no second window) and wake.no_speech is logged as normal.",
+   "test_surface": "satellite fixture-mode wake loop test: assert no second window opened and wake.no_speech log",
+   "unproven": "no-speech bail diagnostic log and no second window in the real fixture loop"
+  },
+  {
+   "scenario_id": "wake-word-loop/missing-boop-asset-degrades-gracefully",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 165
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 330
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 226
+    }
+   ],
+   "reason": "Second window is correctly skipped and the loop returns to listening, but no WARN is logged on the bail path.",
+   "spec_says": "On a no-speech bail with the boop id absent from the manifest the service logs a WARN indicating the missing boop asset.",
+   "code_does": "late_boop_available() only calls cue_available (no logging) and the GIVE_UP branch never calls play_late_boop, so no WARN is emitted at bail time; only the manifest-load WARN fires, and not at all if the id is simply absent."
+  },
+  {
+   "scenario_id": "wake-word-loop/aec-reference-matches-ducked-playback-level",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [],
+   "reason": "Hardware AEC reference of the XVF3800 DSP; covered only by hardware wake/capture checks on the Pi (manual listen test, verify-pi XVF checks do not assert reference level)."
+  },
+  {
+   "scenario_id": "wake-word-loop/wake-stop-captured-cleanly-on-xvf3800-with-radio-at-full-volume",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [],
+   "reason": "Needs real XVF3800 hardware, live radio and ASR transcription; manual on-Pi check (\"hey jarvis stop\" over Radio 4)."
+  },
+  {
+   "scenario_id": "wake-word-loop/after-boop-no-speech-posts-listening-cancel",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 241
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 242
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 154
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 173
+    }
+   ],
+   "reason": "Double bail logs wake.no_speech_after_boop and posts /listening/cancel with the token and cfg.listening_cancel_timeout_s.",
+   "test_surface": "satellite/tests dispatch cancel tests: assert timeout kwarg equals listening_cancel_timeout_s (500 ms default) and the log line",
+   "unproven": "log line and <=500 ms timeout"
+  },
+  {
+   "scenario_id": "wake-word-loop/first-window-no-speech-posts-cancel-when-late-boop-is-suppressed",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 165
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 172
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 330
+    }
+   ],
+   "reason": "Missing-boop half posts cancel; fixture mode never opens a listen window so there is nothing to cancel and the spec parenthetical is wrong for it.",
+   "spec_says": "When the late-boop is suppressed by fixture mode or a missing boop asset, the satellite POSTs /listening/cancel immediately on the first-window bail.",
+   "code_does": "Only the alsa missing-boop case posts the cancel; fixture-mode no-speech returns NOTHING with no cancel because /listening/start was never sent."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-post-failure-is-logged-and-ignored",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 154
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 176
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 178
+    }
+   ],
+   "reason": "Any RequestException (timeout, unreachable, non-2xx) logs listening_cancel_failed at WARN and returns False; no retry exists.",
+   "test_surface": "satellite/tests dispatch post_listening_cancel tests: add ConnectionError/Timeout cases and assert a single requests.post call",
+   "unproven": "no-retry and unreachable/timeout via the loop"
+  },
+  {
+   "scenario_id": "wake-word-loop/successful-second-window-dispatch-does-not-trigger-listening-cancel",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/windows.py",
+     "line": 205
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 165
+    }
+   ],
+   "reason": "DISPATCH branch of the second window goes to _execute_dispatch and never calls post_listening_cancel.",
+   "test_surface": "satellite wake loop second-window test: assert no /listening/cancel POST recorded",
+   "unproven": "absence of the cancel POST at driver level"
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-plays-on-speech-end-and-deferred-ack-is-scheduled-alsa-mode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 366
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 369
+    },
+    {
+     "file": "satellite/src/ack.py",
+     "line": 60
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 209
+    }
+   ],
+   "reason": "Main branch plays the tick and schedules the deferred ack at cfg.ack_grace_ms with uniform random choice, dispatching in parallel.",
+   "test_surface": "satellite/tests ack scheduling test in alsa mode: seed random.choice and assert the three phrases possible",
+   "unproven": "random choice among the three acks, T_end timing, non-blocking sink"
+  },
+  {
+   "scenario_id": "wake-word-loop/fast-canned-result-cancels-the-deferred-ack-before-it-fires",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 171
+    },
+    {
+     "file": "satellite/src/ack.py",
+     "line": 136
+    }
+   ],
+   "reason": "POST /play-canned calls ack.cancel_pending_ack before playing the result WAV; cancel logs ack.cancelled_by_result.",
+   "test_surface": "satellite/tests test_http_server play-canned route test: schedule ack, POST /play-canned/<id>, assert ack not played and result played",
+   "unproven": "route wiring of /play-canned to the cancel and the result WAV playing"
+  },
+  {
+   "scenario_id": "wake-word-loop/slow-llm-turn-fires-the-deferred-ack-then-the-result",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/ack.py",
+     "line": 90
+    },
+    {
+     "file": "satellite/src/ack.py",
+     "line": 196
+    }
+   ],
+   "reason": "Timer body plays the ack and logs ack.fired_deferred; later cancel does not stop it and the result WAV plays through the canned route.",
+   "test_surface": "satellite/tests ack timing test: assert ack.fired_deferred caplog and a later /play-canned plays the result without cancelling",
+   "unproven": "ack.fired_deferred log and later result WAV"
+  },
+  {
+   "scenario_id": "wake-word-loop/result-arrives-after-deferred-ack-has-started-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/ack.py",
+     "line": 204
+    },
+    {
+     "file": "satellite/src/ack.py",
+     "line": 173
+    }
+   ],
+   "reason": "Cancel after fire does not interrupt playback and logs ack.fired_then_result_inside_window with elapsed_ms.",
+   "test_surface": "satellite/tests ack tests: assert elapsed_ms in the log and result played after the ack",
+   "unproven": "elapsed_ms field and result WAV ordering"
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-is-sonically-distinct-from-the-boop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "sounds/canned/tick.wav",
+     "line": 1
+    },
+    {
+     "file": "sounds/canned/boop.wav",
+     "line": 1
+    }
+   ],
+   "reason": "Committed tick is 0.12 s with a visibly falling zero-crossing frequency; boop is 0.4 s.",
+   "test_surface": "extend the satellite canned-asset test with a zero-crossing contour check on tick and boop",
+   "unproven": "descending tick contour and rising boop contour"
+  },
+  {
+   "scenario_id": "wake-word-loop/no-cues-on-no-speech-bail-branches",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 162
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 189
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 231
+    }
+   ],
+   "reason": "No-speech paths return OPEN_SECOND_WINDOW/GIVE_UP/NOTHING with play_tick and schedule_ack unset; second-window give-up plays only the didnt-catch cue.",
+   "test_surface": "satellite wake loop second-window double-bail test: stub ack.play_tick/schedule_deferred_ack and assert not called; assert log line",
+   "unproven": "no tick/ack on the second-window bail, and wake.no_speech_after_boop log"
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-playback-failure-does-not-block-dispatch-or-ack-scheduling",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 366
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 368
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 135
+    }
+   ],
+   "reason": "play_tick runs in a background thread that logs and swallows failures, and schedule_deferred_ack is called independently after it.",
+   "test_surface": "satellite/tests dispatch test: make play_tick raise/fail and assert dispatch POST and ack scheduling still occur",
+   "unproven": "dispatch and ack scheduling after a tick failure"
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-can-be-disabled-by-configuration",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/ack.py",
+     "line": 63
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 368
+    }
+   ],
+   "reason": "play_tick returns early when tick_enabled is false while schedule_deferred_ack runs unconditionally.",
+   "test_surface": "satellite/tests dispatch test with tick_enabled=False asserting schedule_deferred_ack is called",
+   "unproven": "deferred ack still scheduled when tick disabled"
+  }
+ ]
+}

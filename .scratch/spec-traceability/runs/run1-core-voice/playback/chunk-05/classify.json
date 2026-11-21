@@ -1,0 +1,332 @@
+{
+ "capability": "playback",
+ "chunk": 5,
+ "rows": [
+  {
+   "scenario_id": "playback/seek-relative-300-while-playing-a-bbc-podcast-at-600s",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 228
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 36
+    }
+   ],
+   "reason": "Podcast seek is routed to the resolver /seek with relative_on_demand; success phrase 'rewound 5 minutes' is built from the delta sign.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs (add a body_json matcher on bbc_on_demand_mid_episode_forward with delta -300) and skills/playback_control/seek_resume_tests.rs for the spoken phrase",
+   "unproven": "POST body {delta_s,mode} and the spoken phrase through dispatch are not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-playing-a-bbc-podcast-near-the-end-clamps-and-speaks-end-phrasing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 87
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 228
+    }
+   ],
+   "reason": "Clamped end maps to clamped_end and speaks 'at the end of <title>' via best_effort_title.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+   "unproven": "Spoken 'at the end of <episode title>' and POST body not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-1800-while-playing-bbc-live-at-live-edge-swaps-to-shim",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 281
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 36
+    }
+   ],
+   "reason": "Live rewind posts position_s with relative_back_from_live and speaks the predicted 'rewound 30 minutes'.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs (body matcher) and skills/playback_control/seek_resume_tests.rs",
+   "unproven": "POST body and spoken phrase via dispatch not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-playing-bbc-live-at-live-edge-is-a-polite-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 309
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 141
+    }
+   ],
+   "reason": "AtLiveEdge outcome maps to status at_live_edge and speaks 'already at the end'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+   "unproven": "POST body and spoken 'already at the end' not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-600-while-playing-bbc-live-in-rewound-mode-crosses-the-live-edge",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 309
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 160
+    }
+   ],
+   "reason": "Forward live seek posts relative_within_buffer; swapped_to_live speaks 'back at live'.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs and skills/playback_control/seek_resume_tests.rs",
+   "unproven": "POST body, 300s-behind start and spoken phrase not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-120-while-playing-bbc-live-in-rewound-mode-stays-within-buffer",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 309
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 36
+    }
+   ],
+   "reason": "Forward in-buffer seek posts relative_within_buffer and reports status seeked with position; phrase 'forward 2 minutes'.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+   "unproven": "+120 body and spoken phrase not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-1800-while-playing-bbc-live-in-rewound-mode-past-the-buffer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 281
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 176
+    }
+   ],
+   "reason": "OutOfBuffer maps to rewind_out_of_buffer and speaks the can't-rewind phrase.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+   "unproven": "POST body and spoken refusal not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-a-spotify-track-plays-at-90s",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 141
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 265
+    }
+   ],
+   "reason": "Position is read from currently-playing, not /v1/me/player; the observable behaviour (seek to 30000 ms) is the same.",
+   "spec_says": "orchestrator GETs /v1/me/player to read progress_ms",
+   "code_does": "orchestrator GETs /v1/me/player/currently-playing to read position and duration, then PUTs the seek"
+  },
+  {
+   "scenario_id": "playback/seek-relative-30-while-a-spotify-track-plays-near-the-end-clamps",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 141
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 87
+    }
+   ],
+   "reason": "Clamps new_ms to duration-2000, PUTs seek, status clamped_end, speaks 'at the end of <title>'.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs (spotify_clamped_end_when_past_duration with 195000/200000/+30)",
+   "unproven": "Exact numbers and spoken phrase not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-with-delta-s-0-returns-the-missing-amount-refusal",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 41
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 214
+    }
+   ],
+   "reason": "Voice always speaks 'by how much?'; no verb-family inference exists (grep finds 'rewind how much' only in comments).",
+   "spec_says": "spoken confirmation matches the verb family ('rewind how much?' / 'forward how much?' / 'by how much?')",
+   "code_does": "always speaks 'by how much?' regardless of verb"
+  },
+  {
+   "scenario_id": "playback/seek-relative-with-nothing-playing-returns-nothing-playing-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "line": 111
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "line": 188
+    }
+   ],
+   "reason": "Resolver idle/stopped yields NothingPlaying, envelope status nothing_playing, spoken 'nothing's playing to seek'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+   "unproven": "Exact envelope and spoken phrase not asserted."
+  },
+  {
+   "scenario_id": "playback/set-volume-7-while-playing-bbc-lands-at-host-master-70",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 342
+    }
+   ],
+   "reason": "MCP volume_set uses a calibrated table (28+8*(level-1)) for the Pi dongle; the voice path still uses level*10. Spec and archived requirement say level*10.",
+   "spec_says": "level 7 POSTs absolute_percent 70",
+   "code_does": "MCP level 7 POSTs absolute_percent 76"
+  },
+  {
+   "scenario_id": "playback/set-volume-5-while-playing-spotify-lands-at-host-master-50",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 342
+    }
+   ],
+   "reason": "Same calibrated MCP mapping; Spotify web API is not called, only the percent differs.",
+   "spec_says": "level 5 POSTs absolute_percent 50 and reports volume_percent 50",
+   "code_does": "MCP level 5 POSTs absolute_percent 60"
+  },
+  {
+   "scenario_id": "playback/set-volume-0-lands-at-host-master-0-effective-mute",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 78
+    }
+   ],
+   "reason": "Level 0 -> 0% matches, but the following volume_up sends delta 8, not 10.",
+   "spec_says": "volume_up after level 0 POSTs delta_percent 10 (host master to 10%)",
+   "code_does": "MCP volume_up POSTs delta_percent 8"
+  },
+  {
+   "scenario_id": "playback/voice-utterance-set-volume-7-routes-via-regex-fast-path",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 114
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "line": 117
+    }
+   ],
+   "reason": "Regex parse and no-LLM dispatch are right (70%), but the envelope is not equivalent to the MCP POST because MCP sends 76.",
+   "spec_says": "envelope equivalent to the explicit MCP volume_set POST",
+   "code_does": "voice envelope volume_percent 70; MCP equivalent gives 76"
+  },
+  {
+   "scenario_id": "playback/voice-utterance-volume-seven-word-form-routes-identically-to-volume-7",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 114
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "line": 117
+    }
+   ],
+   "reason": "Regex accepts word forms and both yield VolumeSet(7) through the same dispatch.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs (dispatch test with 'volume seven')",
+   "unproven": "Word-form dispatch envelope equality not asserted."
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-mcp-returns-graceful-refusal-json-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 333
+    }
+   ],
+   "reason": "level > 10 returns the refusal JSON before any resolver call.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+   "unproven": "Full envelope (ok, tool, error null) and no confirmation field not asserted."
+  },
+  {
+   "scenario_id": "playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 357
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 100
+    }
+   ],
+   "reason": "MCP path maps the failure to AppError::PlaybackFailed, so error.kind is playback_failed with message prefix resolver_volume_failed, and no Piper diagnostic. Voice path does carry the diagnostic.",
+   "spec_says": "MCP envelope error.kind == resolver_volume_failed with a Piper diagnostic for 'Sorry, I couldn't adjust the volume.'",
+   "code_does": "MCP envelope error.kind == playback_failed, message 'resolver_volume_failed: ...', no TTS diagnostic"
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-voice-surfaces-the-spoken-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "line": 102
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "line": 110
+    }
+   ],
+   "reason": "Direct dispatch of VolumeSet(>10) returns level_out_of_range with 'volume goes from zero to ten' and no resolver call; regex cannot produce >10 per the spec note.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs (assert full phrase)",
+   "unproven": "Full phrase only substring-checked."
+  }
+ ]
+}

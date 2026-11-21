@@ -1,0 +1,345 @@
+{
+ "capability": "playback",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "playback/restart-while-playing-bbc-live-mid-programme-seeks-back-to-programme-start",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 184
+    }
+   ],
+   "reason": "restart_bbc_live computes delta_s from the schedule start_time and POSTs it to /seek as relative_back_from_live; only the request body is unproven.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/restart.rs tests (wiremock): add a body_json matcher on /seek for 17:00 start at 17:50 expecting position_s 3000 mode relative_back_from_live.",
+   "unproven": "The /seek POST body is never matched."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 58
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 185
+    }
+   ],
+   "reason": "Orchestrator passes the real rewound_s through but ignores it; ticket .scratch/spec-trace-followups/03 is ready-for-agent but no open openspec change carries it.",
+   "spec_says": "Spoken confirmation says playback has gone back as far as it can and NOT \"going back to the start of <title>\" when rewound_s < delta_s.",
+   "code_does": "BbcLiveOk always speaks \"going back to the start of {programme_title}\" regardless of rewound_s (a 7 h programme lands ~6 h back and still claims to be at the start)."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-target-is-past-hls-buffer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 191
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 103
+    }
+   ],
+   "reason": "OutOfBuffer maps to RewindOutOfBuffer with the exact phrase \"can't rewind that far on live radio\".",
+   "test_surface": "sk tests in restart.rs: assert exact spoken string and status.",
+   "unproven": "Exact spoken text only checked via contains(\"rewind\")."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-schedule-lookup-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 137
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 94
+    }
+   ],
+   "reason": "Schedule fetch Err (incl. timeout) and no current programme return ScheduleUnavailable before any /seek call; speaks \"couldn't find the start of this programme\".",
+   "test_surface": "restart.rs tests: add timeout variant, expect(0) on /seek mock, exact phrase.",
+   "unproven": "Timeout variant, /seek-not-called, exact phrase."
+  },
+  {
+   "scenario_id": "playback/restart-with-nothing-playing-returns-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 76
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 86
+    }
+   ],
+   "reason": "idle or stopped returns NothingPlaying before any provider call; speaks \"nothing's playing to restart\".",
+   "test_surface": "restart.rs tests: add stopped state and exact phrase.",
+   "unproven": "stopped variant, no-provider-call, exact phrase."
+  },
+  {
+   "scenario_id": "playback/restart-when-resolver-is-unreachable-returns-resolver-unavailable-refusal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 60
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "line": 93
+    }
+   ],
+   "reason": "State fetch error returns ResolverUnavailable; speaks \"Sorry, I can't reach the player right now.\"",
+   "test_surface": "restart.rs tests: add timeout case and exact phrase.",
+   "unproven": "Timeout case and exact phrase."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-triggers-shim-swap-on-live-url",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 203
+    }
+   ],
+   "reason": "Code spawns the shim with --start=-N and sends no seek IPC; the open change rewrites this scenario to that behaviour (delta scenario \"triggers shim swap on live URL\"); only tasks 4.3/4.4 remain.",
+   "change": "live-rewind-lands-on-target"
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-on-already-shim-playback-is-a-pure-seek",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 180
+    },
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 55
+    }
+   ],
+   "reason": "Open change live-rewind-lands-on-target carries this scenario unchanged, so archiving leaves it stale.",
+   "spec_says": "Response is {ok:true, rewound_s:600, swapped:false} after a seekable-ranges pre-check.",
+   "code_does": "Pre-check uses time-pos (VOD-shaped shim), seeks -N relative, and the response is {ok:true, rewound_s} with no swapped field."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-when-nothing-live-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 78
+    }
+   ],
+   "reason": "idle/stopped or content without stationId (on-demand, Spotify) gives no_active_live_playback, mapped to 409 in seekRoute.ts.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts : add a Spotify-provider case.",
+   "unproven": "Spotify-provider condition."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-nothing-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 152
+    },
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 52
+    }
+   ],
+   "reason": "idle/stopped with absolute mode returns no_active_playback, sent as HTTP 409.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts : drive absolute {position_s:0} against an idle player without mocking seekPlayback.",
+   "unproven": "Real idle absolute path."
+  },
+  {
+   "scenario_id": "playback/post-seek-serialises-with-pause",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 293
+    }
+   ],
+   "reason": "seekPlayback wraps its body in playbackSerial, same queue as pause.",
+   "test_surface": "resolver/tests/playback.concurrent.test.ts: add a seek + pause submitted together.",
+   "unproven": "Seek is never in the concurrent test."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-moves-on-demand-position-by-signed-delta",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 55
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 87
+    }
+   ],
+   "reason": "Wire body is flat; no open change rewrites this scenario to the flat shape.",
+   "spec_says": "Response nests the payload: {ok:true, result:{position_s, clamped}}.",
+   "code_does": "Response is flat {ok:true, position_s, clamped} (seekRoute.ts builds the wire body without a result key)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-end-and-signals-clamped-end",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 55
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 87
+    }
+   ],
+   "reason": "Wire body is flat; no open change rewrites this scenario to the flat shape.",
+   "spec_says": "Response nests the payload: {ok:true, result:{position_s, clamped}}.",
+   "code_does": "Response is flat {ok:true, position_s, clamped} (seekRoute.ts builds the wire body without a result key)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-begin-and-signals-clamped-begin",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 55
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 87
+    }
+   ],
+   "reason": "Wire body is flat; no open change rewrites this scenario to the flat shape.",
+   "spec_says": "Response nests the payload: {ok:true, result:{position_s, clamped}}.",
+   "code_does": "Response is flat {ok:true, position_s, clamped} (seekRoute.ts builds the wire body without a result key)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-inside-the-buffer-is-a-pure-seek",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 55
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 144
+    }
+   ],
+   "reason": "Wire body is flat.",
+   "spec_says": "Response {ok:true, result:{status:\"seeked\", position_s}}.",
+   "code_does": "Response is flat {ok:true, status:\"seeked\", position_s}."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-across-the-live-edge-swaps-to-master",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 60
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 138
+    }
+   ],
+   "reason": "Wire body is flat.",
+   "spec_says": "Response {ok:true, result:{status:\"swapped_to_live\"}}.",
+   "code_does": "Response is flat {ok:true, status:\"swapped_to_live\"}."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-on-master-url-is-at-live-edge",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seekRoute.ts",
+     "line": 60
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 124
+    }
+   ],
+   "reason": "Wire body is flat.",
+   "spec_says": "Response {ok:true, result:{status:\"at_live_edge\"}}.",
+   "code_does": "Response is flat {ok:true, status:\"at_live_edge\"}."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-on-shim-path-reuses-rewind-precheck",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 109
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 180
+    }
+   ],
+   "reason": "Wire body is flat and precheck reads time-pos.",
+   "spec_says": "Reads seekable-ranges, seeks -300 relative, responds {ok:true, result:{status:\"seeked\", position_s}}.",
+   "code_does": "Delegates to relative_back_from_live (time-pos pre-check), responds flat {ok:true, status:\"seeked\", rewound_s:300} with no position_s."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-past-the-rewind-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 109
+    },
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 183
+    }
+   ],
+   "reason": "Negative delta delegates to relative_back_from_live, which returns seek_out_of_buffer with buffered_s without seeking.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts : add a relative_within_buffer delta_s:-1800 case beyond time-pos.",
+   "unproven": "relative_within_buffer negative beyond window."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-when-nothing-live-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/seek.ts",
+     "line": 95
+    }
+   ],
+   "reason": "idle/stopped or no stationId returns no_active_live_playback (409).",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts : add idle and Spotify cases for relative_within_buffer.",
+   "unproven": "Idle and Spotify conditions."
+  }
+ ]
+}

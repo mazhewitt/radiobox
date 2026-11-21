@@ -596,6 +596,7 @@ mod tests {
 
     // ── voice-reliability-cold-start §3: natural-language volume forms ──
 
+    // spec: skill-routing/a-bit-louder-claims-volumeup
     #[test]
     fn extended_volume_up_phrasings_claim() {
         for p in [
@@ -622,6 +623,8 @@ mod tests {
         }
     }
 
+    // spec: skill-routing/turn-it-down-a-bit-claims-volumedown
+    // spec: skill-routing/quieten-claims-volumedown
     #[test]
     fn extended_volume_down_phrasings_claim() {
         for p in [
@@ -652,6 +655,7 @@ mod tests {
 
     /// Anchoring guard: the widened volume patterns must not steal
     /// content/timer/stop utterances from other skills.
+    // spec: skill-routing/extended-volume-patterns-do-not-steal-non-volume-utterances
     #[test]
     fn extended_volume_patterns_do_not_steal_non_volume() {
         for p in [
@@ -674,6 +678,7 @@ mod tests {
     /// ("quieter" → "quanta") is edit-distance ~4–5 from any volume verb
     /// and is not snapped by any heuristic — it falls through cleanly to
     /// the aggregator (no claim, no error in the claim path).
+    // spec: skill-routing/unrecoverable-token-falls-through-cleanly
     #[test]
     fn unrecoverable_token_falls_through() {
         assert!(
@@ -697,6 +702,7 @@ mod tests {
         assert_eq!(PlaybackControlSkill::new().id(), "playback-control");
     }
 
+    // spec: skill-routing/previous-claims-to-playbackcontrolskill-with-playbackaction-previous
     #[test]
     fn previous_variants() {
         assert_eq!(match_action("previous"), PlaybackAction::Previous);
@@ -704,6 +710,7 @@ mod tests {
         assert_eq!(match_action("go back"), PlaybackAction::Previous);
     }
 
+    // spec: skill-routing/back-to-live-claims-to-playbackcontrolskill-with-playbackaction-backtolive
     #[test]
     fn back_to_live_variants() {
         assert_eq!(match_action("back to live"), PlaybackAction::BackToLive);
@@ -715,6 +722,7 @@ mod tests {
 
     /// Bare "live" must NOT claim — collides with "play live <station>" and
     /// conversational uses. The regex requires at least two words.
+    // spec: skill-routing/bare-live-does-not-claim-to-playbackcontrolskill
     #[test]
     fn back_to_live_rejects_bare_live() {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("live")).is_none());
@@ -723,6 +731,9 @@ mod tests {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("live radio four")).is_none());
     }
 
+    // spec: skill-routing/restart-the-track-claims-to-playbackcontrolskill-with-playbackaction-restart
+    // spec: skill-routing/play-again-routes-to-restart-not-to-a-content-provider-replay
+    // spec: skill-routing/play-it-again-does-not-trigger-a-new-spotify-search
     #[test]
     fn restart_variants() {
         assert_eq!(match_action("restart"), PlaybackAction::Restart);
@@ -813,6 +824,7 @@ mod tests {
 
     // ── add-time-based-seek: regex coverage for SeekRelative ────────────
 
+    // spec: skill-routing/rewind-5-minutes-claims-to-playbackcontrolskill-with-seekrelative-300
     #[test]
     fn seek_relative_rewind_minutes() {
         assert_eq!(
@@ -829,6 +841,7 @@ mod tests {
         );
     }
 
+    // spec: skill-routing/rewind-an-hour-claims-with-the-shared-parse-duration
     #[test]
     fn seek_relative_rewind_an_hour() {
         assert_eq!(
@@ -837,6 +850,7 @@ mod tests {
         );
     }
 
+    // spec: skill-routing/fast-forward-twenty-five-minutes-claims-with-a-number-word
     #[test]
     fn seek_relative_fast_forward_compound_word() {
         assert_eq!(
@@ -857,6 +871,7 @@ mod tests {
         );
     }
 
+    // spec: skill-routing/go-back-30-seconds-claims-to-playbackcontrolskill-with-seekrelative-30
     #[test]
     fn seek_relative_go_back_with_duration_routes_to_seek_not_previous() {
         assert_eq!(
@@ -888,6 +903,7 @@ mod tests {
 
     /// Unparseable duration — regex captures but parse_duration returns
     /// None, so the entry's handler returns None and we fall through.
+    // spec: skill-routing/rewind-a-bit-does-not-claim-unparseable-duration
     #[test]
     fn seek_relative_rewind_a_bit_does_not_claim() {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("rewind a bit")).is_none());
@@ -930,6 +946,7 @@ mod tests {
         assert_eq!(match_action("set volume 10"), PlaybackAction::VolumeSet(10));
     }
 
+    // spec: playback/voice-utterance-set-the-volume-to-3-parses-to-level-3
     #[test]
     fn volume_set_set_the_volume_to_digit() {
         assert_eq!(

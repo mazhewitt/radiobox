@@ -64,6 +64,7 @@ pub fn is_courtesy_phrase(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    // spec: speech-understanding/a-bare-thank-you-is-silent-and-error-free
     #[test]
     fn bare_courtesy_phrases_match() {
         for phrase in [

@@ -1,0 +1,265 @@
+{
+ "capability": "skill-routing",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "skill-routing/jarvis-stop-regex-claims-to-playbackcontrolskill-stop-via-say",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jarvis_prefixed_stop_variants",
+     "line": 762
+    }
+   ],
+   "reason": "Asserts match_regex on 'Jarvis, stop.' yields PlaybackAction::Stop.",
+   "unproven": "normalise_utterance output itself, try_dispatch result, aggregator not invoked, and activations intent.via/intent.skill are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/jarvis-stop-no-comma-also-regex-claims",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jarvis_prefixed_stop_variants",
+     "line": 762
+    }
+   ],
+   "reason": "match_action('Jarvis stop') asserts the Stop action; normalisation to 'stop' is exercised via the regex path."
+  },
+  {
+   "scenario_id": "skill-routing/whisper-j-word-mishearing-also-strips",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jword_whisper_mishearings",
+     "line": 796
+    }
+   ],
+   "reason": "Asserts java pause, jevis louder, jericho next resolve to Pause, VolumeUp, Next."
+  },
+  {
+   "scenario_id": "skill-routing/mid-utterance-j-word-is-not-stripped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jword_mid_utterance_does_not_match",
+     "line": 782
+    }
+   ],
+   "reason": "Asserts match_regex returns None for 'play java tutorial'.",
+   "unproven": "normalise_utterance returning the text unchanged and fall-through to picker/aggregator are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/wakeword-path-is-unchanged-by-this-normalisation",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jword_strip_is_noop_when_already_stripped",
+     "line": 808
+    }
+   ],
+   "reason": "Bare 'stop', 'pause', 'louder' still match Stop/Pause/VolumeUp, so the j-word branch is a no-op on pre-stripped input."
+  },
+  {
+   "scenario_id": "skill-routing/back-to-live-does-not-trigger-a-bbc-live-station-claim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "back_to_live_claims_playback_control_not_bbc_or_spotify",
+     "line": 435
+    }
+   ],
+   "reason": "Asserts PlaybackControlSkill claims back-to-live phrases and BbcSkill/SpotifySkill do not.",
+   "unproven": "Condition current_provider==Bbc with Radio 4 playing, PlaybackAction::BackToLive identity, and dispatch via the back-to-live path rather than a live-radio play are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/picker-advertises-maths",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_matches_pre_change",
+     "line": 184
+    }
+   ],
+   "reason": "Registry-derived picker advertised set includes maths.",
+   "unproven": "Rendering of the picker prompt with RADIOBOX_SKILL_PICKER=1, the description in it, and routing an utterance to maths are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/mathsskill-never-claims-at-the-regex-layer",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test calls MathsSkill::claim and asserts None, nor checks route_path picker_routed for maths; searched maths/skill.rs tests and router_tests.rs."
+  },
+  {
+   "scenario_id": "skill-routing/maths-scoped-dispatch-carries-only-maths-tools",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "scoped_tool_list_is_exactly_calculate_and_convert",
+     "line": 759
+    }
+   ],
+   "reason": "Asserts maths_tools() is exactly calculate and convert with no forbidden tool names.",
+   "unproven": "That dispatch's ollama::chat request actually carries this list is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/timer-phrasing-with-a-duration-never-routes-to-maths",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test claims 'set a timer for five minutes' via TimerSkill::claim with picker uninvoked and route_path claimed; timer regex test uses other phrases."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stop-never-routes-to-maths",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jword_strip_is_noop_when_already_stripped",
+     "line": 808
+    }
+   ],
+   "reason": "Asserts bare 'stop' matches PlaybackControl's regex as Stop.",
+   "unproven": "Picker never invoked and intent.skill recording are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/a-skill-s-manifest-determines-all-three-of-its-routing-properties",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "test_name": "picker_advertised_with_aggregator_validates",
+     "line": 362
+    }
+   ],
+   "reason": "Uses a claims_via_regex:false, picker-advertised, aggregator Some(0) fixture and asserts picker ids and aggregator inclusion.",
+   "unproven": "Exclusion from claim-phase short-circuit and position 50 with prompt fragment/tool_subset are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/a-skill-s-before-declarations-determine-claim-precedence",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "test_name": "topological_sort_orders_before_constraints",
+     "line": 282
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_dispatch_order_matches_pre_change_order",
+     "line": 153
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "back_to_live_claims_playback_control_not_bbc_or_spotify",
+     "line": 435
+    }
+   ],
+   "reason": "Topological test proves before-constraints order; the real-registry dispatch order test has playback-control ahead of bbc and spotify; claim precedence tests preserved."
+  },
+  {
+   "scenario_id": "skill-routing/an-unknown-before-reference-fails-at-registry-construction",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "test_name": "unknown_before_reference_panics",
+     "line": 316
+    }
+   ],
+   "reason": "should_panic on build with before:['does-not-exist'] expecting 'no skill with that id is registered'.",
+   "unproven": "The panic message naming the unknown id is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/a-picker-advertised-skill-missing-from-the-aggregator-panics-at-boot",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "test_name": "picker_advertised_without_aggregator_panics_named",
+     "line": 349
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_rejects_picker_advertised_without_aggregator",
+     "line": 437
+    }
+   ],
+   "reason": "Both assert construction panics for picker_advertised with aggregator_order None on id weather.",
+   "unproven": "Message naming 'weather' and the HTTP server not serving are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/a-picker-advertised-skill-with-an-aggregator-slot-validates-cleanly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "test_name": "picker_advertised_with_aggregator_validates",
+     "line": 362
+    }
+   ],
+   "reason": "Asserts build succeeds with picker-advertised skill having aggregator slot, and views reflect it."
+  },
+  {
+   "scenario_id": "skill-routing/adding-a-new-skill-requires-editing-exactly-one-file-in-production-code",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Developer-workflow scenario; no test asserts that adding a skill needs only a skill file plus one server.rs line."
+  },
+  {
+   "scenario_id": "skill-routing/each-existing-skill-constructor-is-referenced-once-outside-tests",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "each_skill_constructor_appears_exactly_once_in_server_rs",
+     "line": 240
+    }
+   ],
+   "reason": "Counts each skill constructor in server.rs and asserts exactly one, including all nine named."
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-order-is-preserved-with-waste-collection-appended",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_matches_pre_change",
+     "line": 204
+    }
+   ],
+   "reason": "Test asserts exact equality with a list ending 'waste-collection, help', whereas the scenario says the list equals the ten ids ending at waste-collection. per_skill_tool_ownership_is_exclusive (line 130) does pass as stated."
+  },
+  {
+   "scenario_id": "skill-routing/dispatch-order-is-preserved-with-waste-collection-appended",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_dispatch_order_matches_pre_change_order",
+     "line": 153
+    }
+   ],
+   "reason": "Test asserts an exact dispatch list that also contains speaker-zone, reclaim-speaker and help, differing from the scenario's exact ten-id order."
+  },
+  {
+   "scenario_id": "skill-routing/picker-set-is-preserved-with-waste-collection-appended",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_matches_pre_change",
+     "line": 184
+    }
+   ],
+   "reason": "Asserts the picker advertised set equals weather, bbc, timer, shopping-list, maths, waste-collection."
+  }
+ ]
+}

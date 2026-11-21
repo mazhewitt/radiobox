@@ -18,6 +18,7 @@ import audio_playback
 # ---- stop_result_playback ----
 
 
+# spec: wake-word-loop/superseding-wake-kills-in-flight-superseded-playback
 def test_stop_result_playback_kills_tracked_process():
     proc = mock.Mock()
     proc.poll.return_value = None  # still running
@@ -55,6 +56,7 @@ def test_stop_result_playback_leaves_finished_process_alone():
 # ---- set_active_epoch supersede trigger ----
 
 
+# spec: wake-word-loop/superseding-wake-kills-in-flight-superseded-playback
 def test_advancing_epoch_stops_in_flight_result(monkeypatch):
     called = []
     monkeypatch.setattr(audio_playback, "stop_result_playback", lambda: called.append(True))

@@ -149,6 +149,7 @@ mod tests {
         assert_eq!(parse_duration("10 minutes"), Some(600));
     }
 
+    // spec: skill-routing/rewind-an-hour-claims-with-the-shared-parse-duration
     #[test]
     fn parses_word_hours() {
         assert_eq!(parse_duration("an hour"), Some(3600));
@@ -163,6 +164,7 @@ mod tests {
         assert_eq!(parse_duration("half a minute"), Some(30));
     }
 
+    // spec: skill-routing/fast-forward-twenty-five-minutes-claims-with-a-number-word
     #[test]
     fn parses_compound_number_words() {
         assert_eq!(parse_duration("twenty-five minutes"), Some(1500));

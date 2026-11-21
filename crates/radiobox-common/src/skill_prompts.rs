@@ -1131,6 +1131,7 @@ mod s3_structural_tests {
         );
     }
 
+    // spec: speech-understanding/maths-tools-are-present-in-the-default-aggregate-tool-list
     #[test]
     fn maths_schemas_require_heard_text() {
         for schema in [calculate_schema(), convert_schema()] {
@@ -1170,6 +1171,7 @@ mod s3_structural_tests {
         );
     }
 
+    // spec: speech-understanding/maths-tools-are-present-in-the-default-aggregate-tool-list
     #[test]
     fn default_intent_tools_includes_maths() {
         let tools = default_intent_tools();

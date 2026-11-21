@@ -358,6 +358,7 @@ mod tests {
             .build();
     }
 
+    // spec: skill-routing/a-picker-advertised-skill-with-an-aggregator-slot-validates-cleanly
     #[test]
     fn picker_advertised_with_aggregator_validates() {
         static M: SkillManifest = SkillManifest {

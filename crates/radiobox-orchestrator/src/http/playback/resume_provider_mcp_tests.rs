@@ -50,6 +50,7 @@ async fn missing_target_returns_missing_target_status() {
 
 /// MCP resume of BBC (warm) defensively pauses the active Spotify session
 /// (no listen-window duck on this path) and returns the on-demand envelope.
+// spec: playback/provider-named-resume-switches-the-provider
 #[tokio::test]
 async fn resume_bbc_defensively_pauses_spotify() {
     let dir = TempDir::new().unwrap();

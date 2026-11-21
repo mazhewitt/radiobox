@@ -1,0 +1,262 @@
+{
+ "capability": "playback",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-0-sets-host-master-to-0",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/volumeRoutes.ts",
+     "line": 62
+    },
+    {
+     "file": "resolver/src/hostVolume.ts",
+     "line": 104
+    }
+   ],
+   "reason": "Route passes absolute_percent 0 to setHostVolumeAbsolute and returns volume_percent/clamped with 200; existing test covers only the helper result.",
+   "test_surface": "resolver/tests/unit/volumeHost.test.ts",
+   "unproven": "amixer sset Master 0% command and HTTP 200 body not asserted for 0."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-150-is-rejected-with-400",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/volumeRoutes.ts",
+     "line": 35
+    }
+   ],
+   "reason": "Fastify schema maximum 100 rejects 150 before any setter is reached.",
+   "test_surface": "resolver/tests/unit/volumeHost.test.ts",
+   "unproven": "No assertion that no setter/amixer call happened."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-both-delta-percent-and-absolute-percent-is-rejected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/volumeRoutes.ts",
+     "line": 53
+    }
+   ],
+   "reason": "Handler returns 400 validation envelope before any setter when both fields are present.",
+   "test_surface": "resolver/tests/unit/volumeHost.test.ts",
+   "unproven": "No assertion that no setter was called."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-neither-delta-percent-nor-absolute-percent-is-rejected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/volumeRoutes.ts",
+     "line": 53
+    }
+   ],
+   "reason": "Handler returns 400 validation envelope before any setter when neither field is present.",
+   "test_surface": "resolver/tests/unit/volumeHost.test.ts",
+   "unproven": "No envelope or no-setter assertion."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-does-not-modify-mpv-volume",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/hostVolume.ts",
+     "line": 1
+    }
+   ],
+   "reason": "hostVolume only shells out to amixer (or the sidecar); no mpv IPC volume path.",
+   "test_surface": "resolver/tests/unit/volumeHost.test.ts",
+   "unproven": "No -10 delta case; mpv volume property not observed."
+  },
+  {
+   "scenario_id": "playback/two-rapid-louder-commands-step-host-master-twice",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 77
+    }
+   ],
+   "reason": "Volume step was recalibrated to 8 to match the volume-<N> scale; spec text still says 10.",
+   "spec_says": "The orchestrator POSTs delta_percent 10 twice, resolver does amixer 10%+ twice, final host Master 60%.",
+   "code_does": "The MCP volume_up/volume_down path POSTs delta_percent +8/-8 (voice skill path still uses +/-10), so two steps from 40% give 56%."
+  },
+  {
+   "scenario_id": "playback/now-playing-while-current-provider-is-spotify-hits-spotify-web-api",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 161
+    }
+   ],
+   "reason": "dispatch_spotify_now_playing calls currently_playing() and builds the envelope with source spotify and no stream_url.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/now_playing.rs (handler-level test with mock Spotify)",
+   "unproven": "MCP envelope shape and stream_url absence not asserted."
+  },
+  {
+   "scenario_id": "playback/now-playing-reports-idle-when-spotify-is-the-provider-but-nothing-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 212
+    }
+   ],
+   "reason": "Idle maps to state idle, title null, source spotify.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+   "unproven": "End-to-end HTTP 200 envelope for 204 not asserted."
+  },
+  {
+   "scenario_id": "playback/now-playing-suppresses-tts-when-spotify-is-actively-playing",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 238
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 278
+    }
+   ],
+   "reason": "Handler skips dispatch_confirmation when should_suppress_spotify_tts is true; a regression would talk over the music.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/now_playing.rs (handler-level test)",
+   "unproven": "Only the predicate is tested; handler does not show tts absent."
+  },
+  {
+   "scenario_id": "playback/now-playing-still-speaks-when-spotify-is-idle",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 259
+    }
+   ],
+   "reason": "Idle path speaks Nothing is playing. and records result.tts.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/now_playing.rs (handler-level test)",
+   "unproven": "No TTS request or populated result.tts asserted."
+  },
+  {
+   "scenario_id": "playback/concurrent-stop-and-pause-leave-the-state-machine-coherent",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 226
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 207
+    },
+    {
+     "file": "resolver/src/serial.ts",
+     "line": 17
+    }
+   ],
+   "reason": "Both wrappers go through the FIFO playbackSerial queue so they run in submission order.",
+   "test_surface": "resolver/tests/playback.concurrent.test.ts",
+   "unproven": "Stop-then-pause ordering and null mpvProcess/IPC error text not asserted."
+  },
+  {
+   "scenario_id": "playback/read-only-operations-are-not-blocked-by-mutations",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 273
+    }
+   ],
+   "reason": "getState is synchronous and returns a copy of currentState without touching the queue.",
+   "test_surface": "resolver/tests/playback.concurrent.test.ts",
+   "unproven": "No test calls getState while startPlayback is mid-flight."
+  },
+  {
+   "scenario_id": "playback/new-mutating-operations-are-wrapped-by-convention-not-enforcement",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 82
+    },
+    {
+     "file": "resolver/src/serial.ts",
+     "line": 1
+    }
+   ],
+   "reason": "The convention is documented at the playbackSerial comment block and serial.ts and is deliberately unenforced; nothing testable beyond the comment.",
+   "test_surface": "resolver/src/playback.ts comment block (no test planned)",
+   "unproven": "Documentation convention only; no automated check."
+  },
+  {
+   "scenario_id": "playback/duck-during-watchdog-respawn-does-not-surface-an-ipc-on-closed-socket-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 101
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 214
+    }
+   ],
+   "reason": "Respawn kill and duckPlayback both run through playbackSerial, so the kill waits for the duck body.",
+   "test_surface": "resolver/tests/unit/watchdog.test.ts",
+   "unproven": "Uses a generic held op, not a duck mid-sendIpcCommand; no EPIPE log absence check."
+  },
+  {
+   "scenario_id": "playback/watchdog-respawn-waits-for-an-in-flight-pause-body",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 101
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 206
+    }
+   ],
+   "reason": "pausePlayback and the respawn body share playbackSerial; kill happens only after the pause body returns.",
+   "test_surface": "resolver/tests/unit/watchdog.test.ts",
+   "unproven": "In-flight op is not pausePlayback; final getState coherence not asserted."
+  },
+  {
+   "scenario_id": "playback/spawn-to-playing-timeout-teardown-runs-through-the-queue",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 86
+    },
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 88
+    }
+   ],
+   "reason": "runSpawnTimeoutTeardown queues through playbackSerial and re-checks state==='loading' inside the body before killing and transitioning to playback_failed_to_start.",
+   "test_surface": "resolver/tests/unit/watchdog.test.ts",
+   "unproven": "Not driven with a stopPlayback body; failed_to_start transition when still loading not asserted."
+  }
+ ]
+}

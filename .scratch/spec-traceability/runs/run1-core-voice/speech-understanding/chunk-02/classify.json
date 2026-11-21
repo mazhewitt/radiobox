@@ -1,0 +1,408 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/the-voice-bridge-tool-list-contains-play-audio-and-not-the-legacy-on-demand-tools",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 10
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 1012
+    }
+   ],
+   "reason": "play_audio schema has name, heard_text, optional episode and no play_podcast/play_programme exists anywhere in crates; only the negative assertion on the voice-bridge list is missing.",
+   "test_surface": "crates/radiobox-common/src/skill_prompts.rs tests (default_intent_tools): assert play_audio required=[name,heard_text] and no play_podcast/play_programme",
+   "unproven": "absence of legacy tools from the voice-bridge list"
+  },
+  {
+   "scenario_id": "speech-understanding/the-episode-selector-is-extracted-verbatim-and-stripped-of-filler",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 52
+    },
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 45
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 66
+    }
+   ],
+   "reason": "Schema, BBC_EPISODE_RULE prompt and tool_call_to_command parsing all exist, but which episode token Gemma emits is live-model behaviour; only checkable against Ollama (radiobox-voice live_ollama / eval corpus), not by reading the repo."
+  },
+  {
+   "scenario_id": "speech-understanding/a-topic-phrase-is-passed-through-as-the-selector",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 61
+    },
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 52
+    }
+   ],
+   "reason": "Prompt and schema carry the card-shuffles / seagulls examples and the leave-programme-name-out rule, but the verbatim extraction is live-LLM output; covered only by a live Ollama run or corpus replay."
+  },
+  {
+   "scenario_id": "speech-understanding/a-listing-question-produces-list-episodes-not-play-audio",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 92
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 73
+    }
+   ],
+   "reason": "list_episodes tool, prompt examples and parser exist; whether Gemma picks list_episodes over play_audio for a listing question is live-model behaviour needing Ollama."
+  },
+  {
+   "scenario_id": "speech-understanding/adding-a-tool-surfaces-in-both-places-automatically",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 28
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 40
+    }
+   ],
+   "reason": "GET /mcp/tools is filtered by HANDLED_TOOLS and the parity tests fail in both directions; the 'voice bridge ships it without code changes' clause is process and not tested.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (extend every_advertised_tool_has_a_handler)",
+   "unproven": "new shared-schema tool reaching the Gemma tool list without wiring"
+  },
+  {
+   "scenario_id": "speech-understanding/cli-stop-audio-resolves-to-playback-control",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 301
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 413
+    }
+   ],
+   "reason": "A transcript of 'stop' reaches dispatch_playback, which returns tool playback_control with result.action 'stop' and result.heard_text; no /listen test posts stop audio with source cli end to end.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ (http_listen_* family): post stop.wav source=cli with ASR stub returning 'stop' and assert tool, action, heard_text",
+   "unproven": "stop via /listen source=cli returning playback_control/stop/heard_text"
+  },
+  {
+   "scenario_id": "speech-understanding/wakeword-captured-stop-audio-resolves-to-the-same-command",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 266
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 88
+    }
+   ],
+   "reason": "Stop resolves to the same playback_control path, but source is a behavioural switch for wake-phrase strip, fuzzy prefix table and reprompt.",
+   "spec_says": "source is diagnostic metadata only, not a behavioural switch",
+   "code_does": "source=wakeword runs the wake-phrase strip and fuzzy table and affects reprompt/late-boop; source=cli does not; the resulting stop dispatch is the same"
+  },
+  {
+   "scenario_id": "speech-understanding/set-timer-phrase-reaches-gemma-and-produces-a-tool-call",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 70
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 132
+    }
+   ],
+   "reason": "'set a 10 minute timer' is claimed by TimerSkill's regex pre-parser, so Gemma is never called; the outcome (StartTimer 600) is the same.",
+   "spec_says": "Gemma selects start_timer with duration_secs 600 and tool_call_to_command parses it",
+   "code_does": "TIMER_PATTERNS regex claims the phrase and parse_duration yields StartTimer{600}; the scoped LLM runs only if the regex misses"
+  },
+  {
+   "scenario_id": "speech-understanding/word-form-duration-is-converted-by-gemma",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/duration.rs",
+     "line": 11
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/duration.rs",
+     "line": 98
+    }
+   ],
+   "reason": "Rust parses word-form durations itself, contrary to the 'no Rust-side parsing' requirement; the dispatched 1500 s timer is the same.",
+   "spec_says": "Gemma converts 'twenty-five minute' to 1500 and the orchestrator trusts it",
+   "code_does": "parse_duration word_to_int/compound-number parsing in Rust converts 'twenty-five minute' to 1500 before any LLM call"
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-is-not-a-timer-tool",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 301
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 78
+    }
+   ],
+   "reason": "Timer regexes require the word timer so bare stop falls to PlaybackControlSkill and playback_control stop; the Gemma-choice wording is moot since the regex claims it.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/timer.rs tests: bare 'stop' is not claimed by TimerSkill",
+   "unproven": "bare stop not claimed as cancel_timer/stop_everything"
+  },
+  {
+   "scenario_id": "speech-understanding/cancel-timer-dispatch-path",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 420
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 449
+    }
+   ],
+   "reason": "The envelope has tool cancel_timer, result.command, had_timer, plus state and silenced_chime, but no canned_ack field; the ack travels as a confirmation (id timer-cancelled).",
+   "spec_says": "result.canned_ack: \"timer-cancelled.wav\" in the response envelope",
+   "code_does": "result carries command, state, had_timer, silenced_chime; the ack is a Confirmation (timer-cancelled), not a result.canned_ack key"
+  },
+  {
+   "scenario_id": "speech-understanding/cancel-timer-with-no-running-timer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 420
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 449
+    }
+   ],
+   "reason": "Same shape difference: had_timer false and the no-timer ack are produced, but via a Confirmation not result.canned_ack, and a ringing chime turns it into a cancelled ack.",
+   "spec_says": "result.canned_ack: \"no-timer-running.wav\" with had_timer false",
+   "code_does": "result has had_timer false and state no_timer; ack_no_timer is a Confirmation, no canned_ack key; if a chime is ringing it is silenced and the cancelled ack is used instead"
+  },
+  {
+   "scenario_id": "speech-understanding/stop-during-chime-silences-only-the-chime",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 52
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 306
+    }
+   ],
+   "reason": "chime_override_for_stop silences the chime and returns tool silence_chime when chime.is_active(); the ducked-radio-stays-ducked tail is not asserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs or tests/http_say_timer.rs: assert resolver stop is not called and duck is not restored",
+   "unproven": "radio not stopped and stays ducked until the chime restore step"
+  },
+  {
+   "scenario_id": "speech-understanding/wrong-tool-from-gemma-surfaces-as-a-wrong-action-not-a-deterministic-miss",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 234
+    }
+   ],
+   "reason": "dispatch_resolved dispatches a play_audio result to dispatch_audio with no timer-fallback hook.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs tests: an Audio playable with timer-shaped name goes to dispatch_audio only",
+   "unproven": "no timer fallback fires on a misrouted play_audio"
+  },
+  {
+   "scenario_id": "speech-understanding/asr-transcript-matches-a-closed-set-pattern-gemma-is-skipped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 48
+    },
+    {
+     "file": "crates/radiobox-common/src/stations.rs",
+     "line": 14
+    }
+   ],
+   "reason": "The BBC station regex covers 'radio four' and the router tries regexes before the LLM fallthrough; the test proves only routing, not station id or absence of an Ollama call.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ listen tests with an unreachable Ollama: assert tool play_live_radio, station bbc_radio_fourfm",
+   "unproven": "station value and no-Ollama-call on the regex path"
+  },
+  {
+   "scenario_id": "speech-understanding/asr-transcript-does-not-match-the-regex-gemma-is-invoked-with-text-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 166
+    },
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 72
+    }
+   ],
+   "reason": "resolve_via_llm builds Input::text and ollama::chat sends the transcript as a string user message; no audio part exists anywhere in the crates.",
+   "test_surface": "crates/radiobox-voice/src/ollama.rs tests (wiremock chat test): assert request body has no input_audio part",
+   "unproven": "absence of input_audio in the outbound chat body"
+  },
+  {
+   "scenario_id": "speech-understanding/a-stalled-transcription-is-rescued-by-the-retry",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 100
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 150
+    }
+   ],
+   "reason": "transcribe_with_retry makes exactly one extra call on a deadline miss and try_asr_fast_path records retried on voice.asr; end-to-end no-error-TTS/no-5xx and the span attribute are not asserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs with a stalling ASR stub",
+   "unproven": "turn continues without TTS error or 5xx; voice.asr retried attribute"
+  },
+  {
+   "scenario_id": "speech-understanding/a-non-deadline-failure-is-not-retried",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 69
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 100
+    }
+   ],
+   "reason": "is_deadline_miss matches only Timeout and Cancelled; Unavailable/connection refusal returns after one call, then outcome_for_asr_error applies the fallback.",
+   "test_surface": "asr.rs transcribe_with_retry_tests: add a connection-refused case (no server) asserting one attempt",
+   "unproven": "connection refusal specifically (only a ServerError is tested)"
+  },
+  {
+   "scenario_id": "speech-understanding/asr-is-unreachable-under-the-error-fallback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 202
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 412
+    }
+   ],
+   "reason": "AsrFallback::Error returns a 5xx ServeError without calling the LLM and the listen handler speaks the error TTS; one existing test covers it.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs",
+   "unproven": "absence of any LLM call and the post-retry path"
+  },
+  {
+   "scenario_id": "speech-understanding/asr-is-unreachable-under-the-gemma-text-fallback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 202
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 205
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 147
+    }
+   ],
+   "reason": "GemmaText yields FallThroughText('audio transcription unavailable') routed as text with a warn log and an error span; the log/span entry is not asserted.",
+   "test_surface": "asr.rs asr_fast_path_tests: capture the voice.asr span error attribute",
+   "unproven": "the logged ASR failure record"
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-via-asr-first-dispatch",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 301
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 52
+    }
+   ],
+   "reason": "Bare stop is regex-matched to Playback(Stop) and chime_override_for_stop applies on the regex path; the two halves are tested separately, not through /listen.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ listen test with chime active and ASR stub returning 'stop'",
+   "unproven": "combined /listen stop with chime override"
+  },
+  {
+   "scenario_id": "speech-understanding/timer-phrases-match-the-regex",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 70
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 132
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 375
+    }
+   ],
+   "reason": "The timer regex resolves 'set a 10 minute timer' to StartTimer 600 and dispatch_timer arms the timer with no LLM call; only the regex match is tested, not /listen dispatch without Ollama.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_timer.rs: assert start_timer 600 with Ollama unreachable",
+   "unproven": "dispatch without calling Gemma"
+  }
+ ]
+}

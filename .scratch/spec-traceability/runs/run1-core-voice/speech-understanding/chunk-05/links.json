@@ -1,0 +1,267 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 5,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/one-definition-site",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for a workspace grep test of calculate/convert schema definitions; only tests that tools exist (default_intent_tools_includes_maths) and none that asserts a single definition site or no inline redefinition elsewhere."
+  },
+  {
+   "scenario_id": "speech-understanding/zone-parameter-reflects-the-configured-zones",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "tool_subset_schema_reflects_runtime_zones_and_vocab",
+     "line": 214
+    }
+   ],
+   "reason": "Builds the skill with kitchen/balcony/living room zones and asserts the zone parameter description names each."
+  },
+  {
+   "scenario_id": "speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "tool_subset_schema_reflects_runtime_zones_and_vocab",
+     "line": 214
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/colour.rs",
+     "test_name": "known_vocabulary_is_non_empty_and_fully_resolvable",
+     "line": 756
+    }
+   ],
+   "reason": "Schema description must contain every known_vocabulary name, and every known_vocabulary name must resolve via resolve()."
+  },
+  {
+   "scenario_id": "speech-understanding/static-intent-path-carries-vocabulary-without-a-live-roster",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "common_colour_vocab_matches_table_derived_vocab",
+     "line": 196
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "default_intent_surface_matches_registry_aggregate",
+     "line": 499
+    }
+   ],
+   "reason": "Drift guard proves the common colour vocab mirror equals the table vocab, and default_intent_tools names match the aggregate.",
+   "unproven": "No test asserts the static control_lights schema in default_intent_tools carries the vocabulary and a representative zone list."
+  },
+  {
+   "scenario_id": "speech-understanding/confident-wakeword-miss-speaks-an-apology",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_confident_no_route_speaks_the_teaching_line",
+     "line": 334
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/suppress_no_route_tests.rs",
+     "test_name": "confident_wakeword_miss_speaks",
+     "line": 27
+    }
+   ],
+   "reason": "End-to-end confident wakeword turn (0.92) speaks the no_route_teaching line once via Piper.",
+   "unproven": "Listen-window duck release on this path is not asserted; 'no closed-vocab skill claims it' only implicit."
+  },
+  {
+   "scenario_id": "speech-understanding/low-confidence-wakeword-miss-stays-silent",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_low_confidence_no_route_stays_silent",
+     "line": 385
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/suppress_no_route_tests.rs",
+     "test_name": "low_confidence_wakeword_miss_stays_silent",
+     "line": 38
+    }
+   ],
+   "reason": "0.55 wakeword no-route turn calls Piper zero times.",
+   "unproven": "Duck release for the silent wakeword path is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/missing-wake-confidence-fails-open",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "listen_wakeword_no_toolcall_missing_confidence_speaks_the_teaching_line",
+     "line": 218
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/suppress_no_route_tests.rs",
+     "test_name": "missing_confidence_fails_open",
+     "line": 49
+    }
+   ],
+   "reason": "Wakeword turn with no wake_confidence speaks the teaching line end to end; unit test confirms fail-open."
+  },
+  {
+   "scenario_id": "speech-understanding/non-wakeword-source-always-speaks",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_non_wakeword_source_no_route_speaks_the_teaching_line",
+     "line": 624
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/suppress_no_route_tests.rs",
+     "test_name": "non_wakeword_source_always_speaks",
+     "line": 60
+    }
+   ],
+   "reason": "CLI-source no-route turn speaks the teaching line exactly once; unit test with confidence 0.01 on cli still speaks."
+  },
+  {
+   "scenario_id": "speech-understanding/threshold-is-env-tunable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/suppress_no_route_tests.rs",
+     "test_name": "non_default_threshold_suppresses_normally_confident_wake",
+     "line": 92
+    }
+   ],
+   "reason": "Threshold 0.95 with 0.90 confidence is suppressed.",
+   "unproven": "Reading RADIOBOX_NO_ROUTE_WAKE_CONFIDENCE from the environment is not tested; threshold is passed directly."
+  },
+  {
+   "scenario_id": "speech-understanding/tool-call-turns-are-unaffected",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts that a successful tool-call turn speaks no teaching backstop; searched http_listen.rs, courtesy_turn.rs and suppress tests."
+  },
+  {
+   "scenario_id": "speech-understanding/the-teaching-line-is-derived-from-the-authored-capability-overview",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/help_topics.rs",
+     "test_name": "no_route_teaching_is_short_and_derived_from_the_overview",
+     "line": 340
+    }
+   ],
+   "reason": "Asserts <=30 words, no tool names, ends with the invitation, and every category is in both the line and OVERVIEW."
+  },
+  {
+   "scenario_id": "speech-understanding/the-two-no-route-outcomes-stay-distinguishable-in-logs",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_confident_no_route_span_marks_the_teaching_response",
+     "line": 519
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_low_confidence_no_route_span_marks_silent",
+     "line": 572
+    }
+   ],
+   "reason": "orch.recv no_route_response is 'teaching' vs 'silent', and outcome stays no_speech on the confident path.",
+   "unproven": "route_path unchanged is not asserted; outcome unchanged only checked on the confident path."
+  },
+  {
+   "scenario_id": "speech-understanding/a-bare-reply-is-understood-as-the-implied-action",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "resolve_decision_lowercase_station_reply_skips_decider",
+     "line": 698
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "an_open_prompt_reply_routed_back_to_the_asking_skill_is_its_answer",
+     "line": 435
+    }
+   ],
+   "reason": "A bare station reply deterministically yields Command, and an open-prompt bare answer is rewritten to 'play <answer>'.",
+   "unproven": "No test runs the 'Radio 4' follow-up end to end as a play action in the same conversation."
+  },
+  {
+   "scenario_id": "speech-understanding/a-complete-command-is-understood-even-when-it-does-not-answer-the-question",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_command_routes_raw_utterance",
+     "line": 350
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_unrelated_verdict_on_a_real_command_runs_it_and_closes_the_window",
+     "line": 143
+    }
+   ],
+   "reason": "classify routes 'play billie eilish on spotify' on an open prompt as RunCommand with the raw utterance; an end-to-end test runs a real command mislabelled unrelated.",
+   "unproven": "The decider is stubbed; the Spotify utterance is not run end to end on an open prompt."
+  },
+  {
+   "scenario_id": "speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "follow_up_unrelated_reply_keeps_window_open",
+     "line": 82
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "cross_talk_the_picker_sends_to_the_aggregator_is_discarded",
+     "line": 217
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_unrelated_falls_through_to_the_command_arm_with_the_raw_utterance",
+     "line": 372
+    }
+   ],
+   "reason": "Unroutable unrelated reply is discarded through the real guardrail, nothing runs, window stays open, and aggregator routing is discarded."
+  },
+  {
+   "scenario_id": "speech-understanding/a-bare-thank-you-is-silent-and-error-free",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+     "test_name": "courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy",
+     "line": 90
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/courtesy.rs",
+     "test_name": "bare_courtesy_phrases_match",
+     "line": 68
+    }
+   ],
+   "reason": "'Thank you.' wakeword turn returns ok with tool courtesy, Piper never called, with an unreachable LLM; unit test covers thanks/cheers variants."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-prefix-on-a-real-command-routes-normally",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/courtesy.rs",
+     "test_name": "a_courtesy_prefix_on_a_real_command_is_not_courtesy",
+     "line": 90
+    }
+   ],
+   "reason": "'thank you, play radio 4' is not a courtesy phrase.",
+   "unproven": "No test asserts the utterance then routes through the normal skill pipeline."
+  }
+ ]
+}

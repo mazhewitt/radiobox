@@ -1,0 +1,181 @@
+{
+ "capability": "skill-routing",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "skill-routing/on-the-bbc-clue-claims-to-bbc",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "explicit_provider_clue_claims_the_named_provider_and_only_that_one",
+     "line": 120
+    }
+   ],
+   "reason": "Asserts matches_bbc_keyword is true for 'play the archers on the bbc'.",
+   "unproven": "BbcSkill::claim returning a non-empty claim, route_path == claimed, and no picker LLM call are not asserted for this utterance."
+  },
+  {
+   "scenario_id": "skill-routing/on-spotify-clue-claims-to-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "explicit_provider_clue_claims_the_named_provider_and_only_that_one",
+     "line": 120
+    }
+   ],
+   "reason": "Asserts the Spotify claim regex matches 'play taylor swift on spotify'.",
+   "unproven": "SpotifySkill::claim returning a non-empty claim and no picker LLM call are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/the-two-clue-patterns-are-mutually-exclusive",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "explicit_provider_clue_claims_the_named_provider_and_only_that_one",
+     "line": 120
+    }
+   ],
+   "reason": "Asserts each pattern matches its own phrase and not the other's; the test is the pinning test named in the scenario."
+  },
+  {
+   "scenario_id": "skill-routing/a-station-phrase-with-a-trailing-clue-is-not-a-regex-station-match",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "station_phrasing_with_a_trailing_provider_clue_is_not_a_regex_station_match",
+     "line": 177
+    }
+   ],
+   "reason": "Asserts match_regex returns None for 'play radio 4 on the bbc'.",
+   "unproven": "That the utterance is then claimed by BbcSkill via the bbc keyword and resolves via the scoped intent call is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/play-the-news-plays-the-news-bulletin",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "generic_vocab_the_news_all_four_phrase_shapes",
+     "line": 203
+    }
+   ],
+   "reason": "Asserts 'play the news' resolves to Audio p002vsmz via the BBC regex claim.",
+   "unproven": "No assertion for the news vocabulary that the picker is not called or the catalog probe is never consulted (only radio 4 is tested for probe bypass)."
+  },
+  {
+   "scenario_id": "skill-routing/play-the-radio-plays-radio-4",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "generic_vocab_the_radio_all_four_phrase_shapes",
+     "line": 188
+    }
+   ],
+   "reason": "assert_radio checks LiveStation bbc_radio_fourfm for play the radio, put the radio on, turn on the radio and stick the radio on."
+  },
+  {
+   "scenario_id": "skill-routing/the-vocabulary-is-exact-longer-titles-are-not-hijacked",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "generic_vocab_is_fully_anchored_titles_are_not_hijacked",
+     "line": 253
+    }
+   ],
+   "reason": "Asserts match_regex is None for 'play the news quiz' and similar longer titles.",
+   "unproven": "That the utterance then continues to the catalog probe is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/a-strong-catalog-match-routes-to-bbc-without-the-picker",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "confident_match_dispatches_bbc_and_skips_picker_entirely",
+     "line": 999
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "confident_match_confirmation_speaks_the_title_not_the_pid",
+     "line": 1096
+    }
+   ],
+   "reason": "First asserts IndexProbed route_path, bbc skill, zero picker requests and play_audio; second asserts the spoken confirmation has the title and not the PID."
+  },
+  {
+   "scenario_id": "skill-routing/the-probe-runs-only-on-play-shaped-utterances",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "non_play_utterance_never_probes",
+     "line": 1305
+    }
+   ],
+   "reason": "Expects zero /catalog/match requests for 'what's the weather' and asserts it falls through to the aggregator as before."
+  },
+  {
+   "scenario_id": "skill-routing/the-probe-queries-the-subject-not-the-utterance",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "confident_match_dispatches_bbc_and_skips_picker_entirely",
+     "line": 999
+    }
+   ],
+   "reason": "The mock matches only query_param q == 'more or less' for 'play more or less'; a full-utterance query would miss and the IndexProbed assertion would fail."
+  },
+  {
+   "scenario_id": "skill-routing/a-below-threshold-or-no-match-probe-falls-through-to-the-picker",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "match_below_threshold_falls_through_to_picker",
+     "line": 1165
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "probe_miss_falls_through_to_picker",
+     "line": 1221
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "probe_miss_with_no_picker_falls_through_to_aggregator",
+     "line": 1331
+    }
+   ],
+   "reason": "Score 0.5 and null-body probe both end PickerRouted to the picked skill, and with no picker go to the aggregator; Spotify is never chosen by elimination."
+  },
+  {
+   "scenario_id": "skill-routing/probe-failure-falls-through-to-the-picker",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/catalog_probe.rs",
+     "test_name": "timeout_is_none_and_returns_promptly",
+     "line": 322
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/catalog_probe.rs",
+     "test_name": "status_500_is_none",
+     "line": 273
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "probe_miss_falls_through_to_picker",
+     "line": 1221
+    }
+   ],
+   "reason": "Probe client returns None on timeout and non-200, and a None probe result routes to the picker with the turn dispatched normally."
+  }
+ ]
+}

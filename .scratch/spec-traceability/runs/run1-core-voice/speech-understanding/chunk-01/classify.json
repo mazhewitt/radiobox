@@ -1,0 +1,362 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/text-utterance-requesting-a-live-station",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 150
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 54
+    }
+   ],
+   "reason": "BbcSkill::match_regex deterministically claims 'play radio 4' via STATION_PATTERNS and resolves to bbc_radio_fourfm without the model.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (default-run test of the regex claim for 'play Radio 4')",
+   "unproven": "Default-run test of text-to-command for 'play Radio 4'; only an ignored live-Ollama test covers it."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-requesting-a-curated-podcast",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 72
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "line": 398
+    }
+   ],
+   "reason": "chat() sends the transcript as a JSON string user content, and play_audio names pass through to the resolver's catalog path.",
+   "test_surface": "crates/radiobox-voice/src/ollama.rs tests (assert the request body content is a string) plus the golden e2e",
+   "unproven": "Outbound LLM request carrying text-only content is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-requesting-a-non-curated-brand",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 86
+    },
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "line": 398
+    }
+   ],
+   "reason": "resolve() passes the audio name through unchanged with no local catalog gate, and the extraction prompt tells the model to copy the name verbatim.",
+   "test_surface": "crates/radiobox-voice/tests/corpus_replay.rs (add a 'play the kitchen cabinet' row asserting the name is verbatim)",
+   "unproven": "No test shows extraction of 'the kitchen cabinet' end-to-end without defaulting to a curated brand."
+  },
+  {
+   "scenario_id": "speech-understanding/wake-word-captured-utterance-requesting-a-live-station",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 249
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 150
+    }
+   ],
+   "reason": "The /listen path strips the wake phrase for source=wakeword then routes the transcript through the same skill router, so the regex claim resolves Radio 4.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (a source=wakeword WAV saying play Radio 4)",
+   "unproven": "Station resolution under source=wakeword is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/playback-control-utterance",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 486
+    }
+   ],
+   "reason": "PlaybackControlSkill's regex match_action maps 'pause' to PlaybackAction::Pause on any source.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_playback.rs (say 'pause' and assert playback_control pause)",
+   "unproven": "No default-run test from spoken/text 'pause' through routing to the pause command."
+  },
+  {
+   "scenario_id": "speech-understanding/conversational-wrapping-is-ignored",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 57
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    }
+   ],
+   "reason": "STATION_PATTERNS accept '(can you) put on <station> (please)' and the station phrase strips a leading 'bbc'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs (add 'Can you put on BBC Radio 4 please')",
+   "unproven": "The exact utterance is not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/podcast-name-matches-existing-mapping",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/resolve.rs",
+     "line": 398
+    }
+   ],
+   "reason": "Programme names are no longer mapped locally; they go to the resolver's catalog search.",
+   "spec_says": "The resolver produces the canonical programme ID registered for In Our Time in radiobox-common.",
+   "code_does": "resolve() passes the audio name through untouched and the resolver's Tier 1/Tier 3 catalog search finds the programme; radiobox-common holds only station mappings."
+  },
+  {
+   "scenario_id": "speech-understanding/minor-transcription-variants-tolerated",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 101
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 378
+    }
+   ],
+   "reason": "The resolver's merged search applies a Double Metaphone phonetic assist (Levenshtein over the codes) so 'Disks' and 'Discs' collide.",
+   "test_surface": "resolver/tests (merged search vitest: 'Desert Island Disks' resolves to the Desert Island Discs programme)",
+   "unproven": "No test asserts the misspelling resolves to the canonical programme."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-accompanies-a-live-radio-command",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 159
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 668
+    }
+   ],
+   "reason": "The regex claim sets heard_text to the (wake-stripped) transcript, carried into the play result.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+   "unproven": "heard_text value for 'Can you put on BBC Radio 4 please' is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-accompanies-a-text-mode-command",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 159
+    }
+   ],
+   "reason": "For 'play Radio 4' the regex claim sets heard_text to utt.text.trim(), the verbatim text input.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+   "unproven": "heard_text equal to the verbatim text is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/no-tool-matches-the-utterance",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "line": 405
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/say.rs",
+     "line": 100
+    }
+   ],
+   "reason": "The in-flight web-query-skill delta restates this scenario with the same non-zero-exit wording, so archiving it does not fix the difference.",
+   "spec_says": "The system exits non-zero with an error saying the utterance was not understood, including heard_text.",
+   "code_does": "A no-route turn returns HTTP 200 with ok:false, no tool, no error body and a no_speech result, so nothing is spoken and no error names heard_text."
+  },
+  {
+   "scenario_id": "speech-understanding/tool-identified-but-entity-cannot-be-resolved",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 373
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 119
+    }
+   ],
+   "reason": "The in-flight web-query-skill delta keeps the heard_text wording, so it does not resolve this.",
+   "spec_says": "The error names the unresolved station and includes the heard_text.",
+   "code_does": "UnresolvedEntity becomes AppError::UnknownEntity whose message names the kind, name and tool; heard_text is not in the message. The CLI does exit non-zero."
+  },
+  {
+   "scenario_id": "speech-understanding/weather-utterance-is-no-longer-unresolvable",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/mod.rs",
+     "line": 1
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/weather/dispatch.rs",
+     "line": 1
+    }
+   ],
+   "reason": "WeatherSkill claims weather utterances and returns a weather_query outcome with a spoken forecast.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_weather.rs (assert the spoken forecast for 'what's the weather tomorrow')",
+   "unproven": "Spoken forecast is asserted only for 'today'; skill claim is driven by a stubbed tool-selection reply."
+  },
+  {
+   "scenario_id": "speech-understanding/text-mode-warm-latency",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 292
+    }
+   ],
+   "reason": "A 1500 ms warm-path budget depends on the real Ollama model and hardware; warmup_prefix keeps the prefix cached but nothing offline can measure the budget. Covered by the turn latency spans in prod."
+  },
+  {
+   "scenario_id": "speech-understanding/cold-start-latency-is-reported-not-silently-tolerated",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/warmup.rs",
+     "line": 13
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/main.rs",
+     "line": 138
+    }
+   ],
+   "reason": "POST /voice/warmup returns duration_ms and the voice-warmup CLI prints it; the background tick warms at startup.",
+   "test_surface": "crates/radiobox-orchestrator/tests (add a /voice/warmup test asserting duration_ms)",
+   "unproven": "No test asserts the cold-load duration is reported."
+  },
+  {
+   "scenario_id": "speech-understanding/audio-utterance-drives-bbc-sounds-playback",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 62
+    }
+   ],
+   "reason": "The laptop CLI upload and actual mpv audio on the VM/Pi sink need real hardware and services; the /listen to resolver chain is covered by the golden e2e, and verify-vm/verify-pi plus a manual radiobox listen cover the rest."
+  },
+  {
+   "scenario_id": "speech-understanding/text-utterance-drives-the-same-pipeline-over-say",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 57
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/main.rs",
+     "line": 451
+    }
+   ],
+   "reason": "The CLI POSTs {text} to /say and print_voice_result prints heard_text, the tool result and playback state.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level3_cli.rs",
+   "unproven": "CLI request and its printed output are not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/spoken-confirmation-is-orchestrator-behavior-not-speech-understanding-behavior",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/say.rs",
+     "line": 75
+    }
+   ],
+   "reason": "/say dispatches the confirmation from the orchestrator; radiobox-voice mentions Piper only in comments.",
+   "test_surface": "crates/radiobox-voice (a source-grep guard test) or http_say_playback.rs",
+   "unproven": "That radiobox-voice does not call Piper is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/orchestrator-unreachable-from-the-laptop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 127
+    }
+   ],
+   "reason": "map_transport_error returns 'orchestrator unreachable at <url> - set RADIOBOX_ORCHESTRATOR_URL or start the orchestrator container' on connect or timeout errors.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level3_cli.rs (point at a closed port and assert exit code and message)",
+   "unproven": "CLI error text, exit code and absence of a stack trace are not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/eval-runs-the-corpus-and-reports-results",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/eval.rs",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-voice/src/eval.rs",
+     "line": 139
+    }
+   ],
+   "reason": "Report::print emits total pass rate, per-tool rates and a failures list.",
+   "test_surface": "crates/radiobox-voice/src/eval.rs unit tests (assert per_tool and the printed mismatches)",
+   "unproven": "Pass rate, per-tool rate and mismatch list are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/heard-text-divergence-is-flagged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/eval.rs",
+     "line": 497
+    }
+   ],
+   "reason": "diff() sets transcript_divergence by normalised comparison, and print lists divergences separately from failures.",
+   "test_surface": "crates/radiobox-voice/src/eval.rs unit tests",
+   "unproven": "Divergence flagged separately from tool/entity mismatches is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/empty-or-missing-corpus-is-an-explicit-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/eval.rs",
+     "line": 215
+    }
+   ],
+   "reason": "load_manifest errors on a missing manifest (naming the path) and bails on an empty entry list.",
+   "test_surface": "crates/radiobox-voice/tests/eval_corpus.rs",
+   "unproven": "Neither error path is exercised."
+  }
+ ]
+}

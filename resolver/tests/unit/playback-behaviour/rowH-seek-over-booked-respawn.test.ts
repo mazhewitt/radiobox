@@ -140,6 +140,7 @@ afterEach(async () => {
 })
 
 describe('row H × rows A/F: a user seek while a backoff respawn is booked moves that respawn', () => {
+  // spec: playback/a-voice-rewind-while-a-stall-s-recovery-respawn-is-held-plays-from-the-new-position
   it('the voice path: /pause holds the booking, /seek relative_on_demand -30, then /unpause respawns 30 s before the stall point', async () => {
     const stallPoint = await bookedAfterExit()
     const children = fakeMpv.children.length

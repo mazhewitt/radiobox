@@ -214,6 +214,7 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
 /// and confident-speaks are covered in `http_listen.rs`. The spoken wording is
 /// the capability-teaching backstop since
 /// `.scratch/voice-help/04-no-route-teaching-backstop.md`.
+// spec: speech-understanding/missing-wake-confidence-fails-open
 #[tokio::test]
 async fn listen_wakeword_no_toolcall_missing_confidence_speaks_the_teaching_line() {
     let _guard = lock_env();

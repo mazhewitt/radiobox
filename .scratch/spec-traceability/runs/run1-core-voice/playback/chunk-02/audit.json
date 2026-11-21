@@ -1,0 +1,31 @@
+{
+ "capability": "playback",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "playback/post-seek-with-absolute-position-0-on-an-on-demand-episode",
+   "confirmed": true,
+   "reason": "liveShim.test asserts response {ok:true,position_s:0} and the mpv IPC sent is exactly seek 0 absolute on an on-demand episode."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-past-the-rewind-window",
+   "confirmed": true,
+   "reason": "Asserts HTTP 200, {ok:false,error:{kind:seek_out_of_buffer,buffered_s:100}}, no further seek IPC, no respawn."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-swaps-shim-master-url",
+   "confirmed": true,
+   "reason": "Asserts SIGTERM on shim, master URL spawned, response {ok,swapped:true,mode:live_edge} 200, state playing."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-on-already-live-playback-is-a-no-op",
+   "confirmed": true,
+   "reason": "Asserts response swapped:false, no new child, no signals on master."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-on-a-live-session-returns-wrong-kind",
+   "confirmed": true,
+   "reason": "Asserts 409 {ok:false,error:{kind:wrong_kind,expected:on_demand}} on master (no seek sent) and on shim."
+  }
+ ]
+}

@@ -1,0 +1,328 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/service-starts-and-remains-in-listening-state",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/detect_loop.py",
+     "line": 163
+    },
+    {
+     "file": "satellite/src/capture.py",
+     "line": 169
+    },
+    {
+     "file": "satellite/src/wakeword.py",
+     "line": 96
+    }
+   ],
+   "reason": "run_loop builds the OpenWakeWord Model, opens capture via alsa_frames and loops; transient capture errors are handled by the reopen logic.",
+   "test_surface": "satellite/tests/test_wakeword_capture_recovery.py or a new run_loop start-up test with faked Model/alsa_frames",
+   "unproven": "Model initialised with configured model name, capture opened on the configured device, loop survives a transient error."
+  },
+  {
+   "scenario_id": "wake-word-loop/orchestrator-unreachable-does-not-crash-the-loop",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 123
+    }
+   ],
+   "reason": "dispatch catches RequestException, logs a warning and returns None; the loop carries on.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py (drive run_loop with a failing dispatch)",
+   "unproven": "That the detect loop returns to listening and handles a second wake after the failed dispatch."
+  },
+  {
+   "scenario_id": "wake-word-loop/capture-stall-recovers-by-reopening-the-stream",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/capture.py",
+     "line": 169
+    }
+   ],
+   "reason": "alsa_frames reopens on stall/xrun with back-off; audit found only the same-device targeting unasserted.",
+   "test_surface": "satellite/tests/test_wakeword_capture_recovery.py (make fake InputStream record device kwarg)",
+   "unproven": "Reopen targets the same configured device."
+  },
+  {
+   "scenario_id": "wake-word-loop/successful-dispatch-produces-playback",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 92
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 106
+    }
+   ],
+   "reason": "dispatch defaults source=wakeword and posts capture_ms and wake_confidence; the orchestrator pipeline plays Radio 4.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py",
+   "unproven": "source=wakeword, capture_ms and wake metadata fields in the multipart body (a wrong source would skip wake-phrase stripping)."
+  },
+  {
+   "scenario_id": "wake-word-loop/dispatch-failure-is-dropped-not-retried",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 123
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 132
+    }
+   ],
+   "reason": "Timeouts and connection errors are RequestException; 5xx logs and returns None; no retry loop exists.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py",
+   "unproven": "Timeout case and that exactly one POST is made (no retry)."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-produces-a-deterministic-round-trip",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/detect_loop.py",
+     "line": 223
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 330
+    }
+   ],
+   "reason": "Fixture mode reads fixture_frames, detects, captures and dispatches synchronously with source=wakeword.",
+   "test_surface": "satellite/tests/test_wakeword_dispatch.py / run_loop fixture test",
+   "unproven": "source=wakeword on the fixture dispatch; real detection not exercised (faked model)."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-skips-listening-start-and-dispatches-with-tick-attempt",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 94
+    },
+    {
+     "file": "satellite/src/turn_policy.py",
+     "line": 101
+    }
+   ],
+   "reason": "/listening/start is gated on alsa mode; fixture gets tick and ack scheduling via decide_after_first_window.",
+   "test_surface": "satellite/tests/test_turn_policy.py and run_loop fixture test",
+   "unproven": "source=wakeword on dispatch and no /listening/start POST in fixture mode."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-starts-cleanly-on-a-guest-with-no-dev-snd",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/audio_playback.py",
+     "line": 233
+    },
+    {
+     "file": "satellite/src/audio_playback.py",
+     "line": 240
+    },
+    {
+     "file": "satellite/src/canned.py",
+     "line": 143
+    }
+   ],
+   "reason": "Cue playback runs on a daemon thread; sounddevice and aplay failures are logged at WARN and swallowed.",
+   "test_surface": "satellite/tests/test_canned_cue.py (sounddevice and aplay raising)",
+   "unproven": "Tick/ack playback failure with no output device does not raise or crash the run."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-does-not-require-a-mic-device",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/detect_loop.py",
+     "line": 221
+    },
+    {
+     "file": "satellite/src/capture.py",
+     "line": 169
+    }
+   ],
+   "reason": "Fixture branch uses fixture_frames and never calls alsa_frames, so no capture device is opened.",
+   "test_surface": "satellite/tests/ run_loop fixture test",
+   "unproven": "That alsa_frames/InputStream is never invoked in fixture mode."
+  },
+  {
+   "scenario_id": "wake-word-loop/wav-file-cli-works-with-wakeword-service-running",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 63
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/ingest.rs",
+     "line": 76
+    }
+   ],
+   "reason": "The CLI posts only the file part; ingest normalises an absent source to cli; the wakeword service is a separate process.",
+   "test_surface": "crates/radiobox-orchestrator ingest tests (http/listen/ingest.rs)",
+   "unproven": "Multipart without a source field yields source=cli."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-wake-stop-dispatches-and-stops-playback",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/wakeword-stop-fixture-e2e.sh",
+     "line": 110
+    }
+   ],
+   "reason": "Needs the deployed VM stack; covered by wakeword-stop-fixture-e2e.sh via deploy/test-all.sh."
+  },
+  {
+   "scenario_id": "wake-word-loop/live-mode-wake-stop-pauses-plays-boop-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 134
+    }
+   ],
+   "reason": "Main spec requirement 'Wake detection ... open capture immediately' already forbids any cue between /listening/start and capture; this scenario is stale. No open change rewrites it.",
+   "spec_says": "Wakeword logs report playing the pre-capture boop cue before opening capture, and opening capture immediately after the boop returns.",
+   "code_does": "No pre-capture cue is played; capture opens immediately after /listening/start resolves, and the boop only plays on the no-speech late-boop path."
+  },
+  {
+   "scenario_id": "wake-word-loop/missing-wake-stop-fixture-is-an-explicit-skip",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/wakeword-stop-fixture-e2e.sh",
+     "line": 67
+    }
+   ],
+   "reason": "The script echoes 'skip: wake-stop fixture missing on guest at <path>' and exits 0.",
+   "test_surface": "deploy/_lib/tests/ (shell test running the script with a missing fixture path against a stub ssh)",
+   "unproven": "The skip message names the path and exit status is 0."
+  },
+  {
+   "scenario_id": "wake-word-loop/manual-live-stop-failure-is-classifiable",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/fusion/README.md",
+     "line": 116
+    }
+   ],
+   "reason": "Runbook requirement; the manual 'Hey Jarvis stop' checklist and failure classification table exist in deploy/fusion/README.md and can only be exercised by an operator."
+  },
+  {
+   "scenario_id": "wake-word-loop/alsa-mode-reports-healthy-local-readiness",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/health.py",
+     "line": 71
+    },
+    {
+     "file": "satellite/src/health.py",
+     "line": 87
+    },
+    {
+     "file": "satellite/src/health.py",
+     "line": 114
+    }
+   ],
+   "reason": "get_health_snapshot emits enabled, input_mode, device visibility, orchestrator reachability, vad fields and loop liveness.",
+   "test_surface": "satellite/tests/test_wakeword_health.py",
+   "unproven": "capture_device_visible, playback_device_visible and integer vad_tail_ms/vad_no_speech_ms fields."
+  },
+  {
+   "scenario_id": "wake-word-loop/disabled-mode-reports-disabled-without-failing-the-endpoint",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/health.py",
+     "line": 76
+    },
+    {
+     "file": "satellite/src/wakeword.py",
+     "line": 85
+    }
+   ],
+   "reason": "Health server starts in disabled mode; liveness reports alive when disabled.",
+   "test_surface": "satellite/tests/test_wakeword_health.py",
+   "unproven": "running=true and no capture device requirement when disabled."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-on-a-null-audio-host-remains-observable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/health.py",
+     "line": 87
+    },
+    {
+     "file": "satellite/src/health.py",
+     "line": 114
+    }
+   ],
+   "reason": "Device visibility defaults False and is set only on enumeration; base_url is always reported.",
+   "test_surface": "satellite/tests/test_wakeword_health.py",
+   "unproven": "capture/playback_device_visible=false and base_url present in fixture mode."
+  },
+  {
+   "scenario_id": "wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/health.py",
+     "line": 123
+    },
+    {
+     "file": "satellite/src/health.py",
+     "line": 100
+    }
+   ],
+   "reason": "A failed orchestrator probe sets reachable false while keeping HTTP 200.",
+   "test_surface": "satellite/tests/test_wakeword_health.py",
+   "unproven": "running=true and an explanatory reason field in the unreachable case."
+  },
+  {
+   "scenario_id": "wake-word-loop/wakeword-health-is-reachable-locally-but-not-from-the-lan",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 189
+    }
+   ],
+   "reason": "The server binds 127.0.0.1 only, so the LAN cannot reach it.",
+   "test_surface": "satellite/tests/test_wakeword_health.py (assert bind address) ",
+   "unproven": "The loopback-only bind address; non-loopback unreachability is a deploy property."
+  }
+ ]
+}

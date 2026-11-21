@@ -1,0 +1,38 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/cold-turn-boop-waits-for-the-amplifier-gate",
+   "confirmed": true,
+   "reason": "Order assertion sleep,boop,drain,second_window_capture with 1.5s gate sleep; run_loop test asserts gate sleep precedes boop; supersede test asserts cumulative ~700ms remaining."
+  },
+  {
+   "scenario_id": "wake-word-loop/warm-turn-boop-is-not-delayed",
+   "confirmed": true,
+   "reason": "Gate wait 0: asserts boop is first event and only the 0.25s drain sleep occurs."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-late-boop-when-first-window-speech-is-captured",
+   "confirmed": true,
+   "reason": "First test asserts no late_boop, tick fires and deferred ack scheduled."
+  },
+  {
+   "scenario_id": "wake-word-loop/late-boop-suppressed-in-fixture-mode",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Fixture test asserts only that late_boop is not played; no-second-window is only asserted at the policy-decision level and the no-speech bail diagnostic log is never asserted.",
+   "unproven": "Logging of the no-speech bail diagnostic as normal; second window not opened in the real fixture-mode loop."
+  },
+  {
+   "scenario_id": "wake-word-loop/piper-fallback-cancel-ack-suppresses-the-deferred-ack-on-dynamic-prose-turns",
+   "confirmed": true,
+   "reason": "Test arms a deferred-ack timer, POSTs /cancel-ack, asserts 202, timer cleared before fire (so no ack plays) and INFO log."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-is-suppressed-on-after-boop-second-window-dispatch",
+   "confirmed": true,
+   "reason": "Asserts dispatch_async occurs, no tick, no deferred-ack schedule after late boop; policy test asserts play_tick False, schedule_ack False, capture-only dispatch."
+  }
+ ]
+}

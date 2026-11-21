@@ -1,0 +1,238 @@
+{
+ "capability": "playback",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/auto-swap-fires-when-shim-playback-catches-up-to-live",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "probes the master with HEAD and, when reachable, swaps the shim for the master",
+     "line": 453
+    }
+   ],
+   "reason": "With playback-time 30s from a 5400s shim duration, asserts the shim gets SIGTERM, a new mpv starts on the master URL with no --start, and state is playing.",
+   "unproven": "No assertion that no TTS confirmation is spoken (resolver test cannot see TTS); the no-voice-command part is only implicit."
+  },
+  {
+   "scenario_id": "playback/auto-swap-does-not-fire-when-the-user-is-rewound-mid-snapshot",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "does not fire while the listener is well behind the snapshot edge",
+     "line": 518
+    }
+   ],
+   "reason": "At 2700s of a 5400s shim (far behind edge) asserts no probe, no new mpv, no SIGTERM and still playing."
+  },
+  {
+   "scenario_id": "playback/auto-swap-does-not-fire-on-master-url-playback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "does not fire on the master URL",
+     "line": 545
+    }
+   ],
+   "reason": "On the master URL with time-pos 30s from duration, asserts no probe and no respawn."
+  },
+  {
+   "scenario_id": "playback/auto-swap-failure-is-retried-once-before-surfacing-as-a-stall",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "swaps to the master unconditionally, without probing again",
+     "line": 651
+    }
+   ],
+   "reason": "After a failed auto-swap probe, EOF on the shim triggers one more swap to the master. Stall ledger tests cover the give-up separately.",
+   "unproven": "The retry itself failing and then playback_stalled_repeatedly surfacing in /state is not asserted as one flow."
+  },
+  {
+   "scenario_id": "playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/back_to_live_mcp_tests.rs",
+     "test_name": "mcp_back_to_live_never_fires_tts",
+     "line": 165
+    }
+   ],
+   "reason": "The MCP adapter test asserts the MCP path fires no TTS and the envelope has no tts field, while the scenario says an MCP POST speaks 'returning to live' in parallel and returns result.tts. Voice path does match (voice_back_to_live_live_ready_fires_tts_exactly_once)."
+  },
+  {
+   "scenario_id": "playback/back-to-live-on-on-demand-bbc-content-returns-not-applicable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/back_to_live_mcp_tests.rs",
+     "test_name": "bbc_on_demand_returns_not_applicable_on_demand_envelope",
+     "line": 66
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_on_demand_returns_not_applicable",
+     "line": 314
+    }
+   ],
+   "reason": "Both assert status not_applicable, provider bbc for a state with no stationId; no /seek mock is mounted so a seek call would change the result.",
+   "unproven": "Exact spoken text 'nothing to catch up to' only loosely checked (contains 'catch up' or 'nothing'); ok:true envelope wrapper not asserted."
+  },
+  {
+   "scenario_id": "playback/back-to-live-while-current-provider-is-spotify-returns-not-applicable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "test_name": "precheck_spotify_returns_not_applicable_no_resolver_call",
+     "line": 174
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/back_to_live_mcp_tests.rs",
+     "test_name": "spotify_returns_not_applicable_envelope",
+     "line": 16
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "spotify_back_to_live_returns_not_applicable",
+     "line": 378
+    }
+   ],
+   "reason": "Asserts not_applicable with provider spotify and that precheck short-circuits without a resolver call.",
+   "unproven": "Spoken confirmation 'nothing to catch up to' is not asserted; no explicit check that the Spotify Web API is not called."
+  },
+  {
+   "scenario_id": "playback/back-to-live-with-nothing-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "test_name": "precheck_bbc_idle_returns_nothing_playing",
+     "line": 196
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/back_to_live_mcp_tests.rs",
+     "test_name": "bbc_idle_returns_nothing_playing_envelope",
+     "line": 47
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_when_idle_returns_nothing_playing",
+     "line": 343
+    }
+   ],
+   "reason": "Idle state yields status nothing_playing (stopped covered in precheck_bbc_stopped test).",
+   "unproven": "Spoken text 'nothing's playing' not asserted."
+  },
+  {
+   "scenario_id": "playback/back-to-live-when-resolver-is-unreachable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/back_to_live_mcp_tests.rs",
+     "test_name": "resolver_unreachable_returns_resolver_unavailable_envelope",
+     "line": 33
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_resolver_unreachable_returns_resolver_unavailable",
+     "line": 361
+    }
+   ],
+   "reason": "Unreachable resolver yields status resolver_unavailable; voice test checks the spoken text contains 'reach' or 'player'.",
+   "unproven": "Exact phrase 'Sorry, I can't reach the player right now.' not asserted; timeout case not tested."
+  },
+  {
+   "scenario_id": "playback/pre-check-passes-for-a-seek-within-seekable-ranges",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/seekPlaybackBody.test.ts",
+     "test_name": "treats a 6h seekable-range as enough for a 3000s rewind and issues the seek",
+     "line": 85
+    }
+   ],
+   "reason": "seekable-ranges [0,21600] with large time-pos headroom: asserts ok true and seek IPC -3000 relative issued. Different numbers, same condition (headroom > requested)."
+  },
+  {
+   "scenario_id": "playback/pre-check-refuses-a-seek-beyond-seekable-ranges",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "refuses seek_out_of_buffer when the request exceeds time-pos - earliest range start, without seeking",
+     "line": 745
+    },
+    {
+     "file": "resolver/tests/unit/seekPlaybackBody.test.ts",
+     "test_name": "returns seek_out_of_buffer without calling sendIpcCommand when seekable-range headroom < requested",
+     "line": 63
+    }
+   ],
+   "reason": "Asserts seek_out_of_buffer with buffered_s = time-pos minus range start and no seek IPC sent. Numbers differ from the scenario but same rule."
+  },
+  {
+   "scenario_id": "playback/provider-aware-verbs-route-through-playback-ops-not-direct-provider-calls",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/mod.rs",
+     "test_name": "adapters_do_not_call_forbidden_provider_apis_directly",
+     "line": 106
+    }
+   ],
+   "reason": "Test scans the skip/restart/volume/back_to_live/seek adapter files and http/playback/mod.rs (production region) for the exact forbidden regex and asserts no hits."
+  },
+  {
+   "scenario_id": "playback/voice-skip-on-spotify-and-mcp-skip-on-spotify-produce-the-same-provider-call",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "test_name": "spotify_next_success_returns_silent_envelope",
+     "line": 201
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs",
+     "test_name": "spotify_next_envelope_shape",
+     "line": 37
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/mod.rs",
+     "test_name": "adapters_do_not_call_forbidden_provider_apis_directly",
+     "line": 106
+    }
+   ],
+   "reason": "Voice and MCP adapter tests each mount POST /v1/me/player/next with expect(1); anti-drift gate asserts neither adapter calls spotify_client.next directly."
+  },
+  {
+   "scenario_id": "playback/voice-restart-on-bbc-live-and-mcp-restart-on-bbc-live-share-the-schedule-cache-lookup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "test_name": "bbc_live_schedule_miss_today_populates_cache",
+     "line": 558
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/mod.rs",
+     "test_name": "adapters_do_not_call_forbidden_provider_apis_directly",
+     "line": 106
+    }
+   ],
+   "reason": "playback_ops::restart tests cover cache miss populating the cache with a single schedule fetch, yesterday fallback and RelativeBackFromLive seek; gate keeps adapters off resolve::schedule/seek.",
+   "unproven": "No test drives both voice and MCP paths and shows each goes through a single playback_ops::restart() call; cache-write-exactly-once only via fetch mock expect(1)."
+  },
+  {
+   "scenario_id": "playback/adding-a-new-provider-aware-verb-only-requires-editing-playback-ops",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Development-process scenario about adding a future verb; no test asserts it (the anti-drift gate only covers the existing verbs' files)."
+  }
+ ]
+}

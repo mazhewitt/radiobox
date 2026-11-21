@@ -124,6 +124,7 @@ mod tests {
         }
     }
 
+    // spec: skill-routing/canonical-on-phrasing-claims
     #[test]
     fn match_on_with_canonical_zone() {
         let (kitchen, _) = fixture_zone("kitchen");
@@ -178,6 +179,7 @@ mod tests {
         assert!(match_intent(&runtime, "set the balcony lights to banana milkshake").is_none());
     }
 
+    // spec: skill-routing/missing-state-does-not-claim
     #[test]
     fn no_state_does_not_claim() {
         let (kitchen, _) = fixture_zone("kitchen");
@@ -199,6 +201,7 @@ mod tests {
         assert!(match_intent(&runtime, "kitchen on").is_none());
     }
 
+    // spec: skill-routing/brightness-phrasing-does-not-claim
     #[test]
     fn brightness_phrasing_does_not_claim() {
         let (kitchen, _) = fixture_zone("kitchen");

@@ -1,0 +1,57 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/whitespace-only-post-strip-transcript-is-treated-as-empty",
+   "confirmed": true,
+   "reason": "'hey jarvis.' asserts StrippedEmpty and strip_decision_table asserts wakeword StrippedEmpty maps to the stripped_empty ShortCircuit, same as the empty case."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-sign-off-that-strips-to-empty-is-not-short-circuited",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "courtesy_turn.rs asserts tool=courtesy, no expecting_reprompt, no stripped_empty, no Piper speech, span outcome=courtesy; decision test asserts CourtesyKeepRaw.",
+   "unproven": "No assertion that no boop is POSTed to the satellite, nor that the listen window is not held open."
+  },
+  {
+   "scenario_id": "speech-understanding/per-skill-tool-ownership-is-exclusive",
+   "confirmed": true,
+   "reason": "Counts each tool name across the aggregate tool list built from the registry and asserts no duplicates."
+  },
+  {
+   "scenario_id": "speech-understanding/global-system-prompt-and-tool-definitions-remain-absent",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Greps only for 'pub const SYSTEM_PROMPT' in radiobox-voice and 'pub fn tool_definitions' in radiobox-common.",
+   "unproven": "A non-pub module-level SYSTEM_PROMPT const, or a differently-scoped tool_definitions fn, would pass."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-footer-carries-the-cross-skill-bare-stop-bare-pause-rules",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts SHARED_FOOTER contains substrings playback_control(action='stop'/'pause'/'resume') and 'timer'.",
+   "unproven": "That the footer states the bare 'stop'/'pause'/'resume' rules, and that 'timer' MUST appear for any *_timer tool; substrings could come from unrelated text."
+  },
+  {
+   "scenario_id": "speech-understanding/maths-tools-are-present-in-the-default-aggregate-tool-list",
+   "confirmed": true,
+   "reason": "default_intent_tools_includes_maths asserts calculate and convert names; maths_schemas_require_heard_text asserts both schemas list heard_text in required."
+  },
+  {
+   "scenario_id": "speech-understanding/calculate-tool-call-decodes-to-command-calculate",
+   "confirmed": true,
+   "reason": "calculate_parses asserts the Calculate playable carries the expression and heard_text is preserved."
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-without-ingredient-is-still-valid",
+   "confirmed": true,
+   "reason": "convert_parses_without_ingredient unwraps Ok and asserts ingredient == None."
+  },
+  {
+   "scenario_id": "speech-understanding/calculate-tool-call-missing-expression-is-a-decode-error",
+   "confirmed": true,
+   "reason": "Asserts decode error whose message contains 'expression'."
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "capability": "skill-routing",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/bin-day-phrasing-claims-via-regex",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-next-date-phrasing-claims-via-regex",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-is-day-phrasing-claims-via-regex",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-count-month-phrasing-claims-via-regex",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/count-month-for-municipal-stream-claims-via-regex",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/unrelated-date-question-does-not-claim",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/canonical-on-phrasing-claims",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/missing-state-does-not-claim",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/brightness-phrasing-does-not-claim",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/lights-utterance-is-not-stolen-by-spotify-keyword-claim",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-tool-union-includes-help",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-is-not-claimed-while-spotify-is-current",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-is-not-claimed-while-bbc-live-radio-is-current",
+   "confirmed": true,
+   "reason": "Test asserts the exact utterance yields the specified intent/zone/state or routing outcome via the function that alone decides the claim (claim is a thin wrapper over parse_intent/match_intent); it would fail if the outcome changed."
+  }
+ ]
+}

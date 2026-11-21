@@ -60,6 +60,7 @@ function makeRangePropertyStub(opts: {
 // ── Test 1: Pre-check refuses when target exceeds seekable-ranges headroom ────
 
 describe('seekPlaybackBody — pre-check refuses out-of-buffer seek', () => {
+  // spec: playback/pre-check-refuses-a-seek-beyond-seekable-ranges
   it('returns seek_out_of_buffer without calling sendIpcCommand when seekable-range headroom < requested', async () => {
     const sentCommands: IpcCommand[] = []
     // time-pos 1000, seekable-ranges [0, 1500] → 1000s of backward room available
@@ -82,6 +83,7 @@ describe('seekPlaybackBody — pre-check refuses out-of-buffer seek', () => {
 // ── Test 2: Pre-check passes (rewind-shim shape: 6h range, deep seek allowed) ─
 
 describe('seekPlaybackBody — pre-check passes for a shim-shaped range, seek succeeds', () => {
+  // spec: playback/pre-check-passes-for-a-seek-within-seekable-ranges
   it('treats a 6h seekable-range as enough for a 3000s rewind and issues the seek', async () => {
     const sentCommands: IpcCommand[] = []
     // Mirrors the live-shim case: ~6h range, currently 30s past the start.

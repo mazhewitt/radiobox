@@ -357,6 +357,7 @@ def _fixture_cfg(fixture_path: Path, **overrides) -> config.Config:
     return build_cfg(**base)
 
 
+# spec: wake-word-loop/the-relaxed-min-speech-gate-and-priming-are-alsa-only-fixture-mode-is-unaffected
 def test_fixture_mode_never_invokes_preroll_boundary_check_or_priming(monkeypatch, tmp_path):
     """Both new mechanisms are alsa-only: fixture mode has no real preroll
     ring buffer (no continuous mic stream, no `/listening/start`, no boop),

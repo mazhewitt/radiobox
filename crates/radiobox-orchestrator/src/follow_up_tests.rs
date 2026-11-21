@@ -368,6 +368,7 @@ fn classify_command_routes_raw_utterance() {
 /// command the decider mislabels must still reach the class-2 routing
 /// guardrail, so `classify` hands the RAW utterance to the command arm and
 /// only the guardrail (`decide_command_arm`) may discard it.
+// spec: speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context
 #[test]
 fn classify_unrelated_falls_through_to_the_command_arm_with_the_raw_utterance() {
     let a = classify(

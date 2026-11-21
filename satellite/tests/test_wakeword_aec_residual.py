@@ -100,6 +100,7 @@ def _make_fake_input_stream(stereo_chunks: list[np.ndarray], channels_holder: li
 # 1.1 — stereo path: iterator yields mono L frames, R-channel RMS accessible
 # ---------------------------------------------------------------------------
 
+# spec: wake-word-loop/residual-rms-is-logged-continuously-during-normal-operation-on-a-hardware-aec-host
 def test_alsa_frames_stereo_yields_mono_l_and_residual_rms_reported(monkeypatch):
     """alsa_frames(..., hardware_aec=True) MUST:
     - open the stream with channels=2
@@ -215,6 +216,7 @@ def test_alsa_frames_mono_opens_channels_1_and_no_residual(monkeypatch):
 # 1.3 — dBFS floor: all-zero R channel reports −120 dB, no log(0) error
 # ---------------------------------------------------------------------------
 
+# spec: wake-word-loop/residual-rms-is-logged-continuously-during-normal-operation-on-a-hardware-aec-host
 def test_alsa_frames_zero_r_channel_reports_floor(monkeypatch):
     """When all R-channel samples are zero, residual_rms_dbfs() must return
     exactly the documented floor (−120.0 dB) rather than raising or returning −inf.
@@ -292,6 +294,7 @@ def _make_aec_fake_frames(n_frames: int, *, hardware_aec: bool):
 # 3.1 — run_loop with hardware_aec=True emits exactly one aec.residual line
 # ---------------------------------------------------------------------------
 
+# spec: wake-word-loop/residual-rms-is-logged-continuously-during-normal-operation-on-a-hardware-aec-host
 def test_run_loop_emits_one_aec_residual_log_per_125_frames(monkeypatch, caplog):
     """run_loop processing 125 frames with hardware_aec=True MUST emit exactly
     one 'aec.residual rms_db=...' log record with a numeric rms_db value."""

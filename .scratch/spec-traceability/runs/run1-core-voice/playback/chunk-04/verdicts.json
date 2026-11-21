@@ -1,0 +1,50 @@
+{
+  "capability": "playback",
+  "chunk": 4,
+  "rows": [
+    {
+      "scenario_id": "playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-live-radio-rewind-via-manifest-shim/tasks.md:58",
+          "note": "Task 7.3 of the change that introduced this scenario records the decision: the voice dispatch fires Piper TTS in parallel via tokio::join!, and the 'MCP path also wired (dispatch_back_to_live_mcp) without the parallel TTS'. Task 8.1 verified the parallel TTS through the /say (voice) path, not MCP."
+        },
+        {
+          "kind": "history",
+          "ref": "7da64a71",
+          "note": "The same commit added both this scenario's text and the MCP code comment 'Mirrors the voice path minus the parallel Piper TTS - MCP returns the structured envelope only', so the MCP-trigger wording was never true; the scenario conflated the voice and MCP paths."
+        },
+        {
+          "kind": "history",
+          "ref": "a2a69509",
+          "note": "Deliberate refactor into playback_ops split back_to_live into precheck + seek 'so the voice path keeps its parallel Piper TTS timing', and kept the MCP adapter sequential with no TTS (comment re-stated at http/playback/mod.rs:229-231)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:229",
+          "note": "dispatch_back_to_live_mcp returns {action, provider, kind, swapped} with no tts field and fires no TTS; mod.rs:58-62 comment says the MCP path skips the parallel Piper TTS (no TTS service in the MCP envelope)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs:104",
+          "note": "Voice path does exactly what the scenario describes: dispatch_confirmation('returning to live') joined with the seek, result.tts populated, confirmation None."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/playback/spec.md:1019",
+          "note": "Elsewhere the same spec records the MCP convention: the MCP Envelope struct has no confirmation slot; spoken phrases reach voice callers via SkillOutcome.confirmation. So 'the envelope's confirmation field is null' cannot be asserted on an MCP response."
+        }
+      ],
+      "reasoning": "The code does not speak on the MCP back_to_live path, contrary to the scenario's MCP trigger. But the originating change's own tasks.md (7.3) records that the MCP path was wired without the parallel TTS on purpose, the code comment carrying that decision landed in the same commit as the scenario, and the later playback_ops refactor (a2a69509) deliberately preserved the voice-only TTS. The MCP envelope has no confirmation slot (spec.md:1019), so the scenario was never implementable as written for MCP. Every clause holds on the voice path, so the defect is the scenario's trigger, not the code. Grade kept minor: behaviour on the voice path, which users actually hit, matches.",
+      "proposed_spec_text": "#### Scenario: Back-to-live while playing BBC live swaps from shim to master URL\n\n- **WHEN** `current_provider == Bbc`\n- **AND** the resolver is playing BBC Radio 4 via the shim URL (rewound)\n- **AND** the voice tool layer dispatches `PlaybackAction::BackToLive` (the user says \"back to live\")\n- **THEN** the orchestrator POSTs `{ \"mode\": \"live_edge\" }` to the resolver's `/seek` endpoint\n- **AND** in parallel speaks \"returning to live\" via Piper TTS so the speech covers the kill+respawn gap\n- **AND** the resolver kills mpv and restarts on BBC's master live URL\n- **AND** the result is `{ \"action\": \"back_to_live\", \"provider\": \"bbc\", \"kind\": \"live\", \"swapped\": true, \"tts\": {...} }`\n- **AND** the outcome's `confirmation` is null (the TTS already fired in parallel)\n- **AND** when an MCP client instead POSTs `{ \"action\": \"back_to_live\" }` to `/mcp/tools/playback_control`, the orchestrator makes the same `/seek` call sequentially with no Piper TTS and returns `{ \"ok\": true, \"tool\": \"playback_control\", \"result\": { \"action\": \"back_to_live\", \"provider\": \"bbc\", \"kind\": \"live\", \"swapped\": true }, ... }` with no `tts` field",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the requirement prose itself, not just the scenario, says the orchestrator SHALL speak 'returning to live' in parallel and that 'the response envelope' carries result.tts with confirmation null (openspec/specs/playback/spec.md, BBC live back-to-live routing, paragraphs 2-3, from 2026-05-20-live-radio-rewind-via-manifest-shim/specs/playback/spec.md:136-138), and the MCP route (http/tools.rs:141-163 -> execute_playback_control_with_delta -> dispatch_back_to_live_mcp) is a real caller that skips the gap-covering TTS. I also checked whether voice turns reach back_to_live through that MCP handler (which would make the silence user-facing): they do not; tools.rs is the /mcp/tools route and voice goes through skills/playback_control/back_to_live.rs. The defect case fails on intent: besides tasks.md 7.3 (cited), the later archived change 2026-05-22-extract-playback-ops/design.md:82 and :85 re-decided it explicitly ('The MCP path keeps its \"no TTS\" behavior — a parallel test asserts the MCP adapter does not touch the TTS scheduler'; 'TTS for voice, no TTS for MCP'), and the 2026-11-15 resolver-playback-pause-and-respawn-fixes change again kept the MCP adapter unchanged and voice-only for post-seek behaviour. So spec-wrong holds. Caveat for whoever applies it: the requirement paragraphs above the scenario carry the same MCP-envelope tts/confirmation wording and will contradict the corrected scenario unless amended too."
+      }
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "capability": "speech-understanding",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "speech-understanding/podcast-name-matches-existing-mapping",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-unify-play-tools",
+          "note": "proposal.md: replace play_podcast/play_programme with one play_audio(name); collapse the Podcast/Programme resolve branches into one Audio path; the catalog becomes a resolver-side fast-path hint, not a gate."
+        },
+        {
+          "kind": "history",
+          "ref": "0a4c294b",
+          "note": "warm-catalog-yaml: 'Delete orphan crates/radiobox-common/src/podcasts.rs' and remove the static PODCASTS/resolvePodcastId catalog. radiobox-common has held no podcast mapping since then (only stations.rs)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/resolve.rs:50-54",
+          "note": "resolve() does entity resolution only for stations and a few non-audio arms; on-demand audio names pass through untouched to the resolver's merged Tier 1 + Tier 3 path."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/resolve.rs:397",
+          "note": "Test resolve_audio_curated_brand_passes_through_without_catalog_lookup: 'Curated brands (e.g. In Our Time) must no longer be gated by the local catalog — the resolver's Tier 1 leg handles them.'"
+        },
+        {
+          "kind": "history",
+          "ref": "7a0d857b",
+          "note": "The scenario text dates from the 2026-04-18 radiobox-voice-gemma4 archive and was never updated; the code moved deliberately later (2026-05-06). 262b17c4 later moved the Tier 1 catalog to the BBC podcast directory."
+        }
+      ],
+      "reasoning": "The scenario names a radiobox-common podcast mapping that was deliberately deleted (0a4c294b) after unify-play-tools collapsed podcast resolution into a pass-through play_audio name resolved by the resolver service. Both are deliberate, recorded changes newer than the scenario text, and the code carries a test asserting the pass-through as intended. The spec is stale; the scenario name still describes a real behaviour (a known programme name resolves to its canonical programme), so it is kept.",
+      "proposed_spec_text": "#### Scenario: Podcast name matches existing mapping\n\n- **WHEN** the model emits `play_audio` with name `\"In Our Time\"`\n- **THEN** the voice-side resolution passes the name through unchanged as on-demand audio, with no local `radiobox-common` lookup\n- **AND** the resolver service's Tier 1 catalog (see the `podcasts` capability) resolves it to the canonical In Our Time programme",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the unify-play-tools archive (openspec/changes/archive/2026-05-06-unify-play-tools/specs/speech-understanding/spec.md) carried a speech-understanding delta and left 'Entity resolution to canonical IDs' untouched, which could be read as the owner re-affirming a radiobox-common mapping. It fails: that delta only MODIFIED 'Intent recognition from utterances' and 'Tool schema is the single source of truth' (it never reviewed the entity-resolution requirement), and its proposal.md:13 explicitly demotes the catalog from gate to fast-path hint. Then 0a4c294b (warm-catalog-yaml, 2026-05-06) deliberately deleted crates/radiobox-common/src/podcasts.rs and the static PODCASTS/resolvePodcastId catalog, and the main spec's In Our Time text is unchanged since 7a0d857b (2026-04-18). A defect verdict would require reinstating a deleted mapping that two recorded changes removed on purpose; no later decision asks for it. Spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/no-tool-matches-the-utterance",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "527da08c",
+          "note": "fix(orchestrator): no-route turns return 200 no_speech instead of HTTP 500. Deliberately makes a no-tool turn 'a graceful user non-event, not an orchestrator fault': {ok:false, tool:null, result:{state:no_speech}, error:null}, so the satellite does not log a dispatch failure and dashboards stop counting it as internal."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:725-799",
+          "note": "No-route branch speaks the capability-teaching backstop (unless a low-confidence wake), resumes ducked playback, records the activation, and returns refused() with error:null. Something IS spoken, contrary to the classifier's 'nothing is spoken'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/speech-understanding/spec.md:910",
+          "note": "The newer requirement 'Confident wakeword no-route turns receive spoken feedback' in the same spec defines the no-tool-call outcome as a spoken teaching line, not an error exit."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/client.rs:109-124",
+          "note": "The CLI treats any envelope without ok:true as an error and bails, so `radiobox say` / `radiobox listen` still exit non-zero on a no-route turn."
+        },
+        {
+          "kind": "history",
+          "ref": "0ffb76a0",
+          "note": "First implementation: NoToolCall's message was 'model did not pick any tool … (heard nothing structured)'. heard_text was then a model-populated tool argument (archived radiobox-voice-gemma4 design.md §3), so a no-tool reply had no heard_text to include — that clause was never implementable as written."
+        }
+      ],
+      "reasoning": "The scenario's core (no tool runs, no default plays) holds. What differs is the 'error message including heard_text' framing: 527da08c deliberately removed the error body from the /listen no-route outcome, and the later spoken-feedback requirement in this same spec defines what the user hears instead. The heard_text clause was never implementable under the original design, where heard_text existed only inside a tool call. Regraded major -> minor: the classifier's major rested on 'nothing is spoken', which listen/mod.rs disproves; what is left is CLI exit text and error-body diagnostics, which the Step 2 definition puts in minor. Note for the correction: the in-flight web-query-skill delta (openspec/changes/web-query-skill/specs/speech-understanding/spec.md:9) restates the old wording and must be corrected in the same commit, or archiving it would undo this fix. /say's no-route still returns HTTP 500 kind internal, which is not consistent with 527da08c's rationale. The proposed text deliberately leaves /say's status unspecified.",
+      "proposed_spec_text": "#### Scenario: No tool matches the utterance\n\n- **WHEN** the user utters something outside the supported skill surface (e.g. \"What's the meaning of life\") and no skill produces a tool call\n- **THEN** no tool is executed and no default content is played\n- **AND** a `/listen` turn ends as a graceful no-route outcome rather than an error: HTTP 200 with `ok: false`, `tool: null`, `error: null` and `result.state` `\"no_speech\"`, with any spoken response governed by the \"Confident wakeword no-route turns receive spoken feedback\" requirement\n- **AND** the `radiobox` CLI exits non-zero, because the response is not `ok`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the newest owner-facing text, the in-flight web-query-skill delta (openspec/changes/web-query-skill/specs/speech-understanding/spec.md, added 4244facc on 2026-11-15, months after 527da08c), restates 'exits non-zero with an error message ... including the heard_text', and the /say path still returns an error envelope (say.rs:93-106 via skill_failure_to_app_error) so `radiobox say` does exit non-zero with VoiceError::NoToolCall's 'model did not pick any tool' message (radiobox-voice/src/types.rs:255). It fails: a MODIFIED delta copies the whole requirement, and that change's purpose is web_query routing and the example utterance, not the no-route outcome, so the copied wording is not a decision about it (and it is a proposal under review, not archived). The NoToolCall message carries the model's prose reply, not heard_text, so even /say does not meet the scenario as written. Against that, 527da08c is an explicit, reasoned decision that a /listen no-route is a graceful 200 no_speech non-event, reinforced by the archived no-route-teaching-backstop (b9a68111) spoken-feedback requirement in the same spec. Spec-wrong holds, and the proposed text keeps the CLI non-zero exit that /say and /listen both still produce; the web-query delta must be fixed alongside, as the verdict already notes."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/tool-identified-but-entity-cannot-be-resolved",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/types.rs:272-280",
+          "note": "VoiceError::UnresolvedEntity's message is 'could not resolve {kind} '{name}' — model picked '{tool}' but the entity is not in our mapping'. It has no heard_text field and no heard_text in the text, although resolve() has heard_text in hand (resolve.rs:54-58)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/errors.rs:373-377",
+          "note": "map_voice_error turns it into AppError::UnknownEntity with message = voice_error.to_string(); client.rs:119-124 prints exactly that message. The station and tool are named; heard_text is not."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs:170-209",
+          "note": "/say 'play Station Xyzzy' is pinned to 404 unknown_entity, tool play_live_radio, spoken 'Sorry, I could not find that BBC audio.'. Non-zero exit and naming the station both hold, so only heard_text is missing."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-18-radiobox-voice-gemma4/tasks.md:36",
+          "note": "Task 5.3 (ticked): 'On unresolved entity or un-understood utterance, exit non-zero with an error message including the heard_text'. design.md:12: 'Preserve a debuggable ASR trace on every command'. For an unresolved entity, heard_text was available (the model had made a tool call), so this was implementable. The task was ticked, but no commit ever added heard_text to the error."
+        },
+        {
+          "kind": "history",
+          "ref": "8c5bbf53",
+          "note": "Refactor pinned the heard_text-less message byte-for-byte as 'the spec'd, user-visible failure'. That preserves behaviour through a refactor. It does not record a decision to drop heard_text."
+        }
+      ],
+      "reasoning": "There is a concrete code path where the scenario's heard_text clause does not hold: the UnresolvedEntity message, and hence the HTTP error and the CLI text, never carries it. The original change explicitly asked for it (task 5.3, design goal of a debuggable trace), it was implementable (heard_text is in scope in resolve()), and no later change or commit decided against it. So the spec is the intended behaviour and the code is short of it. Separately, a /listen turn routed through the BBC scoped path now asks a clarifying question on its first unresolved-entity failure (continued-conversation-no-rewake, bbc.rs:476-490). That is a deliberate, separately specified behaviour. It is not part of this defect, which is the /say and aggregator error path the contract test pins. Kept at minor: the difference is a diagnostic field in an error message; nothing a listener hears changes.",
+      "defect_summary": "An unresolved-entity error (e.g. play_live_radio with 'Station Xyzzy') names the station and tool but omits heard_text. VoiceError::UnresolvedEntity (crates/radiobox-voice/src/types.rs:272) carries no heard_text, and map_voice_error (crates/radiobox-orchestrator/src/http/errors.rs:373) passes its message through. Nothing changes for a listener, who still hears 'Sorry, I could not find that BBC audio.'. A developer running `radiobox say`/`listen` or reading the 404 body cannot see what was heard."
+    }
+  ]
+}

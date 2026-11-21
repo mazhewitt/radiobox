@@ -51,3 +51,16 @@ would need updating together).
   documents the linear mapping decision and explicitly defers recurving).
 - [[feedback_no_overengineering]] — ship simplest, recurve on evidence.
 - [[project_hardware_respeaker_xvf3800]] — kitchen audio chain.
+
+### 2026-11-22 — spec-trace run 1: the voice and MCP volume paths use different scales
+
+Found while linking `playback` scenarios to tests
+(`.scratch/spec-traceability/PARKED.md`, "Volume scale"). Voice "volume N" is
+linear, `level * 10`, with ±10 steps
+(`crates/radiobox-orchestrator/src/skills/playback_control/volume.rs`), as the
+spec says. `POST /mcp/tools/playback_control` uses `28 + 8 * (N - 1)` with ±8
+steps (`crates/radiobox-orchestrator/src/http/playback/mod.rs:74`, `:342`),
+from commit `d410b231`, which recalibrated only the MCP path for the Apple
+USB-C dongle that `2026-06-11-pipewire-airplay-zones` later removed. So a
+voice-free check through MCP does not exercise the scale a listener gets, and
+whatever this issue decides should be applied to both paths.

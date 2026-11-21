@@ -42,6 +42,7 @@ async fn prepopulate_today_with_current_programme(
 // ── Spotify success ───────────────────────────────────────────────────────
 
 /// Spotify seek ok → `{"action":"restart","provider":"spotify"}`.
+// spec: playback/restart-while-current-provider-is-spotify-hits-spotify-web-api-seek
 #[tokio::test]
 async fn spotify_ok_envelope_shape() {
     let dir = TempDir::new().unwrap();

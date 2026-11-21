@@ -24,6 +24,7 @@ async fn requests(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
+// spec: playback/an-mcp-seek-leaves-pause-alone
 #[tokio::test]
 async fn mcp_bbc_seek_sends_no_unpause_and_keeps_the_user_stop() {
     let resolver = MockServer::start().await;

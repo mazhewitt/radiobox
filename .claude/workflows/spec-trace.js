@@ -1,7 +1,7 @@
 export const meta = {
   name: 'spec-trace',
   description: 'Link OpenSpec scenarios to the tests that prove them, audit the links, classify what is unproven, adjudicate spec-vs-code out-trades (read-only; run files only)',
-  whenToUse: 'Run with Workflow({name:"spec-trace", args:{today:"YYYY-MM-DD", run:"<run name>", chunks:[{capability, chunk, scenario_ids}], linkModel?:"haiku"|"sonnet", compareLinkModels?:bool, skipLink?:bool, size?:25}}). chunks comes from `python3 scripts/spec_trace.py chunks`. Plan: .scratch/spec-traceability/02-workflow-plan.md',
+  whenToUse: 'Run with Workflow({name:"spec-trace", args:{today:"YYYY-MM-DD", run:"<run name>", chunks:[{capability, chunk, count}], linkModel?:"haiku"|"sonnet", compareLinkModels?:bool, skipLink?:bool, size?:25}}). chunks comes from `python3 scripts/spec_trace.py chunks`. Plan: .scratch/spec-traceability/02-workflow-plan.md',
   phases: [
     { title: 'Link', detail: 'per chunk: find the test that proves each scenario (linked / partial / none / contradicts)' },
     { title: 'Audit', detail: 'Sonnet re-judges every link clause by clause; more than 1 in 5 rejected re-links a Haiku chunk on Sonnet' },
@@ -31,6 +31,8 @@ const TOOL = 'python3 scripts/spec_trace.py'
 const pad = n => String(n).padStart(2, '0')
 const dirOf = c => `${RUN_DIR}/${c.capability}/chunk-${pad(c.chunk)}`
 const tag = c => `${c.capability}#${c.chunk}`
+// A chunk carries either its scenario_ids or just a count; agents fetch the scenarios themselves.
+const countOf = c => (Array.isArray(c.scenario_ids) ? c.scenario_ids.length : (c.count || 0))
 const listCmd = c => `${TOOL} list --capability ${c.capability} --chunk ${c.chunk} --size ${SIZE}`
 const validateCmd = (c, stage, file, extra) =>
   `${TOOL} validate-rows --stage ${stage} --capability ${c.capability} --chunk ${c.chunk} --size ${SIZE}${extra ? ' ' + extra : ''} ${file}`
@@ -103,7 +105,7 @@ const REFUTE_RET = {
 // ---------------------------------------------------------------------------
 // Prompts
 // ---------------------------------------------------------------------------
-const linkPrompt = (c, model, file) => `You are linking OpenSpec scenarios to the tests that prove them, for capability \`${c.capability}\`, chunk ${c.chunk} (${c.scenario_ids.length} scenarios).
+const linkPrompt = (c, model, file) => `You are linking OpenSpec scenarios to the tests that prove them, for capability \`${c.capability}\`, chunk ${c.chunk} (${countOf(c)} scenarios).
 
 1. Get the scenarios: \`${listCmd(c)}\`. The output has each scenario's \`id\`, full \`text\`, its \`requirement\` name, and the requirement prose under \`requirements\` (context only; you are judging the scenarios).
 2. For EVERY scenario, find the test(s) that prove it and give one verdict.
@@ -225,7 +227,7 @@ async function link(c, model, file, label) {
 
 async function runChunk(c) {
   const dir = dirOf(c)
-  const out = { capability: c.capability, chunk: c.chunk, scenarios: c.scenario_ids.length, dir, escalated: false, failed: null }
+  const out = { capability: c.capability, chunk: c.chunk, scenarios: countOf(c), dir, escalated: false, failed: null }
   const links = `${dir}/links.json`
 
   if (COMPARE) {
@@ -289,10 +291,10 @@ async function runChunk(c) {
 // Main
 // ---------------------------------------------------------------------------
 if (!CHUNKS.length) return { error: 'no chunks passed: run `python3 scripts/spec_trace.py chunks` and pass its output as args.chunks' }
-const bad = CHUNKS.filter(c => !c || !c.capability || !c.chunk || !Array.isArray(c.scenario_ids))
-if (bad.length) return { error: `${bad.length} malformed chunk(s); each needs capability, chunk, scenario_ids` }
+const bad = CHUNKS.filter(c => !c || !c.capability || !c.chunk || !countOf(c))
+if (bad.length) return { error: `${bad.length} malformed chunk(s); each needs capability, chunk, and scenario_ids or count` }
 
-log(`spec-trace run "${RUN}" (${TODAY}): ${CHUNKS.length} chunk(s), ${CHUNKS.reduce((n, c) => n + c.scenario_ids.length, 0)} scenarios, ${COMPARE ? 'COMPARE haiku vs sonnet (link only)' : `link model ${LINK_MODEL}${SKIP_LINK ? ' (link skipped, using existing links.json)' : ''}`}`)
+log(`spec-trace run "${RUN}" (${TODAY}): ${CHUNKS.length} chunk(s), ${CHUNKS.reduce((n, c) => n + countOf(c), 0)} scenarios, ${COMPARE ? 'COMPARE haiku vs sonnet (link only)' : `link model ${LINK_MODEL}${SKIP_LINK ? ' (link skipped, using existing links.json)' : ''}`}`)
 
 const settled = await parallel(CHUNKS.map(c => () => runChunk(c)))
 const results = settled.map((r, i) => r || { capability: CHUNKS[i].capability, chunk: CHUNKS[i].chunk, dir: dirOf(CHUNKS[i]), failed: 'crashed' })

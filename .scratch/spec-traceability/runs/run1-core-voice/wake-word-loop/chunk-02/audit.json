@@ -1,0 +1,37 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/the-relaxed-min-speech-gate-and-priming-are-alsa-only-fixture-mode-is-unaffected",
+   "confirmed": true,
+   "reason": "Fixture-mode test asserts neither preroll_tail_has_speech nor prime_vad_with_preroll is called; policy table asserts window1_min_speech_ms returns the configured min in fixture mode regardless of boundary."
+  },
+  {
+   "scenario_id": "wake-word-loop/sub-threshold-input-is-ignored",
+   "confirmed": true,
+   "reason": "Asserts no wake.capture spans, and no turns, dispatches, or spool saves for a sub-threshold peak."
+  },
+  {
+   "scenario_id": "wake-word-loop/bake-target-leaves-cues-entries-untouched",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Only the phrase parser is shown to skip [cues] ids.",
+   "unproven": "No test asserts Piper is not invoked for cues, that boop.wav/tick.wav are not overwritten, or that the skip is logged."
+  },
+  {
+   "scenario_id": "wake-word-loop/known-canned-id-is-dispatched-and-returns-immediately",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts 202 with the exact body and that a daemon thread is spawned with the WAV path.",
+   "unproven": "No assertion of the 50 ms bound, the canned-ack sink, or that the satellite stays available for further /play-canned and /chime requests during playback."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-buffer-cold-start-logs-partial-slice",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts partial slice returned in order and a preroll_partial record is logged.",
+   "unproven": "DEBUG level not asserted (any level passes), and continuing into capture without crashing is not asserted at the service level."
+  }
+ ]
+}

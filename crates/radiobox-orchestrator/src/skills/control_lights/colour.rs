@@ -752,6 +752,7 @@ mod tests {
         assert!(resolve("peach").is_some());
     }
 
+    // spec: speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver
     #[test]
     fn known_vocabulary_is_non_empty_and_fully_resolvable() {
         // Drift guard: the vocabulary shown to the LLM must be derived from

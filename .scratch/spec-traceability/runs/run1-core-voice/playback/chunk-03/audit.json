@@ -1,0 +1,46 @@
+{
+ "capability": "playback",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "playback/post-volume-host-with-10-raises-host-master-from-40-to-50",
+   "confirmed": true,
+   "reason": "Route test asserts 200 and body fields; amixer-level test asserts the sset command and readback."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-10-from-95-clamps-to-100",
+   "confirmed": true,
+   "reason": "Route test asserts 200 and body fields; amixer-level test asserts the sset command and readback."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-70-sets-host-master-to-70",
+   "confirmed": true,
+   "reason": "Route test asserts 200 and body fields; amixer-level test asserts the sset command and readback."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-targets-the-pyatv-sidecar-when-zone-is-living-room",
+   "confirmed": true,
+   "reason": "volumeZone living_room delta test asserts sidecar set_volume(40), no amixer exec, and result {volumePercent, clamped:false}; route test covers HTTP 200 body shape."
+  },
+  {
+   "scenario_id": "playback/queue-admits-at-most-one-in-flight-operation",
+   "confirmed": true,
+   "reason": "Test asserts in-flight counter never exceeds 1 across ten concurrent callbacks with a real await."
+  },
+  {
+   "scenario_id": "playback/rejection-of-one-queued-callback-does-not-block-subsequent-callbacks",
+   "confirmed": true,
+   "reason": "Test asserts first rejects with the error and second resolves, so the queue does not hang."
+  },
+  {
+   "scenario_id": "playback/watchdog-double-fire-is-still-suppressed",
+   "confirmed": true,
+   "reason": "Test asserts two concurrent respawns produce only one kill, the second short-circuiting on the in-flight flag."
+  },
+  {
+   "scenario_id": "playback/watchdog-respawn-of-on-demand-content-resumes-where-it-stalled",
+   "confirmed": true,
+   "reason": "Tests assert spawn opts {startAtSeconds:424} for on-demand and {} for live radio."
+  }
+ ]
+}

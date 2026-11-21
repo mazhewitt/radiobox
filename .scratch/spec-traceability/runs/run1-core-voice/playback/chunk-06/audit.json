@@ -1,0 +1,48 @@
+{
+ "capability": "playback",
+ "chunk": 6,
+ "rows": [
+  {
+   "scenario_id": "playback/rewinding-a-paused-episode-by-voice-resumes-it",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "The dispatch test seeks -30 via a hand-built command against a mock /seek that does not match the request body; the parse test only checks match_action. Nothing asserts the 5-minute (-300) delta reaches the resolver, though the unpause-after-seek and Playing intent are asserted.",
+   "unproven": "That 'rewind 5 minutes' produces a seek of -300 s sent to the resolver (the resolver seeking back 5 minutes)."
+  },
+  {
+   "scenario_id": "playback/an-in-stream-voice-seek-during-the-listen-window-ends-playing",
+   "confirmed": true,
+   "reason": "Test opens a listen window (ListenDucked), dispatches the seek, completes the window, and assert_resumed_after_seek asserts exactly one POST /unpause after POST /seek and intent Playing. Resolver in-stream pause-keeping is the mocked paused state."
+  },
+  {
+   "scenario_id": "playback/a-voice-seek-that-lands-after-a-new-wake-leaves-the-new-wake-s-pause",
+   "confirmed": true,
+   "reason": "Asserts no POST /unpause from the superseded turn, intent stays ListenDucked, and the new window's completion sends exactly one /unpause."
+  },
+  {
+   "scenario_id": "playback/a-voice-rewind-while-a-stall-s-recovery-respawn-is-held-plays-from-the-new-position",
+   "confirmed": true,
+   "reason": "Resolver test: /pause holds booking, /seek relative_on_demand -30 ok, then /unpause respawns with --start floor(stallPoint-30); orchestrator test asserts /unpause follows the seek."
+  },
+  {
+   "scenario_id": "playback/back-to-live-from-a-paused-rewind-ends-playing",
+   "confirmed": true,
+   "reason": "Resolver test asserts live_edge swap from paused shim leaves master paused and /unpause resumes it; orchestrator test asserts swapped true then one /unpause after the seek and intent Playing."
+  },
+  {
+   "scenario_id": "playback/a-voice-seek-on-spotify-during-the-listen-window-ends-playing",
+   "confirmed": true,
+   "reason": "Asserts Spotify seek then exactly one PUT play after it, resolver received no requests, and intent Playing after the window completes."
+  },
+  {
+   "scenario_id": "playback/a-refused-seek-does-not-resume",
+   "confirmed": true,
+   "reason": "rewind_out_of_buffer refusal on a user-paused context: assert_nothing_resumed asserts no POST /unpause and intent unchanged UserStopped."
+  },
+  {
+   "scenario_id": "playback/an-mcp-seek-leaves-pause-alone",
+   "confirmed": true,
+   "reason": "Asserts status seeked, requests exactly [GET /state, POST /seek], /unpause expect(0), intent stays UserStopped."
+  }
+ ]
+}

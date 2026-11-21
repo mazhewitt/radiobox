@@ -269,6 +269,7 @@ mod tests {
         assert_eq!(catalog_match(&cfg, "the archers").await, None);
     }
 
+    // spec: skill-routing/probe-failure-falls-through-to-the-picker
     #[tokio::test]
     async fn status_500_is_none() {
         let mock = MockServer::start().await;
@@ -318,6 +319,7 @@ mod tests {
         assert_eq!(catalog_match(&cfg, "the archers").await, None);
     }
 
+    // spec: skill-routing/probe-failure-falls-through-to-the-picker
     #[tokio::test]
     async fn timeout_is_none_and_returns_promptly() {
         let mock = MockServer::start().await;

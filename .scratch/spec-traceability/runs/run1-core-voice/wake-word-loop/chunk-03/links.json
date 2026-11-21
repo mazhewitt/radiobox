@@ -1,0 +1,353 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/boop-then-listen-captures-the-user-s-follow-up-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_boop_then_speech_dispatches_second_window",
+     "line": 469
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_after_boop_window_patience_is_configurable",
+     "line": 375
+    }
+   ],
+   "reason": "Asserts one late boop, then second-window dispatch with no tick and no deferred-ack schedule; patience value is asserted separately.",
+   "unproven": "The ~250 ms drain (sleep is stubbed) and the wake.boop_then_listen_dispatch speech_ms log line are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/cold-turn-boop-waits-for-the-amplifier-gate",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_second_window_defers_boop_on_cold_turn",
+     "line": 705
+    },
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_loop_cold_turn_defers_late_boop_until_gate_open",
+     "line": 791
+    },
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed",
+     "line": 195
+    }
+   ],
+   "reason": "Order asserts gate sleep, then boop, then second-window capture; supersede test asserts lead-in clock is cumulative, not reset."
+  },
+  {
+   "scenario_id": "wake-word-loop/warm-turn-boop-is-not-delayed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_second_window_no_extra_wait_on_warm_turn",
+     "line": 751
+    }
+   ],
+   "reason": "With gate wait 0, boop is first event and only the fixed 0.25 s drain sleep occurs."
+  },
+  {
+   "scenario_id": "wake-word-loop/second-window-also-times-out-and-the-box-speaks-a-double-bail-cue",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll_boundary.py",
+     "test_name": "test_double_bail_plays_didnt_catch_that",
+     "line": 486
+    }
+   ],
+   "reason": "Double bail plays the didn't-catch-that cue exactly once.",
+   "unproven": "wake.no_speech_after_boop log, no second boop / third window, and canned-ack sink routing are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/double-bail-cue-degrades-gracefully-when-the-asset-is-missing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll_boundary.py",
+     "test_name": "test_play_didnt_catch_that_warns_when_asset_missing",
+     "line": 448
+    }
+   ],
+   "reason": "play_didnt_catch_that with the id absent logs a WARN and plays nothing without raising.",
+   "unproven": "WARN-once and the return to wake-listening via the double-bail path are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-late-boop-when-first-window-speech-is-captured",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_mode_does_not_play_boop_before_capture",
+     "line": 95
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_speech_captured_path_does_not_play_late_boop",
+     "line": 322
+    }
+   ],
+   "reason": "Speech-captured path asserts zero late boops, tick fired and deferred ack scheduled."
+  },
+  {
+   "scenario_id": "wake-word-loop/late-boop-suppressed-in-fixture-mode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_fixture_mode_silence_does_not_play_late_boop",
+     "line": 224
+    },
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_fixture_mode_no_speech_is_nothing_no_cancel",
+     "line": 184
+    }
+   ],
+   "reason": "Fixture-mode silence asserts no late boop; policy returns NOTHING (no second window) in fixture mode."
+  },
+  {
+   "scenario_id": "wake-word-loop/missing-boop-asset-degrades-gracefully",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel.py",
+     "test_name": "test_first_window_no_speech_with_boop_suppressed_posts_cancel",
+     "line": 149
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_play_late_boop_warns_when_asset_missing",
+     "line": 560
+    }
+   ],
+   "reason": "With the boop manifest empty the loop skips the boop/second window and finishes without crashing; play_late_boop itself WARNs on a missing asset.",
+   "unproven": "That the WARN is emitted on the no-speech-bail path itself (play_late_boop is stubbed in the loop test) is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/aec-reference-matches-ducked-playback-level",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched satellite tests for AEC/duck reference level; only residual-RMS plumbing exists (test_wakeword_aec_residual.py). Hardware DSP reference level is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/wake-stop-captured-cleanly-on-xvf3800-with-radio-at-full-volume",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Needs real XVF3800 hardware plus ASR transcription; only provable by hardware/VM e2e, no unit test asserts it."
+  },
+  {
+   "scenario_id": "wake-word-loop/after-boop-no-speech-posts-listening-cancel",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel.py",
+     "test_name": "test_after_boop_no_speech_posts_cancel_with_captured_token",
+     "line": 94
+    }
+   ],
+   "reason": "Asserts exactly one /listening/cancel POST carrying the captured listen token after a double bail.",
+   "unproven": "The wake.no_speech_after_boop log and the <=500 ms fire-and-forget timeout are not asserted in this test."
+  },
+  {
+   "scenario_id": "wake-word-loop/first-window-no-speech-posts-cancel-when-late-boop-is-suppressed",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_fixture_mode_no_speech_is_nothing_no_cancel",
+     "line": 184
+    }
+   ],
+   "reason": "Missing-boop half is proven (test_first_window_no_speech_with_boop_suppressed_posts_cancel), but for fixture mode the policy test asserts cancel_listen is False because /listening/start is never sent, opposite of the scenario's 'fixture mode OR missing boop' cancel."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-post-failure-is-logged-and-ignored",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel.py",
+     "test_name": "test_cancel_404_is_logged_at_warn_and_loop_continues",
+     "line": 208
+    },
+    {
+     "file": "satellite/tests/test_wakeword_cancel.py",
+     "test_name": "test_post_listening_cancel_helper_returns_false_on_timeout",
+     "line": 304
+    }
+   ],
+   "reason": "A 404 cancel logs listening_cancel_failed at WARN and the loop continues; helper returns False on HTTP error and timeout.",
+   "unproven": "No-retry is not asserted, and the listening_cancel_failed log is only checked for the non-2xx case, not unreachable/timeout through the loop."
+  },
+  {
+   "scenario_id": "wake-word-loop/successful-second-window-dispatch-does-not-trigger-listening-cancel",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_second_window_speech_dispatches_capture_only_no_cues",
+     "line": 197
+    }
+   ],
+   "reason": "Policy asserts cancel_listen False for a second window that captured speech.",
+   "unproven": "The driver-level test records POSTs but never asserts that no /listening/cancel POST was made."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-plays-on-speech-end-and-deferred-ack-is-scheduled-alsa-mode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_mode_does_not_play_boop_before_capture",
+     "line": 95
+    },
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_tick_and_deferred_ack_fire_on_speech_detected",
+     "line": 397
+    }
+   ],
+   "reason": "Tick fires once and the deferred ack is scheduled with grace_ms == cfg.ack_grace_ms alongside dispatch.",
+   "unproven": "Random choice among the three ack WAVs, T_end timing and the non-blocking canned-ack ALSA sink are not asserted (ack-scheduling timing test is fixture mode)."
+  },
+  {
+   "scenario_id": "wake-word-loop/fast-canned-result-cancels-the-deferred-ack-before-it-fires",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_cancel_pending_ack_before_fire_logs_cancelled_by_result",
+     "line": 293
+    }
+   ],
+   "reason": "Cancelling a pending ack before the timer fires prevents playback and logs ack.cancelled_by_result.",
+   "unproven": "The /play-canned/playing_radio_4 route wiring that triggers the cancel and the result WAV playing are not asserted here."
+  },
+  {
+   "scenario_id": "wake-word-loop/piper-fallback-cancel-ack-suppresses-the-deferred-ack-on-dynamic-prose-turns",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_cancel_ack.py",
+     "test_name": "test_cancel_ack_with_armed_timer_returns_202_and_logs",
+     "line": 49
+    }
+   ],
+   "reason": "POST /cancel-ack with an armed timer returns 202, clears the timer so no ack fires, and logs the cancellation."
+  },
+  {
+   "scenario_id": "wake-word-loop/slow-llm-turn-fires-the-deferred-ack-then-the-result",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_schedule_deferred_ack_fires_at_grace_ms",
+     "line": 269
+    }
+   ],
+   "reason": "Deferred ack plays at +grace_ms when not cancelled.",
+   "unproven": "ack.fired_deferred log and the later result WAV playing without cancelling the ack are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/result-arrives-after-deferred-ack-has-started-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_cancel_pending_ack_after_fire_logs_inside_window",
+     "line": 322
+    },
+    {
+     "file": "satellite/tests/test_wakeword_cancel_ack.py",
+     "test_name": "test_cancel_ack_mid_playback_returns_202_and_does_not_interrupt",
+     "line": 130
+    }
+   ],
+   "reason": "A cancel arriving mid-ack does not interrupt it and logs ack.fired_then_result_inside_window with the reason.",
+   "unproven": "Elapsed-ms in the log and the result WAV playing after the ack in the serialised queue are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-is-sonically-distinct-from-the-boop",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_committed_tick_wav_satisfies_spec_constraints",
+     "line": 74
+    }
+   ],
+   "reason": "Asserts tick <=120 ms, centre frequency >=200 Hz below boop, and percussive envelope on the committed WAVs.",
+   "unproven": "Descending tick pitch contour and rising boop contour are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-is-suppressed-on-after-boop-second-window-dispatch",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_boop_then_speech_dispatches_second_window",
+     "line": 469
+    },
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_second_window_speech_dispatches_capture_only_no_cues",
+     "line": 197
+    }
+   ],
+   "reason": "Loop test asserts no tick, no ack schedule and a dispatch; policy asserts play_tick/schedule_ack False with capture-only WAV."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-cues-on-no-speech-bail-branches",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_no_speech_bail_plays_exactly_one_late_boop",
+     "line": 259
+    },
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_neither_tick_nor_ack_on_no_speech_bail",
+     "line": 469
+    }
+   ],
+   "reason": "First-window no-speech bail asserts no tick and no deferred-ack scheduling.",
+   "unproven": "No test asserts that no tick/ack plays when the second window also bails (stubs there swallow the calls), nor the log line."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-playback-failure-does-not-block-dispatch-or-ack-scheduling",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_play_tick_blocking_logs_warn_on_playback_failure",
+     "line": 222
+    }
+   ],
+   "reason": "Playback failure logs tick.playback_failed at WARN and does not raise.",
+   "unproven": "That dispatch and deferred-ack scheduling still proceed after a tick failure is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/tick-can-be-disabled-by-configuration",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_play_tick_noop_when_disabled",
+     "line": 155
+    }
+   ],
+   "reason": "play_tick with tick_enabled=False spawns no playback thread.",
+   "unproven": "That the deferred ack is still scheduled when the tick is disabled is not asserted."
+  }
+ ]
+}

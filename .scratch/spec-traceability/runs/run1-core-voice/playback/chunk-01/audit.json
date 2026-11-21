@@ -1,0 +1,28 @@
+{
+ "capability": "playback",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "playback/provider-named-resume-switches-the-provider",
+   "confirmed": true,
+   "reason": "warm_bbc_unpause_keeps_position_and_switches switches to Spotify, resume_provider(Bbc) succeeds, asserts current_provider()==Bbc; the MCP test asserts the same."
+  },
+  {
+   "scenario_id": "playback/container-restart-returns-to-bbc-default",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "boot_defaults asserts Bbc default; tracking_mcp_tools_to_resolver asserts first pause and stop hit resolver /pause and /stop. No test asserts the first resume after restart routes to the BBC backend.",
+   "unproven": "First resume after restart routing to the BBC backend; restart is simulated by fresh state."
+  },
+  {
+   "scenario_id": "playback/next-while-current-provider-is-spotify-hits-spotify-web-api",
+   "confirmed": true,
+   "reason": "POST /v1/me/player/next with device_id expect(1); asserts action next, provider spotify, tool playback_control, confirmation none, no status field."
+  },
+  {
+   "scenario_id": "playback/restart-while-current-provider-is-spotify-hits-spotify-web-api-seek",
+   "confirmed": true,
+   "reason": "PUT /v1/me/player/seek position_ms=0 and device_id expect(1); asserts action restart, provider spotify, confirmation none."
+  }
+ ]
+}

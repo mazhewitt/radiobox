@@ -210,6 +210,8 @@ mod tests {
     /// Task 2.5: the orchestrator-path schema (built from the live runtime)
     /// presents the configured zone roster, and its colour vocabulary is
     /// non-empty and covers every name `colour::known_vocabulary()` returns.
+    // spec: speech-understanding/zone-parameter-reflects-the-configured-zones
+    // spec: speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver
     #[test]
     fn tool_subset_schema_reflects_runtime_zones_and_vocab() {
         let (kitchen, _) = fixture_zone("kitchen");

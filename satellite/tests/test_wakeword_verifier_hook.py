@@ -142,6 +142,7 @@ def _run(monkeypatch, tmp_path, *, verifier, model=None, **cfg_overrides):
 ON = dict(wake_verifier_path="/models/verifier.npz", wake_verifier_threshold=0.62)
 
 
+# spec: wake-word-loop/tv-speech-that-fires-the-detector-is-rejected-silently
 def test_low_score_rejects_the_wake_but_spools_the_clip_and_emits_a_span(
     monkeypatch, tmp_path, capsys
 ):
@@ -171,6 +172,7 @@ def test_low_score_rejects_the_wake_but_spools_the_clip_and_emits_a_span(
     assert clip["preroll"].size == 11 * capture.FRAME_SAMPLES
 
 
+# spec: wake-word-loop/tv-speech-that-fires-the-detector-is-rejected-silently
 def test_rejection_resets_the_detector_so_the_phrase_tail_cannot_refire(
     monkeypatch, tmp_path
 ):
@@ -195,6 +197,7 @@ def test_detection_continues_after_a_rejection(monkeypatch, tmp_path, capsys):
     assert r["turns"][0]["verifier_score"] == 0.9
 
 
+# spec: wake-word-loop/a-real-wake-proceeds-and-records-its-verifier-score
 def test_high_score_runs_the_normal_turn_with_verifier_score_on_wake_capture(
     monkeypatch, tmp_path, capsys
 ):
@@ -213,12 +216,14 @@ def test_score_exactly_at_threshold_is_accepted(monkeypatch, tmp_path):
     assert len(r["turns"]) == 1
 
 
+# spec: wake-word-loop/a-real-wake-proceeds-and-records-its-verifier-score
 def test_verifier_score_on_wake_capture_is_rounded_to_4dp(monkeypatch, tmp_path, capsys):
     _run(monkeypatch, tmp_path, verifier=_StubVerifier(0.912345678), **ON)
     cap = [s for s in _spans(capsys) if s["stage"] == "wake.capture"]
     assert cap[0]["attrs"]["verifier_score"] == 0.9123
 
 
+# spec: wake-word-loop/shadow-mode-records-without-rejecting
 def test_shadow_mode_never_rejects_but_records_the_score(monkeypatch, tmp_path, capsys):
     r = _run(monkeypatch, tmp_path, verifier=_StubVerifier(0.1),
              wake_verifier_mode="shadow", **ON)

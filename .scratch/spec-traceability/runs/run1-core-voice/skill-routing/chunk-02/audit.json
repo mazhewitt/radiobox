@@ -1,0 +1,49 @@
+{
+ "capability": "skill-routing",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/jarvis-stop-no-comma-also-regex-claims",
+   "confirmed": false,
+   "reason": "Test asserts match_regex(\"Jarvis stop\") yields Stop, but never asserts normalise_utterance output.",
+   "revised_verdict": "partial",
+   "unproven": "normalise_utterance producing \"stop\" is not asserted directly."
+  },
+  {
+   "scenario_id": "skill-routing/whisper-j-word-mishearing-also-strips",
+   "confirmed": false,
+   "reason": "Test asserts match_regex resolves java pause/jevis louder/jericho next to Pause/VolumeUp/Next, satisfying the AND clause only.",
+   "revised_verdict": "partial",
+   "unproven": "normalise_utterance producing \"pause\", \"louder\", \"next\" is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/wakeword-path-is-unchanged-by-this-normalisation",
+   "confirmed": false,
+   "reason": "Test only feeds already-bare \"stop\"/\"pause\"/\"louder\" to match_regex; it never feeds \"hey jarvis, stop\", source=wakeword, wake_phrase::strip, or asserts normalise_utterance returns \"stop\".",
+   "revised_verdict": "partial",
+   "unproven": "Wakeword-source path, wake_phrase::strip and normalise_utterance output are unasserted; only bare-verb claim is covered."
+  },
+  {
+   "scenario_id": "skill-routing/a-skill-s-before-declarations-determine-claim-precedence",
+   "confirmed": false,
+   "reason": "Snapshot test asserts playback-control precedes bbc and spotify in the real registry dispatch order, and topological sort is tested with fixtures; but the AND clause about \"play it again\" routing to PlaybackControl rather than Spotify and \"play that BBC track\" routing to BBC is not asserted by the named tests (the back-to-live test covers a different utterance set, and does not assert PlaybackControl declares before:[bbc,spotify] itself).",
+   "revised_verdict": "partial",
+   "unproven": "\"play it again\" -> PlaybackControl not Spotify and \"play that BBC track\" -> BBC precedence are not asserted by the named tests."
+  },
+  {
+   "scenario_id": "skill-routing/a-picker-advertised-skill-with-an-aggregator-slot-validates-cleanly",
+   "confirmed": true,
+   "reason": "picker_advertised_with_aggregator_validates builds a registry with picker_advertised + aggregator_order Some(0) and asserts construction succeeds and the picker/aggregator lists contain the skill; HTTP serving is just the consequence of build not panicking."
+  },
+  {
+   "scenario_id": "skill-routing/each-existing-skill-constructor-is-referenced-once-outside-tests",
+   "confirmed": true,
+   "reason": "Test reads server.rs and asserts each constructor, including all nine named, appears exactly once."
+  },
+  {
+   "scenario_id": "skill-routing/picker-set-is-preserved-with-waste-collection-appended",
+   "confirmed": true,
+   "reason": "Asserts picker_advertised_ids set equals {bbc, weather, timer, shopping-list, maths, waste-collection}; fallthrough id is excluded by the scenario wording."
+  }
+ ]
+}

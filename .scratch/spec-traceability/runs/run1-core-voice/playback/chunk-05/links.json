@@ -1,0 +1,401 @@
+{
+ "capability": "playback",
+ "chunk": 5,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/seek-relative-300-while-playing-a-bbc-podcast-at-600s",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_seek_relative_returns_ok",
+     "line": 226
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs",
+     "test_name": "success_phrase_picks_verb_from_sign",
+     "line": 531
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand mid-episode: clamped null",
+     "line": 844
+    }
+   ],
+   "reason": "MCP contract test asserts the envelope (action seek_relative, delta_s -300, status seeked) against a stub that branches on mode; the resolver test asserts mid-episode relative seek result; success_phrase unit test asserts 'rewound 5 minutes'. Resolver real response shape is flat, not nested under result as the scenario words it.",
+   "unproven": "The orchestrator's POST body {delta_s,mode} is never asserted by a body matcher, position 300 from 600 is not asserted end to end, and the spoken confirmation is only unit-tested as a phrase function, not as wired through dispatch."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-playing-a-bbc-podcast-near-the-end-clamps-and-speaks-end-phrasing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_on_demand_clamped_end",
+     "line": 564
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "on_demand_seek_clamped_at_the_end_resumes",
+     "line": 188
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand past the end clamps to duration - 2 and signals end",
+     "line": 820
+    }
+   ],
+   "reason": "Resolver clamps to duration-2 with clamped 'end' (1798 for 1800s); orchestrator maps clamped end to status clamped_end through dispatch.",
+   "unproven": "POST body {delta_s:60,mode} not asserted, and the spoken 'at the end of <episode title>' is not asserted by any test."
+  },
+  {
+   "scenario_id": "playback/seek-relative-1800-while-playing-bbc-live-at-live-edge-swaps-to-shim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_live_rewind_routes_to_relative_back_from_live",
+     "line": 608
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC",
+     "line": 156
+    }
+   ],
+   "reason": "Resolver kills mpv and respawns on the shim positioned back from the end; orchestrator maps a live rewind to a seeked/live outcome.",
+   "unproven": "POST body {position_s:1800,mode:relative_back_from_live} not asserted from the orchestrator side, and the spoken 'rewound 30 minutes' is not asserted through dispatch."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-playing-bbc-live-at-live-edge-is-a-polite-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_live_forward_at_edge",
+     "line": 688
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the master: already at the live edge, no seek sent",
+     "line": 428
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "forward_at_the_live_edge_does_not_resume",
+     "line": 395
+    }
+   ],
+   "reason": "Resolver answers status at_live_edge without sending a seek or respawning; orchestrator maps it to the AtLiveEdge outcome and result status at_live_edge.",
+   "unproven": "POST body {delta_s:60,mode:relative_within_buffer} not asserted, and the spoken 'already at the end' is not asserted by any test."
+  },
+  {
+   "scenario_id": "playback/seek-relative-600-while-playing-bbc-live-in-rewound-mode-crosses-the-live-edge",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_live_forward_swap_to_master",
+     "line": 721
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the shim, at or past the buffer end: swaps to the master, status swapped_to_live",
+     "line": 409
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "live_forward_past_the_edge_swaps_to_live_and_resumes",
+     "line": 237
+    }
+   ],
+   "reason": "Resolver kills the shim mpv, respawns on the master and answers swapped_to_live; orchestrator carries status swapped_to_live in the result.",
+   "unproven": "POST body not asserted; the 300s-behind starting condition is not the one tested; spoken 'back at live' not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-120-while-playing-bbc-live-in-rewound-mode-stays-within-buffer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the shim, inside the buffer: relative seek on the same mpv, status seeked with the new position",
+     "line": 394
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "live_forward_within_the_buffer_resumes",
+     "line": 223
+    }
+   ],
+   "reason": "Resolver issues mpv seek relative on the same process with no respawn and answers status seeked with position_s (tested with +60); orchestrator reports status seeked.",
+   "unproven": "POST body {delta_s:120,mode} not asserted from the orchestrator, +120 specifically not exercised, and the spoken 'forward 2 minutes' is not asserted through dispatch."
+  },
+  {
+   "scenario_id": "playback/seek-relative-1800-while-playing-bbc-live-in-rewound-mode-past-the-buffer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_live_rewind_out_of_buffer",
+     "line": 649
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "a_rewind_past_the_buffer_does_not_resume",
+     "line": 381
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking",
+     "line": 270
+    }
+   ],
+   "reason": "Resolver returns {ok:false,error:{kind:seek_out_of_buffer,buffered_s}} without seeking; orchestrator returns result.status rewind_out_of_buffer.",
+   "unproven": "POST body {position_s:1800,mode:relative_back_from_live} not asserted from the orchestrator, and the spoken 'can't rewind that far on live radio' is not asserted for seek_relative."
+  },
+  {
+   "scenario_id": "playback/seek-relative-60-while-a-spotify-track-plays-at-90s",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "spotify_mid_track_forward",
+     "line": 757
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "spotify_clamped_begin_when_before_zero",
+     "line": 848
+    }
+   ],
+   "reason": "Spotify seek tests assert progress is read, new position computed and PUT /v1/me/player/seek with position_ms and device_id; but they use +30 and a currently-playing read, not -60 from 90000 via GET /v1/me/player.",
+   "unproven": "The exact -60 from 90000 to position_ms=30000 case, the GET /v1/me/player read, and the spoken 'rewound 1 minute' are not asserted."
+  },
+  {
+   "scenario_id": "playback/seek-relative-30-while-a-spotify-track-plays-near-the-end-clamps",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "spotify_clamped_end_when_past_duration",
+     "line": 802
+    }
+   ],
+   "reason": "Asserts clamping to duration_ms-2000 (178000 of 180000), the PUT seek with that position_ms and device_id, and the ClampedEnd outcome (with +60 at 170s, not +30 at 195s of 200s).",
+   "unproven": "The spoken 'at the end of <track title>' is not asserted, and the result.status envelope is asserted only at the ops-outcome level."
+  },
+  {
+   "scenario_id": "playback/seek-relative-with-delta-s-0-returns-the-missing-amount-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "delta_zero_returns_missing_amount",
+     "line": 459
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_seek_relative_missing_delta_returns_refusal",
+     "line": 281
+    }
+   ],
+   "reason": "delta_s==0 returns MissingAmount before any resolver/Spotify call (no mocks mounted); MCP test asserts status missing_amount for an omitted delta.",
+   "unproven": "The explicit delta_s==0 MCP envelope with action seek_relative, and the verb-family spoken text ('rewind how much?' / 'forward how much?' / 'by how much?'), are not asserted; no-call is not asserted with an expect(0)."
+  },
+  {
+   "scenario_id": "playback/seek-relative-with-nothing-playing-returns-nothing-playing-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs",
+     "test_name": "bbc_idle_returns_nothing_playing",
+     "line": 501
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "nothing_playing_does_not_resume",
+     "line": 369
+    }
+   ],
+   "reason": "A resolver state of idle yields the NothingPlaying outcome and the dispatch result.",
+   "unproven": "The current_provider==Idle path, the exact envelope {action:seek_relative,status:nothing_playing} and the spoken 'nothing's playing to seek' are not asserted."
+  },
+  {
+   "scenario_id": "playback/set-volume-7-while-playing-bbc-lands-at-host-master-70",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+     "test_name": "volume_set_calibrated_table_maps_levels_to_amixer_percent",
+     "line": 140
+    }
+   ],
+   "reason": "The MCP path asserts level 7 POSTs absolute_percent 76 (calibrated 28+8*(N-1) table), not 70 as the scenario and requirement state (level*10). The voice dispatch path still uses level*10 (volume.rs bbc_volume_set_happy_posts_absolute_percent), so the two paths disagree."
+  },
+  {
+   "scenario_id": "playback/set-volume-5-while-playing-spotify-lands-at-host-master-50",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+     "test_name": "volume_set_calibrated_table_maps_levels_to_amixer_percent",
+     "line": 140
+    }
+   ],
+   "reason": "The MCP path asserts level 5 POSTs absolute_percent 60 (calibrated table), not 50. The Spotify no-Web-API-call assertion exists only on the voice dispatch path (spotify_volume_set_posts_to_volume_host_not_spotify_api, volume.rs:465) which uses level 7."
+  },
+  {
+   "scenario_id": "playback/set-volume-0-lands-at-host-master-0-effective-mute",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+     "test_name": "bbc_volume_set_level_zero_posts_absolute_percent_zero",
+     "line": 44
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "test_name": "bbc_volume_set_level_zero_posts_absolute_percent_zero",
+     "line": 437
+    }
+   ],
+   "reason": "Level 0 POSTs body {absolute_percent:0} and the envelope reports volume_percent 0 on both MCP and voice paths.",
+   "unproven": "The subsequent volume_up POSTing {delta_percent:10} is not asserted from level 0; the MCP volume_up path actually sends +/-8 (http/playback/mod.rs), which differs from the scenario's 10."
+  },
+  {
+   "scenario_id": "playback/set-volume-10-lands-at-host-master-100",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+     "test_name": "bbc_volume_set_level_ten_posts_absolute_percent_hundred",
+     "line": 75
+    }
+   ],
+   "reason": "Matches body_json {absolute_percent:100} for MCP level 10 and asserts the envelope volume_percent 100."
+  },
+  {
+   "scenario_id": "playback/voice-utterance-set-volume-7-routes-via-regex-fast-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "test_name": "voice_utterance_set_volume_7_e2e_posts_absolute_percent_70",
+     "line": 400
+    }
+   ],
+   "reason": "Utterance 'set volume 7' is claimed by the regex (try_dispatch, no LLM) and dispatches with absolute_percent 70 and volume_percent 70.",
+   "unproven": "Equivalence with the explicit MCP POST is not asserted and does not hold in code (MCP path sends 76 for level 7)."
+  },
+  {
+   "scenario_id": "playback/voice-utterance-volume-seven-word-form-routes-identically-to-volume-7",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "volume_set_word_form",
+     "line": 919
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "volume_set_digit_form",
+     "line": 914
+    }
+   ],
+   "reason": "Parser tests assert 'volume seven' and 'volume 7' both give PlaybackAction::VolumeSet(7).",
+   "unproven": "Dispatch of the word form producing the same envelope as the digit form is not asserted by its own test."
+  },
+  {
+   "scenario_id": "playback/voice-utterance-set-the-volume-to-3-parses-to-level-3",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "volume_set_set_the_volume_to_digit",
+     "line": 934
+    }
+   ],
+   "reason": "Asserts match_action('set the volume to 3') == PlaybackAction::VolumeSet(3) through the regex matcher."
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-mcp-returns-graceful-refusal-json-only",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_set_mcp_tests.rs",
+     "test_name": "volume_set_out_of_range_returns_status_without_resolver_call",
+     "line": 106
+    }
+   ],
+   "reason": "Level 12 yields action volume_set and status level_out_of_range with the resolver /volume/host mock expect(0).",
+   "unproven": "The full envelope (ok:true, tool, error:null) over HTTP and the absence of a confirmation field are not asserted."
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-voice-surfaces-the-spoken-refusal",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "test_name": "volume_set_out_of_range_returns_graceful_refusal_without_resolver_call",
+     "line": 617
+    }
+   ],
+   "reason": "Direct dispatch with VolumeSet level 12 asserts result.action volume_set, status level_out_of_range, confirmation text containing 'zero to ten', and the resolver /volume/host mock expect(0); the scenario itself says this branch is exercised by direct dispatch."
+  },
+  {
+   "scenario_id": "playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs",
+     "test_name": "bbc_volume_set_resolver_5xx_returns_failure",
+     "line": 593
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/volume.rs",
+     "test_name": "volume_set_resolver_5xx_maps_to_resolver_volume_failed",
+     "line": 238
+    }
+   ],
+   "reason": "Resolver HTTP 500 on /volume/host produces a failure whose message contains resolver_volume_failed.",
+   "unproven": "The MCP ok:false envelope with error.kind and the Piper diagnostic for 'Sorry, I couldn't adjust the volume.' are not asserted for volume_set."
+  },
+  {
+   "scenario_id": "playback/a-paused-rewind-from-live-swaps-to-the-shim-and-stays-paused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowH-swap-keeps-pause.test.ts",
+     "test_name": "a rewind from the master: the shim is spawned paused, the seek answers once it has loaded paused at the target, and /unpause straight after resumes it in place",
+     "line": 174
+    }
+   ],
+   "reason": "Pauses on master, POSTs relative_back_from_live 600, asserts shim spawned with --pause and --start=-600, response {ok,rewound_s,swapped:true}, state paused, and /unpause resumes in place."
+  },
+  {
+   "scenario_id": "playback/a-paused-back-to-live-swaps-to-the-master-url-and-stays-paused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowH-swap-keeps-pause.test.ts",
+     "test_name": "live_edge from the shim: the master is spawned paused, the seek answers once it has loaded paused, and /unpause resumes it at the live edge in place",
+     "line": 213
+    }
+   ],
+   "reason": "Pauses on shim, POSTs live_edge, asserts the master URL spawned paused, state paused, and a later unpause resumes it at the live edge."
+  },
+  {
+   "scenario_id": "playback/the-end-of-stream-retry-on-a-paused-shim-keeps-it-paused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowH-swap-keeps-pause.test.ts",
+     "test_name": "an eof-reached near the snapshot edge while paused swaps to the master paused; /unpause resumes it in place",
+     "line": 311
+    }
+   ],
+   "reason": "Pauses the shim near the snapshot edge, emits eof-reached, asserts the master replaces it paused with state paused and /unpause resumes in place."
+  }
+ ]
+}

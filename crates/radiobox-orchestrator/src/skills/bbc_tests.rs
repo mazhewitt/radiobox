@@ -116,6 +116,7 @@ fn assert_news(text: &str) {
 /// order never has to break a tie. That mutual exclusivity is the property
 /// worth pinning: adding a word to either alternation could silently create
 /// an overlap, and then the winner would depend on registration order.
+// spec: skill-routing/the-two-clue-patterns-are-mutually-exclusive
 #[test]
 fn explicit_provider_clue_claims_the_named_provider_and_only_that_one() {
     use crate::skills::spotify::intent::claim_regex_matches;
@@ -184,6 +185,7 @@ fn station_phrasing_with_a_trailing_provider_clue_is_not_a_regex_station_match()
     assert!(BbcSkill::match_regex(&Utterance::text("play radio 4".to_string())).is_some());
 }
 
+// spec: skill-routing/play-the-radio-plays-radio-4
 #[test]
 fn generic_vocab_the_radio_all_four_phrase_shapes() {
     assert_radio("play the radio");
@@ -3682,6 +3684,7 @@ mod episode_step_claim {
         }
     }
 
+    // spec: skill-routing/bare-stepping-phrase-is-not-claimed-while-spotify-is-current
     #[tokio::test]
     async fn a_bare_stepping_phrase_is_not_claimed_while_spotify_is_current() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -3698,6 +3701,7 @@ mod episode_step_claim {
         );
     }
 
+    // spec: skill-routing/bare-stepping-phrase-is-not-claimed-while-bbc-live-radio-is-current
     #[tokio::test]
     async fn a_bare_stepping_phrase_is_not_claimed_while_bbc_live_is_current() {
         let dir = tempfile::TempDir::new().expect("tempdir");

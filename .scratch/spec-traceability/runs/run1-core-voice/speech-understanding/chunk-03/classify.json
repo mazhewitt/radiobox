@@ -1,0 +1,416 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/scoped-skill-dispatch-sends-a-text-only-chat-message",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 62
+    }
+   ],
+   "reason": "Text-only user content is implemented, but the endpoint differs from the scenario.",
+   "spec_says": "The outbound POST goes to Ollama /v1/chat/completions.",
+   "code_does": "ollama::chat POSTs to {base}/api/chat (native API) with messages[1].content as a JSON string and no input_audio; the scenario's endpoint path is stale."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-llm-fallthrough-sends-a-text-only-chat-message",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 188
+    },
+    {
+     "file": "crates/radiobox-voice/src/ollama.rs",
+     "line": 72
+    }
+   ],
+   "reason": "Aggregator calls the same ollama::chat, which only accepts text and builds a String content; no audio path exists in the code.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs tests with a mock Ollama capturing the body",
+   "unproven": "Request body has string content and no audio part when WAV bytes are in scope."
+  },
+  {
+   "scenario_id": "speech-understanding/listen-with-no-asr-url-fails-fast-at-boot",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 344
+    }
+   ],
+   "reason": "Config::from_env bails with a message naming RADIOBOX_ASR_URL when unset or blank.",
+   "test_surface": "crates/radiobox-orchestrator/src/config.rs unit test (unset var gives Err mentioning RADIOBOX_ASR_URL)",
+   "unproven": "Error on unset var and non-zero exit before serving."
+  },
+  {
+   "scenario_id": "speech-understanding/listen-always-invokes-asr-on-a-wake-captured-wav",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 255
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 139
+    }
+   ],
+   "reason": "try_asr_fast_path runs before any routing, and only the stripped transcript becomes the Utterance.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: stub ASR returns text, assert the skill router/LLM stub receives only that stripped text and ASR was hit first",
+   "unproven": "ASR called before any LLM call; stripped transcript is the only text reaching LLM/router."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-server-unreachable-triggers-piper-error-tts-and-5xx",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 413
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 201
+    }
+   ],
+   "reason": "ServeError path records outcome=error 'asr unavailable', calls speak_error (Piper), returns the 5xx, and never reaches routing.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs: extend asr_unavailable test to assert the Piper apology and zero LLM calls",
+   "unproven": "Piper apology spoken and no LLM call."
+  },
+  {
+   "scenario_id": "speech-understanding/stop-the-timer-matches-cancel-timer-not-playback-control",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 81
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    }
+   ],
+   "reason": "TimerSkill regex ^(cancel|stop) (the )?timer$ yields CancelTimer; playback regex is only ^(stop|bye)$.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/timer.rs unit tests: match_regex('stop the timer') is CancelTimer, and playback_control does not match it",
+   "unproven": "TimerSkill resolves 'stop the timer' to CancelTimer."
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-matches-playback-control",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/stop_everything.rs",
+     "line": 167
+    }
+   ],
+   "reason": "PlaybackControl regex maps bare 'stop' to Stop; StopEverything and TimerSkill do not match it.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests: match_regex('stop') is PlaybackControl(Stop)",
+   "unproven": "Positive PlaybackControl(Stop) match for 'stop'."
+  },
+  {
+   "scenario_id": "speech-understanding/fast-path-emits-asr-regex-match-no-intent",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 142
+    }
+   ],
+   "reason": "voice.asr is emitted but no voice.regex_match span exists anywhere.",
+   "spec_says": "Exactly one voice.asr and one voice.regex_match (matched=true) span, no voice.intent.",
+   "code_does": "no implementation found; searched crates for 'voice.regex_match': only a doc comment in asr.rs mentions it; voice.asr is emitted, voice.intent only from LLM paths."
+  },
+  {
+   "scenario_id": "speech-understanding/fallback-path-emits-asr-regex-match-intent",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 142
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 177
+    }
+   ],
+   "reason": "voice.asr and voice.intent are emitted, voice.regex_match (matched=false) never is.",
+   "spec_says": "voice.asr, voice.regex_match with matched=false, and voice.intent all emitted.",
+   "code_does": "no implementation found for voice.regex_match; searched crates for the stage string; asr and intent spans are emitted."
+  },
+  {
+   "scenario_id": "speech-understanding/default-strip-removes-the-wake-phrase-from-a-one-shot-command",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 255
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 285
+    }
+   ],
+   "reason": "Handler strips via strip_wakeword and logs raw/stripped_transcript/stripped_fuzzy.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Handler-level: routed text is 'play radio 4' and diagnostic fields."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-handles-common-mis-transcriptions",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 285
+    }
+   ],
+   "reason": "Regex pass strips 'ay' + j-word and the handler routes the remainder.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Routed text 'what's the time' through /listen."
+  },
+  {
+   "scenario_id": "speech-understanding/j-word-wildcard-covers-whisper-mis-hearings-of-jarvis",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 285
+    }
+   ],
+   "reason": "Default pattern's j\\w+ wildcard covers java/javid/jevis/jarbis.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Handler routes 'stop.' and the other mishearings."
+  },
+  {
+   "scenario_id": "speech-understanding/a-short-trailing-j-word-utterance-is-the-wake-phrase-whatever-the-asr-made-of-the-hey",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 251
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 288
+    }
+   ],
+   "reason": "strip_wake_only_utterance (<=3 words, last starts with j, nothing after) yields StrippedEmpty, logs wake.strip_wake_only_utterance, handler short-circuits.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs: 'happy jarvis.' returns the late-boop short circuit with zero LLM calls",
+   "unproven": "Handler short-circuit with no LLM call and the INFO log."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-phrase-addressed-to-the-wake-name-ends-silently-instead-of-re-prompting",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 37
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 290
+    }
+   ],
+   "reason": "decide_strip returns CourtesyKeepRaw for a courtesy raw transcript, logs wake.stripped_empty_courtesy, and the turn ends outcome=courtesy.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+   "unproven": "The wake.stripped_empty_courtesy log and unaffected genuine wake-only path at handler level."
+  },
+  {
+   "scenario_id": "speech-understanding/a-j-word-with-content-after-it-is-a-request-not-a-wake-phrase",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 251
+    }
+   ],
+   "reason": "Guard rejects when any alphanumeric follows the j-word; the regex also does not match 'play jarvis cocker'.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Transcript reaches routing intact via /listen."
+  },
+  {
+   "scenario_id": "speech-understanding/find-last-match-eats-whisper-hallucinations-before-the-wake-phrase",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 285
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 49
+    }
+   ],
+   "reason": "strip takes everything after the last match; empty remainder yields ShortCircuit.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs",
+   "unproven": "Empty post-strip short-circuit in the handler."
+  },
+  {
+   "scenario_id": "speech-understanding/repeated-wake-phrases-collapse-to-whatever-follows-the-last-one",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 285
+    }
+   ],
+   "reason": "Last-match strip collapses doubled phrases.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Handler hands 'stop' onward."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-miss-falls-through-unstripped-with-diagnostic",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 322
+    }
+   ],
+   "reason": "Unstripped branch logs wake.strip_miss at debug and routes the raw transcript.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "LLM/router gets unmodified text and same resolved command; debug log."
+  },
+  {
+   "scenario_id": "speech-understanding/strip-does-not-apply-to-non-wakeword-sources",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 38
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 258
+    }
+   ],
+   "reason": "maybe_strip returns Missed for other sources; no fuzzy pass.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Router receives unmodified 'hey jarvis play radio 4' for source=cli."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-catches-non-j-word-wake-phrase-renderings",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 153
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 187
+    }
+   ],
+   "reason": "Fuzzy table 'my job is' strips and fuzzy_removed is logged.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (extend the existing fuzzy-strip test)",
+   "unproven": "Diagnostic stripped_fuzzy/fuzzy_removed values."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-covers-medium-en-s-residual-wake-prefix-renderings",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 153
+    }
+   ],
+   "reason": "Table has 'your job is' and 'the day job is'.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Handler routes the clean command."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-entry-does-not-eat-content-initial-utterances-that-merely-resemble-it",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 187
+    }
+   ],
+   "reason": "Fuzzy pass is start-anchored; mid-utterance match returns None.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Falls through to regex and router receives the full transcript."
+  },
+  {
+   "scenario_id": "speech-understanding/no-table-entry-strips-a-legitimate-play-jarvis-name-command",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 153
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 251
+    }
+   ],
+   "reason": "No 'play ...' table entry; regex and wake-only guard do not match.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Handler routes 'play jarvis cocker' unmodified."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-only-transcript-short-circuits-the-same-as-a-regex-only-match",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 187
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 297
+    }
+   ],
+   "reason": "Fuzzy whole-transcript match gives StrippedEmpty and the handler short-circuits logging stripped_fuzzy.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs",
+   "unproven": "Handler short-circuit and stripped_fuzzy diagnostic."
+  },
+  {
+   "scenario_id": "speech-understanding/follow-up-transcripts-never-use-the-fuzzy-table",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 258
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "line": 99
+    }
+   ],
+   "reason": "Only wakeword calls strip_wakeword; follow_up uses the conservative regex.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword /listen with ASR stub and a captured LLM/skill input)",
+   "unproven": "Router receives the unmodified follow_up transcript."
+  }
+ ]
+}

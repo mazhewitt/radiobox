@@ -48,6 +48,7 @@ def _assert_no_side_effects(r):
     assert r["model"].preprocessor.calls == 0
 
 
+# spec: wake-word-loop/sub-threshold-input-is-ignored
 def test_single_sub_threshold_peak_emits_one_near_miss(monkeypatch, tmp_path, capsys):
     r = _go(monkeypatch, tmp_path, {5: 0.3123456})
     spans = _spans(capsys)

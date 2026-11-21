@@ -55,6 +55,7 @@ async fn say_playback_stop_during_chime_overrides_to_silence() {
 /// the LLM's playback_control(stop) path unchanged. Regression check:
 /// the chime-context override (§4.6) MUST NOT fire when the chime is
 /// idle.
+// spec: speech-understanding/stop-with-no-chime-stops-the-radio
 #[tokio::test]
 async fn say_bare_stop_without_chime_falls_through_to_playback_control() {
     let _guard = env_guard();

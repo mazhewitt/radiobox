@@ -101,16 +101,19 @@ mod tests {
     use super::*;
     use crate::types::PlaybackAction;
 
+    // spec: speech-understanding/station-alias-resolves-correctly
     #[test]
     fn station_radio_four_word_form() {
         assert_eq!(resolve_station("Radio Four"), Some("bbc_radio_fourfm"));
     }
 
+    // spec: speech-understanding/station-alias-resolves-correctly
     #[test]
     fn station_bbc_prefix_stripped() {
         assert_eq!(resolve_station("BBC Radio 4"), Some("bbc_radio_fourfm"));
     }
 
+    // spec: speech-understanding/station-alias-resolves-correctly
     #[test]
     fn station_case_insensitive() {
         assert_eq!(resolve_station("RADIO 4"), Some("bbc_radio_fourfm"));

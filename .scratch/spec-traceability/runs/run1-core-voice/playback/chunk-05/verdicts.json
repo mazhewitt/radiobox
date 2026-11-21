@@ -1,0 +1,234 @@
+{
+  "capability": "playback",
+  "chunk": 5,
+  "rows": [
+    {
+      "scenario_id": "playback/seek-relative-60-while-a-spotify-track-plays-at-90s",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/playback_ops/seek_relative.rs:149",
+          "note": "seek_spotify reads position and duration via SpotifyClient::currently_playing()"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/spotify/playback.rs:265",
+          "note": "currently_playing() GETs /v1/me/player/currently-playing, returning progress_ms and item.duration_ms (same fields the scenario needs)"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-add-time-based-seek/tasks.md:47",
+          "note": "Task 6.1, ticked, records the deliberate implementation choice: 'Implemented inline in playback_ops::seek_relative::seek_spotify using new SpotifyClient::seek_to_position_ms + existing currently_playing'"
+        },
+        {
+          "kind": "history",
+          "ref": "c7a7f230",
+          "note": "The original seek commit already used currently_playing; the endpoint has never been /v1/me/player in code"
+        }
+      ],
+      "reasoning": "The code reads the Spotify position from /v1/me/player/currently-playing rather than /v1/me/player. The archived change's own task 6.1 records this as a deliberate choice made during apply (reuse the existing currently_playing client), so the code is the intended behaviour and the scenario's endpoint name is stale. The computed seek (PUT position_ms=30000 with the librespot device_id) and the spoken 'rewound 1 minute' match.",
+      "proposed_spec_text": "#### Scenario: seek_relative -60 while a Spotify track plays at 90s\n\n- **WHEN** `current_provider == Spotify` and a Spotify track is playing at `progress_ms == 90000`, `duration_ms == 200000`\n- **AND** the orchestrator dispatches `seek_relative` with `delta_s == -60`\n- **THEN** the orchestrator GETs `/v1/me/player/currently-playing`, reads `progress_ms == 90000` and `item.duration_ms == 200000`\n- **AND** PUTs `/v1/me/player/seek?position_ms=30000&device_id=<librespot>`\n- **AND** the spoken confirmation is \"rewound 1 minute\"",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case tried: the archived change's design.md:84-91 and tasks.md:48 (task 6.2) specify GET /v1/me/player precisely because it can detect 204/null/device-mismatch, and /v1/me/player/currently-playing (spotify/playback.rs:263) returns no device object, so device mismatch cannot be seen before the seek. It fails for this scenario: the scenario only asserts the read of progress_ms, the computed PUT /v1/me/player/seek?position_ms=30000&device_id=<librespot> (seek_to_position_ms, playback.rs:381-389, resolves the librespot device_id) and the 'rewound 1 minute' phrase, all of which the code does. Task 6.1 (tasks.md:47) is ticked with an explicit apply-time note choosing the existing currently_playing client, and the only commit touching this (c7a7f230) shipped it that way, so the endpoint name in the scenario is a stale design detail, not intended behaviour the code misses. Device-mismatch handling is a separate concern (task 6.2), not this scenario."
+      }
+    },
+    {
+      "scenario_id": "playback/seek-relative-with-delta-s-0-returns-the-missing-amount-refusal",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/seek.rs:52",
+          "note": "delta_s == 0 short-circuit always speaks 'by how much?'; also :214"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-common/src/tool_schemas.rs:64",
+          "note": "The tool call carries only delta_s; PlaybackAction::SeekRelative carries only delta_s, so no verb hint reaches the dispatcher and 0 has no sign"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-add-time-based-seek/design.md:123",
+          "note": "D7/D8 wanted 'rewind how much?' / 'forward how much?'; task 7.2 is ticked as done 'depending on verb-family hint' but no hint exists"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-add-time-based-seek/design.md:129",
+          "note": "Regex deliberately never matches a bare verb, so delta_s == 0 only arrives via the LLM, whose schema has no verb field"
+        }
+      ],
+      "reasoning": "The refusal status and the no-HTTP-call parts hold. Only the phrasing differs: the code always says 'by how much?'. The design intended verb-family phrasing (a reason for defect), but no path can carry the verb: the regex never yields 0 and the LLM tool shape has no verb field, so the requirement's own fallback ('by how much?') is what applies on every real path (a reason for spec-wrong). No recorded decision chooses between them, so neither bar is met.",
+      "question": "Missing-amount phrasing: (a) defect: design D7/D8 promised 'rewind how much?'/'forward how much?', but no verb hint is plumbed (seek.rs:52 always says 'by how much?'), so add a verb hint to the tool schema and PlaybackAction; or (b) spec-wrong: delta_s 0 carries no verb on any real path, so the spec's 'by how much?' fallback is the whole behaviour. I lean (b). (a) gives a small ready-for-agent ticket; (b) is a spec edit that drops the verb-family clause."
+    },
+    {
+      "scenario_id": "playback/set-volume-7-while-playing-bbc-lands-at-host-master-70",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:342",
+          "note": "MCP volume_set maps level N to 28 + 8*(N-1) (level 7 -> 76), level 0 -> 0"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:117",
+          "note": "The voice path (the one the family uses) still maps level*10 (level 7 -> 70), as the spec says"
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "2026-05-26 deliberate 'recalibrate user-facing 0-10 volume scale for dongle DAC': Apple-dongle mixer has a dead zone below ~25%, so levels 1-5 were inaudible. It changed only the MCP path, though the voice path already had its own level*10"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/design.md:78",
+          "note": "The Apple USB-C dongle that the calibration was made for was removed two weeks later; kitchen volume now goes to the XVF PCM control -> A10"
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/volume-set-perceptual-feel/01-check-linear-mapping.md",
+          "note": "Still open (needs-info): 'The linear default is intentional... Don't recurve before observing real usage'; it does not record d410b231"
+        }
+      ],
+      "reasoning": "MCP level 7 POSTs 76, not 70. The calibration was a deliberate later commit (reads as spec-wrong), but it targeted hardware that has since been removed, it never reached the voice path, and the open perceptual-feel issue still calls linear the intended mapping (reads as defect). Which mapping is right depends on how the current XVF/A10 chain sounds, which only a listen on the kitchen rig can settle.",
+      "question": "Volume scale: is 'volume N' meant to be linear level*10 (spec, voice path, open .scratch/volume-set-perceptual-feel/01) or the 28+8*(N-1) curve from d410b231 (MCP path only, made for the Apple dongle that pipewire-airplay-zones removed)? Needs a prod check (listen on the kitchen rig). I lean linear: then the MCP curve and its +/-8 step are a defect to revert; if the curve is right, the spec gets the curve and the voice path is the defect."
+    },
+    {
+      "scenario_id": "playback/set-volume-5-while-playing-spotify-lands-at-host-master-50",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:342",
+          "note": "MCP level 5 -> 28 + 8*4 = 60, not 50; Spotify Web API is correctly not called"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:117",
+          "note": "Voice path level 5 -> 50, as the spec says"
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "Deliberate MCP-only recalibration for the Apple-dongle DAC ('family-comfort at level 5 (~60%)')"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/design.md:78",
+          "note": "The dongle the curve was calibrated for has been removed"
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/volume-set-perceptual-feel/01-check-linear-mapping.md",
+          "note": "Open needs-info issue says linear is the intended default until real use shows otherwise"
+        }
+      ],
+      "reasoning": "This is the same split as the level-7 row. MCP sends 60 through the dongle-era curve, while the voice path and the spec send 50. Each side has a recorded reason, and the curve's hardware premise has gone, so this is the owner's call after a listen on the rig.",
+      "question": "Same question as set-volume-7: linear level*10 (spec + voice) or the d410b231 curve (MCP only, made for the removed dongle)? Needs a prod check on the kitchen rig. I lean linear, which makes the MCP curve a defect; if the curve wins, the spec and the voice path change instead."
+    },
+    {
+      "scenario_id": "playback/set-volume-0-lands-at-host-master-0-effective-mute",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:78",
+          "note": "MCP volume_up POSTs delta_percent 8 (volume_down -8); level 0 -> 0% does hold"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:31",
+          "note": "Voice volume_up still POSTs delta_percent 10, as the spec says"
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "Deliberately dropped the MCP step from +/-10 to +/-8 'to match the per-level step' of the dongle curve"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/design.md:78",
+          "note": "The dongle the curve was calibrated for has been removed"
+        }
+      ],
+      "reasoning": "Level 0 -> 0% holds on both paths. The MCP volume_up that follows sends +8, not +10, because d410b231 tied the step to the dongle curve. Whether that is right depends on the same mapping decision as the level-7 row.",
+      "question": "Same question as set-volume-7: if 'volume N' stays linear (spec + voice), the MCP +/-8 step is a defect to revert to +/-10; if the d410b231 curve is right, the spec (here and the +/-10 volume_up requirement) and the voice path move to +/-8. Needs a prod check; I lean linear."
+    },
+    {
+      "scenario_id": "playback/voice-utterance-set-volume-7-routes-via-regex-fast-path",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:117",
+          "note": "Voice dispatch_volume_set: level 7 -> absolute_percent 70"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:342",
+          "note": "MCP dispatch_volume_set_mcp: level 7 -> absolute_percent 76"
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "The commit message says the change 'Keeps louder/quieter coherent with `volume <N>` voice commands', so its author believed both paths share one scale; it edited only the MCP path"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-23-add-absolute-volume-set/tasks.md:26",
+          "note": "MCP dispatch was added to mirror the voice dispatch; one mapping rule covers both surfaces"
+        }
+      ],
+      "reasoning": "The regex parse and the no-LLM dispatch hold. The equivalence clause does not: 'set volume 7' by voice lands at 70% while the MCP POST of the same level lands at 76% (and volume_up steps +10 against +8). Every record (the requirement, the absolute-volume change, and the d410b231 message itself) intends one scale for both surfaces, so the divergence is a code defect whichever mapping wins. Which side to change follows the unsure set-volume-7 question.",
+      "defect_summary": "The voice and MCP volume paths use different 0-10 mappings: skills/playback_control/volume.rs:117 uses level*10 (and +/-10 steps), while http/playback/mod.rs:342 uses 28+8*(N-1) (and +/-8 steps) after d410b231 recalibrated only the MCP path. A user who says 'volume 7' gets 70%, while a tool or test driving MCP gets 76% for the same level, so the two surfaces disagree about how loud a level is. Converge on one shared mapping once the set-volume-7 question is answered."
+    },
+    {
+      "scenario_id": "playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:360",
+          "note": "MCP volume_set maps PlaybackOpsError::ResolverVolumeFailed to AppError::PlaybackFailed with message 'resolver_volume_failed: ...', the same as MCP volume_up/volume_down (:222)"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/errors.rs:100",
+          "note": "The wire error kinds are a fixed enum (validation, playback_failed, internal, ...); no 'resolver_volume_failed' kind exists, and none existed when the scenario was written (4bbca9d8)"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:173",
+          "note": "Deliberate MCP convention: PlaybackOpsError maps to PlaybackFailed 'using the Display-driven prefix strings. Spoken confirmations are not surfaced on the MCP path'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-playback-control-skip-volume/design.md:221",
+          "note": "Recorded decision: the MCP path returns AppError::PlaybackFailed rather than mirroring the voice envelope; 'accepting the divergence'"
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:146",
+          "note": "The voice path is where Piper speaks 'Sorry, I couldn't adjust the volume.' (with_existing_error_tts), with message prefix resolver_volume_failed and kind internal"
+        }
+      ],
+      "reasoning": "The requirement says the volume_set error path matches 'the existing volume_up / volume_down resolver-error path'. On MCP that path is, and always was, kind playback_failed with the 'resolver_volume_failed:' message prefix and no TTS. That convention is deliberate (code comments, and the 2026-05-17 design decision accepting the MCP/voice divergence). The error-kind enum has never had a resolver_volume_failed member, so the literal kind in the scenario was never produced on any path. The spoken error does exist, on the voice path. The code is the intended behaviour; the scenario conflated the message prefix with the kind and put the voice-path TTS on the MCP envelope. (The requirement prose at spec.md:956 has the same wording and should be corrected alongside.)",
+      "proposed_spec_text": "#### Scenario: Resolver volume failure surfaces as ok:false with spoken error\n\n- **WHEN** a `volume_set` with `level == 5` is dispatched\n- **AND** the resolver `POST /volume/host` returns HTTP 500\n- **THEN** on the MCP path (an MCP client POSTs `{ \"action\": \"volume_set\", \"level\": 5 }`) the response envelope is `{ \"ok\": false, \"tool\": \"playback_control\", \"error\": { \"kind\": \"playback_failed\", \"message\": \"resolver_volume_failed: ...\" } }`, matching the MCP `volume_up` / `volume_down` resolver-error path, with no TTS diagnostic (the MCP path does not speak)\n- **AND** on the voice path (\"set volume 5\") the turn fails with an `error.message` prefixed `resolver_volume_failed:`, and Piper speaks \"Sorry, I couldn't adjust the volume.\", carried as the envelope's TTS diagnostic",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case tried: the scenario is newer (2026-05-23-add-absolute-volume-set) than the 2026-05-17 design decision accepting MCP/voice divergence, explicitly names the MCP path, and spec.md:956 makes 'kind == resolver_volume_failed' plus a spoken error a SHALL, so it could be read as a deliberate tightening. It fails: (1) the same requirement says this must match the existing volume_up/volume_down resolver-error path, which on MCP is AppError::PlaybackFailed with a 'resolver_volume_failed:' message and on voice is SkillFailureKind::Internal with that prefix; (2) tasks 2.2 ('Mirror the existing volume(...) error mapping') and 4.6 ('dispatch_volume_set_mcp (mirrors dispatch_volume_mcp)') record the mirroring as the intent; (3) the original commit 4bbca9d8 test for this case asserts failure.message.contains(\"resolver_volume_failed\"), showing the author read the identifier as the message prefix; (4) the error-kind enum (http/errors.rs:100) has never had such a kind. The spoken 'Sorry, I couldn't adjust the volume.' exists on the voice path (skills/playback_control/volume.rs:143-156), matching the verdict's split proposal."
+      }
+    }
+  ]
+}

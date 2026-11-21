@@ -1,0 +1,89 @@
+{
+  "capability": "speech-understanding",
+  "chunk": 4,
+  "rows": [
+    {
+      "scenario_id": "speech-understanding/schema-enum-matches-the-runtime-enum",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "dfd77ecc",
+          "note": "2026-05-13: scenario written (per-skill-prompt-and-schema-diet) when the schema enum was the seven values."
+        },
+        {
+          "kind": "history",
+          "ref": "76dde1d1",
+          "note": "2026-05-16 playback-control-skip-volume: deliberately widens the schema enum 7 -> 8 with 'restart' and updates the enum-drift test to 'eight'."
+        },
+        {
+          "kind": "history",
+          "ref": "7da64a71",
+          "note": "2026-05-20 live-radio-rewind-via-manifest-shim: deliberately adds 'back_to_live'."
+        },
+        {
+          "kind": "history",
+          "ref": "c7a7f230",
+          "note": "2026-05-22 add-time-based-seek: deliberately adds 'seek_relative' with delta_s."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-common/src/skill_prompts.rs:170",
+          "note": "Schema enum is the ten values pause, resume, stop, next, previous, restart, back_to_live, volume_up, volume_down, seek_relative; the test playback_control_schema_matches_runtime_enum (skill_prompts.rs:1040) pins exactly these ten."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-common/src/tool_schemas.rs:22",
+          "note": "Every schema value deserialises to a PlaybackControlRequestAction variant via rename_all = snake_case; seek_relative does NOT deserialise as a bare string into the runtime PlaybackAction (crates/radiobox-voice/src/types.rs:97), where it is a struct variant SeekRelative { delta_s }."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-add-time-based-seek",
+          "note": "Later archived changes intentionally extended the action vocabulary; their deltas touched playback/skill-routing/mcp-tool-surface but never re-synced this speech-understanding scenario."
+        }
+      ],
+      "reasoning": "The scenario was written on 2026-05-13 against a seven-value enum. Three later commits, each from an archived change, deliberately widened the schema to ten values and updated the drift test each time. None of those changes carried a speech-understanding delta, so this scenario was left behind. The requirement's own title ('covers the full runtime enum') says what was meant: the schema should match the runtime, and the code does that. The proposed text also names the wire enum PlaybackControlRequestAction, because seek_relative only deserialises from a bare string there and not into the struct variant of PlaybackAction. The requirement body above the scenario still says 'seven' and needs the same fix when this is applied. Grade stays minor: this is spec drift, and users see no change in behaviour.",
+      "proposed_spec_text": "#### Scenario: Schema enum matches the runtime enum\n\n- **WHEN** the `playback_control` tool schema is inspected\n- **THEN** the `action` field's `enum` list equals `[\"pause\",\"resume\",\"stop\",\"next\",\"previous\",\"restart\",\"back_to_live\",\"volume_up\",\"volume_down\",\"seek_relative\"]` in some order\n- **AND** every value in that enum deserialises to a `PlaybackControlRequestAction` wire variant via its snake_case `serde` rename",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: `defect` - the spec pins exactly seven values, so restart/back_to_live/seek_relative are unauthorised widening. It fails: commit 76dde1d1 ('update MCP tool-schema enum from 7 -> 8 values') and the later archived changes 2026-05-17-playback-control-skip-volume, 2026-05-20-live-radio-rewind-via-manifest-shim and 2026-05-22-add-time-based-seek widened the enum on purpose. Their deltas went to playback/skill-routing/mcp-tool-surface/live-radio and never to speech-understanding, so this scenario was simply not re-synced; it was not deleted by archive damage. The live skill-routing spec (spec.md:81, :152) relies on `seek_relative` being a playback_control action, so narrowing the code back to seven would break other current specs. The drift test playback_control_schema_matches_runtime_enum (skill_prompts.rs:1040) cites this requirement's title and pins ten values, which records the intent as 'match the runtime', not 'exactly seven'. One residual objection is that the AND clause ('deserialises to a PlaybackAction runtime variant') is false for bare seek_relative. The proposed text already deals with it by naming PlaybackControlRequestAction. The requirement body (spec.md ~760, 'all seven') must be fixed along with the scenario."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/global-system-prompt-and-tool-definitions-remain-absent",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "70ea2da7",
+          "note": "2026-05-05: the private ranker const SYSTEM_PROMPT was added in crates/radiobox-voice/src/ranker.rs, eight days BEFORE the scenario was written, so as worded the scenario was never true."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-13-per-skill-prompt-toolset-ownership/design.md:5",
+          "note": "The constant the scenario targets is the intent parser's global prompt, then at crates/radiobox-voice/src/lib.rs:36, which the design replaced with per-skill fragment assembly (design.md:18, :144)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs:45",
+          "note": "The guard test pre_s25_globals_are_removed_from_workspace bans `pub const SYSTEM_PROMPT` in radiobox-voice and `pub fn tool_definitions` in radiobox-common, so the shipped intent is the public global intent prompt, not every private const of that name."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/ranker.rs:31",
+          "note": "Private, ranker-only prompt (it picks a programme title and returns JSON). It does not take part in intent prompt assembly."
+        }
+      ],
+      "reasoning": "The requirement covers assembling the intent prompt and tool list from per-skill registrations. The originating design names the old lib.rs global intent prompt as the thing to delete. The ranker's private SYSTEM_PROMPT is an unrelated prompt that already existed when the scenario was written, so the literal wording ('no module-level SYSTEM_PROMPT constant in radiobox-voice') was never achievable without renaming unrelated code. The guard test that ships with the code encodes the narrower intended meaning: no public global intent prompt. tool_definitions() is absent as the scenario requires. The scenario wording is over-broad, and the code is the intended behaviour. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Global SYSTEM_PROMPT and tool_definitions remain absent\n\n- **WHEN** the codebase is searched after this slice lands\n- **THEN** there is no public module-level `SYSTEM_PROMPT` constant in `radiobox-voice` serving as a global intent prompt, and no `tool_definitions()` function in `radiobox-common` that returns the union of all tool schemas\n- **AND** private prompt constants for non-intent LLM calls (e.g. the on-demand ranker's prompt in `ranker.rs`) are not covered by this rule",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: `defect` - the scenario and task 9.3 of openspec/changes/archive/2026-05-13-per-skill-prompt-toolset-ownership/tasks.md both say 'no module-level SYSTEM_PROMPT constant ... anywhere in the workspace', and ranker.rs:31 has one, so the code violates the spec. It fails: `git show 046782ef:crates/radiobox-voice/src/ranker.rs` shows the private ranker `const SYSTEM_PROMPT` (line 22) was already present in the very commit that landed this change and wrote the scenario. The authors therefore shipped the change, with its guard test, knowing the ranker const existed, and scoped the guard (assembly_snapshot_tests.rs:45, pre_s25_globals_are_removed_from_workspace) to `pub const SYSTEM_PROMPT` and `pub fn tool_definitions`. design.md:5 and :18 name the target as the lib.rs:36 global intent prompt. That is a deliberate, recorded narrowing, so the literal wording was never what was meant. Renaming the ranker const would satisfy the literal text but add nothing to the requirement (assembling the intent prompt from per-skill registrations)."
+      }
+    }
+  ]
+}

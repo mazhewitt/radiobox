@@ -1,0 +1,93 @@
+{
+  "capability": "speech-understanding",
+  "chunk": 3,
+  "rows": [
+    {
+      "scenario_id": "speech-understanding/scoped-skill-dispatch-sends-a-text-only-chat-message",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/ollama.rs:62",
+          "note": "ollama::chat POSTs to {base}/api/chat; user content is Value::String(text) and no input_audio part exists, so only the endpoint path in the scenario is wrong."
+        },
+        {
+          "kind": "history",
+          "ref": "7436da85",
+          "note": "'tighten-voice-turn-latency-budget: ... native /api/chat with hybrid think' deliberately switched ollama::chat from /v1/chat/completions to /api/chat (keep_alive honoured, think toggle)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-18-tighten-voice-turn-latency-budget/design.md",
+          "note": "D2 'Native /api/chat endpoint with per-call-site think toggle' is the recorded decision; tasks.md 3.1 '[x] change the URL to /api/chat'. That change only carried a latency-observability delta, so the speech-understanding scenario written by d4282e9d (remove-voice-intent-audio-path, same day, earlier) kept the old path."
+        }
+      ],
+      "reasoning": "The text-only contract the scenario exists to pin holds in code. The only mismatch is the endpoint name, and a later archived change (2026-05-18-tighten-voice-turn-latency-budget, commit 7436da85) recorded a deliberate decision to move ollama::chat to native /api/chat. The scenario predates that decision and was never updated, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: Scoped-skill dispatch sends a text-only chat message\n\n- **WHEN** a scoped skill (e.g. `TimerSkill::dispatch`) is invoked with a transcript \"set a 12 second timer\" via `/listen` (post-ASR)\n- **THEN** the outbound POST to Ollama's native `/api/chat` has `messages[1].content` as a JSON string equal to `\"set a 12 second timer\"`\n- **AND** the request body contains no `input_audio` content part",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the spec's /v1/chat/completions path is the intended one and the code drifted. It fails on ordering and intent: the scenario landed in d4282e9d (2026-05-18 14:05, remove-voice-intent-audio-path; archived d2d71895 17:15), and the endpoint switch came later the same day in 7436da85 (21:57), whose message says it deliberately 'Switched radiobox_voice::ollama::chat from /v1/chat/completions to native /api/chat' for keep_alive and the think toggle, recorded as decision D2 in archive/2026-05-18-tighten-voice-turn-latency-budget. Current code (crates/radiobox-voice/src/ollama.rs:62, and chat_text at :121) still posts to /api/chat with a String user content and no input_audio, so the text-only contract holds. The only remaining support for the old path is design/DESIGN.md:501 (a historical note about the OpenAI-compat endpoint lacking think:false, which is the reason for the switch, not against it) and weather-forecast/spec.md:136, which carries the same stale path in another capability. No evidence of a revert to /v1."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/fast-path-emits-asr-regex-match-no-intent",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/asr.rs:134",
+          "note": "Only a stale doc comment names voice.regex_match; try_asr_fast_path emits voice.asr only. No SpanGuard for voice.regex_match exists anywhere in crates/."
+        },
+        {
+          "kind": "history",
+          "ref": "f1fbf6cc",
+          "note": "Skills-router rewire (2026-05-12) deleted the inline intent_regex call and its voice.regex_match span; commit message explains the routing move but says nothing about dropping the span. No archived change records a decision to remove it."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-18-tighten-voice-turn-latency-budget/design.md",
+          "note": "Six days after removal, line 94 says 'The set of spans (voice.asr, voice.regex_match, voice.intent, ...) is unchanged', and the 2026-09-13-provider-routing-index-probe latency-observability delta re-copies the voice.regex_match stage. Authors still believed it existed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:590",
+          "note": "The fast/fallback distinction is now carried on orch.recv as attrs skill, via and route_path (Claimed/IndexProbed/PickerRouted/AggregatorFallthrough). Also, since 7436da85, a regex-claimed skill that makes a scoped LLM call emits voice.intent, so 'regex matched implies no voice.intent' no longer holds by design."
+        }
+      ],
+      "reasoning": "The code never emits voice.regex_match, so the scenario does not hold. But the span was lost as a side effect of the skills-router rewire and there is no recorded decision either way. Later archived deltas restated the span, which points to defect. But the single global regex pre-parser that the span measured no longer exists, scoped skills deliberately emit voice.intent after a regex claim, and orch.recv route_path/via now carries the distinction, which points to spec-wrong. Neither side meets its evidence bar, so the verdict is unsure.",
+      "question": "Two readings. (a) Defect: restore a voice.regex_match span from SkillRouter (matched = some skill claimed, tool = skill id). Evidence: later archived deltas (2026-05-18, 2026-09-13) still list it, and f1fbf6cc dropped it silently. (b) Spec-wrong: drop voice.regex_match from speech-understanding and latency-observability and point at orch.recv attrs route_path/via. Evidence: the global regex pre-parser is gone, nothing in tools/ or scripts/ reads the span, and scoped skills emit voice.intent after a claim by design. I lean (b). (a) triggers a ready-for-agent ticket to emit the span; (b) triggers a spec rewrite of this requirement and the latency-observability stage list. Which one?"
+    },
+    {
+      "scenario_id": "speech-understanding/fallback-path-emits-asr-regex-match-intent",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/asr.rs:134",
+          "note": "voice.asr is emitted; voice.regex_match (matched=false) is never emitted anywhere in crates/."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:177",
+          "note": "voice.intent is emitted on the aggregator path (scope=aggregator), so two of the three spans the scenario names do hold."
+        },
+        {
+          "kind": "history",
+          "ref": "f1fbf6cc",
+          "note": "Skills-router rewire removed the voice.regex_match emission with no recorded decision about telemetry."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-13-provider-routing-index-probe/specs/latency-observability/spec.md",
+          "note": "A later delta still lists voice.regex_match as a stage, but that is a wholesale MODIFIED-requirement copy, not a deliberate reaffirmation. Meanwhile orch.recv route_path=AggregatorFallthrough marks this path in current code."
+        }
+      ],
+      "reasoning": "This is the same root cause as the fast-path scenario. The span vanished in the skills-router rewire with no decision recorded. Specs written later still name it, but only by copying text forward, and current code marks the fallback path through orch.recv route_path and voice.intent attrs.scope instead. Neither defect nor spec-wrong has a positive intent record.",
+      "question": "Same decision as fast-path-emits-asr-regex-match-no-intent. (a) Defect: re-emit voice.regex_match matched=false before the picker/aggregator. (b) Spec-wrong: rewrite the scenario as 'voice.asr, then orch.recv route_path=aggregator_fallthrough, and voice.intent with attrs.scope=aggregator'. I lean (b) because the global regex pre-parser no longer exists and nothing reads the span. (a) triggers a ready-for-agent ticket; (b) triggers a spec rewrite. Which one?"
+    }
+  ]
+}

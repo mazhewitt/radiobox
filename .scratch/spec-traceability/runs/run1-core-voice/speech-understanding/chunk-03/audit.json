@@ -1,0 +1,27 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/repeated-wake-phrases-collapse-to-whatever-follows-the-last-one",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts strip() returns Stripped(\"stop\") for the doubled transcript, a pure function call.",
+   "unproven": "That a /listen source=wakeword request hands \"stop\" to the LLM; no handler-level test drives this transcript."
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-covers-medium-en-s-residual-wake-prefix-renderings",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts strip_wakeword output for each transcript, a pure function call.",
+   "unproven": "That the /listen wakeword path invokes the LLM with the stripped command; no handler-level test covers these transcripts."
+  },
+  {
+   "scenario_id": "speech-understanding/no-table-entry-strips-a-legitimate-play-jarvis-name-command",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts fuzzy returns None and strip_wakeword returns Missed with no removal, a pure function call.",
+   "unproven": "That the LLM is invoked with the unmodified transcript through /listen; handler passthrough is not asserted for these transcripts."
+  }
+ ]
+}

@@ -78,6 +78,7 @@ async fn result_json(response: axum::response::Response) -> Value {
 /// `unrelated` verdict itself is not terminal — the protection asserted here
 /// is now the command arm's guardrail (nothing claims this utterance, no
 /// picker is configured in `test_config`), not a terminal discard.
+// spec: speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context
 #[tokio::test]
 async fn follow_up_unrelated_reply_keeps_window_open() {
     let _guard = env_guard();
@@ -213,6 +214,7 @@ async fn cross_talk_the_picker_cannot_route_is_discarded_through_the_real_guardr
 
 /// Same guardrail, other arm: the picker confidently picks the AGGREGATOR
 /// (`llm_fallthrough`), which the no-wake path must never run.
+// spec: speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context
 #[tokio::test]
 async fn cross_talk_the_picker_sends_to_the_aggregator_is_discarded() {
     cross_talk_is_discarded_with(

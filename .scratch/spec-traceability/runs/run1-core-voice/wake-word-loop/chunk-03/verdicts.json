@@ -1,0 +1,84 @@
+{
+  "capability": "wake-word-loop",
+  "chunk": 3,
+  "rows": [
+    {
+      "scenario_id": "wake-word-loop/missing-boop-asset-degrades-gracefully",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "satellite/src/turn_policy.py:165",
+          "note": "alsa + not late_boop_available -> GIVE_UP(cancel_listen=True); the boop is never attempted on this path."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/wake_turn.py:327",
+          "note": "GIVE_UP branch only calls dispatch.post_listening_cancel; no log about the missing asset."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/canned.py:226",
+          "note": "late_boop_available() is cue_available('boop'), a silent dict lookup. The bespoke WARN 'boop cue missing from canned manifest; no-speech bail will return to listening without audible cue' (canned.py:82) lives only in play_cue, reached via play_late_boop, which windows.py:158/286 calls only when the boop IS available, so that WARN is now unreachable for 'boop'. The only other WARN (canned.py:65) fires at import, and only when the id is listed but its WAV is missing, not when the id is absent from the manifest as the scenario states."
+        },
+        {
+          "kind": "history",
+          "ref": "74ffea33",
+          "note": "Unified barge-in (2026-05-12) introduced the scenario together with play_late_boop's warn-once for exactly this case; at that time the bail path called play_late_boop, so the WARN fired."
+        },
+        {
+          "kind": "history",
+          "ref": "bc0eb37e",
+          "note": "playback-intent-state-machine (2026-05-19) added the late_boop_available() gate that skips play_late_boop and posts cancel instead; commit message and the change's design/tasks only discuss the cancel, with no decision to drop the WARN. The scenario's WARN line was kept unchanged in the same change and in every later restatement (2026-07-25 vad-short-command-endpointing, open change window1-no-speech-grace-800-and-clip-tail)."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/architecture-debt-survey/09-satellite-policy-slice-and-config.md",
+          "note": "The 2026-09-27 play_cue refactor deliberately preserved the bespoke boop-missing WARN text ('WARN texts ... unchanged'), showing the WARN is still wanted."
+        }
+      ],
+      "reasoning": "The second window is correctly suppressed and the loop returns to listening, but no WARN is logged on the bail when the boop id is absent from the manifest: the gate added in bc0eb37e bypasses play_late_boop, the only place that logs the bespoke boop-missing WARN. That WARN's own text names this exact path, the spec kept the WARN line through every later restatement, and no recorded decision dropped it. So the loss is an unintended side effect of the cancel change: the spec is right and the code is wrong. Grade stays minor because it affects diagnostics only and needs a mis-provisioned image to trigger.",
+      "defect_summary": "With the boop id absent from the canned manifest, a first-window no-speech bail in alsa mode goes turn_policy GIVE_UP -> post_listening_cancel and never logs anything, because late_boop_available() is a silent lookup and the bespoke 'boop cue missing ... no-speech bail will return to listening without audible cue' WARN is only reachable through play_late_boop, which is now never called when the boop is missing. Behaviour (cancel, no second window, back to listening) is correct. An operator would see a box that never boops or re-listens after a bare wake word, with nothing in the logs to say the boop asset is missing."
+    },
+    {
+      "scenario_id": "wake-word-loop/first-window-no-speech-posts-cancel-when-late-boop-is-suppressed",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/wake-word-loop/spec.md:505",
+          "note": "The parent requirement's governing sentence limits the cancel to 'Whenever the satellite has POSTed /listening/start for a wake event'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/wake-word-loop/spec.md:64",
+          "note": "Scenario 'Fixture mode skips /listening/start ...' states fixture mode does NOT POST /listening/start, so in fixture mode no listen window exists and the parent requirement never asks for a cancel. The fixture half of this scenario contradicts its own requirement and a sibling scenario, so it could never hold as written alongside them."
+        },
+        {
+          "kind": "history",
+          "ref": "bc0eb37e",
+          "note": "The commit that introduced the scenario (playback-intent-state-machine, 2026-05-19) implemented the gate as `cfg.input_mode == \"alsa\" and not late_boop_available()`; /listening/start was already alsa-gated at that time, and the commit message describes the cancel only for 'first-window bail when the boop asset is missing'."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/turn_policy.py:155",
+          "note": "Comment states the design: 'fixture has no listen window to cancel and no boop'; fixture no-speech returns NOTHING (turn_policy.py:172)."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/tests/test_turn_policy.py:184",
+          "note": "test_fixture_mode_no_speech_is_nothing_no_cancel pins the deliberate behaviour: 'Fixture mode never POSTed /listening/start, so there is nothing to cancel'."
+        }
+      ],
+      "reasoning": "The missing-boop half of the scenario holds: alsa mode with no boop gives GIVE_UP with cancel_listen and no second window. The fixture half was never consistent with the spec. The parent requirement only asks for a cancel after a /listening/start, and the sibling fixture scenario says fixture mode never sends /listening/start. The commit that introduced the scenario built the gate alsa-only on purpose, and a dedicated test pins that fixture mode does not cancel. Grade stays minor because fixture mode is a test harness.",
+      "proposed_spec_text": "#### Scenario: First-window no-speech POSTs cancel when late-boop is suppressed\n\n- **WHEN** the service runs in `alsa` mode and has POSTed `/listening/start` for the wake event\n- **AND** the first-window VAD bails on no-speech\n- **AND** the late-boop is suppressed because the `boop` asset is missing\n- **THEN** the satellite POSTs `/listening/cancel` immediately on the first-window bail\n- **AND** does NOT open a second window\n- **AND** returns to the wake-listening state\n- **AND** in `fixture` mode (which never POSTs `/listening/start` and never plays the boop) a first-window no-speech bail POSTs no cancel and simply returns to the wake-listening state",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the originating change's tasks.md (openspec/changes/archive/2026-05-19-playback-intent-state-machine/tasks.md:52, item 7.4, ticked [x]) explicitly says to POST cancel on the first-window bail 'fixture mode OR missing boop asset', so the fixture half was recorded intent, not just loose spec prose. It fails: the same commit bc0eb37e that ticked 7.4 implemented the gate as `cfg.input_mode == \"alsa\" and not late_boop_available()`, and its message names only 'first-window bail when the boop asset is missing'; the fixture skip of /listening/start predates the change (193d3172, 2026-05-03) and is still required by the spec (spec.md:55, 'skip the /listening/start POST so satellite unit tests remain self-contained without requiring a reachable orchestrator'), which a fixture-mode cancel POST would contradict; with no /listening/start there is no listen_token, so a cancel would fall back to 'cancel whatever is current' and could release an unrelated window. The parenthetical simply listed the reasons the late-boop is suppressed without reconciling them with the requirement's own 'Whenever the satellite has POSTed /listening/start' gate (spec.md:505). The tasks.md wording copies the same parenthetical, so it is the same unreconciled text, not an independent later decision. spec-wrong stands."
+      }
+    }
+  ]
+}

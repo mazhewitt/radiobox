@@ -1,0 +1,36 @@
+{
+ "capability": "playback",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "playback/auto-swap-does-not-fire-when-the-user-is-rewound-mid-snapshot",
+   "confirmed": true,
+   "reason": "At 2700s of a 5400s shim, after a forward playback-time event, asserts no HEAD probe, no new mpv child, no SIGTERM and state playing. Headroom clause is a restatement of the no-swap outcome."
+  },
+  {
+   "scenario_id": "playback/auto-swap-does-not-fire-on-master-url-playback",
+   "confirmed": true,
+   "reason": "On the master URL at 30s from duration, asserts no probe and no respawn; both would occur if the swap path were live."
+  },
+  {
+   "scenario_id": "playback/pre-check-passes-for-a-seek-within-seekable-ranges",
+   "confirmed": true,
+   "reason": "Range 0-21600 with ample headroom: asserts ok true and a relative -3000 seek issued. Numbers differ from the scenario but the condition (headroom > request) is the same."
+  },
+  {
+   "scenario_id": "playback/pre-check-refuses-a-seek-beyond-seekable-ranges",
+   "confirmed": true,
+   "reason": "Asserts exact seek_out_of_buffer with buffered_s = time-pos minus range start and no seek IPC sent, in both the resolver route and the body function."
+  },
+  {
+   "scenario_id": "playback/provider-aware-verbs-route-through-playback-ops-not-direct-provider-calls",
+   "confirmed": true,
+   "reason": "Test applies the scenario's forbidden regex to the production region (before #[cfg(test)]) of the skip/restart/volume/back_to_live files and http/playback/mod.rs, the only production file in http/playback."
+  },
+  {
+   "scenario_id": "playback/voice-skip-on-spotify-and-mcp-skip-on-spotify-produce-the-same-provider-call",
+   "confirmed": true,
+   "reason": "Voice and MCP tests each mount POST /v1/me/player/next with expect(1), verified on drop; the anti-drift gate asserts neither adapter calls spotify_client.next directly."
+  }
+ ]
+}

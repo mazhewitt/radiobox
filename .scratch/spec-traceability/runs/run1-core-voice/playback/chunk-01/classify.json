@@ -1,0 +1,286 @@
+{
+ "capability": "playback",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "playback/orchestrator-has-no-bbc-playback-target-enum-or-mpv-invocation",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/lib.rs",
+     "line": 1
+    }
+   ],
+   "reason": "No PlaybackTarget/LocalMpv/VmMpv/spawn_mpv symbols and no playback.rs or playback/ dir exist in the orchestrator src; only a guard is missing.",
+   "test_surface": "A source-grep guard test in crates/radiobox-orchestrator/tests (or scripts/tests) over src/",
+   "unproven": "Absence of the symbols/files is not asserted by any test."
+  },
+  {
+   "scenario_id": "playback/play-live-radio-forwards-to-resolver-play",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 63
+    }
+   ],
+   "reason": "play_live_radio calls execute_resolve_and_play which POSTs resolve::play(LiveRadio, station) and returns a distilled result (title, tier, source, state, station_id) with no stream URL; verbatim envelope forwarding is not strictly true but the intent holds.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+   "unproven": "Station name passed through as given; result mapping and absence of a stream URL unasserted."
+  },
+  {
+   "scenario_id": "playback/playback-control-forwards-pause-stop-to-resolver-when-current-provider-is-bbc",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 35
+    }
+   ],
+   "reason": "execute_playback_control Pause/Stop call resolve::pause/stop and return the envelope.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+   "unproven": "Resolver response forwarded into the MCP envelope; provider set explicitly to Bbc."
+  },
+  {
+   "scenario_id": "playback/now-playing-reads-resolver-state-when-current-provider-is-bbc",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 106
+    }
+   ],
+   "spec_says": "now_playing result has fields state, title, position_s, duration_s, source (no stream_url) and is read from resolver /state when provider is BBC.",
+   "code_does": "get_now_playing always GETs resolver /state regardless of provider and serialises NowPlayingState with media_time and duration (not position_s/duration_s), plus tier/tool/playback_target; no stream_url.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. get_now_playing always GETs resolver /state regardless of provider and serialises NowPlayingState with media_time and duration (not position_s/duratio"
+  },
+  {
+   "scenario_id": "playback/successful-spotify-dispatch-sets-current-provider",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 138
+    }
+   ],
+   "reason": "Spotify play success calls record_spotify_play (switch to Spotify) and the activation event records current_provider (http/listen/activation.rs:79).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify (play tests) or activations.rs",
+   "unproven": "End-to-end play_spotify(jazz)+204 -> provider and activations entry."
+  },
+  {
+   "scenario_id": "playback/successful-bbc-dispatch-sets-current-provider",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_memory.rs",
+     "line": 107
+    }
+   ],
+   "reason": "BBC play call sites record_bbc_play then switch provider to Bbc after confirmation (see record_bbc_play doc).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc*.rs tests, starting from provider Spotify",
+   "unproven": "No test starts from Spotify, plays live/scoped BBC and asserts provider becomes Bbc."
+  },
+  {
+   "scenario_id": "playback/stop-does-not-switch-the-provider",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 58
+    }
+   ],
+   "reason": "Voice stop under Spotify calls spotify_client.pause() and never writes current_provider.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/ (pause_resume_stop tests)",
+   "unproven": "Spotify stop -> pause call and provider unchanged; idle second stop."
+  },
+  {
+   "scenario_id": "playback/bare-resume-does-not-switch-the-provider",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 60
+    }
+   ],
+   "reason": "Voice bare resume under Spotify calls spotify_client.resume() and leaves current_provider Spotify.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/bare_resume_tests.rs",
+   "unproven": "Spotify is actually resumed and provider stays Spotify."
+  },
+  {
+   "scenario_id": "playback/pause-while-current-provider-is-spotify-hits-spotify-web-api",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 35
+    }
+   ],
+   "spec_says": "MCP playback_control pause under Spotify calls PUT /v1/me/player/pause and not the resolver /pause.",
+   "code_does": "The MCP handler execute_playback_control always calls resolver /pause regardless of current_provider; the provider-aware Spotify pause exists only on the voice skill path (skills/playback_control/mod.rs:361, pause_resume_stop.rs).",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. The MCP handler execute_playback_control always calls resolver /pause regardless of current_provider; the provider-aware Spotify pause exists only on "
+  },
+  {
+   "scenario_id": "playback/stop-while-current-provider-is-spotify-maps-to-pause",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 39
+    }
+   ],
+   "spec_says": "MCP stop under Spotify calls PUT /v1/me/player/pause and not a resolver stop.",
+   "code_does": "The MCP handler always calls resolver /stop; only the voice path maps Spotify stop to pause.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. The MCP handler always calls resolver /stop; only the voice path maps Spotify stop to pause."
+  },
+  {
+   "scenario_id": "playback/resume-while-current-provider-is-spotify-hits-spotify-web-api",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 43
+    }
+   ],
+   "spec_says": "MCP resume under Spotify calls PUT /v1/me/player/play with no body.",
+   "code_does": "The MCP handler runs resume_bbc_bare (BBC resume) regardless of provider; only the voice path calls spotify_client.resume() (PUT /play, no body).",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. The MCP handler runs resume_bbc_bare (BBC resume) regardless of provider; only the voice path calls spotify_client.resume() (PUT /play, no body)."
+  },
+  {
+   "scenario_id": "playback/spotify-connect-device-disappears-during-pause",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 141
+    }
+   ],
+   "spec_says": "Envelope ok:false with error.kind spotify_no_device and a spoken explanation.",
+   "code_does": "Voice path fails with diagnostic spotify_device_not_found and speaks 'The kitchen speaker isn't online for Spotify.' (silent on stop); no spotify_no_device kind exists.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. Voice path fails with diagnostic spotify_device_not_found and speaks 'The kitchen speaker isn't online for Spotify.' (silent on stop); no spotify_no_d"
+  },
+  {
+   "scenario_id": "playback/previous-while-current-provider-is-spotify-hits-spotify-web-api",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/skip.rs",
+     "line": 42
+    }
+   ],
+   "reason": "skip() calls spotify_client.previous() and dispatch_skip returns no confirmation.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs",
+   "unproven": "MCP envelope shape and silent confirmation for previous."
+  },
+  {
+   "scenario_id": "playback/restart-while-current-provider-is-bbc-on-demand-seeks-resolver-to-0",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 1
+    }
+   ],
+   "reason": "restart reads resolver /state and POSTs /seek position 0 for on-demand; envelope has provider bbc, kind on_demand.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/restart.rs tests",
+   "unproven": "/seek body {position_s:0} and position_s>0 state are not matched."
+  },
+  {
+   "scenario_id": "playback/volume-up-while-current-provider-is-spotify-delegates-to-resolver-host-mixer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 54
+    }
+   ],
+   "spec_says": "the orchestrator POSTs delta_percent +10 to resolver /volume/host",
+   "code_does": "MCP path posts +8 (calibrated step matching volume_set levels); only the voice path (skills/playback_control/volume.rs:30) uses +10.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. MCP path posts +8 (calibrated step matching volume_set levels); only the voice path (skills/playback_control/volume.rs:30) uses +10."
+  },
+  {
+   "scenario_id": "playback/volume-up-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 54
+    }
+   ],
+   "spec_says": "the orchestrator POSTs delta_percent +10 to resolver /volume/host",
+   "code_does": "MCP path posts +8; only the voice path uses +10.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. MCP path posts +8; only the voice path uses +10."
+  },
+  {
+   "scenario_id": "playback/volume-down-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 54
+    }
+   ],
+   "spec_says": "the orchestrator POSTs delta_percent -10 to resolver /volume/host",
+   "code_does": "MCP path posts -8; only the voice path uses -10.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. MCP path posts -8; only the voice path uses -10."
+  },
+  {
+   "scenario_id": "playback/next-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 155
+    }
+   ],
+   "spec_says": "MCP envelope for next under BBC carries a confirmation field saying \"there's nothing to skip on the radio\".",
+   "code_does": "MCP result has action/status not_supported_for_provider/provider bbc but no confirmation field; the spoken phrase is attached only on the voice path (skills/playback_control/skip.rs:67).",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. MCP result has action/status not_supported_for_provider/provider bbc but no confirmation field; the spoken phrase is attached only on the voice path ("
+  },
+  {
+   "scenario_id": "playback/previous-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 155
+    }
+   ],
+   "spec_says": "Previous under BBC returns the refusal envelope and speaks \"there's nothing to skip on the radio\".",
+   "code_does": "MCP result has the refusal status but no confirmation; the phrase is spoken only on the voice path (skills/playback_control/skip.rs:67).",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. MCP result has the refusal status but no confirmation; the phrase is spoken only on the voice path (skills/playback_control/skip.rs:67)."
+  },
+  {
+   "scenario_id": "playback/container-restart-returns-to-bbc-default",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_memory.rs",
+     "line": 48
+    }
+   ],
+   "spec_says": "After restart the first stop/pause/resume routes to BBC as a no-op if nothing is playing.",
+   "code_does": "Provider initialises to Bbc and stop/pause hit the resolver, but bare resume with no BBC memory returns PlaybackFailed 'no previous playback to resume' (http/playback/mod.rs:106) rather than a no-op.",
+   "reason": "Scenario text and shipped MCP/handler code differ; no open change under openspec/changes rewrites this scenario. Provider initialises to Bbc and stop/pause hit the resolver, but bare resume with no BBC memory returns PlaybackFailed 'no previous playback to resume"
+  }
+ ]
+}

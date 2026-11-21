@@ -329,6 +329,7 @@ async fn play_audio_schema_carries_optional_episode_with_verbatim_rule() {
 ///
 /// Inverse direction: every name `post_tool` routes is advertised, so wiring a
 /// handler without adding it to the advertised list fails here.
+// spec: speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface
 #[tokio::test]
 async fn every_advertised_tool_has_a_handler() {
     let app = router(ServerState::new(test_config()).expect("server state"));

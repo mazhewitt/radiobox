@@ -173,6 +173,7 @@ def test_stale_epoch_dropped(base_config, fake_canned_lookup, monkeypatch):
     assert calls == []   # no audio played
 
 
+# spec: wake-word-loop/superseding-wake-kills-in-flight-superseded-playback
 def test_current_epoch_plays(base_config, fake_canned_lookup, monkeypatch):
     """A request at the active epoch is NOT dropped."""
     calls: list = []

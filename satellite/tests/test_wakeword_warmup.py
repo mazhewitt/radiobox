@@ -192,6 +192,7 @@ def test_start_warmup_supersede_restamps_when_prior_already_finished(
         playing2.set()
 
 
+# spec: wake-word-loop/cold-turn-boop-waits-for-the-amplifier-gate
 def test_warmup_gate_wait_after_supersede_reflects_cumulative_elapsed(
     monkeypatch, tmp_path
 ):
@@ -702,6 +703,7 @@ def test_warmup_gate_wait_clamped_to_spec_ceiling(monkeypatch):
     assert wait_ns <= chime.WARMUP_MAX_LEAD_IN_MS * 1_000_000, wait_ns
 
 
+# spec: wake-word-loop/cold-turn-boop-waits-for-the-amplifier-gate
 def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
     """`_run_second_window` must wait out the gated remainder BEFORE playing
     the late-boop when a warm-up is still in flight, and the after-boop
@@ -745,6 +747,7 @@ def test_run_second_window_defers_boop_on_cold_turn(monkeypatch):
     )
 
 
+# spec: wake-word-loop/warm-turn-boop-is-not-delayed
 def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
     """When the warm-up already finished/stopped (or was never needed), the
     late-boop must fire immediately — no added latency versus current
@@ -788,6 +791,7 @@ def test_run_second_window_no_extra_wait_on_warm_turn(monkeypatch):
     )
 
 
+# spec: wake-word-loop/cold-turn-boop-waits-for-the-amplifier-gate
 def test_run_loop_cold_turn_defers_late_boop_until_gate_open(monkeypatch):
     """End-to-end (via run_loop): a wake with no speech, on a cold turn (the
     warm-up poke still running), must not play the late-boop until the

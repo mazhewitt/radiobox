@@ -1,0 +1,61 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-while-armed-cancels-the-timer",
+   "confirmed": true,
+   "reason": "Arms a real deferred-ack timer, POSTs /cancel-ack; asserts 202, _pending_ack_timer is None, and the INFO log ack.cancelled_by_orchestrator_speech; a cleared timer means no ack plays."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-with-no-armed-timer-is-a-no-op",
+   "confirmed": true,
+   "reason": "Asserts 202, no WARN+ records, and no cancellation event when no timer is armed."
+  },
+  {
+   "scenario_id": "wake-word-loop/cancel-ack-while-ack-is-mid-playback-does-not-interrupt",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts 202 and that a mocked _play_wav_blocking (a plain time.sleep) is not interrupted; a sleep can never be interrupted by the endpoint, so the test would still pass if cancel-ack stopped real playback via a kill handle.",
+   "unproven": "That cancel-ack does not stop real ack playback (the interruption path is not exercised)."
+  },
+  {
+   "scenario_id": "wake-word-loop/residual-rms-is-logged-continuously-during-normal-operation-on-a-hardware-aec-host",
+   "confirmed": true,
+   "reason": "Tests assert channels=2, mono L frames yielded, residual dBFS within 1 dB of R, -120 floor, and exactly one aec.residual rms_db=<float> log per 125 frames (~10 s)."
+  },
+  {
+   "scenario_id": "wake-word-loop/non-aec-host-keeps-mono-capture-unchanged",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts channels=1 and no aec.residual log on the mono path.",
+   "unproven": "Existing wake detection, dispatch and fixture-mode behaviour being unchanged (byte-for-byte) is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/superseding-wake-kills-in-flight-superseded-playback",
+   "confirmed": true,
+   "reason": "test_advancing_epoch_stops_in_flight_result asserts set_active_epoch advance calls stop_result_playback; test_stop_result_playback_kills_tracked_process asserts the tracked proc is killed; test_current_epoch_plays asserts current-epoch playback proceeds."
+  },
+  {
+   "scenario_id": "wake-word-loop/current-epoch-playback-is-unaffected-by-the-gate",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "test_current_epoch_plays asserts 202, dispatched true and one play call at the matching epoch.",
+   "unproven": "No assertion that no stale-epoch diagnostic is logged."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-genuinely-new-wake-after-the-turn-still-triggers",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Only asserts queue frames arriving after flush_capture_queue are untouched.",
+   "unproven": "That the service detects the new wake and opens a capture window for it is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-reply-before-the-deadline-returns-to-wake-listening",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Asserts nothing dispatched and post_listening_cancel called with the token on silent timeout.",
+   "unproven": "Return to ordinary wake-word-gated listening is not asserted (only that the function returns)."
+  }
+ ]
+}

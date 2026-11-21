@@ -45,6 +45,7 @@ fn low_confidence_wakeword_miss_stays_silent() {
     ));
 }
 
+// spec: speech-understanding/missing-wake-confidence-fails-open
 #[test]
 fn missing_confidence_fails_open() {
     // None → not suppressed → speaks (fail-open).
@@ -56,6 +57,7 @@ fn missing_confidence_fails_open() {
     ));
 }
 
+// spec: speech-understanding/non-wakeword-source-always-speaks
 #[test]
 fn non_wakeword_source_always_speaks() {
     // Even a tiny confidence on a non-wakeword source speaks.

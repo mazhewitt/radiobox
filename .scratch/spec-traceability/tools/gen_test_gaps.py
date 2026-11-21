@@ -28,7 +28,10 @@ def main():
     gaps = {}
     for classify in sorted((HERE / "runs").glob("*/*/chunk-*/classify.json")):
         run = classify.parts[-4]
+        link_verdict = {r["scenario_id"]: r["verdict"]
+                        for r in json.loads((classify.parent / "links.json").read_text())["rows"]}
         for row in json.loads(classify.read_text())["rows"]:
+            row["_untested"] = link_verdict.get(row["scenario_id"]) == "none"
             sid = row["scenario_id"]
             if row["class"] != "test-gap":
                 gaps.pop(sid, None)
@@ -39,7 +42,8 @@ def main():
 
     by_cap = collections.defaultdict(list)
     for sid, (run, row) in gaps.items():
-        by_cap[sid.split("/")[0]].append((row["grade"] != "major", sid, run, row))
+        # major before minor; within each, scenarios with no test at all before partly tested ones
+        by_cap[sid.split("/")[0]].append(((row["grade"] != "major", not row["_untested"]), sid, run, row))
 
     total = len(gaps)
     majors = sum(1 for _, row in gaps.values() if row["grade"] == "major")
@@ -60,15 +64,17 @@ def main():
     ]
     for cap in sorted(by_cap):
         rows = sorted(by_cap[cap])
-        n_major = sum(1 for r in rows if not r[0])
-        out += [f"## {cap} ({len(rows)} gaps, {n_major} major)", ""]
+        n_major = sum(1 for r in rows if not r[0][0])
+        n_whole = sum(1 for r in rows if not r[0][0] and not r[0][1])
+        out += [f"## {cap} ({len(rows)} gaps, {n_major} major, of which {n_whole} have no test at all)", ""]
         for _, sid, run, row in rows:
             code = ", ".join(f"`{c['file']}:{c['line']}`" for c in row.get("code", []))
             out.append(f"- **{row['grade']}** `{sid}`")
-            if row.get("unproven"):
-                out.append(f"  - Unproven: {row['unproven']}")
+            if row["_untested"]:
+                out.append("  - Unproven: the whole scenario (no test found)"
+                           + (f". {row['unproven']}" if row.get("unproven") else ""))
             else:
-                out.append("  - Unproven: the whole scenario (no test found)")
+                out.append(f"  - Unproven: {row.get('unproven') or 'see the reason below'}")
             out.append(f"  - Implemented at: {code}")
             out.append(f"  - Test goes in: {row.get('test_surface', '')}")
             out.append(f"  - Why it is a gap, not an out-trade: {row.get('reason', '')} (run `{run}`)")

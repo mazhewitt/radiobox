@@ -235,6 +235,7 @@ mod tests {
 
     // ── Existing routing tests (kept — verify adapter spoken phrases and envelope shapes) ──
 
+    // spec: skill-routing/back-to-live-claims-to-playbackcontrolskill-with-playbackaction-backtolive
     #[tokio::test]
     async fn bbc_back_to_live_swaps_from_shim_to_master() {
         let resolver = MockServer::start().await;

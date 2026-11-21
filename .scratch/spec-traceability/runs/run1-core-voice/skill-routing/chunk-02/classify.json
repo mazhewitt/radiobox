@@ -1,0 +1,290 @@
+{
+ "capability": "skill-routing",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/jarvis-stop-regex-claims-to-playbackcontrolskill-stop-via-say",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    }
+   ],
+   "reason": "FILLER_LEAD_RE strips leading jarvis and PUNCT_RE strips the comma so 'Jarvis, stop.' normalises to 'stop' and matches ^(?:stop|bye)$.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests (match_action helpers); add a /say-path router test",
+   "unproven": "normalise_utterance output, try_dispatch Some(Ok), aggregator not invoked and activations intent.via/skill are not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/jarvis-stop-no-comma-also-regex-claims",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    }
+   ],
+   "reason": "FILLER_LEAD_RE allows whitespace as separator so 'Jarvis stop' becomes 'stop'.",
+   "test_surface": "unit test on shared::normalise_utterance in skills/shared.rs",
+   "unproven": "normalise_utterance returning 'stop' is not asserted directly"
+  },
+  {
+   "scenario_id": "skill-routing/whisper-j-word-mishearing-also-strips",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    }
+   ],
+   "reason": "FILLER_LEAD_RE enumerates java|javid|jevis|jeremy|jericho|jarbis.",
+   "test_surface": "unit test on shared::normalise_utterance in skills/shared.rs",
+   "unproven": "normalise_utterance output for the three mishearings is not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/mid-utterance-j-word-is-not-stripped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    }
+   ],
+   "reason": "FILLER_LEAD_RE is anchored with ^ so 'play java tutorial' is unchanged and no playback pattern matches.",
+   "test_surface": "unit test on shared::normalise_utterance in skills/shared.rs",
+   "unproven": "normalise_utterance returning the utterance unchanged and fall-through to picker are not asserted (only match_regex none)"
+  },
+  {
+   "scenario_id": "skill-routing/wakeword-path-is-unchanged-by-this-normalisation",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 31
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 227
+    }
+   ],
+   "reason": "On the wakeword path wake_phrase::strip leaves the bare verb, and the leading j-word branch is a no-op on it.",
+   "test_surface": "skills/shared.rs unit test plus a wake_phrase::strip -> match_regex test",
+   "unproven": "wakeword source, wake_phrase::strip and normalise_utterance output are unasserted"
+  },
+  {
+   "scenario_id": "skill-routing/back-to-live-does-not-trigger-a-bbc-live-station-claim",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 349
+    }
+   ],
+   "reason": "PlaybackControl is ordered before bbc via before:[bbc,spotify] and dispatches BackToLive via back_to_live::dispatch_back_to_live, not a fresh live play.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs (extend back_to_live_claims_playback_control_not_bbc_or_spotify with Bbc/Radio 4 state)",
+   "unproven": "BbcSkill::try_dispatch not invoked and dispatch through the back-to-live path are not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/picker-advertises-maths",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 84
+    }
+   ],
+   "reason": "MANIFEST picker_advertised: true and description is the quick arithmetic string.",
+   "test_surface": "skills/picker.rs rendered-prompt test",
+   "unproven": "rendered picker prompt containing maths with its description, and routing to maths, not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/mathsskill-never-claims-at-the-regex-layer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 110
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 509
+    }
+   ],
+   "reason": "MathsSkill::claim returns None unconditionally; picker-routed turns get RoutePath::PickerRouted.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/maths/skill.rs tests plus router_tests.rs picker route test",
+   "unproven": "claim None across utterances and route_path picker_routed for a maths turn are not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/maths-scoped-dispatch-carries-only-maths-tools",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 159
+    }
+   ],
+   "reason": "Fallback calls scoped_extract with &maths_tools() (calculate, convert).",
+   "test_surface": "maths/skill.rs tests with a mocked ollama capturing the request body",
+   "unproven": "the actual serialised ollama::chat request tools array is not asserted (only maths_tools())"
+  },
+  {
+   "scenario_id": "skill-routing/timer-phrasing-with-a-duration-never-routes-to-maths",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 189
+    }
+   ],
+   "reason": "TimerSkill::claim returns a claim from match_regex before the picker phase.",
+   "test_surface": "skills/router_tests.rs: route 'set a timer for five minutes' through the router",
+   "unproven": "picker never invoked, route_path claimed and intent.skill timer are not asserted end to end"
+  },
+  {
+   "scenario_id": "skill-routing/bare-stop-never-routes-to-maths",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 77
+    }
+   ],
+   "reason": "PlaybackControl regex claims bare 'stop' and runs ahead of the picker.",
+   "test_surface": "skills/router_tests.rs: route 'stop' through the router with a picker spy",
+   "unproven": "picker never invoked and intent.skill playback-control not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/a-skill-s-manifest-determines-all-three-of-its-routing-properties",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "line": 116
+    }
+   ],
+   "reason": "claims_via_regex is informational only; the registry puts every skill in the dispatch list.",
+   "spec_says": "A skill with claims_via_regex:false does not appear in the claim-phase short-circuit.",
+   "code_does": "claims_via_regex is read nowhere outside manifests and tests; every registered skill is in dispatch_list and its claim() is called (a skill is skipped only because its claim returns None)."
+  },
+  {
+   "scenario_id": "skill-routing/a-skill-s-before-declarations-determine-claim-precedence",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 268
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "line": 161
+    }
+   ],
+   "reason": "PlaybackControl declares before:[bbc,spotify] and Kahn toposort places it ahead.",
+   "test_surface": "router_tests.rs (existing 'play it again' test at ~416; add 'play that BBC track' -> BBC)",
+   "unproven": "'play it again' not Spotify is covered by router_tests; 'play that BBC track' -> BBC and PlaybackControl's own before declaration are not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/an-unknown-before-reference-fails-at-registry-construction",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "line": 152
+    }
+   ],
+   "reason": "Build panics naming src and target id.",
+   "test_surface": "registry.rs unit test unknown_before_reference_panics",
+   "unproven": "expected string does not assert the unknown id appears in the message"
+  },
+  {
+   "scenario_id": "skill-routing/a-picker-advertised-skill-missing-from-the-aggregator-panics-at-boot",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "line": 132
+    }
+   ],
+   "reason": "Build panics with message naming the skill id and invariant, and builder runs in server.rs before serving.",
+   "test_surface": "registry.rs picker_advertised_without_aggregator_panics_named; assembly_snapshot_tests.rs:442 uses weather-like manifest",
+   "unproven": "message naming weather and server not serving HTTP are not asserted"
+  },
+  {
+   "scenario_id": "skill-routing/adding-a-new-skill-requires-editing-exactly-one-file-in-production-code",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/registry.rs",
+     "line": 116
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 638
+    }
+   ],
+   "reason": "Picker and aggregator lists derive from manifests; a skill is added with one .skill() line.",
+   "test_surface": "assembly_snapshot_tests.rs: test that a fixture skill added only via the builder appears in picker and aggregator views",
+   "unproven": "no test adds a fixture skill via builder alone and asserts both views derive from its manifest"
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-order-is-preserved-with-waste-collection-appended",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "line": 204
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "line": 124
+    }
+   ],
+   "reason": "Spec lists ten ids ending waste-collection.",
+   "spec_says": "Aggregator ids equal bbc, playback-control, now-playing, shopping-list, timer, stop-everything, weather, spotify, maths, waste-collection.",
+   "code_does": "The pinned test expects the same ten plus a trailing help (aggregator_order Some(11)), and lights/zone/reclaim skills may add more; the spec list is stale."
+  },
+  {
+   "scenario_id": "skill-routing/dispatch-order-is-preserved-with-waste-collection-appended",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "line": 132
+    }
+   ],
+   "reason": "Spec lists ten ids from now-playing to waste-collection.",
+   "spec_says": "Dispatch order is now-playing, playback-control, bbc, spotify, stop-everything, timer, shopping-list, weather, maths, waste-collection.",
+   "code_does": "The real order inserts speaker-zone after playback-control, reclaim-speaker after spotify, and appends help; control-lights too when configured."
+  }
+ ]
+}

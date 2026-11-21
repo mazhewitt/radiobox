@@ -1,0 +1,166 @@
+{
+  "capability": "speech-understanding",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "speech-understanding/wakeword-captured-stop-audio-resolves-to-the-same-command",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "80058f2f",
+          "note": "The clause 'source is treated as diagnostic metadata, not as a behavioral switch' dates from 2026-04-30/05-01 (archived change 2026-04-30-wakeword-stop-e2e-diagnostics), before any source-dependent step existed."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-unified-barge-in/specs/speech-understanding/spec.md",
+          "note": "A later archived change deliberately made source a switch: the wake-phrase strip 'SHALL apply only to /listen requests with source=wakeword', and an empty post-strip transcript with source=wakeword short-circuits to a late-boop."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-25-fuzzy-wake-prefix-strip",
+          "note": "Later still, the fuzzy wake-prefix table was added for source=wakeword only (commit ab51fe4e); the main spec's 'Wake-phrase strip before LLM invocation' requirement now carries this."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:266",
+          "note": "source == \"wakeword\" selects strip_wakeword (fuzzy table + regex); other sources use maybe_strip; should_reprompt(source, ...) at line 88 also branches on source. The stop dispatch itself is the same skills-router path."
+        }
+      ],
+      "reasoning": "The code's stop outcome matches the scenario (wakeword audio 'hey jarvis stop' is stripped to 'stop' and routed to playback_control stop like CLI audio). Only the last clause is false: since 2026-05-12 the spec itself, through deliberate archived changes, requires source=wakeword to switch on the wake-phrase strip and the empty-transcript late-boop. The blanket 'not a behavioural switch' clause predates those changes and was never updated, so the spec is stale. Grade kept minor: user-visible behaviour is the same.",
+      "proposed_spec_text": "#### Scenario: Wakeword-captured stop audio resolves to the same command\n\n- **WHEN** the wakeword service captures a post-wake utterance saying \"stop\" (the WAV includes the wake-phrase preroll)\n- **AND** posts the captured WAV to orchestrator `/listen` with source `wakeword`\n- **AND** resolver playback is currently `playing`\n- **THEN** the orchestrator strips the wake phrase from the ASR transcript (the `source=wakeword` step in \"Wake-phrase strip before LLM invocation\") and routes the remaining transcript through the same speech-understanding path as CLI audio\n- **AND** the response resolves to `playback_control` action `stop`\n- **AND** apart from the wakeword-only wake-phrase strip and its empty-transcript late-boop short-circuit, the source does not change how the command is resolved",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the 'diagnostic metadata, not a behavioral switch' clause is a SHALL-level THEN in a still-live requirement, so a source-dependent branch could be read as code drift. It fails: the same main spec's 'Wake-phrase strip before LLM invocation' (openspec/specs/speech-understanding/spec.md:517-519) explicitly mandates that the strip apply ONLY to source=wakeword, introduced by later deliberate archived changes (unified-barge-in 2026-05-12, fuzzy-wake-prefix-strip 2026-07-25). The code (listen/mod.rs:266) implements that newer requirement; the stop outcome is identical. Note also normalise_utterance's FILLER_LEAD_RE (skills/shared.rs:42) strips hey/jarvis for every source, so the residual source switch is exactly the spec-mandated one. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/set-timer-phrase-reaches-gemma-and-produces-a-tool-call",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "218758e5",
+          "note": "Landed 2026-05-10 20:21, after voice-timers (56136c55): adds 'a regex pre-parser in the orchestrator that dispatches ... timer set+extend+cancel directly without calling gemma'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-10-whisper-asr-server/specs/speech-understanding/spec.md",
+          "note": "Scenario 'Timer phrases match the regex': 'set a 10 minute timer' is matched by the regex to StartTimer{600} and the orchestrator 'does NOT call gemma to convert \"10 minute\" to seconds'. The same scenario is in the main spec at openspec/specs/speech-understanding/spec.md:402, so the spec contradicts itself and the newer text matches the code."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/speech-understanding/spec.md:410",
+          "note": "Later requirements 'Voice intent LLM input is text-only' and 'ASR is mandatory on /listen' (archived remove-voice-intent-audio-path, d2d71895) mean Gemma never transcribes audio, which makes 'Gemma transcribes the utterance' impossible."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:110",
+          "note": "TIMER_PATTERNS '^(?:set|start) (?:a |the )?(?:(?P<dur1>.+?) timer|...)' with parse_duration claims 'set a 10 minute timer' as StartTimer{600}; the scoped LLM (dispatch, line ~212) runs only when the regex misses."
+        }
+      ],
+      "reasoning": "The cited code does what the newer requirement in the same spec says: the timer regex claims 'set a 10 minute timer' and Gemma is never called. A deliberate later change (whisper-asr-server) introduced this fast path for exactly this phrase, and ASR-mandatory/text-only removed audio-to-Gemma entirely. So the older voice-timers scenario is stale. The Gemma path still exists, through tool_call_to_command (crates/radiobox-voice/src/tools.rs:56), for timer phrases the regex does not claim. The corrected scenario keeps the name by using such a phrase. Grade kept minor because the user gets the same 600 s timer.",
+      "proposed_spec_text": "#### Scenario: Set-timer phrase reaches Gemma and produces a tool call\n\n- **WHEN** the user asks for a timer in words the timer skill's regex does not claim (for example \"I need a timer for ten minutes\") via `/listen` or `/say`\n- **THEN** ASR transcribes the utterance and the transcript text (never the audio) reaches Gemma, which selects the `start_timer` tool\n- **AND** Gemma populates `duration_secs: 600` and `heard_text` with the transcript\n- **AND** the orchestrator's `tool_call_to_command` parser produces `StartTimer { duration_secs: 600 }`\n- **AND** a phrase the regex does claim, such as \"set a 10 minute timer\", is dispatched without calling Gemma (see \"Timer phrases match the regex\")",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the 'Gemma exposes atomic timer tools' requirement is still in the main spec and its scenario names this exact phrase. It fails on ordering: voice-timers (56136c55, 2026-05-10 15:37) wrote the scenario; whisper-asr-server (218758e5, same day 20:21) deliberately added the regex fast path and the main-spec scenario 'Timer phrases match the regex' (spec.md:402-408) saying 'set a 10 minute timer' is dispatched WITHOUT calling gemma. Code (timer.rs:103 start pattern + parse_duration) matches the newer scenario, and text-only/ASR-mandatory make 'Gemma transcribes' unimplementable. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/word-form-duration-is-converted-by-gemma",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-10-whisper-asr-server/design.md",
+          "note": "D4 (later than voice-timers) deliberately puts word-number durations in the Rust regex: 'set a (\\d+|one|two|...|an?)\\s*(minute|hour|second)\\s*timer → StartTimer(secs)', and its spec delta says the regex, not Gemma, converts the duration."
+        },
+        {
+          "kind": "history",
+          "ref": "c7a7f230",
+          "note": "2026-05-22 deliberate commit: parse_duration became the shared parser for timers and seek; compound words ('twenty five' / 'twenty-five') were added with tests (duration.rs:167 parses_compound_number_words asserts 'twenty-five minutes' → 1500)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/duration.rs:41",
+          "note": "parse_compound_number_unit converts 'twenty-five minute' to 1500. normalise_utterance keeps hyphens (PUNCT_RE strips only .,!?;:), so 'set a twenty-five minute timer' is claimed by the timer regex and Gemma is not called."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:212",
+          "note": "The scoped timer LLM, whose prompt carries 'set a timer for twenty-five minutes → 1500', still converts word-form durations the regex does not claim."
+        }
+      ],
+      "reasoning": "The scenario and its requirement prose ('no further string parsing of duration words SHALL happen on the Rust side') come from voice-timers. Two later deliberate steps reversed that: the whisper-asr-server regex fast path, which converts word-number durations in Rust and is recorded in the main spec's 'Timer phrases match the regex', and c7a7f230's shared compound-number parser. So the code's Rust-side conversion is intended, and the scenario is stale for this exact phrase. Gemma still converts word-form durations the regex misses, so the corrected scenario keeps the name by using such a phrase. The requirement prose sentence 'no further string parsing of duration words SHALL happen on the Rust side' is also stale and should be edited when this scenario is fixed. Grade kept minor because the dispatched 1500 s timer is the same.",
+      "proposed_spec_text": "#### Scenario: Word-form duration is converted by Gemma\n\n- **WHEN** the user asks for a timer with a word-form duration in a phrasing the timer skill's regex does not claim (for example \"I need a twenty-five minute timer\")\n- **THEN** Gemma, given the transcript text, emits `start_timer(duration_secs=1500, heard_text=...)`\n- **AND** the orchestrator dispatches a 25-minute (1500-second) timer\n- **AND** when the regex does claim the phrase (for example \"set a twenty-five minute timer\"), the shared Rust duration parser converts \"twenty-five minute\" to 1500 seconds and Gemma is not called; the dispatched timer is the same",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): requirement prose at spec.md:251 says 'no further string parsing of duration words SHALL happen on the Rust side' — an explicit prohibition the Rust parser violates. Checked its history: git log -S shows it was written by 56136c55/024e44da (2026-05-10 15:37/17:56) and never revisited, while 218758e5 (20:21 same day) deliberately added Rust-side duration parsing, and c7a7f230 extended it to compound words. I verified the code path: COMPOUND_NUMBER_UNIT_RE in duration.rs accepts '[\\s\\-]' so 'twenty-five minute' -> 1500, and PUNCT_RE (shared.rs:45) keeps hyphens, so the timer regex claims the phrase. The prohibition is older than the deliberate change; spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/cancel-timer-dispatch-path",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "2026-07-08 fix(timer): 'Timer and stop-everything skills returned a canned_ack WAV filename in the result envelope that no code path ever played ... dead canned_ack / tts_fallback_phrase envelope fields removed'; the acks now go through the confirmation seam (POST /play-canned/<id>). Closes .scratch/timer-improvements/01-canned-ack-dead-path.md."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:49",
+          "note": "Tests assert that result.canned_ack is absent ('canned_ack envelope field must be removed') and that the specific canned id is dispatched to the satellite (the same check is at http_listen.rs:460)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:420",
+          "note": "execute_cancel_timer returns result {command, state, had_timer, silenced_chime} plus Confirmation ack_cancelled() (canned id 'timer-cancelled', timer/ack.rs:114); cancel takes Selector::MostRecent since multi-timer-core."
+        }
+      ],
+      "reasoning": "The only divergence is the result.canned_ack field. A deliberate later commit removed it as a dead contract (nothing ever played the named WAV) and moved the ack onto the confirmation seam, so the ack is now actually heard. Tests pin that the field is absent. The spec scenario predates the fix and was never updated, so it is stale. The proposed text also brings in the multi-timer MostRecent selector and the state field. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Cancel-timer dispatch path\n\n- **WHEN** `cancel_timer` is resolved for \"cancel the timer\" (by the timer skill's regex or by Gemma's tool call) and a timer is running\n- **THEN** the orchestrator calls `TimerService::cancel()` addressing the most recently set timer and receives the prior `Timer`\n- **AND** the response envelope has `tool: \"cancel_timer\"`, `result.command: \"cancel_timer\"`, `result.had_timer: true`, `result.state: \"cancelled\"`\n- **AND** the `timer-cancelled` canned acknowledgement is played through the confirmation seam (`POST /play-canned/timer-cancelled` to the satellite); the envelope carries no `canned_ack` field",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): result.canned_ack is a named envelope field in the spec and its removal changes the response contract. It fails: 26d2b446 (2026-07-08) states the field was a dead contract no code path ever played, removed it deliberately, moved the ack to the confirmation seam so it is actually heard, and closed .scratch/timer-improvements/01-canned-ack-dead-path.md; tests pin the field's absence (http_say_timer.rs:49). No spec text was updated by that commit (git log -S on the canned_ack scenario text shows only the voice-timers origin), so the spec is stale. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "speech-understanding/cancel-timer-with-no-running-timer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "Removed the dead result.canned_ack envelope field and routed timer acks, including no-timer-running, through the confirmation seam."
+        },
+        {
+          "kind": "history",
+          "ref": "6aed8625",
+          "note": "2026-11-11 multi-timer fire pipeline: with nothing pending, 'cancel the timer' means the ringing chime, which is silenced and acknowledged as cancelled (state chime_silenced)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:449",
+          "note": "None if silenced_chime → ack_cancelled, state 'chime_silenced'; None otherwise → ack_no_timer (canned id 'no-timer-running', timer/ack.rs:139), state 'no_timer'; had_timer false in both cases."
+        }
+      ],
+      "reasoning": "had_timer: false and the no-timer acknowledgement are produced as specified. The canned_ack field was deliberately removed in 26d2b446 as a dead contract, and tests pin its absence. The ringing-chime branch was added deliberately later by the multi-timer fire pipeline commit. The scenario predates both and is stale. The proposed text scopes it to 'no timer running and no chime ringing'. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Cancel-timer with no running timer\n\n- **WHEN** `cancel_timer` is resolved, no timer is running, and no timer chime is ringing\n- **THEN** the orchestrator calls `TimerService::cancel()` and receives `None`\n- **AND** the response envelope has `result.had_timer: false`, `result.state: \"no_timer\"`\n- **AND** the `no-timer-running` canned acknowledgement is played through the confirmation seam (`POST /play-canned/no-timer-running` to the satellite); the envelope carries no `canned_ack` field",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the ringing-chime branch (silenced and acked as cancelled) means 'cancel with no running timer' doesn't always produce the no-timer ack, which could be called a regression. It fails: that branch was added deliberately by the multi-timer fire pipeline (6aed8625, .scratch/timer-improvements/04-multi-timer-fire-pipeline.md), and the canned_ack field removal is the deliberate 26d2b446 fix. With no timer and no chime the code yields had_timer:false and the no-timer-running ack as specified. Spec-wrong stands."
+      }
+    }
+  ]
+}

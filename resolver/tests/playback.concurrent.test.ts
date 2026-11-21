@@ -165,6 +165,7 @@ describe('playback serial queue — all mutating operations run in submission or
 })
 
 describe('playback serial queue — invariant tests', () => {
+  // spec: playback/queue-admits-at-most-one-in-flight-operation
   it('never has more than one body in-flight under concurrent load', async () => {
     // Submit 10 callbacks, each of which increments an inFlight counter,
     // yields to the microtask queue (proving real async interleaving is
@@ -195,6 +196,7 @@ describe('playback serial queue — invariant tests', () => {
     expect(maxInFlight).toBe(1)
   })
 
+  // spec: playback/rejection-of-one-queued-callback-does-not-block-subsequent-callbacks
   it('releases the lock when a callback rejects so subsequent callers proceed', async () => {
     // First submission rejects with a sentinel error.
     // Second submission (concurrent) must still resolve — the queue must not

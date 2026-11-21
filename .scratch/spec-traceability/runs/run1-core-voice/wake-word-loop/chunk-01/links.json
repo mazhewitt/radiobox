@@ -1,0 +1,250 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/service-starts-and-remains-in-listening-state",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched satellite tests for run_loop start-up assertions (model init, ALSA open, loop survives transient errors); only the health liveness-arm test touches start-up and not the full outcome. Container start is VM-only."
+  },
+  {
+   "scenario_id": "wake-word-loop/orchestrator-unreachable-does-not-crash-the-loop",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_request_exception_marks_span_not_ok",
+     "line": 345
+    }
+   ],
+   "reason": "A dispatch to an unreachable orchestrator returns None without raising and marks the span not ok.",
+   "unproven": "No test shows the detect loop continues capturing and returns to listening after a failed dispatch."
+  },
+  {
+   "scenario_id": "wake-word-loop/capture-stall-recovers-by-reopening-the-stream",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_capture_recovery.py",
+     "test_name": "test_capture_reopens_after_stall",
+     "line": 38
+    },
+    {
+     "file": "satellite/tests/test_wakeword_capture_recovery.py",
+     "test_name": "test_capture_reopens_on_status_flag",
+     "line": 82
+    },
+    {
+     "file": "satellite/tests/test_wakeword_capture_recovery.py",
+     "test_name": "test_capture_rate_limits_reopen_when_device_absent",
+     "line": 146
+    }
+   ],
+   "reason": "Stall reopens the stream and frames keep flowing from the generator, overflow status drives a reopen, and reopens are rate-limited when the device is absent."
+  },
+  {
+   "scenario_id": "wake-word-loop/successful-dispatch-produces-playback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_dispatch_sets_turn_id_header_and_emits_span",
+     "line": 158
+    }
+   ],
+   "reason": "Asserts POST to /listen with the turn header.",
+   "unproven": "source=wakeword and capture metadata fields are not asserted; orchestrator pipeline and Radio 4 playback are only covered by VM e2e (wakeword-fixture-e2e.sh)."
+  },
+  {
+   "scenario_id": "wake-word-loop/dispatch-failure-is-dropped-not-retried",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_http_error_marks_span_not_ok_with_status",
+     "line": 320
+    },
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_request_exception_marks_span_not_ok",
+     "line": 345
+    }
+   ],
+   "reason": "HTTP 500 and connection errors return None without raising and mark the span not ok.",
+   "unproven": "No assertion that the same WAV is not retried (request count) or that the loop returns immediately to listening."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-produces-a-deterministic-round-trip",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_tick_and_deferred_ack_fire_on_speech_detected",
+     "line": 397
+    }
+   ],
+   "reason": "Fixture WAV run through run_loop triggers exactly one dispatch.",
+   "unproven": "dispatch is faked so source=wakeword and the WAV content are not asserted; wake detection uses a fake model."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-skips-listening-start-and-dispatches-with-tick-attempt",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_tick_and_deferred_ack_fire_on_speech_detected",
+     "line": 397
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_fixture_mode_does_not_play_late_boop",
+     "line": 182
+    }
+   ],
+   "reason": "Fixture run asserts exactly one tick, one deferred-ack schedule at the grace, one dispatch, and no POST (no /listening/start) and no boop. Wake model is faked and source=wakeword is not asserted, a minor gap."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-starts-cleanly-on-a-guest-with-no-dev-snd",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for tests where sounddevice playback fails silently with no device in fixture mode; tests fake play_tick. Guest-level proof is VM e2e only."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-does-not-require-a-mic-device",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_tick_and_deferred_ack_fire_on_speech_detected",
+     "line": 397
+    }
+   ],
+   "reason": "Fixture run_loop dispatches the captured WAV in a unit test.",
+   "unproven": "No test asserts no capture device is opened or that it works with no ALSA device available."
+  },
+  {
+   "scenario_id": "wake-word-loop/wav-file-cli-works-with-wakeword-service-running",
+   "verdict": "none",
+   "tests": [],
+   "reason": "CLI entrypoint is Rust orchestrator side; no test found asserting the CLI posts source=cli while the wakeword service is active."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-wake-stop-dispatches-and-stops-playback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Proof is the VM e2e script deploy/satellite/tests/wakeword-stop-fixture-e2e.sh (via deploy/test-all.sh), a VM-only check."
+  },
+  {
+   "scenario_id": "wake-word-loop/live-mode-wake-stop-pauses-plays-boop-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Proof is VM e2e deploy/satellite/tests/wake-stop-live-e2e.sh; unit tests (e.g. test_alsa_mode_does_not_play_boop_before_capture) contradict-check not applicable to log-based outcome."
+  },
+  {
+   "scenario_id": "wake-word-loop/missing-wake-stop-fixture-is-an-explicit-skip",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Behaviour of the shell e2e script (wakeword-stop-fixture-e2e.sh skip message); no test of the skip path found."
+  },
+  {
+   "scenario_id": "wake-word-loop/manual-live-stop-failure-is-classifiable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Runbook/documentation requirement; no automated test."
+  },
+  {
+   "scenario_id": "wake-word-loop/alsa-mode-reports-healthy-local-readiness",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_get_health_snapshot_running_enabled",
+     "line": 29
+    },
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_get_health_snapshot_orchestrator_reachable_success",
+     "line": 74
+    },
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_endpoint_200_when_alive",
+     "line": 179
+    }
+   ],
+   "reason": "Snapshot asserts enabled, input_mode alsa, capture_ms, orchestrator reachable true on success, audio_loop_alive true with small tick age, and endpoint 200.",
+   "unproven": "capture_device_visible=true and playback_device_visible=true (only isinstance bool asserted), and vad_tail_ms/vad_no_speech_ms fields."
+  },
+  {
+   "scenario_id": "wake-word-loop/stalled-audio-loop-returns-http-503",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_endpoint_503_on_stalled_loop",
+     "line": 157
+    }
+   ],
+   "reason": "Stale tick beyond FREEZE_THRESHOLD_MS gives HTTP 503 with well-formed JSON, audio_loop_alive false and tick age above threshold."
+  },
+  {
+   "scenario_id": "wake-word-loop/disabled-mode-reports-disabled-without-failing-the-endpoint",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_endpoint_200_when_disabled",
+     "line": 228
+    }
+   ],
+   "reason": "Endpoint returns 200 with enabled=false when disabled.",
+   "unproven": "running=true on the disabled endpoint and not requiring a visible capture device are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/fixture-mode-on-a-null-audio-host-remains-observable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_get_health_snapshot_fixture_mode",
+     "line": 47
+    },
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_fixture_mode_stays_alive",
+     "line": 217
+    }
+   ],
+   "reason": "Snapshot reports input_mode fixture and stays alive.",
+   "unproven": "HTTP 200 via endpoint, capture/playback_device_visible=false, and base_url in fixture mode are not asserted together."
+  },
+  {
+   "scenario_id": "wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_orchestrator_unreachable_stays_alive",
+     "line": 210
+    }
+   ],
+   "reason": "Asserts orchestrator.reachable false and audio_loop_alive true.",
+   "unproven": "HTTP 200 over the endpoint, running=true and the explanatory reason field are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/wakeword-health-is-reachable-locally-but-not-from-the-lan",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_health.py",
+     "test_name": "test_health_server_responds_on_localhost",
+     "line": 99
+    }
+   ],
+   "reason": "Health server answers on 127.0.0.1.",
+   "unproven": "That it is not reachable from another LAN host (loopback-only bind) is not asserted; verification role checks only the local URL."
+  }
+ ]
+}

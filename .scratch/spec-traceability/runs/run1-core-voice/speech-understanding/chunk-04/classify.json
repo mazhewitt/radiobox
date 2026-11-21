@@ -1,0 +1,312 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/captured-wake-phrase-only-wav-short-circuits-to-late-boop",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 67
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 304
+    }
+   ],
+   "reason": "short_circuit_empty_turn POSTs boop, skips LLM, holds the window on reprompt and returns stripped_empty plus reprompt signal; logs wake.stripped_empty.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+   "unproven": "boop POST to satellite, no LLM call, no post-capture ack, INFO log"
+  },
+  {
+   "scenario_id": "speech-understanding/non-empty-post-strip-transcript-proceeds-normally",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 262
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 311
+    }
+   ],
+   "reason": "decide_strip yields Stripped and the turn continues to the LLM path without short_circuit_empty_turn.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (wakeword 'hey jarvis play radio 4' with stub satellite)",
+   "unproven": "absence of /play-canned/boop and LLM invoked with stripped text"
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-sign-off-that-strips-to-empty-is-not-short-circuited",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 285
+    }
+   ],
+   "reason": "StripDecision::CourtesyKeepRaw keeps raw transcript so the courtesy pre-claim ends the turn silently.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/listen/courtesy_turn.rs",
+   "unproven": "no boop POSTed and listen window not held open"
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-assembly-remains-per-skill-registered",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 992
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 1012
+    }
+   ],
+   "reason": "default_intent_prompt/tools are assembled by concatenating per-skill fragments and tool lists in registry order.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+   "unproven": "registry-built aggregator is checked against the default surface only, not constructed at boot"
+  },
+  {
+   "scenario_id": "speech-understanding/a-scoped-skill-call-does-not-invoke-the-aggregator-assembly",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/scoped_extract.rs",
+     "line": 1
+    }
+   ],
+   "reason": "Scoped skills use their own scoped prompt and tool list via scoped_extract, not the aggregator assembly.",
+   "test_surface": "crates/radiobox-orchestrator/tests/voice_intent_spans.rs",
+   "unproven": "weather, timer and shopping_list scoped turns not asserted"
+  },
+  {
+   "scenario_id": "speech-understanding/scoped-skill-tool-list-is-a-subset-of-the-registered-union",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 123
+    }
+   ],
+   "reason": "Each skill's scoped tool list is its own tool_subset.",
+   "test_surface": "per-skill tests plus a registry-wide subset/exclusivity test in assembly_snapshot_tests.rs",
+   "unproven": "only BBC, timer and maths asserted; no generic subset-of-union check across all skills"
+  },
+  {
+   "scenario_id": "speech-understanding/every-picker-advertised-skill-has-both-a-scoped-prompt-and-an-aggregator-registration",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 104
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 992
+    }
+   ],
+   "reason": "Picker-advertised skills have scoped prompt consts and are in the aggregator prompt and tools.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+   "unproven": "non-empty scoped prompt constants per skill and fragment inclusion per skill"
+  },
+  {
+   "scenario_id": "speech-understanding/louder-utterance-produces-playback-control-action-volume-up",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 143
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 284
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 98
+    }
+   ],
+   "reason": "Prompt lists louder/turn it up -> volume_up, parse_action maps to PlaybackAction::VolumeUp and dispatch handles it.",
+   "test_surface": "crates/radiobox-voice/src/eval.rs corpus / crates/radiobox-orchestrator/tests/http_listen.rs",
+   "unproven": "model emitting volume_up from the utterance (LLM behaviour)"
+  },
+  {
+   "scenario_id": "speech-understanding/next-utterance-produces-playback-control-action-next",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 145
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 286
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "line": 23
+    }
+   ],
+   "reason": "Prompt maps next/skip to action=next, parse_action gives PlaybackAction::Next, skip.rs handles it.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs tests and crates/radiobox-orchestrator/tests/http_listen.rs",
+   "unproven": "no test for next decode or dispatch"
+  },
+  {
+   "scenario_id": "speech-understanding/previous-utterance-produces-playback-control-action-previous",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 146
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 287
+    }
+   ],
+   "reason": "Prompt maps previous/go back to action=previous and parse_action gives PlaybackAction::Previous.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs tests",
+   "unproven": "no test for previous decode"
+  },
+  {
+   "scenario_id": "speech-understanding/quieter-utterance-produces-playback-control-action-volume-down",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 144
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 285
+    }
+   ],
+   "reason": "Prompt maps quieter/turn it down to volume_down and parse_action gives PlaybackAction::VolumeDown.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs tests",
+   "unproven": "no test for volume_down decode"
+  },
+  {
+   "scenario_id": "speech-understanding/schema-enum-matches-the-runtime-enum",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 170
+    }
+   ],
+   "reason": "Spec text is stale; code is a superset of it and the schema test pins the ten-value enum. No open change rewrites this scenario.",
+   "spec_says": "The playback_control action enum equals the seven values pause, resume, stop, volume_up, volume_down, next, previous.",
+   "code_does": "The enum has ten values, adding restart, back_to_live and seek_relative."
+  },
+  {
+   "scenario_id": "speech-understanding/global-system-prompt-and-tool-definitions-remain-absent",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/ranker.rs",
+     "line": 31
+    }
+   ],
+   "reason": "A module-level SYSTEM_PROMPT const exists in radiobox-voice, for the ranker rather than the intent LLM; the scenario text is over-broad. tool_definitions() is absent as specified.",
+   "spec_says": "No module-level SYSTEM_PROMPT constant exists in radiobox-voice.",
+   "code_does": "radiobox-voice/src/ranker.rs defines a private const SYSTEM_PROMPT for the ranker call."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-footer-carries-the-cross-skill-bare-stop-bare-pause-rules",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 33
+    }
+   ],
+   "reason": "SHARED_FOOTER states the bare stop/pause/resume rules and the timer-keyword rule.",
+   "test_surface": "crates/radiobox-common/src/skill_prompts.rs tests",
+   "unproven": "exact rule wording; current test matches loose substrings"
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-footer-does-not-carry-an-out-of-scope-refusal-rule",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 33
+    }
+   ],
+   "reason": "SHARED_FOOTER has no refuse rule.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs",
+   "unproven": "out-of-scope utterance recorded as tool null activation"
+  },
+  {
+   "scenario_id": "speech-understanding/maths-prompt-fragment-is-present-in-the-default-aggregate-prompt",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 1002
+    }
+   ],
+   "reason": "default_intent_prompt places MATHS_PROMPT_FRAGMENT after Spotify and before waste/footer.",
+   "test_surface": "crates/radiobox-common/src/skill_prompts.rs tests",
+   "unproven": "ordering relative to Spotify fragment and footer"
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-includes-the-maths-skill-at-the-registered-skill-level",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 123
+    }
+   ],
+   "reason": "MathsSkill.tool_subset returns maths_tools() = [calculate, convert].",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/maths/skill.rs tests",
+   "unproven": "exact equality with [calculate_schema(), convert_schema()]"
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-decodes-to-command-convert",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 153
+    }
+   ],
+   "reason": "Decoder builds Convert with value, units, optional ingredient; heard_text is attached to the command.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs tests",
+   "unproven": "heard_text on the command and 'cups' unit"
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-with-ingredient-decodes-to-command-convert-with-ingredient",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 165
+    }
+   ],
+   "reason": "Decoder passes the trimmed ingredient through.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs tests",
+   "unproven": "value, units and heard_text in the ingredient case"
+  }
+ ]
+}

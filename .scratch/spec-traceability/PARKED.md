@@ -21,3 +21,64 @@ what counts as minor and as unsure: `01-out-trade-adjudication.md`.
   the code, since the phrase needs the programme title from the schedule
   lookup first. The wording clause of the same scenario was corrected
   (commit `46402ad4`).
+
+## playback (run 1, 2026-11-22)
+
+- **Volume scale: voice and MCP use different mappings** (8 scenarios, one
+  question). Voice "volume N" sends `level * 10` and steps ±10
+  (`crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:30`,
+  `:117`), which is what the spec says. The MCP path sends `28 + 8 * (N - 1)`
+  and steps ±8 (`http/playback/mod.rs:74`, `:342`) since `d410b231`, which
+  recalibrated only that path for the Apple USB-C dongle. The dongle was
+  removed in `2026-06-11-pipewire-airplay-zones`. Neither mapping has a
+  decision behind it for the current hardware; it needs a listen on the
+  kitchen rig. This is the same question as
+  `.scratch/volume-set-perceptual-feel/01-check-linear-mapping.md`, where a
+  comment now records the divergence. Whichever mapping wins, the two paths
+  disagreeing is a defect. Scenarios:
+  `volume-up-while-current-provider-is-spotify-delegates-to-resolver-host-mixer`,
+  `volume-up-while-current-provider-is-bbc-delegates-to-resolver-host-mixer`,
+  `volume-down-while-current-provider-is-bbc-delegates-to-resolver-host-mixer`,
+  `two-rapid-louder-commands-step-host-master-twice`,
+  `set-volume-7-while-playing-bbc-lands-at-host-master-70`,
+  `set-volume-5-while-playing-spotify-lands-at-host-master-50`,
+  `set-volume-0-lands-at-host-master-0-effective-mute`,
+  `voice-utterance-set-volume-7-routes-via-regex-fast-path`.
+  The adjudicator called four of these spec-wrong; the refuter showed the
+  dongle premise had gone, so none was corrected.
+- `playback/now-playing-reads-resolver-state-when-current-provider-is-bbc`.
+  The spec (and `mcp-tool-surface`) name the timing fields `position_s` and
+  `duration_s`; the MCP `now_playing` response has `media_time` and `duration`
+  (`crates/radiobox-orchestrator/src/http/status.rs:106`). The change that
+  introduced the names left the rename as an open question. No in-tree
+  consumer reads `media_time`. Lean: the spec is right; rename on the MCP
+  surface.
+- `playback/spotify-connect-device-disappears-during-pause`. The spec's
+  `error.kind` is `spotify_no_device`; the shipped diagnostic is
+  `spotify_device_not_found`. Neither name has a decision behind it. Lean: the
+  shipped name.
+- `playback/seek-relative-with-delta-s-0-returns-the-missing-amount-refusal`.
+  The spec wants "rewind how much?" / "forward how much?" by verb; the code
+  always says "by how much?" because no path carries the verb
+  (`skills/playback_control/seek.rs:52`). Lean: the spec's own fallback
+  ("by how much?") is the whole behaviour.
+
+## speech-understanding (run 1, 2026-11-22)
+
+- `speech-understanding/fast-path-emits-asr-regex-match-no-intent` and
+  `speech-understanding/fallback-path-emits-asr-regex-match-intent`. Both
+  expect a `voice.regex_match` span. Nothing emits it: it disappeared in the
+  skills-router rewire (`f1fbf6cc`) with no decision recorded, and later
+  deltas only copied the text forward. `orch.recv` now carries `route_path`
+  and `via`. Lean: drop the span from the spec (also named in
+  `latency-observability`) and point at `orch.recv`. Check nothing in the
+  dashboards or the turn audit reads `voice.regex_match` before deciding.
+
+## skill-routing (run 1, 2026-11-22)
+
+- `skill-routing/bounded-near-miss-snap-is-conservative`. Not a real
+  out-trade: the scenario is conditional ("WHEN a fuzzy near-miss snap is
+  enabled ... MAY"), and no snap was shipped, by a recorded decision
+  (`2026-06-07-voice-reliability-cold-start`, task 3.3). It describes a
+  feature that does not exist. Either keep it as a guard-rail for a future
+  snap or delete it.

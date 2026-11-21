@@ -1,0 +1,346 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 4,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/captured-wake-phrase-only-wav-short-circuits-to-late-boop",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "wake_phrase_only_transcript_reprompts_and_holds_the_listen_window",
+     "line": 595
+    }
+   ],
+   "reason": "Asserts a wakeword 'hey jarvis!' transcript returns stripped_empty and expecting_reprompt true, and that the listen window token stays held.",
+   "unproven": "POST to the satellite /play-canned/boop, no LLM invocation, no post-capture canned ack, and the wake.stripped_empty INFO log are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/whitespace-only-post-strip-transcript-is-treated-as-empty",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/wake_phrase.rs",
+     "test_name": "strip_empty_returns_stripped_empty_with_trailing_punctuation",
+     "line": 442
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "strip_decision_table",
+     "line": 27
+    }
+   ],
+   "reason": "'hey jarvis.' strips to StrippedEmpty, and the decision table maps StrippedEmpty on wakeword to the same stripped_empty ShortCircuit as the empty case."
+  },
+  {
+   "scenario_id": "speech-understanding/non-empty-post-strip-transcript-proceeds-normally",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "strip_decision_table",
+     "line": 27
+    }
+   ],
+   "reason": "Decision table shows 'hey jarvis play radio 4' yields Stripped('play radio 4') rather than a short-circuit.",
+   "unproven": "No test asserts the absence of a /play-canned/boop POST or that the LLM is invoked with the stripped transcript."
+  },
+  {
+   "scenario_id": "speech-understanding/a-courtesy-sign-off-that-strips-to-empty-is-not-short-circuited",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+     "test_name": "courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt",
+     "line": 174
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "thank_you_jarvis_strip_keeps_courtesy_and_frees_the_command",
+     "line": 12
+    }
+   ],
+   "reason": "'Thank you, jarvis.' on wakeword yields tool=courtesy, no expecting_reprompt, no stripped_empty, nothing spoken, and outcome=courtesy on orch.recv."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-assembly-remains-per-skill-registered",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "default_intent_surface_matches_registry_aggregate",
+     "line": 499
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_matches_pre_change",
+     "line": 204
+    }
+   ],
+   "reason": "Aggregate prompt and tool names/order are asserted equal to the default surface built from the registry, and the aggregator skill order is pinned.",
+   "unproven": "Concatenation of each skill's prompt fragment in registration order and the tool union are not asserted independently of the default_intent_* reference."
+  },
+  {
+   "scenario_id": "speech-understanding/a-scoped-skill-call-does-not-invoke-the-aggregator-assembly",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/voice_intent_spans.rs",
+     "test_name": "scoped_path_voice_intent_span_carries_scope_and_skill",
+     "line": 80
+    }
+   ],
+   "reason": "For BBC, exactly one voice.intent span with scope=scoped is emitted, so no aggregator call occurs.",
+   "unproven": "Only BBC is covered; weather, timer and shopping_list scoped turns are not asserted to avoid the aggregator."
+  },
+  {
+   "scenario_id": "speech-understanding/scoped-skill-tool-list-is-a-subset-of-the-registered-union",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "bbc_scoped_tool_list_is_exactly_the_four_bbc_tools",
+     "line": 713
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "test_name": "timer_scoped_tool_list_is_exactly_the_six_timer_tools",
+     "line": 653
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "scoped_tool_list_is_exactly_calculate_and_convert",
+     "line": 759
+    }
+   ],
+   "reason": "Per-skill tests assert each skill's scoped tool list contents (bbc, timer, maths, also weather/shopping/spotify/waste).",
+   "unproven": "They assert the tool-list functions, not the payload actually sent to the model, and there is no generic subset-of-registered check across all skills (control_lights, help uncovered)."
+  },
+  {
+   "scenario_id": "speech-understanding/per-skill-tool-ownership-is-exclusive",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "per_skill_tool_ownership_is_exclusive",
+     "line": 130
+    }
+   ],
+   "reason": "Counts every tool name in the assembled aggregate and asserts none is contributed more than once."
+  },
+  {
+   "scenario_id": "speech-understanding/global-system-prompt-and-tool-definitions-remain-absent",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "pre_s25_globals_are_removed_from_workspace",
+     "line": 32
+    }
+   ],
+   "reason": "Greps radiobox-voice and radiobox-common sources for 'pub const SYSTEM_PROMPT' and 'pub fn tool_definitions' and fails if found."
+  },
+  {
+   "scenario_id": "speech-understanding/every-picker-advertised-skill-has-both-a-scoped-prompt-and-an-aggregator-registration",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_rejects_picker_advertised_without_aggregator",
+     "line": 437
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_matches_pre_change",
+     "line": 184
+    }
+   ],
+   "reason": "Registry refuses a picker-advertised skill lacking aggregator registration, and the advertised set is pinned.",
+   "unproven": "No test asserts a non-empty <SKILL>_SCOPED_SYSTEM_PROMPT per advertised skill containing only its fragment plus preamble, nor that each fragment/subset lands in the assembled aggregate."
+  },
+  {
+   "scenario_id": "speech-understanding/louder-utterance-produces-playback-control-action-volume-up",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "playback_control_louder_alias",
+     "line": 463
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_volume_command_resumes_ducked_bbc",
+     "line": 259
+    }
+   ],
+   "reason": "A playback_control tool call with volume_up/louder decodes to PlaybackAction::VolumeUp, and a stubbed-LLM listen turn dispatches volume.",
+   "unproven": "The parser/LLM emitting volume_up from the utterances 'louder' / 'turn it up' is not tested (LLM is stubbed)."
+  },
+  {
+   "scenario_id": "speech-understanding/next-utterance-produces-playback-control-action-next",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched voice tools.rs, skill_prompts.rs, playback_control tests and http_listen for a 'next'/'skip' utterance producing playback_control(next); only the alias table in parse_action exists, untested for next."
+  },
+  {
+   "scenario_id": "speech-understanding/previous-utterance-produces-playback-control-action-previous",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for 'previous'/'go back' utterance to playback_control(previous) tests; found only prompt text and an episode selector test, nothing asserting the action."
+  },
+  {
+   "scenario_id": "speech-understanding/quieter-utterance-produces-playback-control-action-volume-down",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for 'quieter'/'turn it down' to volume_down tests; only the parse_action alias table and prompt text exist, no asserting test."
+  },
+  {
+   "scenario_id": "speech-understanding/schema-enum-matches-the-runtime-enum",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "playback_control_schema_matches_runtime_enum",
+     "line": 1040
+    }
+   ],
+   "reason": "The test asserts the action enum equals ten values (adds restart, back_to_live, seek_relative), which cannot hold alongside the scenario's seven-value enum; the scenario text is stale."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-footer-carries-the-cross-skill-bare-stop-bare-pause-rules",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "shared_footer_carries_cross_skill_rules",
+     "line": 1107
+    }
+   ],
+   "reason": "Asserts SHARED_FOOTER contains the playback_control stop/pause/resume rules and the timer rule."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-footer-does-not-carry-an-out-of-scope-refusal-rule",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "shared_footer_does_not_carry_refuse_rule",
+     "line": 1127
+    }
+   ],
+   "reason": "Asserts SHARED_FOOTER lacks the 'outside the supported tools' refuse rule.",
+   "unproven": "Out-of-scope utterances surfacing as tool: null activations rows is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/maths-tools-are-present-in-the-default-aggregate-tool-list",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "default_intent_tools_includes_maths",
+     "line": 1174
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "maths_schemas_require_heard_text",
+     "line": 1135
+    }
+   ],
+   "reason": "default_intent_tools contains calculate and convert; both maths schemas list heard_text in required."
+  },
+  {
+   "scenario_id": "speech-understanding/maths-prompt-fragment-is-present-in-the-default-aggregate-prompt",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "default_intent_prompt_includes_maths_fragment",
+     "line": 1191
+    }
+   ],
+   "reason": "Asserts the default prompt contains a maths fragment marker.",
+   "unproven": "Ordering (after Spotify, before the shared footer) is not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/aggregator-includes-the-maths-skill-at-the-registered-skill-level",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_matches_pre_change",
+     "line": 204
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "tool_subset_contains_calculate_and_convert",
+     "line": 743
+    }
+   ],
+   "reason": "Aggregator order includes 'maths' once, and MathsSkill.tool_subset contains calculate and convert.",
+   "unproven": "tool_subset equality with exactly [calculate_schema(), convert_schema()] in that order is not asserted (only name containment)."
+  },
+  {
+   "scenario_id": "speech-understanding/calculate-tool-call-decodes-to-command-calculate",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "calculate_parses",
+     "line": 921
+    }
+   ],
+   "reason": "Decodes a calculate call and asserts the expression and heard_text on the resulting Calculate command."
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-decodes-to-command-convert",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "convert_parses_without_ingredient",
+     "line": 937
+    }
+   ],
+   "reason": "Asserts value 500, from_unit ml, to_unit cup and ingredient None for a convert call.",
+   "unproven": "heard_text on the resulting command is not asserted (and test uses 'cup' not 'cups')."
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-with-ingredient-decodes-to-command-convert-with-ingredient",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "convert_parses_with_ingredient",
+     "line": 961
+    }
+   ],
+   "reason": "Asserts ingredient Some('flour') on the decoded Convert.",
+   "unproven": "value, units and heard_text of the decoded command are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/convert-tool-call-without-ingredient-is-still-valid",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "convert_parses_without_ingredient",
+     "line": 937
+    }
+   ],
+   "reason": "Unwraps the decode of a convert call omitting ingredient and asserts ingredient is None."
+  },
+  {
+   "scenario_id": "speech-understanding/calculate-tool-call-missing-expression-is-a-decode-error",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "calculate_missing_expression_rejected",
+     "line": 997
+    }
+   ],
+   "reason": "Decoding calculate with only heard_text errors with a message containing 'expression'."
+  }
+ ]
+}

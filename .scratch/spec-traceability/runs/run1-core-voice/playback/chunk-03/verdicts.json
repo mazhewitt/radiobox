@@ -1,0 +1,40 @@
+{
+  "capability": "playback",
+  "chunk": 3,
+  "rows": [
+    {
+      "scenario_id": "playback/two-rapid-louder-commands-step-host-master-twice",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "e2a7dba4",
+          "note": "2026-05-18: scenario introduced by archiving playback-control-skip-volume, when the 0-10 scale was level*10 and the step was +/-10."
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "2026-05-26 (after the spec): deliberate commit 'recalibrate user-facing 0-10 volume scale for dongle DAC' remaps levels to 28 + 8*(level-1) and explicitly drops VolumeUp/VolumeDown delta from +/-10 to +/-8 to match the per-level step, with an +/-8 delta test. The spec was never updated."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:74",
+          "note": "MCP playback_control volume_up/volume_down POSTs delta_percent +8/-8 with a comment tying it to the calibrated absolute scale."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/hostVolume.ts:150",
+          "note": "Resolver turns delta_percent N into `amixer -D <dev> sset <control> N%+ unmute`, so two +8 POSTs from 40% give 56% (subject to quantization/clamp)."
+        }
+      ],
+      "reasoning": "The scenario is specifically about the MCP /mcp/tools/playback_control path. That path sends +8, not +10, and the change was a deliberate, documented recalibration committed eight days after the scenario was written (d410b231), so the code moved last and for a stated reason: keep louder/quieter coherent with `volume <N>`. The spec's +10/60% figures date from the pre-recalibration level*10 scale (the same staleness affects the volume_set requirement's level*10 prose). The point the scenario protects — two relative deltas, no read-modify-write race — still holds; only the step size is stale. Side note, not this scenario: the voice skill path (skills/playback_control/volume.rs:30) still sends +/-10, which the commit message's intent suggests may have been missed; that belongs in a separate follow-up, not in this verdict. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Two rapid louder commands step host master twice\n\n- **WHEN** the host ALSA Master mixer is at 40%\n- **AND** two `{ \"action\": \"volume_up\" }` POSTs arrive at `/mcp/tools/playback_control` within 50 ms of each other (`current_provider` is either Spotify or BBC)\n- **THEN** the orchestrator POSTs `{ \"delta_percent\": 8 }` to `/volume/host` twice (8 = the per-level step of the calibrated 0–10 scale)\n- **AND** the resolver invokes `amixer sset Master 8%+` twice\n- **AND** the final host Master is 56% (subject to amixer's relative-step quantization and the `[0, 100]` clamp)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the voice skill path crates/radiobox-orchestrator/src/skills/playback_control/volume.rs:30-34 still sends +/-10 and its doc comment says 'POSTs { delta_percent: ±10 }', and the volume_set requirement (openspec/specs/playback/spec.md:948, from archive 2026-05-23-add-absolute-volume-set) still says percent = level * 10, so one could argue ±10 / level*10 is the specified design and the MCP ±8 is the drift. It fails: d410b231 (2026-05-26) is a deliberate, later, explained commit that changed both the absolute mapping (now http/playback/mod.rs:342, 28 + 8*(level-1)) and the MCP up/down delta to ±8 'to match the per-level step', with tests (volume_set_mcp_tests.rs:136); git log -S'28 + 8' shows only that commit and a file-split refactor, and nothing later reverted it. The voice-path ±10 and the level*10 spec prose are the stale residue of the same recalibration (the voice path was simply missed), not evidence that ±10 is intended. The scenario names /mcp/tools/playback_control explicitly, so spec-wrong stands; the voice-path inconsistency and the stale volume_set level*10 requirement deserve their own follow-ups."
+      }
+    }
+  ]
+}

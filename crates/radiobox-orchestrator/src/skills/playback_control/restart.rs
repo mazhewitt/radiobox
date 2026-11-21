@@ -238,6 +238,9 @@ mod tests {
     use super::super::tests_common::{bbc_ctx_with_resolver, restart_resolved, spotify_ctx};
 
     /// Spotify restart success: silent envelope with provider=spotify.
+    // spec: skill-routing/play-again-routes-to-restart-not-to-a-content-provider-replay
+    // spec: skill-routing/play-it-again-does-not-trigger-a-new-spotify-search
+    // spec: playback/restart-while-current-provider-is-spotify-hits-spotify-web-api-seek
     #[tokio::test]
     async fn spotify_restart_success_returns_silent_envelope() {
         let dir = TempDir::new().unwrap();

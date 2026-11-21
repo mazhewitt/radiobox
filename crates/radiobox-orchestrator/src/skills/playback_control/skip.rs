@@ -197,6 +197,8 @@ mod tests {
     }
 
     /// Spotify OK → silent success envelope.
+    // spec: playback/voice-skip-on-spotify-and-mcp-skip-on-spotify-produce-the-same-provider-call
+    // spec: playback/next-while-current-provider-is-spotify-hits-spotify-web-api
     #[tokio::test]
     async fn spotify_next_success_returns_silent_envelope() {
         let dir = tempfile::TempDir::new().unwrap();

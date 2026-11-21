@@ -1,0 +1,356 @@
+{
+ "capability": "playback",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/restart-while-playing-bbc-live-mid-programme-seeks-back-to-programme-start",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "bbc_live_ok_envelope_shape",
+     "line": 141
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_live_spoken_confirmation_includes_programme_title",
+     "line": 399
+    }
+   ],
+   "reason": "Envelope fields (action, provider, kind, rewound_s, programme_title) and the exact spoken 'going back to the start of PM' are asserted for a live restart.",
+   "unproven": "The POST body to /seek ({position_s: 3000, mode: relative_back_from_live}, i.e. delta from schedule start_time) is never matched; mocks return rewound_s 600 for a 10-minute-in programme."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched orchestrator restart tests and resolver tests for a seek answer with rewound_s below the requested delta (e.g. 21600 vs 25200) and the 'gone back as far as I can' phrase; no matches (grep 'as far as' finds nothing). restart.rs always speaks 'going back to the start of <title>' for BbcLiveOk."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-target-is-past-hls-buffer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "rewind_out_of_buffer_envelope_shape",
+     "line": 242
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_live_out_of_buffer_returns_refusal",
+     "line": 458
+    }
+   ],
+   "reason": "A seek_out_of_buffer answer yields ok envelope with status rewind_out_of_buffer, provider bbc, kind live, and a spoken line containing 'rewind'.",
+   "unproven": "Exact spoken text \"can't rewind that far on live radio\" is only checked via contains('rewind'); the seek request body is not asserted."
+  },
+  {
+   "scenario_id": "playback/restart-on-bbc-live-when-schedule-lookup-fails",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "schedule_unavailable_envelope_shape",
+     "line": 211
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_live_schedule_unavailable_returns_refusal",
+     "line": 512
+    }
+   ],
+   "reason": "A 503 schedule fetch gives status schedule_unavailable with provider bbc and kind live, and a spoken line mentioning programme/start; /seek is unmocked so a call would fail the Ok expectation.",
+   "unproven": "The timeout variant, an explicit assertion that /seek is not called, and the exact spoken phrase are not asserted."
+  },
+  {
+   "scenario_id": "playback/restart-with-nothing-playing-returns-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "bbc_idle_returns_nothing_playing_envelope",
+     "line": 180
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_on_idle_returns_refusal",
+     "line": 299
+    }
+   ],
+   "reason": "An idle /state yields status nothing_playing and a spoken refusal containing 'nothing'.",
+   "unproven": "The `stopped` state variant, an explicit no-provider-called assertion, and the exact phrase \"nothing's playing to restart\" are not asserted."
+  },
+  {
+   "scenario_id": "playback/restart-when-resolver-is-unreachable-returns-resolver-unavailable-refusal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "resolver_unreachable_returns_resolver_unavailable_envelope",
+     "line": 199
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "bbc_restart_resolver_unreachable_returns_resolver_unavailable",
+     "line": 549
+    }
+   ],
+   "reason": "A connection refusal on /state yields status resolver_unavailable and a spoken line mentioning 'reach' or 'player'.",
+   "unproven": "Timeout case and the exact phrase \"Sorry, I can't reach the player right now.\" are not asserted."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-absolute-position-0-on-an-on-demand-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "absolute: seek <n> absolute, echoing position_s",
+     "line": 810
+    },
+    {
+     "file": "resolver/tests/unit/seek.test.ts",
+     "test_name": "absolute seek to 0 returns HTTP 200 with ok=true and position_s",
+     "line": 237
+    }
+   ],
+   "reason": "Through the real /seek route against a fake mpv, {position_s:0} sends exactly ['seek',0,'absolute'] and responds {ok:true, position_s:0} with 200."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-triggers-shim-swap-on-live-url",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC",
+     "line": 156
+    }
+   ],
+   "reason": "The test asserts mpv is killed and respawned on the shim URL and the response is {ok, rewound_s:1800, swapped:true}, but also that NO seek IPC is sent (target rides on --start=-1800), whereas the scenario says the resolver issues `seek <new_duration - 1800> absolute` after the respawn. The spec mechanism is stale versus live-rewind-lands-on-target."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-on-already-shim-playback-is-a-pure-seek",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "seeks relative on the same mpv, bounded by time-pos (the VOD-shaped snapshot)",
+     "line": 255
+    }
+   ],
+   "reason": "No-respawn pure `seek -N relative` is asserted, but the response is asserted to equal exactly {ok:true, rewound_s:1800} with no `swapped:false`, and the pre-check reads time-pos rather than demuxer-cache-state seekable-ranges as the scenario states."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-back-from-live-past-the-rewind-window",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking",
+     "line": 270
+    }
+   ],
+   "reason": "On the shim, an over-large rewind returns HTTP 200 {ok:false, error:{kind:'seek_out_of_buffer', buffered_s}}, sends no seek IPC and spawns no new mpv (playback uninterrupted). Uses time-pos headroom with smaller numbers, same logic."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-swaps-shim-master-url",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "from the shim: kills it and spawns the master URL, with no probe",
+     "line": 304
+    }
+   ],
+   "reason": "From the shim, live_edge SIGTERMs mpv, spawns the master URL, and returns 200 {ok:true, swapped:true, mode:'live_edge'}; the TTS cover is orchestrator-side and not part of the resolver outcome."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-on-already-live-playback-is-a-no-op",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the master already: a no-op, swapped false",
+     "line": 354
+    }
+   ],
+   "reason": "On the master URL, live_edge returns {ok:true, swapped:false, mode:'live_edge'}, spawns no new child and sends no signal."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-mode-live-edge-when-nothing-live-is-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on on-demand content: 409 no_active_live_playback",
+     "line": 365
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "after a stop on the shim: 409 no_active_live_playback, nothing spawned",
+     "line": 376
+    }
+   ],
+   "reason": "Idle (after stop) and on-demand states return 409 {ok:false, error:{kind:'no_active_live_playback'}} with no child spawned.",
+   "unproven": "The Spotify-provider condition is not tested at this layer."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-nothing-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/seek.test.ts",
+     "test_name": "returns 409 with no_active_playback when seekPlayback reports no playback",
+     "line": 215
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand after a stop: 409 no_active_playback",
+     "line": 877
+    }
+   ],
+   "reason": "Route maps a no_active_playback result to 409 {ok:false,error:{kind:'no_active_playback'}} for {position_s:0}, and the real body returns that for idle in other modes.",
+   "unproven": "The route test mocks seekPlayback, and no test drives absolute {position_s:0} against a genuinely idle player."
+  },
+  {
+   "scenario_id": "playback/post-seek-serialises-with-pause",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/playback.concurrent.test.ts",
+     "test_name": "never has more than one body in-flight under concurrent load",
+     "line": 168
+    }
+   ],
+   "reason": "The playback serial queue is shown to run bodies strictly one at a time.",
+   "unproven": "No test submits a real seek and pause together; the seek.test concurrent case mocks seekPlayback, and the queue tests list start/stop/pause/unpause/duck/restore, not seek."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-moves-on-demand-position-by-signed-delta",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand mid-episode: clamped null",
+     "line": 844
+    }
+   ],
+   "reason": "Mid-episode relative_on_demand returns position and clamped:null, but the test (time-pos 600, delta +300 -> 900, no IPC assertion) differs from the scenario's -300 case, and the body is flat {ok,position_s,clamped}. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-end-and-signals-clamped-end",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand past the end clamps to duration - 2 and signals end",
+     "line": 820
+    }
+   ],
+   "reason": "Clamp to duration-2 with ['seek',1798,'absolute'] and clamped:'end' is asserted. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-clamps-at-begin-and-signals-clamped-begin",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand before the start clamps to 0 and signals begin",
+     "line": 832
+    }
+   ],
+   "reason": "Clamp to 0 with ['seek',0,'absolute'] and clamped:'begin' is asserted. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-on-demand-on-a-live-session-returns-wrong-kind",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand on live radio: 409 wrong_kind, expected on_demand",
+     "line": 855
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "relative_on_demand on the shim: 409 wrong_kind",
+     "line": 866
+    }
+   ],
+   "reason": "On the master and on the shim, relative_on_demand returns 409 {ok:false, error:{kind:'wrong_kind', expected:'on_demand'}} with no seek sent."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-inside-the-buffer-is-a-pure-seek",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the shim, inside the buffer: relative seek on the same mpv, status seeked with the new position",
+     "line": 394
+    }
+   ],
+   "reason": "Sends ['seek',60,'relative'] with no respawn and status 'seeked'. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-across-the-live-edge-swaps-to-master",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the shim, at or past the buffer end: swaps to the master, status swapped_to_live",
+     "line": 409
+    }
+   ],
+   "reason": "Kills the shim, spawns the master and returns status swapped_to_live. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-forward-on-master-url-is-at-live-edge",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on the master: already at the live edge, no seek sent",
+     "line": 428
+    }
+   ],
+   "reason": "No seek sent, no new child, status at_live_edge. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-on-shim-path-reuses-rewind-precheck",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "via relative_within_buffer with a negative delta: relative seek, status seeked",
+     "line": 286
+    }
+   ],
+   "reason": "Sends ['seek',-300,'relative'] and status seeked, but asserts body {ok,rewound_s:300,status} without position_s, and the pre-check reads time-pos not seekable-ranges. The scenario nests the payload under `result`, but the test asserts a flat body; the values match, only the envelope shape differs (spec text looks stale vs the shipped route)."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-past-the-rewind-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "refuses seek_out_of_buffer when position_s exceeds time-pos, without seeking",
+     "line": 270
+    }
+   ],
+   "reason": "The shared rewind pre-check refusal (seek_out_of_buffer with buffered_s, no seek sent, mpv kept) is asserted for relative_back_from_live.",
+   "unproven": "No test sends relative_within_buffer with a negative delta beyond the window; only the delegated mode is covered."
+  },
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-when-nothing-live-is-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+     "test_name": "on on-demand content: 409 no_active_live_playback",
+     "line": 365
+    }
+   ],
+   "reason": "On-demand content with relative_within_buffer returns 409 {ok:false, error:{kind:'no_active_live_playback'}}.",
+   "unproven": "The idle and Spotify-provider conditions are not tested for relative_within_buffer."
+  }
+ ]
+}

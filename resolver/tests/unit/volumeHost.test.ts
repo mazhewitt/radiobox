@@ -224,6 +224,8 @@ describe('POST /volume/host — success responses (task 4.3, 4.4)', () => {
     vi.clearAllMocks()
   })
 
+  // spec: playback/post-volume-host-with-10-raises-host-master-from-40-to-50
+  // spec: playback/post-volume-host-targets-the-pyatv-sidecar-when-zone-is-living-room
   it('+10 from 40 → volume_percent=50, clamped=false', async () => {
     vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 50, clamped: false })
     const server = await makeServer()
@@ -240,6 +242,7 @@ describe('POST /volume/host — success responses (task 4.3, 4.4)', () => {
     await server.close()
   })
 
+  // spec: playback/post-volume-host-with-10-from-95-clamps-to-100
   it('+10 from 95 clamps to 100, clamped=true', async () => {
     vi.mocked(setHostVolume).mockResolvedValue({ volumePercent: 100, clamped: true })
     const server = await makeServer()
@@ -285,6 +288,7 @@ describe('setHostVolume — amixer integration (task 4.3)', () => {
     vi.clearAllMocks()
   })
 
+  // spec: playback/post-volume-host-with-10-raises-host-master-from-40-to-50
   it('+10 from 40%: calls amixer with 10%+ and returns volumePercent=50, clamped=false', async () => {
     // Two exec calls: sget (current) then sset (adjust)
     let callCount = 0
@@ -312,6 +316,7 @@ describe('setHostVolume — amixer integration (task 4.3)', () => {
     expect(ssetCall).toMatch(/unmute/)
   })
 
+  // spec: playback/post-volume-host-with-10-from-95-clamps-to-100
   it('+10 from 95%: amixer clamps to 100%, clamped=true', async () => {
     // Two exec calls: sget returns 95%, sset returns 100%.
     // Since 95+10=105 > 100, clamped=true.
@@ -358,6 +363,7 @@ describe('POST /volume/host — absolute_percent routing (task 1.4)', () => {
     vi.clearAllMocks()
   })
 
+  // spec: playback/post-volume-host-with-absolute-percent-70-sets-host-master-to-70
   it('absolute_percent=70 returns 200 with volume_percent=70, clamped=false', async () => {
     vi.mocked(setHostVolumeAbsolute).mockResolvedValue({ volumePercent: 70, clamped: false })
     const server = await makeServer()
@@ -418,6 +424,7 @@ describe('setHostVolumeAbsolute — amixer integration (task 1.3)', () => {
     vi.clearAllMocks()
   })
 
+  // spec: playback/post-volume-host-with-absolute-percent-70-sets-host-master-to-70
   it('happy path: absolute_percent=70 shells amixer with 70% unmute and returns volumePercent=70, clamped=false', async () => {
     vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
       cb(null, `  Mono: Playback 45875 [70%] [on]\n`, '')

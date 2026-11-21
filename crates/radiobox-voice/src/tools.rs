@@ -917,6 +917,7 @@ mod tests {
         assert!(err.to_string().contains("item"));
     }
 
+    // spec: speech-understanding/calculate-tool-call-decodes-to-command-calculate
     #[test]
     fn calculate_parses() {
         let c = tool_call_to_command(&call(
@@ -933,6 +934,7 @@ mod tests {
         assert_eq!(c.heard_text, "twenty percent of eighty");
     }
 
+    // spec: speech-understanding/convert-tool-call-without-ingredient-is-still-valid
     #[test]
     fn convert_parses_without_ingredient() {
         let c = tool_call_to_command(&call(
@@ -993,6 +995,7 @@ mod tests {
         }
     }
 
+    // spec: speech-understanding/calculate-tool-call-missing-expression-is-a-decode-error
     #[test]
     fn calculate_missing_expression_rejected() {
         let err =

@@ -104,6 +104,7 @@ async fn spotify_state(accounts: &MockServer, api: &MockServer, dir: &TempDir) -
 // ── BBC ────────────────────────────────────────────────────────────
 
 /// Warm: /state paused → unpause in place, no /play (position preserved).
+// spec: playback/provider-named-resume-switches-the-provider
 #[tokio::test]
 async fn warm_bbc_unpause_keeps_position_and_switches() {
     let resolver = MockServer::start().await;

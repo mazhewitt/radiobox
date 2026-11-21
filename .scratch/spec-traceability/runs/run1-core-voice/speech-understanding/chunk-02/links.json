@@ -1,0 +1,344 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_schema_health.rs",
+     "test_name": "mcp_tools_schema_matches_common_source",
+     "line": 14
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "every_advertised_tool_has_a_handler",
+     "line": 333
+    }
+   ],
+   "reason": "The first test fetches GET /mcp/tools from a running orchestrator and asserts byte equality with default_intent_tools filtered to handled tools; the second asserts advertised == handled in both directions."
+  },
+  {
+   "scenario_id": "speech-understanding/the-voice-bridge-tool-list-contains-play-audio-and-not-the-legacy-on-demand-tools",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "get_tool_schemas_returns_contract_names",
+     "line": 15
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "play_audio_schema_carries_optional_episode_with_verbatim_rule",
+     "line": 268
+    }
+   ],
+   "reason": "The MCP tool list is asserted to contain play_audio (name/heard_text strings, optional episode) and no play_podcast/play_programme.",
+   "unproven": "The voice-bridge serialisation for Ollama itself is not asserted, only the MCP-filtered list; no check that episode is optional-not-required explicitly."
+  },
+  {
+   "scenario_id": "speech-understanding/the-episode-selector-is-extracted-verbatim-and-stripped-of-filler",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "play_audio_picks_episode_selector",
+     "line": 381
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/prompt_tests.rs",
+     "test_name": "scoped_prompt_and_fragment_carry_episode_selector_rule",
+     "line": 144
+    }
+   ],
+   "reason": "Tests prove a play_audio tool call with episode 'previous' parses to name+episode and that prompts carry the selector rule text.",
+   "unproven": "Extraction from the spoken utterances (previous/before/last saturday/yesterday, filler stripping) is LLM behaviour with no test; the 'episode unset' case is covered elsewhere only at parse level."
+  },
+  {
+   "scenario_id": "speech-understanding/a-topic-phrase-is-passed-through-as-the-selector",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "play_audio_episode_description_mentions_topic_phrases",
+     "line": 1298
+    }
+   ],
+   "reason": "A test asserts the play_audio episode schema description mentions topic phrases.",
+   "unproven": "No test produces play_audio with episode 'about card shuffles' from the utterance or checks the programme name is excluded from episode."
+  },
+  {
+   "scenario_id": "speech-understanding/a-listing-question-produces-list-episodes-not-play-audio",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "list_episodes_parses",
+     "line": 401
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "test_name": "both_bbc_prompts_name_list_episodes_with_two_examples",
+     "line": 1278
+    }
+   ],
+   "reason": "A list_episodes tool call parses to ListEpisodes with the name, and prompts carry list_episodes examples.",
+   "unproven": "Utterance-to-tool selection (list_episodes rather than play_audio) is LLM behaviour and not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/adding-a-tool-surfaces-in-both-places-automatically",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "every_advertised_tool_has_a_handler",
+     "line": 333
+    }
+   ],
+   "reason": "Asserts every advertised tool has a handler and advertised equals handled_tool_names, so parity fails either way.",
+   "unproven": "That the voice bridge ships a newly added tool to Gemma with no code changes is not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/cli-stop-audio-resolves-to-playback-control",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched /listen tests and for sounds/stop.wav with source cli and playing state; no test posts stop audio with source cli and asserts playback_control stop plus heard_text."
+  },
+  {
+   "scenario_id": "speech-understanding/wakeword-captured-stop-audio-resolves-to-the-same-command",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test posts wakeword-source stop audio to /listen and asserts the same path as CLI or that source is not a behavioural switch."
+  },
+  {
+   "scenario_id": "speech-understanding/set-timer-phrase-reaches-gemma-and-produces-a-tool-call",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_start_timer_dispatches_canned_wav",
+     "line": 23
+    },
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "start_timer_parses",
+     "line": 520
+    }
+   ],
+   "reason": "With a stubbed start_timer tool call, /say yields tool start_timer duration_secs 600, and tool_call_to_command parses it to StartTimer{600}.",
+   "unproven": "Gemma's actual selection and population of duration_secs/heard_text from the phrase is stubbed, not tested."
+  },
+  {
+   "scenario_id": "speech-understanding/word-form-duration-is-converted-by-gemma",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_picker_routed_salvaged_start_timer_announces_undo_and_arms",
+     "line": 422
+    }
+   ],
+   "reason": "With a stub emitting start_timer(1500) the orchestrator dispatches a 1500 s timer.",
+   "unproven": "Gemma's word-form conversion ('twenty-five') is not tested; only prompt example text exists. Test also goes via salvage path."
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-is-not-a-timer-tool",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_bare_stop_without_chime_falls_through_to_playback_control",
+     "line": 59
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/stop_everything.rs",
+     "test_name": "does_not_match_bare_stop",
+     "line": 162
+    }
+   ],
+   "reason": "With a stub returning playback_control stop, the dispatch stays playback_control (not silence_chime); the stop_everything regex does not claim bare stop.",
+   "unproven": "Gemma choosing playback_control over cancel_timer/stop_everything is not tested (stubbed)."
+  },
+  {
+   "scenario_id": "speech-understanding/cancel-timer-dispatch-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_cancel_timer_dispatches_cancelled_wav",
+     "line": 132
+    }
+   ],
+   "reason": "Asserts tool cancel_timer, result.had_timer true, timer-cancelled WAV played and the timer removed.",
+   "unproven": "The envelope field result.canned_ack 'timer-cancelled.wav' is not asserted (canned_ack was removed from the envelope in favour of an audible play-canned call); result.command not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/cancel-timer-with-no-running-timer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_cancel_timer_with_no_timer_dispatches_no_timer_wav",
+     "line": 160
+    }
+   ],
+   "reason": "Asserts had_timer false and the no-timer-running WAV is played.",
+   "unproven": "result.canned_ack 'no-timer-running.wav' envelope field is not asserted (replaced by audible dispatch)."
+  },
+  {
+   "scenario_id": "speech-understanding/stop-during-chime-silences-only-the-chime",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_playback_stop_during_chime_overrides_to_silence",
+     "line": 20
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_playback_stop_during_chime_overrides_to_silence",
+     "line": 470
+    }
+   ],
+   "reason": "With the chime active and playback_control stop, the response tool is silence_chime and result.command silence_chime.",
+   "unproven": "Does not assert resolve::stop is not called nor that the radio stays ducked until chime restore."
+  },
+  {
+   "scenario_id": "speech-understanding/stop-with-no-chime-stops-the-radio",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_bare_stop_without_chime_falls_through_to_playback_control",
+     "line": 59
+    }
+   ],
+   "reason": "With chime idle, playback_control stop yields tool playback_control and not silence_chime, i.e. the override is skipped and the normal path runs."
+  },
+  {
+   "scenario_id": "speech-understanding/wrong-tool-from-gemma-surfaces-as-a-wrong-action-not-a-deterministic-miss",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for a test where timer text misrouted to play_audio is dispatched without timer fallback; none found, and the prompt-fix remedy is process, not testable."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-transcript-matches-a-closed-set-pattern-gemma-is-skipped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "non_weather_utterance_does_not_route_to_weather",
+     "line": 174
+    }
+   ],
+   "reason": "'play radio 4' hits the BBC regex fast path before the LLM; the test asserts routing is not weather_query.",
+   "unproven": "Assertion is weak (accepts 5xx); does not assert tool play_live_radio with station bbc_radio_fourfm, that Ollama is not called, or the ASR /listen path."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-transcript-does-not-match-the-regex-gemma-is-invoked-with-text-only",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the aggregator fallthrough request body lacks input_audio (grep for input_audio finds nothing) or uses the 'find me something funny' phrase."
+  },
+  {
+   "scenario_id": "speech-understanding/a-stalled-transcription-is-rescued-by-the-retry",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "rescues_a_deadline_miss_on_retry",
+     "line": 386
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "rescues_a_server_side_cancelled_deadline_miss_on_retry",
+     "line": 468
+    }
+   ],
+   "reason": "transcribe_with_retry makes exactly two RPCs, returns the second transcript, and reports retried_after_ms.",
+   "unproven": "End-to-end /listen routing on the rescued transcript, no error TTS/5xx, and the voice.asr span recording the retry are not asserted."
+  },
+  {
+   "scenario_id": "speech-understanding/a-non-deadline-failure-is-not-retried",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "no_retry_on_non_timeout_error",
+     "line": 512
+    }
+   ],
+   "reason": "A ServerError produces exactly one RPC and no retry.",
+   "unproven": "Uses a server error, not a connection refusal (Unavailable); RADIOBOX_ASR_FALLBACK application is not asserted in the same test."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-is-unreachable-under-the-error-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_asr_unreachable_with_error_fallback_speaks_piper_and_returns_5xx",
+     "line": 712
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "asr_failure_with_error_fallback_returns_serve_error",
+     "line": 242
+    }
+   ],
+   "reason": "Unreachable ASR with fallback Error gives 5xx and one Piper 'couldn't hear' TTS.",
+   "unproven": "LLM not invoked is not asserted (Ollama merely pointed at a dead port); the timeout-after-retry case is only unit-tested at the retry layer."
+  },
+  {
+   "scenario_id": "speech-understanding/asr-is-unreachable-under-the-gemma-text-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "asr_failure_with_gemma_text_emits_placeholder_text",
+     "line": 227
+    }
+   ],
+   "reason": "Asserts the gemma_text outcome is FallThroughText containing 'transcription unavailable'.",
+   "unproven": "No assertion of no audio sent to the LLM, nor the error counter or log entry for the ASR failure."
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-via-asr-first-dispatch",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "pause_resume_stop",
+     "line": 485
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_playback_stop_during_chime_overrides_to_silence",
+     "line": 20
+    }
+   ],
+   "reason": "The regex maps 'stop' to PlaybackAction::Stop, and the chime override silences the chime when active.",
+   "unproven": "No single ASR /listen test with transcript 'stop' proving regex dispatch to the playback-stop path; chime test enters via a stubbed LLM tool call."
+  },
+  {
+   "scenario_id": "speech-understanding/timer-phrases-match-the-regex",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "test_name": "timer_claim_preserves_regex_coverage",
+     "line": 715
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "test_name": "claim_stashes_resolved_command",
+     "line": 731
+    }
+   ],
+   "reason": "The timer regex matches 'set a 10 minute timer' and resolves to StartTimer{duration_secs:600}.",
+   "unproven": "No test asserts that the orchestrator dispatches directly without calling gemma on an ASR /listen turn."
+  }
+ ]
+}

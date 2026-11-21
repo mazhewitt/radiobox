@@ -1,0 +1,321 @@
+{
+ "capability": "skill-routing",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "skill-routing/cardboard-query-claims-via-regex",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_cardboard_claims",
+     "line": 13
+    }
+   ],
+   "reason": "Asserts parse_intent gives Next(Karton) for the exact utterance; WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim.",
+   "unproven": "That dispatch makes no LLM call, and the Claim itself (via claim()) is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/bin-day-phrasing-claims-via-regex",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_bin_day_maps_to_kehricht",
+     "line": 19
+    }
+   ],
+   "reason": "Asserts Next(Kehricht) for the exact utterance. WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-next-date-phrasing-claims-via-regex",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_mr_green_next_day_claims_as_mr_green",
+     "line": 128
+    }
+   ],
+   "reason": "Asserts Next(MrGreen) for the exact utterance. WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-is-day-phrasing-claims-via-regex",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_mr_green_is_on_weekday_claims_as_is_on_weekday",
+     "line": 146
+    }
+   ],
+   "reason": "Asserts IsOnWeekday(MrGreen, Mon) for the exact utterance. WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/mr-green-count-month-phrasing-claims-via-regex",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_count_month_mr_green_claims",
+     "line": 170
+    }
+   ],
+   "reason": "Asserts CountInMonth(MrGreen) for the exact utterance. WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/count-month-for-municipal-stream-claims-via-regex",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_count_month_cardboard_claims",
+     "line": 178
+    }
+   ],
+   "reason": "Asserts CountInMonth(Karton) for the exact utterance. WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_cross_stream_pickup_routes_to_next_any",
+     "line": 201
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "bare_next_pickup_does_not_resolve_to_mr_green",
+     "line": 230
+    }
+   ],
+   "reason": "Both assert NextAny (not MrGreen) for \"what's the next pickup?\". WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/unrelated-date-question-does-not-claim",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_unrelated_questions_dont_claim",
+     "line": 55
+    }
+   ],
+   "reason": "Asserts parse_intent is None for \"what time is it?\" and \"what's the date?\". WasteCollectionSkill::claim is just `parse_intent(&utt.text)?` so the parse_intent result decides the claim."
+  },
+  {
+   "scenario_id": "skill-routing/picker-routed-dispatch",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched waste_collection tests, router_tests and the e2e file for a picker-routed (unclaimed) waste dispatch or render_unknown_stream; no test drives dispatch without a regex claim."
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-safety-net-registration-unchanged",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_matches_pre_change",
+     "line": 204
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_matches_pre_change",
+     "line": 184
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mod.rs",
+     "test_name": "waste_scoped_tool_list_is_exactly_waste_collection_query",
+     "line": 147
+    }
+   ],
+   "reason": "Registry tests pin waste-collection in the aggregator order and picker set (the registry builds, so the picker-implies-aggregator invariant holds); the skill's tool list is exactly waste_collection_query.",
+   "unproven": "That the aggregator tool union contains waste_collection_query, and that no other skill registers it, is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/canonical-on-phrasing-claims",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_on_with_canonical_zone",
+     "line": 128
+    }
+   ],
+   "reason": "Asserts match_intent (which claim() delegates to) gives OnOff kitchen/on for \"turn the kitchen lights on\"."
+  },
+  {
+   "scenario_id": "skill-routing/canonical-off-phrasing-claims",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "match_off_with_alias",
+     "line": 139
+    }
+   ],
+   "reason": "Asserts OnOff balcony/off but via the alias \"outside lights off\".",
+   "unproven": "The canonical name phrasing \"balcony lights off\" is not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/missing-zone-does-not-claim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "no_zone_does_not_claim",
+     "line": 189
+    }
+   ],
+   "reason": "Asserts match_intent is None for \"turn off the lights\".",
+   "unproven": "That routing falls through to the aggregator is not asserted for this utterance."
+  },
+  {
+   "scenario_id": "skill-routing/missing-state-does-not-claim",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "no_state_does_not_claim",
+     "line": 182
+    }
+   ],
+   "reason": "Asserts match_intent is None for \"kitchen lights\"."
+  },
+  {
+   "scenario_id": "skill-routing/brightness-phrasing-does-not-claim",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs",
+     "test_name": "brightness_phrasing_does_not_claim",
+     "line": 203
+    }
+   ],
+   "reason": "Asserts match_intent is None for \"kitchen lights to fifty percent\"."
+  },
+  {
+   "scenario_id": "skill-routing/skill-is-in-the-picker-option-set",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_includes_control_lights_when_configured",
+     "line": 340
+    }
+   ],
+   "reason": "Asserts control_lights is in the picker-advertised id set.",
+   "unproven": "The picker prompt construction and that its description names on/off zone control are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/skill-is-in-the-aggregator-tool-set",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_pins_control_lights_at_position_10",
+     "line": 351
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "test_name": "tool_subset_schema_reflects_runtime_zones_and_vocab",
+     "line": 214
+    }
+   ],
+   "reason": "Aggregator order includes control_lights and its tool schema enumerates zones.",
+   "unproven": "The {zone: string, state: on|off} parameter shape is not asserted, nor the assembled aggregator tool list."
+  },
+  {
+   "scenario_id": "skill-routing/lights-utterance-is-not-stolen-by-spotify-keyword-claim",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "lights_utterance_routes_to_control_lights_not_spotify",
+     "line": 654
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_dispatch_order_includes_lights_before_bbc_and_spotify",
+     "line": 290
+    }
+   ],
+   "reason": "Router test with BBC and Spotify registered routes \"kitchen lights off\" to control_lights as Claimed; registry test pins lights before spotify and bbc."
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-tool-union-includes-help",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "aggregator_union_includes_help_and_picker_does_not_advertise_it",
+     "line": 383
+    }
+   ],
+   "reason": "Asserts the aggregator tool list has help and the picker-advertised ids exclude help."
+  },
+  {
+   "scenario_id": "skill-routing/claimed-routes-are-unaffected-by-the-help-fragment",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched router_tests and assembly tests; none asserts that claimed turns (back to live, play X on Spotify) never reach the aggregator or help tool."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-claims-bbc-while-a-bbc-programme-is-current",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_bare_stepping_phrase_claims_bbc_while_a_bbc_programme_is_current",
+     "line": 3631
+    }
+   ],
+   "reason": "Asserts claim carries a pre-resolved Audio with episode=before for More or Less.",
+   "unproven": "route_path=claimed through the router, no LLM call, and the activations record skill=bbc are not asserted."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-is-not-claimed-while-spotify-is-current",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_bare_stepping_phrase_is_not_claimed_while_spotify_is_current",
+     "line": 3686
+    }
+   ],
+   "reason": "After switching provider to Spotify, asserts claim is None for \"play the previous one\"."
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-is-not-claimed-while-bbc-live-radio-is-current",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "a_bare_stepping_phrase_is_not_claimed_while_bbc_live_is_current",
+     "line": 3702
+    }
+   ],
+   "reason": "With a Live BBC record, asserts claim is None for \"play the one before\"."
+  },
+  {
+   "scenario_id": "skill-routing/the-bare-verb-next-is-still-a-playback-control-turn",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "the_bare_verbs_next_and_previous_are_not_claimed",
+     "line": 3732
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "test_name": "bbc_next_returns_graceful_refusal",
+     "line": 155
+    }
+   ],
+   "reason": "BbcSkill does not claim \"next\" with More or Less current, and the BBC skip path returns the not-supported refusal.",
+   "unproven": "That PlaybackControlSkill claims \"next\" in that state through the router, and the exact spoken text 'there's nothing to skip on the radio', are not asserted together."
+  }
+ ]
+}

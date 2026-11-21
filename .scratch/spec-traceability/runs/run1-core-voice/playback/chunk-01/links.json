@@ -1,0 +1,302 @@
+{
+ "capability": "playback",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/orchestrator-has-no-bbc-playback-target-enum-or-mpv-invocation",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched crates/scripts for a test that greps the orchestrator source for PlaybackTarget/LocalMpv/spawn_mpv or checks playback.rs absence; none found."
+  },
+  {
+   "scenario_id": "playback/play-live-radio-forwards-to-resolver-play",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "Asserts play_live_radio POSTs kind live_radio with name to the resolver /play and envelope ok:true.",
+   "unproven": "Name sent is 'Radio 4' not 'radio4'; forwarding of resolver response into result and absence of a stream URL in the envelope are not asserted."
+  },
+  {
+   "scenario_id": "playback/playback-control-forwards-pause-stop-to-resolver-when-current-provider-is-bbc",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "With the default Bbc provider, pause hits resolver /pause and stop hits /stop, each ok:true.",
+   "unproven": "Resolver response being forwarded into the MCP envelope is not asserted; provider is the default, not explicitly set."
+  },
+  {
+   "scenario_id": "playback/now-playing-reads-resolver-state-when-current-provider-is-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "mcp_contract_happy_paths only asserts ok and tool for GET now_playing; no test asserts the /state read, field mapping, or absence of stream_url."
+  },
+  {
+   "scenario_id": "playback/successful-spotify-dispatch-sets-current-provider",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_memory.rs",
+     "test_name": "record_spotify_play_switches_provider_and_remembers_position",
+     "line": 201
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_with_live_session_warm_resumes_and_confirms",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "routing_carries_current_provider",
+     "line": 438
+    }
+   ],
+   "reason": "Memory records Spotify play and flips provider; bare-play warm resume asserts provider Spotify; activations serialise current_provider.",
+   "unproven": "No test drives play_spotify(query=jazz) with a 204 through SpotifySkill::dispatch and checks both provider and the activations entry for that turn."
+  },
+  {
+   "scenario_id": "playback/successful-bbc-dispatch-sets-current-provider",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts current_provider becomes Bbc after a live-station claim or scoped BBC play; tests only seed the provider themselves."
+  },
+  {
+   "scenario_id": "playback/provider-named-resume-switches-the-provider",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "warm_bbc_unpause_keeps_position_and_switches",
+     "line": 108
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/resume_provider_mcp_tests.rs",
+     "test_name": "resume_bbc_defensively_pauses_spotify",
+     "line": 54
+    }
+   ],
+   "reason": "Both start on Spotify, resume the BBC successfully, and assert current_provider == Bbc afterwards."
+  },
+  {
+   "scenario_id": "playback/stop-does-not-switch-the-provider",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives a Spotify stop through playback_control and asserts the Spotify pause call plus provider unchanged; pause_resume_stop tests cover only degraded force-stop."
+  },
+  {
+   "scenario_id": "playback/bare-resume-does-not-switch-the-provider",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/resume_mcp_tests.rs",
+     "test_name": "bare_bbc_resume_leaves_current_provider_and_spotify_untouched",
+     "line": 284
+    }
+   ],
+   "reason": "Bare resume with provider Spotify leaves current_provider Spotify and does not pause Spotify.",
+   "unproven": "The test resumes the BBC resolver on the MCP path; nothing asserts that Spotify is resumed."
+  },
+  {
+   "scenario_id": "playback/container-restart-returns-to-bbc-default",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_memory.rs",
+     "test_name": "boot_defaults_are_bbc_idle_and_empty_memory",
+     "line": 192
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "Fresh state initialises Bbc, and a fresh orchestrator routes the first pause/stop to the resolver."
+  },
+  {
+   "scenario_id": "playback/pause-while-current-provider-is-spotify-hits-spotify-web-api",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "pause_calls_pause_endpoint",
+     "line": 929
+    }
+   ],
+   "reason": "Client pause issues PUT /v1/me/player/pause.",
+   "unproven": "playback_control routing by provider, not calling the resolver /pause, and the envelope are unasserted; MCP execute_playback_control pause always calls the resolver."
+  },
+  {
+   "scenario_id": "playback/stop-while-current-provider-is-spotify-maps-to-pause",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives playback_control stop under Spotify; only client-level pause exists and provider-unchanged is not asserted."
+  },
+  {
+   "scenario_id": "playback/resume-while-current-provider-is-spotify-hits-spotify-web-api",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "warm_spotify_resume_switches_provider",
+     "line": 769
+    }
+   ],
+   "reason": "Provider-named Spotify resume issues PUT /v1/me/player/play warm.",
+   "unproven": "That is the resume_provider path, not playback_control resume; the no-body request and playback_control routing are unasserted."
+  },
+  {
+   "scenario_id": "playback/spotify-connect-device-disappears-during-pause",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only client pause_404_maps_to_device_not_found exists; no envelope ok:false with error.kind spotify_no_device is asserted (code uses spotify_device_not_found)."
+  },
+  {
+   "scenario_id": "playback/next-while-current-provider-is-spotify-hits-spotify-web-api",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "test_name": "spotify_next_success_returns_silent_envelope",
+     "line": 201
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/skip_mcp_tests.rs",
+     "test_name": "spotify_next_envelope_shape",
+     "line": 37
+    }
+   ],
+   "reason": "POST /v1/me/player/next with device_id, envelope action next provider spotify, no confirmation."
+  },
+  {
+   "scenario_id": "playback/previous-while-current-provider-is-spotify-hits-spotify-web-api",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/skip.rs",
+     "test_name": "spotify_previous_calls_player_previous_endpoint",
+     "line": 251
+    }
+   ],
+   "reason": "Asserts POST /v1/me/player/previous with device_id and SpotifyOk.",
+   "unproven": "Envelope shape and absence of TTS confirmation for previous are not asserted."
+  },
+  {
+   "scenario_id": "playback/restart-while-current-provider-is-spotify-hits-spotify-web-api-seek",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "spotify_restart_success_returns_silent_envelope",
+     "line": 242
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/restart_mcp_tests.rs",
+     "test_name": "spotify_ok_envelope_shape",
+     "line": 46
+    }
+   ],
+   "reason": "PUT seek position_ms=0 with device_id, envelope action restart provider spotify, silent."
+  },
+  {
+   "scenario_id": "playback/restart-while-current-provider-is-bbc-on-demand-seeks-resolver-to-0",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_restart_bbc_on_demand_returns_ok",
+     "line": 131
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "test_name": "bbc_on_demand_ok",
+     "line": 461
+    }
+   ],
+   "reason": "On-demand restart POSTs /seek and returns ok with action restart, provider bbc, kind on_demand.",
+   "unproven": "The /seek body {position_s:0} is not matched and state position_s>0 is not set up; mpv IPC is resolver-side."
+  },
+  {
+   "scenario_id": "playback/volume-up-while-current-provider-is-spotify-delegates-to-resolver-host-mixer",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_mcp_tests.rs",
+     "test_name": "volume_up_and_down_post_delta_eight_percent",
+     "line": 74
+    }
+   ],
+   "reason": "Test asserts volume_up posts delta_percent 8 (and -8 down), while the scenario says 10; spotify_volume_up_envelope_shape confirms resolver routing only."
+  },
+  {
+   "scenario_id": "playback/volume-up-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_mcp_tests.rs",
+     "test_name": "volume_up_and_down_post_delta_eight_percent",
+     "line": 74
+    }
+   ],
+   "reason": "Test asserts the MCP volume_up body is delta_percent 8, not 10 as the scenario states."
+  },
+  {
+   "scenario_id": "playback/volume-down-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_mcp_tests.rs",
+     "test_name": "volume_up_and_down_post_delta_eight_percent",
+     "line": 74
+    }
+   ],
+   "reason": "Test asserts volume_down posts delta_percent -8, not -10 as the scenario states."
+  },
+  {
+   "scenario_id": "playback/next-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_skip_returns_bbc_refusal",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "test_name": "bbc_next_returns_graceful_refusal",
+     "line": 155
+    }
+   ],
+   "reason": "Envelope ok:true, status not_supported_for_provider, provider bbc, and a spoken confirmation mentioning 'skip'.",
+   "unproven": "Exact phrase 'there's nothing to skip on the radio', the MCP confirmation field, and BBC playback unaffected are not asserted."
+  },
+  {
+   "scenario_id": "playback/previous-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_skip_returns_bbc_refusal",
+     "line": 77
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "test_name": "bbc_previous_returns_graceful_refusal",
+     "line": 183
+    }
+   ],
+   "reason": "Envelope has status not_supported_for_provider, provider bbc, and a confirmation is present.",
+   "unproven": "Exact spoken phrase is not asserted."
+  }
+ ]
+}

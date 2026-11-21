@@ -1,0 +1,160 @@
+{
+ "capability": "skill-routing",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/cardboard-query-claims-via-regex",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mod.rs",
+     "line": 97
+    }
+   ],
+   "reason": "claim returns Claim::empty with a diagnostic only when parse_intent matches; the intent is re-parsed at dispatch (spec wording of a Claim carrying the intent is looser than code but behaviour is the same, no LLM on the regex path).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/ tests: call WasteCollectionSkill::claim and assert Some, plus dispatch with no LLM"
+  },
+  {
+   "scenario_id": "skill-routing/picker-routed-dispatch",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mod.rs",
+     "line": 112
+    }
+   ],
+   "reason": "dispatch re-parses the utterance, and on a miss returns render_unknown_stream with no LLM; stored_resolved path handles aggregator.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/ tests (dispatch with Claim::empty and an unparseable utterance)"
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-safety-net-registration-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mod.rs",
+     "line": 132
+    }
+   ],
+   "reason": "tool_subset returns waste_collection_tools and the manifest registers aggregator order; registry invariant is exercised by registry construction.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs: assert aggregator tool union contains waste_collection_query exactly once"
+  },
+  {
+   "scenario_id": "skill-routing/canonical-off-phrasing-claims",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 108
+    }
+   ],
+   "reason": "claim wraps match_intent; canonical name phrasing is handled by the same matcher as the alias.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/control_lights/intent.rs: add 'balcony lights off' case"
+  },
+  {
+   "scenario_id": "skill-routing/missing-zone-does-not-claim",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 108
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 372
+    }
+   ],
+   "reason": "claim returns None when match_intent is None, and the router moves on to later skills/aggregator; a regression would mis-actuate lights.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs: 'turn off the lights' is not claimed by control_lights"
+  },
+  {
+   "scenario_id": "skill-routing/skill-is-in-the-picker-option-set",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 93
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 66
+    }
+   ],
+   "reason": "manifest picker_advertised true and description names on/off zone control.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs: assert picker option text for control_lights"
+  },
+  {
+   "scenario_id": "skill-routing/skill-is-in-the-aggregator-tool-set",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs",
+     "line": 169
+    },
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 855
+    }
+   ],
+   "reason": "tool_subset yields a schema with zone and state enum on/off (plus extra colour params, a superset).",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/control_lights/mod.rs tests: assert zone and state enum on/off properties"
+  },
+  {
+   "scenario_id": "skill-routing/claimed-routes-are-unaffected-by-the-help-fragment",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 372
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 376
+    }
+   ],
+   "reason": "route_claimed_at returns on the first claim with RoutePath::Claimed and never reaches the aggregator.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs: 'back to live' and 'play the Beatles on Spotify' with help registered route Claimed and the fallthrough is not invoked"
+  },
+  {
+   "scenario_id": "skill-routing/bare-stepping-phrase-claims-bbc-while-a-bbc-programme-is-current",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 327
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 376
+    }
+   ],
+   "reason": "BbcSkill::claim returns a pre-resolved Audio with episode token; router records Claimed and attributes via attributed_id.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs or bbc_tests.rs: route 'play the one before' and assert route_path claimed, no LLM, skill bbc"
+  },
+  {
+   "scenario_id": "skill-routing/the-bare-verb-next-is-still-a-playback-control-turn",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs",
+     "line": 55
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/skip.rs",
+     "line": 41
+    }
+   ],
+   "reason": "Bbc provider yields BbcNotSupported and the spoken text 'there's nothing to skip on the radio'; BBC does not claim bare next.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/router_tests.rs: 'next' with BBC on-demand current is claimed by playback-control and speaks the refusal"
+  }
+ ]
+}

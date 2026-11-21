@@ -1,0 +1,326 @@
+{
+ "capability": "playback",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/post-volume-host-with-10-raises-host-master-from-40-to-50",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 40 \u2192 volume_percent=50, clamped=false",
+     "line": 227
+    },
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 40%: calls amixer with 10%+ and returns volumePercent=50, clamped=false",
+     "line": 288
+    }
+   ],
+   "reason": "Route test asserts 200 with volume_percent 50 and clamped false; amixer test asserts the 10%+ sset and the 50 readback."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-10-from-95-clamps-to-100",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 95 clamps to 100, clamped=true",
+     "line": 243
+    },
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 95%: amixer clamps to 100%, clamped=true",
+     "line": 315
+    }
+   ],
+   "reason": "Route test asserts 200, volume_percent 100, clamped true; amixer-level test covers the mixer side."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-70-sets-host-master-to-70",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "absolute_percent=70 returns 200 with volume_percent=70, clamped=false",
+     "line": 361
+    },
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "happy path: absolute_percent=70 shells amixer with 70% unmute and returns volumePercent=70, clamped=false",
+     "line": 421
+    }
+   ],
+   "reason": "Route test asserts 200 and body; unit test asserts sset with 70%."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-targets-the-pyatv-sidecar-when-zone-is-living-room",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeZone.test.ts",
+     "test_name": "+10 from 30% reads current then sets 40%; no amixer",
+     "line": 80
+    },
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 40 \u2192 volume_percent=50, clamped=false",
+     "line": 227
+    }
+   ],
+   "reason": "Zone test asserts the sidecar set_volume call, result shape with clamped false, and no amixer exec; route test covers HTTP 200 body shape."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-0-sets-host-master-to-0",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "clamp at 0: absolute_percent=0 returns volumePercent=0, clamped=false",
+     "line": 438
+    }
+   ],
+   "reason": "Asserts result volumePercent 0 and clamped false from setHostVolumeAbsolute.",
+   "unproven": "Does not assert the amixer sset Master 0% command or the HTTP 200 response for 0."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-absolute-percent-150-is-rejected-with-400",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "absolute_percent=150 is rejected by schema with 400",
+     "line": 377
+    }
+   ],
+   "reason": "Asserts HTTP 400 for 150.",
+   "unproven": "Does not assert the zone volume is unchanged (no check that no setter was called)."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-both-delta-percent-and-absolute-percent-is-rejected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "both delta_percent and absolute_percent returns 400 with \"exactly one of\" message",
+     "line": 388
+    }
+   ],
+   "reason": "Asserts 400 and validation error envelope.",
+   "unproven": "Does not assert the zone volume is unchanged."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-with-neither-delta-percent-nor-absolute-percent-is-rejected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "neither field returns 400",
+     "line": 402
+    }
+   ],
+   "reason": "Asserts 400 for empty body.",
+   "unproven": "Does not assert an error envelope or that volume is unchanged."
+  },
+  {
+   "scenario_id": "playback/post-volume-host-does-not-modify-mpv-volume",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "setHostVolume does NOT call mpv IPC set_property volume",
+     "line": 476
+    }
+   ],
+   "reason": "Asserts every exec call is amixer and none mention mpv/ipc, for a +10 delta.",
+   "unproven": "Does not test a -10 delta, nor mpv's volume property staying at 70 (mpv IPC is not observed)."
+  },
+  {
+   "scenario_id": "playback/two-rapid-louder-commands-step-host-master-twice",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/volume_mcp_tests.rs",
+     "test_name": "volume_up_and_down_post_delta_eight_percent",
+     "line": 74
+    }
+   ],
+   "reason": "Orchestrator test requires volume_up to POST delta_percent 8 (and -8 for down), but the scenario says it POSTs delta_percent 10 and expects 60% final. The resolver-side test (setHostVolume concurrent +10) does assert two 10%+ sset calls, but the orchestrator delta is now 8."
+  },
+  {
+   "scenario_id": "playback/now-playing-while-current-provider-is-spotify-hits-spotify-web-api",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "currently_playing_maps_track_to_playing",
+     "line": 1016
+    }
+   ],
+   "reason": "Asserts the client GETs /v1/me/player/currently-playing and maps title, position and duration.",
+   "unproven": "The MCP envelope (state, title, position_s, duration_s, source spotify), absence of stream_url, and the provider branch in dispatch_now_playing are not asserted."
+  },
+  {
+   "scenario_id": "playback/now-playing-reports-idle-when-spotify-is-the-provider-but-nothing-is-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "test_name": "currently_playing_204_is_idle",
+     "line": 989
+    }
+   ],
+   "reason": "Asserts a 204 from currently-playing maps to NowPlaying::Idle.",
+   "unproven": "HTTP 200 MCP response with result.state idle, title null and source spotify is not asserted end to end."
+  },
+  {
+   "scenario_id": "playback/now-playing-suppresses-tts-when-spotify-is-actively-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "test_name": "suppress_tts_when_spotify_is_playing",
+     "line": 341
+    }
+   ],
+   "reason": "Asserts the suppress predicate returns true for a playing spotify result.",
+   "unproven": "No test drives the handler to show result.tts absent and no piper/TTS request issued."
+  },
+  {
+   "scenario_id": "playback/now-playing-still-speaks-when-spotify-is-idle",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "test_name": "speak_tts_when_spotify_is_idle",
+     "line": 351
+    }
+   ],
+   "reason": "Asserts the suppress predicate is false for idle spotify.",
+   "unproven": "No test asserts a TTS request for 'Nothing is playing.' or a populated result.tts."
+  },
+  {
+   "scenario_id": "playback/queue-admits-at-most-one-in-flight-operation",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/playback.concurrent.test.ts",
+     "test_name": "never has more than one body in-flight under concurrent load",
+     "line": 168
+    }
+   ],
+   "reason": "Ten concurrent callbacks with a real await; asserts inFlight <= 1 and maxInFlight 1."
+  },
+  {
+   "scenario_id": "playback/rejection-of-one-queued-callback-does-not-block-subsequent-callbacks",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/playback.concurrent.test.ts",
+     "test_name": "releases the lock when a callback rejects so subsequent callers proceed",
+     "line": 198
+    }
+   ],
+   "reason": "First rejects with the sentinel error, second resolves with its value."
+  },
+  {
+   "scenario_id": "playback/concurrent-stop-and-pause-leave-the-state-machine-coherent",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/playback.concurrent.test.ts",
+     "test_name": "all six operations settle without error or invalid state (smoke)",
+     "line": 141
+    }
+   ],
+   "reason": "Fires stop and pause among other ops concurrently; asserts no rejection and final state in the allowed set.",
+   "unproven": "Execution in submission order for stop then pause is not asserted (ordering tests use start vs others), nor the null mpvProcess/IPC error text specifically."
+  },
+  {
+   "scenario_id": "playback/read-only-operations-are-not-blocked-by-mutations",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests for getState during in-flight startPlayback; no test asserts getState returns immediately while a start is mid-flight."
+  },
+  {
+   "scenario_id": "playback/new-mutating-operations-are-wrapped-by-convention-not-enforcement",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Scenario states a documentation convention that is explicitly not enforced by any test; nothing to assert."
+  },
+  {
+   "scenario_id": "playback/duck-during-watchdog-respawn-does-not-surface-an-ipc-on-closed-socket-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "kill fires AFTER the in-flight queued op resolves (queue ordering invariant)",
+     "line": 214
+    }
+   ],
+   "reason": "Asserts the watchdog respawn kill fires only after a held queued op completes.",
+   "unproven": "Uses a generic held op, not a duck body mid-sendIpcCommand, and does not assert absence of EPIPE/socket closed log lines."
+  },
+  {
+   "scenario_id": "playback/watchdog-respawn-waits-for-an-in-flight-pause-body",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "kill fires AFTER the in-flight queued op resolves (queue ordering invariant)",
+     "line": 214
+    }
+   ],
+   "reason": "Asserts respawn's killMpv waits for an in-flight queued op.",
+   "unproven": "The in-flight op is a generic timer, not pausePlayback, and the coherent final getState() after both is not asserted."
+  },
+  {
+   "scenario_id": "playback/spawn-to-playing-timeout-teardown-runs-through-the-queue",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "kill fires AFTER the in-flight queued op resolves (queue ordering invariant)",
+     "line": 252
+    },
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "does NOT kill or transition to error when state has left loading by the time the body runs",
+     "line": 327
+    }
+   ],
+   "reason": "Teardown kill waits for an in-flight queued op, and the body re-checks state so no kill occurs once state left loading.",
+   "unproven": "The in-flight op is not a stopPlayback body, and surfacing playback_failed_to_start when still loading is not asserted here."
+  },
+  {
+   "scenario_id": "playback/watchdog-double-fire-is-still-suppressed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "a second concurrent performWatchdogRespawn observes watchdogRespawnInFlight and short-circuits",
+     "line": 295
+    }
+   ],
+   "reason": "Two concurrent respawns yield exactly one killMpv, showing the second short-circuited before queuing."
+  },
+  {
+   "scenario_id": "playback/watchdog-respawn-of-on-demand-content-resumes-where-it-stalled",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "respawns on-demand content with --start at the last playback time",
+     "line": 391
+    },
+    {
+     "file": "resolver/tests/unit/watchdog.test.ts",
+     "test_name": "respawns live radio with no start position",
+     "line": 398
+    }
+   ],
+   "reason": "On-demand respawn spawns with startAtSeconds 424; live radio spawns with empty options."
+  }
+ ]
+}

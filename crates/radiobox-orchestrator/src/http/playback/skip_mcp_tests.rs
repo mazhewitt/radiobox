@@ -33,6 +33,8 @@ async fn bbc_previous_envelope_shape() {
     assert_eq!(value["provider"], "bbc");
 }
 
+// spec: playback/voice-skip-on-spotify-and-mcp-skip-on-spotify-produce-the-same-provider-call
+// spec: playback/next-while-current-provider-is-spotify-hits-spotify-web-api
 #[tokio::test]
 async fn spotify_next_envelope_shape() {
     let dir = TempDir::new().unwrap();

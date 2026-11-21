@@ -1,0 +1,118 @@
+{
+ "capability": "playback",
+ "chunk": 6,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "playback/rewinding-a-paused-episode-by-voice-resumes-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "on_demand_seek_resumes_a_paused_episode",
+     "line": 155
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_rewind_minutes",
+     "line": 817
+    }
+   ],
+   "reason": "User-paused episode, voice seek: /seek sent then exactly one /unpause after it and intent Playing; the minutes parse is covered by seek_relative_rewind_minutes."
+  },
+  {
+   "scenario_id": "playback/an-in-stream-voice-seek-during-the-listen-window-ends-playing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "an_in_stream_seek_during_the_listen_window_ends_playing",
+     "line": 596
+    }
+   ],
+   "reason": "Wake window open (ListenDucked), seek, window complete: asserts /unpause follows the seek and intent Playing."
+  },
+  {
+   "scenario_id": "playback/a-voice-seek-that-lands-after-a-new-wake-leaves-the-new-wake-s-pause",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "a_seek_that_lands_after_a_barge_in_wake_leaves_the_new_wake_paused",
+     "line": 637
+    }
+   ],
+   "reason": "Barge-in during delayed seek: no /unpause from the superseded turn, intent stays ListenDucked, new window sends exactly one /unpause."
+  },
+  {
+   "scenario_id": "playback/a-voice-rewind-while-a-stall-s-recovery-respawn-is-held-plays-from-the-new-position",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowH-seek-over-booked-respawn.test.ts",
+     "test_name": "the voice path: /pause holds the booking, /seek relative_on_demand -30, then /unpause respawns 30 s before the stall point",
+     "line": 143
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "on_demand_seek_resumes_a_paused_episode",
+     "line": 155
+    }
+   ],
+   "reason": "Resolver test asserts held respawn moved and respawns at stallPoint-30 after /unpause; orchestrator test shows voice seek sends /unpause after the seek."
+  },
+  {
+   "scenario_id": "playback/back-to-live-from-a-paused-rewind-ends-playing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "back_to_live_with_a_swap_resumes",
+     "line": 256
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowH-swap-keeps-pause.test.ts",
+     "test_name": "live_edge from the shim: the master is spawned paused, the seek answers once it has loaded paused, and /unpause resumes it at the live edge in place",
+     "line": 213
+    }
+   ],
+   "reason": "Resolver half: swap to master stays paused then /unpause resumes; orchestrator half: back_to_live with swap sends /unpause and sets Playing."
+  },
+  {
+   "scenario_id": "playback/a-voice-seek-on-spotify-during-the-listen-window-ends-playing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "a_spotify_seek_during_the_listen_window_ends_playing",
+     "line": 928
+    }
+   ],
+   "reason": "Asserts Spotify seek then one Web API play, resolver receives no requests, intent Playing."
+  },
+  {
+   "scenario_id": "playback/a-refused-seek-does-not-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "a_rewind_past_the_buffer_does_not_resume",
+     "line": 381
+    }
+   ],
+   "reason": "Rewind-out-of-buffer refusal with user-stopped intent: no /unpause and intent unchanged (UserStopped)."
+  },
+  {
+   "scenario_id": "playback/an-mcp-seek-leaves-pause-alone",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/seek_mcp_no_resume_tests.rs",
+     "test_name": "mcp_bbc_seek_sends_no_unpause_and_keeps_the_user_stop",
+     "line": 28
+    }
+   ],
+   "reason": "MCP seek on user-stopped BBC: only GET /state and POST /seek seen, /unpause expect(0), intent stays UserStopped."
+  }
+ ]
+}

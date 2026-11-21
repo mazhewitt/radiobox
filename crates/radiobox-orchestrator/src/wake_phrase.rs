@@ -438,6 +438,7 @@ mod tests {
         assert_eq!(out, StripOutcome::StrippedEmpty);
     }
 
+    // spec: speech-understanding/whitespace-only-post-strip-transcript-is-treated-as-empty
     #[test]
     fn strip_empty_returns_stripped_empty_with_trailing_punctuation() {
         let out = strip("hey jarvis.", DEFAULT_PATTERN);

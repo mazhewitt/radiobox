@@ -1,0 +1,378 @@
+{
+ "capability": "skill-routing",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "skill-routing/utterance-containing-spotify-claim-routes-to-spotifyskill",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    }
+   ],
+   "reason": "Regex claim for Spotify-keyword utterances asserted, but not that route_path is claimed, the picker is skipped, or activations records skill=spotify.",
+   "unproven": "route_path=claimed, no picker call, activations record"
+  },
+  {
+   "scenario_id": "skill-routing/utterance-containing-a-music-account-noun-claim-routes-to-spotifyskill",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "spotify_keyword_alone_routes_to_spotify",
+     "line": 496
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_matches_representative_utterances",
+     "line": 9
+    }
+   ],
+   "reason": "SpotifySkill::claim is Some for 'play me a Charli XCX track' and the noun set is covered by regex tests; activations record skill=spotify not asserted.",
+   "unproven": "activations record skill = spotify"
+  },
+  {
+   "scenario_id": "skill-routing/bbc-keyword-beats-spotify-music-account-noun",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "bbc_keyword_beats_spotify_keyword",
+     "line": 473
+    }
+   ],
+   "reason": "Asserts BbcSkill claims, and that SpotifySkill ALSO claims (so it is not shown to be never asked); precedence rests on registration order, which no router-level test checks for this utterance.",
+   "unproven": "router order skipping SpotifySkill::claim; activations skill=bbc"
+  },
+  {
+   "scenario_id": "skill-routing/utterance-not-containing-the-keyword-set-does-not-reach-spotifyskill",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs",
+     "test_name": "claim_does_not_match_non_spotify_utterances",
+     "line": 53
+    }
+   ],
+   "reason": "The claim regex rejects 'play some music', but fall-through to picker/aggregator and play_spotify not being invoked are not asserted.",
+   "unproven": "routing falls through to picker/aggregator; play_spotify not invoked"
+  },
+  {
+   "scenario_id": "skill-routing/picker-prompt-does-not-advertise-spotifyskill",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_picker_advertised_set_matches_pre_change",
+     "line": 184
+    }
+   ],
+   "reason": "Asserts the exact picker-advertised id set, which excludes spotify; the set cannot gain Spotify without failing."
+  },
+  {
+   "scenario_id": "skill-routing/aggregator-tool-union-includes-play-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/prompt_tests.rs",
+     "test_name": "tool_subset_contributes_play_spotify_to_aggregator",
+     "line": 17
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/assembly_snapshot_tests.rs",
+     "test_name": "registry_aggregator_order_matches_pre_change",
+     "line": 204
+    }
+   ],
+   "reason": "SpotifySkill's tool_subset is exactly play_spotify and spotify is in the aggregator skill order; the assembled aggregator tool list, direct play_spotify dispatch from an audio-only turn, and claim turns never reaching the aggregator are not asserted.",
+   "unproven": "assembled tool union at boot; aggregator dispatch of play_spotify; Spotify-claim turns skip aggregator"
+  },
+  {
+   "scenario_id": "skill-routing/previous-claims-to-playbackcontrolskill-with-playbackaction-previous",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "previous_variants",
+     "line": 701
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "playback_control_routes_before_spotify_in_production_order",
+     "line": 522
+    }
+   ],
+   "reason": "previous/previous track/go back resolve to PlaybackAction::Previous, and the production router test shows 'previous track' Claimed by playback-control."
+  },
+  {
+   "scenario_id": "skill-routing/restart-the-track-claims-to-playbackcontrolskill-with-playbackaction-restart",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "restart_variants",
+     "line": 727
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "playback_control_routes_before_spotify_in_production_order",
+     "line": 522
+    }
+   ],
+   "reason": "restart variants resolve to Restart and the production router claims 'restart the track' as playback-control, not fallthrough."
+  },
+  {
+   "scenario_id": "skill-routing/play-again-routes-to-restart-not-to-a-content-provider-replay",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "restart_variants",
+     "line": 727
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "play_it_again_claims_playback_control_not_bbc_or_spotify",
+     "line": 409
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "spotify_restart_success_returns_silent_envelope",
+     "line": 242
+    }
+   ],
+   "reason": "'play again'/'play it again' resolve to Restart, Bbc and Spotify do not claim, and the restart dispatch path runs for the provider."
+  },
+  {
+   "scenario_id": "skill-routing/back-to-live-claims-to-playbackcontrolskill-with-playbackaction-backtolive",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "back_to_live_variants",
+     "line": 708
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "back_to_live_claims_playback_control_not_bbc_or_spotify",
+     "line": 435
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "test_name": "bbc_back_to_live_swaps_from_shim_to_master",
+     "line": 239
+    }
+   ],
+   "reason": "All five phrasings resolve to BackToLive, are claimed ahead of Bbc/Spotify, and the back-to-live dispatch path is tested."
+  },
+  {
+   "scenario_id": "skill-routing/bare-live-does-not-claim-to-playbackcontrolskill",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "back_to_live_rejects_bare_live",
+     "line": 719
+    }
+   ],
+   "reason": "Asserts match_regex returns None for bare 'live'."
+  },
+  {
+   "scenario_id": "skill-routing/rewind-5-minutes-claims-to-playbackcontrolskill-with-seekrelative-300",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_rewind_minutes",
+     "line": 817
+    }
+   ],
+   "reason": "'rewind 5 minutes' resolves to SeekRelative delta_s -300."
+  },
+  {
+   "scenario_id": "skill-routing/go-back-30-seconds-claims-to-playbackcontrolskill-with-seekrelative-30",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_go_back_with_duration_routes_to_seek_not_previous",
+     "line": 861
+    }
+   ],
+   "reason": "'go back 30 seconds' resolves to SeekRelative -30."
+  },
+  {
+   "scenario_id": "skill-routing/skip-forward-1-minute-claims-to-playbackcontrolskill-with-seekrelative-60",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_skip_forward_seconds",
+     "line": 825
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_forward_alias",
+     "line": 849
+    }
+   ],
+   "reason": "'skip forward 30 seconds' (+30) and 'forward 1 minute' (+60) are tested, but not the exact utterance 'skip forward 1 minute'.",
+   "unproven": "exact utterance 'skip forward 1 minute'"
+  },
+  {
+   "scenario_id": "skill-routing/rewind-an-hour-claims-with-the-shared-parse-duration",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_rewind_an_hour",
+     "line": 833
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/duration.rs",
+     "test_name": "parses_word_hours",
+     "line": 153
+    }
+   ],
+   "reason": "parse_duration('an hour') == 3600 and the utterance resolves to SeekRelative -3600."
+  },
+  {
+   "scenario_id": "skill-routing/fast-forward-twenty-five-minutes-claims-with-a-number-word",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_fast_forward_compound_word",
+     "line": 841
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/duration.rs",
+     "test_name": "parses_compound_number_words",
+     "line": 167
+    }
+   ],
+   "reason": "parse_duration('twenty-five minutes') == 1500 and the utterance resolves to +1500."
+  },
+  {
+   "scenario_id": "skill-routing/bare-rewind-does-not-claim-falls-through-to-aggregator",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_bare_rewind_does_not_claim",
+     "line": 871
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_seek_relative_missing_delta_returns_refusal",
+     "line": 281
+    }
+   ],
+   "reason": "Bare 'rewind' does not claim and a seek_relative without delta_s yields missing_amount via the MCP tool; the aggregator hand-off itself is not asserted and the 'rewind to the beginning' non-match is untested.",
+   "unproven": "fall-through to aggregator; '^rewind to the beginning$' non-match"
+  },
+  {
+   "scenario_id": "skill-routing/rewind-a-bit-does-not-claim-unparseable-duration",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "seek_relative_rewind_a_bit_does_not_claim",
+     "line": 892
+    }
+   ],
+   "reason": "'rewind a bit' yields no claim because the duration handler returns None; aggregator fall-through itself is not separately asserted."
+  },
+  {
+   "scenario_id": "skill-routing/play-it-again-does-not-trigger-a-new-spotify-search",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/router_tests.rs",
+     "test_name": "play_it_again_claims_playback_control_not_bbc_or_spotify",
+     "line": 409
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/restart.rs",
+     "test_name": "spotify_restart_success_returns_silent_envelope",
+     "line": 242
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "restart_variants",
+     "line": 727
+    }
+   ],
+   "reason": "Playback-control claims 'play it again' ahead of Spotify, and Spotify restart hits PUT /v1/me/player/seek position_ms=0 (mock expects exactly 1)."
+  },
+  {
+   "scenario_id": "skill-routing/turn-it-down-a-bit-claims-volumedown",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "extended_volume_down_phrasings_claim",
+     "line": 626
+    }
+   ],
+   "reason": "'turn it down a bit' is in the list asserted to resolve to VolumeDown."
+  },
+  {
+   "scenario_id": "skill-routing/a-bit-louder-claims-volumeup",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "extended_volume_up_phrasings_claim",
+     "line": 600
+    }
+   ],
+   "reason": "'a bit louder' is asserted to resolve to VolumeUp."
+  },
+  {
+   "scenario_id": "skill-routing/quieten-claims-volumedown",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "extended_volume_down_phrasings_claim",
+     "line": 626
+    }
+   ],
+   "reason": "'quieten' and 'quiet' are asserted to resolve to VolumeDown."
+  },
+  {
+   "scenario_id": "skill-routing/extended-volume-patterns-do-not-steal-non-volume-utterances",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "extended_volume_patterns_do_not_steal_non_volume",
+     "line": 656
+    }
+   ],
+   "reason": "'play radio 4', 'set a five minute timer', 'stop everything' all yield no claim."
+  },
+  {
+   "scenario_id": "skill-routing/unrecoverable-token-falls-through-cleanly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "unrecoverable_token_falls_through",
+     "line": 678
+    }
+   ],
+   "reason": "'quanta' yields no claim from PlaybackControlSkill."
+  },
+  {
+   "scenario_id": "skill-routing/bounded-near-miss-snap-is-conservative",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No fuzzy near-miss snap exists in code or tests (grep for edit distance/snap in playback_control found only a comment saying nothing snaps)."
+  }
+ ]
+}

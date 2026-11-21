@@ -620,6 +620,7 @@ async fn listen_low_confidence_no_route_span_marks_silent() {
 
 /// Spec (`speech-understanding`, "Non-wakeword source always speaks"): a CLI
 /// turn has no wake confidence to gate on, so the teaching backstop is spoken.
+// spec: speech-understanding/non-wakeword-source-always-speaks
 #[tokio::test]
 async fn listen_non_wakeword_source_no_route_speaks_the_teaching_line() {
     let _guard = env_guard();

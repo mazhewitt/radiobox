@@ -1,0 +1,41 @@
+{
+ "capability": "skill-routing",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "skill-routing/the-two-clue-patterns-are-mutually-exclusive",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/play-the-radio-plays-radio-4",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/a-strong-catalog-match-routes-to-bbc-without-the-picker",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/the-probe-runs-only-on-play-shaped-utterances",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/the-probe-queries-the-subject-not-the-utterance",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/a-below-threshold-or-no-match-probe-falls-through-to-the-picker",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  },
+  {
+   "scenario_id": "skill-routing/probe-failure-falls-through-to-the-picker",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause; test would fail if the outcome changed."
+  }
+ ]
+}

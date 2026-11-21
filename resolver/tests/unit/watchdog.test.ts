@@ -292,6 +292,7 @@ describe('§1.4 — watchdog double-fire is suppressed', () => {
     __resetWatchdogStateForTests()
   })
 
+  // spec: playback/watchdog-double-fire-is-still-suppressed
   it('a second concurrent performWatchdogRespawn observes watchdogRespawnInFlight and short-circuits', async () => {
     const killTimes: number[] = []
     __setKillMpvForTests(async () => { killTimes.push(Date.now()) })
@@ -388,6 +389,7 @@ describe('watchdog respawn resumes where it stalled', () => {
     __resetWatchdogStateForTests()
   })
 
+  // spec: playback/watchdog-respawn-of-on-demand-content-resumes-where-it-stalled
   it('respawns on-demand content with --start at the last playback time', async () => {
     __setContentRefForTests(ON_DEMAND_REF)
     __setKillMpvForTests(async () => {})
@@ -395,6 +397,7 @@ describe('watchdog respawn resumes where it stalled', () => {
     expect(__lastSpawnOptsForTests()).toEqual({ startAtSeconds: 424 })
   })
 
+  // spec: playback/watchdog-respawn-of-on-demand-content-resumes-where-it-stalled
   it('respawns live radio with no start position', async () => {
     __setContentRefForTests({ url: URL, title: 'Radio 4', source: 'tier2', tier: 'tier2' })
     __setKillMpvForTests(async () => {})

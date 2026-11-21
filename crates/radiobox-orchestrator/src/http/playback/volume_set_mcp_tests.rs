@@ -71,6 +71,7 @@ async fn bbc_volume_set_level_zero_posts_absolute_percent_zero() {
 }
 
 /// Boundary: level=10 → POST `{ "absolute_percent": 100 }` (spec scenario "Set volume 10 lands at 100%").
+// spec: playback/set-volume-10-lands-at-host-master-100
 #[tokio::test]
 async fn bbc_volume_set_level_ten_posts_absolute_percent_hundred() {
     let resolver = MockServer::start().await;

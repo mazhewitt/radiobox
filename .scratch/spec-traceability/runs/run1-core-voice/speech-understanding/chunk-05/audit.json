@@ -1,0 +1,41 @@
+{
+ "capability": "speech-understanding",
+ "chunk": 5,
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/zone-parameter-reflects-the-configured-zones",
+   "confirmed": true,
+   "reason": "zone description must contain each configured zone name (asserted for kitchen, balcony, living room)"
+  },
+  {
+   "scenario_id": "speech-understanding/colour-vocabulary-in-the-schema-matches-the-resolver",
+   "confirmed": true,
+   "reason": "schema description must contain every known_vocabulary entry and each entry must resolve() (drift guard)"
+  },
+  {
+   "scenario_id": "speech-understanding/missing-wake-confidence-fails-open",
+   "confirmed": true,
+   "reason": "e2e wakeword turn with no confidence speaks the teaching line once via Piper; unit asserts not suppressed"
+  },
+  {
+   "scenario_id": "speech-understanding/non-wakeword-source-always-speaks",
+   "confirmed": true,
+   "reason": "CLI-source e2e speaks teaching line exactly once; unit asserts cli with 0.01 confidence still speaks"
+  },
+  {
+   "scenario_id": "speech-understanding/the-teaching-line-is-derived-from-the-authored-capability-overview",
+   "confirmed": true,
+   "reason": "asserts <=30 words, no tool names, ends with invitation, every category in line and OVERVIEW"
+  },
+  {
+   "scenario_id": "speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context",
+   "confirmed": true,
+   "reason": "unroutable reply discarded, nothing run (legacy_plays 0), window open, picker/aggregator pick discarded"
+  },
+  {
+   "scenario_id": "speech-understanding/a-bare-thank-you-is-silent-and-error-free",
+   "confirmed": true,
+   "reason": "wakeword 'Thank you.' returns ok, tool courtesy, Piper empty with unreachable LLM; unit covers thanks/cheers"
+  }
+ ]
+}

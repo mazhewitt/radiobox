@@ -1,0 +1,158 @@
+{
+ "capability": "playback",
+ "chunk": 4,
+ "rows": [
+  {
+   "scenario_id": "playback/auto-swap-fires-when-shim-playback-catches-up-to-live",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 48
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 230
+    }
+   ],
+   "reason": "performLiveShimReopen('auto_swap') probes, kills mpv, restarts on master with no TTS call anywhere in the path.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+   "unproven": "No assertion that nothing is spoken."
+  },
+  {
+   "scenario_id": "playback/auto-swap-failure-is-retried-once-before-surfacing-as-a-stall",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mpvEvents.ts",
+     "line": 179
+    },
+    {
+     "file": "resolver/src/liveShimReopen.ts",
+     "line": 254
+    }
+   ],
+   "reason": "EOF on the shim triggers watchdog_eof_retry; a thrown swap transitions to error playback_stalled_repeatedly.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/liveShim.test.ts",
+   "unproven": "Failed retry surfacing playback_stalled_repeatedly in /state not asserted as one flow."
+  },
+  {
+   "scenario_id": "playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 232
+    }
+   ],
+   "reason": "MCP path deliberately skips the parallel TTS; voice path does speak it.",
+   "spec_says": "MCP back_to_live speaks 'returning to live' in parallel and returns result.tts with confirmation null.",
+   "code_does": "MCP dispatch_back_to_live_mcp fires no TTS and returns an envelope without a tts field (voice path does fire it)."
+  },
+  {
+   "scenario_id": "playback/back-to-live-on-on-demand-bbc-content-returns-not-applicable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "line": 65
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 91
+    }
+   ],
+   "reason": "No stationId yields OnDemandNoOp, no seek, spoken 'nothing to catch up to' on the voice path.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs tests",
+   "unproven": "Exact spoken text not asserted."
+  },
+  {
+   "scenario_id": "playback/back-to-live-while-current-provider-is-spotify-returns-not-applicable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "line": 53
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 61
+    }
+   ],
+   "reason": "Spotify short-circuits before any resolver call; voice speaks 'nothing to catch up to'.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs tests",
+   "unproven": "Spoken text not asserted."
+  },
+  {
+   "scenario_id": "playback/back-to-live-with-nothing-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "line": 64
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 78
+    }
+   ],
+   "reason": "idle/stopped yields NothingPlaying, spoken \"nothing's playing\".",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs tests",
+   "unproven": "Spoken text not asserted."
+  },
+  {
+   "scenario_id": "playback/back-to-live-when-resolver-is-unreachable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/back_to_live.rs",
+     "line": 58
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs",
+     "line": 70
+    }
+   ],
+   "reason": "state fetch Err yields ResolverUnavailable with the exact spoken phrase.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/back_to_live.rs tests",
+   "unproven": "Exact phrase and timeout case not asserted."
+  },
+  {
+   "scenario_id": "playback/voice-restart-on-bbc-live-and-mcp-restart-on-bbc-live-share-the-schedule-cache-lookup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/restart.rs",
+     "line": 106
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 175
+    }
+   ],
+   "reason": "Both adapters call playback_ops::restart, which does cache-first lookup and write once on miss.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/restart.rs tests",
+   "unproven": "No test drives both adapters through one restart() call."
+  },
+  {
+   "scenario_id": "playback/adding-a-new-provider-aware-verb-only-requires-editing-playback-ops",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/mod.rs",
+     "line": 96
+    }
+   ],
+   "reason": "Development-process claim about a future change; the anti-drift gate covers only existing verbs and nothing can confirm it from the repo."
+  }
+ ]
+}

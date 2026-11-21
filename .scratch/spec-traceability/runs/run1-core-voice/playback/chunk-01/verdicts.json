@@ -1,0 +1,330 @@
+{
+  "capability": "playback",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "playback/now-playing-reads-resolver-state-when-current-provider-is-bbc",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/status.rs:106",
+          "note": "get_now_playing GETs resolver /state (holds for BBC) but copies position_s/duration_s into NowPlayingState.media_time/.duration, so the MCP result carries media_time/duration, not position_s/duration_s; no stream_url (holds)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/server.rs:411",
+          "note": "NowPlayingState serialises media_time and duration; the names date from slice 5 (91ee70ce/a2aeaecd), before the scenario was written."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "proposal.md:19 says the orchestrator 'maps the body into the existing MCP envelope' (the media_time shape); design.md Q4 says 'Likely just renames. Resolved during the orchestrator-side rewrite'; tasks.md 9.3 says 'return the body in the MCP envelope'. The intent is unclear either way."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/mcp-tool-surface/spec.md:238",
+          "note": "The sibling mcp-tool-surface scenario also says the response returns the resolver's body with position_s/duration_s."
+        }
+      ],
+      "reasoning": "Routing holds: the code always GETs /state, so the BBC case works. The only drift is the two timing field names. The rename to position_s was written into two specs, but the change that introduced them also said to map into the existing envelope and left the naming as an open question (Q4) that no recorded decision closed. No in-tree consumer reads media_time from the MCP response. Neither side can be shown to be intended, so the verdict is unsure.",
+      "question": "MCP now_playing returns media_time/duration where the spec (and mcp-tool-surface) say position_s/duration_s. Spec reading: resolver-owns-playback Q4 'likely just renames', and the voice now_playing skill already uses position_s. Code reading: the same change's proposal said 'map into the existing envelope' (media_time). Lean: spec is right, rename on the MCP surface. Rename = ready-for-agent fix in NowPlayingState serialisation; keep = reword this scenario and mcp-tool-surface to media_time/duration."
+    },
+    {
+      "scenario_id": "playback/pause-while-current-provider-is-spotify-hits-spotify-web-api",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:36",
+          "note": "MCP execute_playback_control_with_delta maps Pause straight to resolve::pause with no current_provider branch; POST /mcp/tools/playback_control (http/tools.rs:157) reaches only this function."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:381",
+          "note": "The Spotify branch (pause_resume_stop::dispatch_spotify_playback) exists only in the voice skill, before it falls through to execute_playback_control for BBC."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback",
+          "note": "design.md D6 says 'playback_control ... branches to mpv vs Spotify backend'; tasks.md 6.1-6.3 say 'Modify playback_control handler to branch on current_provider'; the delta scenario is explicitly MCP-triggered."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "S4 implementation added the provider branch only in skills/playback_control.rs; tasks 6.6 recorded that branch coverage came from state-transition tests, with no MCP-level test."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-extract-playback-ops",
+          "note": "design.md lists pause/stop/resume as not folded into playback_ops 'later if it pays off'. It records no decision that the MCP path should ignore the provider."
+        }
+      ],
+      "reasoning": "The MCP handler sends pause to the resolver whatever the provider is, so the scenario fails. The originating change's design and tasks name the playback_control handler as the place that branches, and its scenarios name the MCP endpoint, so the spec is the intended behaviour. The implementation put the branch only in the voice skill. No later change decided that MCP pause should be BBC-only. Grade stays minor because the voice path, which users actually reach, routes correctly.",
+      "defect_summary": "POST /mcp/tools/playback_control {action: pause} while Spotify is the current provider calls resolver /pause (http/playback/mod.rs:36) instead of PUT /v1/me/player/pause. An MCP client, such as a voice-free check, gets an ok envelope while Spotify keeps playing. Voice 'pause' is unaffected."
+    },
+    {
+      "scenario_id": "playback/stop-while-current-provider-is-spotify-maps-to-pause",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:39",
+          "note": "MCP Stop maps straight to resolve::stop with no current_provider branch."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+          "note": "Only the voice path maps Spotify stop to spotify_client.pause()."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback",
+          "note": "design.md D6 and line 171 decide that stop maps to Spotify pause; tasks 6.3 say the 'Provider::Spotify branch maps pause and stop to SpotifyClient::pause' in the playback_control handler."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "The branch was implemented only in the voice skill."
+        }
+      ],
+      "reasoning": "The root cause is the same as MCP pause: the MCP handler never branches, so stop under Spotify hits resolver /stop and Spotify keeps playing. The intent for the handler to branch is recorded in the S4 design and tasks, and no later decision reverses it.",
+      "defect_summary": "MCP playback_control stop under Spotify calls resolver /stop (http/playback/mod.rs:39), not PUT /v1/me/player/pause, so Spotify keeps playing for an MCP caller. Voice 'stop' is unaffected."
+    },
+    {
+      "scenario_id": "playback/resume-while-current-provider-is-spotify-hits-spotify-web-api",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:42",
+          "note": "MCP Resume always runs resume_bbc_bare (BBC memory warm/cold/live resume) and never consults current_provider. With Spotify current it either resumes the BBC or fails 'no previous playback to resume'."
+        },
+        {
+          "kind": "history",
+          "ref": "4f009538",
+          "note": "The 2026-10-10 bare-resume rework kept the MCP resume BBC-only and added a test that it leaves current_provider and Spotify untouched. That was about not switching provider, not a decision that MCP resume ignores a current Spotify session."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback",
+          "note": "tasks 6.3 say resume maps to SpotifyClient::resume in the playback_control handler; D6 says the handler branches."
+        }
+      ],
+      "reasoning": "The scenario fails on the MCP path, and in a way worse than doing nothing: a Spotify-current MCP resume can restart BBC audio. The S4 design is positive intent that the handler branch on provider. The later provider-named-resume and bare-resume work only fixed how the BBC branch behaves and never recorded MCP resume as BBC-only.",
+      "defect_summary": "MCP playback_control resume while Spotify is current runs resume_bbc_bare (http/playback/mod.rs:42) instead of PUT /v1/me/player/play. An MCP caller gets the BBC resumed, or a 'no previous playback to resume' failure, instead of Spotify resuming."
+    },
+    {
+      "scenario_id": "playback/spotify-connect-device-disappears-during-pause",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:36",
+          "note": "MCP pause never reaches Spotify, so the device check never happens on the MCP path."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:141",
+          "note": "Voice path: DeviceNotFound gives diagnostic 'spotify_device_not_found' plus spoken 'The kitchen speaker isn't online for Spotify.' (silent on stop)."
+        },
+        {
+          "kind": "history",
+          "ref": "3fa9bc60",
+          "note": "playback-control-skip-volume proposal rewrote the S4 scenario (spoken 'The kitchen speaker isn't online for Spotify.') to error.kind 'spotify_no_device'. No task in that change implemented the kind, and the string never existed in code (git log -S finds only spec commits)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spotify-playback/spec.md:406",
+          "note": "The spotify-playback capability still states the device-gone outcome as the spoken 'The kitchen speaker isn't online for Spotify.' with no error.kind name."
+        }
+      ],
+      "reasoning": "Two separate drifts. First, the MCP path cannot produce any Spotify device error, the same root cause as the pause defect. Second, the error.kind name 'spotify_no_device' was introduced by a spec rewrite with no implementing task, while the shipped name is 'spotify_device_not_found'. The first part alone would be a defect, but the scenario's concrete assertion is the kind name, and neither name has a recorded decision behind it.",
+      "question": "When the Spotify device is gone on pause, should error.kind be 'spotify_no_device' (spec, added in the 3fa9bc60 rewrite, never implemented) or the shipped 'spotify_device_not_found' (voice path)? Lean: shipped name. Either way MCP pause must first route to Spotify (see the pause defect). Shipped name = reword the scenario plus fix the MCP routing; spec name = rename the diagnostic in pause_resume_stop.rs."
+    },
+    {
+      "scenario_id": "playback/volume-up-while-current-provider-is-spotify-delegates-to-resolver-host-mixer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:74",
+          "note": "MCP volume_up/down posts +/-8; the comment says '±8 matches the per-level step of the calibrated absolute scale (level N → 28 + 8 * (N - 1))'."
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "2026-05-26 deliberate commit 'recalibrate user-facing 0–10 volume scale for dongle DAC': 'VolumeUp/VolumeDown delta drops from ±10 to ±8 to match the per-level step', with an ±8 delta test. This is later than the scenario (playback-control-skip-volume, archived 2026-05-17)."
+        },
+        {
+          "kind": "history",
+          "ref": "a2960354",
+          "note": "The scenario's +10 dates from the playback-control-skip-volume archive, before the recalibration."
+        }
+      ],
+      "reasoning": "The scenario is MCP-triggered. The MCP path's +8 came from a later, deliberate, tested recalibration with a stated reason (a dB-linear dongle with a dead zone; keep 'louder' coherent with 'volume N'). The code moved last and on purpose, so the spec is stale. The routing, no-Spotify-API and no-TTS clauses all hold. This matches the chunk-03 verdict on 'two rapid louder commands'. Side note: the voice path (skills/playback_control/volume.rs:30) still uses ±10, which contradicts d410b231's stated intent, and the requirement prose at spec.md:104 still says ±10. That is a separate follow-up, not this MCP scenario.",
+      "proposed_spec_text": "#### Scenario: Volume up while current provider is Spotify delegates to resolver host mixer\n\n- **WHEN** `current_provider == Spotify`\n- **AND** a Spotify session is active on the named device\n- **AND** an MCP client POSTs `{ \"action\": \"volume_up\" }` to `/mcp/tools/playback_control`\n- **THEN** the orchestrator does NOT call the Spotify Web API volume endpoints\n- **AND** the orchestrator POSTs `{ \"delta_percent\": 8 }` (one step of the calibrated 0-10 level scale) to the resolver's `/volume/host` endpoint\n- **AND** the envelope reports the resolver's outcome (post-adjustment host master volume in `result.volume_percent`)\n- **AND** no TTS confirmation is spoken\n- **AND** librespot's Connect-internal volume is unchanged (the orchestrator does not write to librespot)",
+      "refutation": {
+        "stance": "disagrees",
+        "confident": true,
+        "argument": "The ±8 step's only stated reason no longer applies, and the original verdict did not weigh that. d410b231 (2026-05-26) recalibrated the scale for 'the Pi's Apple-dongle Headphone mixer'. The 2026-06-11-pipewire-airplay-zones change decommissioned that dongle (design/DESIGN.md:499: 'Apple USB-C dongle fan-out ... decommissioned'; deploy/ansible/inventory/host_vars/radiobox-pi.yml:59-63: 'no Apple USB-C dongle'). Output now goes XVF -> A10 / PipeWire / AirPlay sidecar, which has its own 0-100 scale (spec.md:479). d410b231 also only changed the MCP adapter. The voice path that family users actually hit, skills/playback_control/volume.rs, already existed at that commit (created 91d80116, 2026-05-20) and was left at ±10 and `level * 10` (volume.rs:30, :117). So the commit's own comment, 'keeps louder/quieter coherent with volume <N> voice commands', was false the day it landed. The spec agrees with the voice path everywhere: the requirement prose at spec.md:104, these scenarios, and the volume_set requirement at spec.md:948 (`percent = level * 10`). That leaves two live behaviours, ±10 on voice and ±8 on MCP, and the hardware rationale behind the one the verdict calls intended is gone. Which step is intended is a question for the owner, so this should be `unsure`, not an unreviewed spec rewrite that would enshrine a dead-hardware calibration in one adapter."
+      }
+    },
+    {
+      "scenario_id": "playback/volume-up-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:74",
+          "note": "MCP volume_up posts +8 for both providers."
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "Deliberate 2026-05-26 recalibration from ±10 to ±8 to match the per-level step of the 0-10 scale, with a test. Later than the scenario."
+        }
+      ],
+      "reasoning": "Same evidence as the Spotify volume-up row: a later, deliberate, tested commit changed the MCP step to 8 with a stated reason, so the +10 in this MCP-triggered scenario is stale. All other clauses hold. The voice path's leftover ±10 and the requirement prose at spec.md:104 are a separate follow-up.",
+      "proposed_spec_text": "#### Scenario: Volume up while current provider is BBC delegates to resolver host mixer\n\n- **WHEN** `current_provider == Bbc`\n- **AND** the resolver is currently playing BBC content\n- **AND** an MCP client POSTs `{ \"action\": \"volume_up\" }` to `/mcp/tools/playback_control`\n- **THEN** the orchestrator does NOT call the Spotify Web API\n- **AND** the orchestrator POSTs `{ \"delta_percent\": 8 }` (one step of the calibrated 0-10 level scale) to the resolver's `/volume/host` endpoint\n- **AND** the envelope reports the resolver's outcome (post-adjustment volume in `result.volume_percent`)",
+      "refutation": {
+        "stance": "disagrees",
+        "confident": true,
+        "argument": "The ±8 step's only stated reason no longer applies, and the original verdict did not weigh that. d410b231 (2026-05-26) recalibrated the scale for 'the Pi's Apple-dongle Headphone mixer'. The 2026-06-11-pipewire-airplay-zones change decommissioned that dongle (design/DESIGN.md:499: 'Apple USB-C dongle fan-out ... decommissioned'; deploy/ansible/inventory/host_vars/radiobox-pi.yml:59-63: 'no Apple USB-C dongle'). Output now goes XVF -> A10 / PipeWire / AirPlay sidecar, which has its own 0-100 scale (spec.md:479). d410b231 also only changed the MCP adapter. The voice path that family users actually hit, skills/playback_control/volume.rs, already existed at that commit (created 91d80116, 2026-05-20) and was left at ±10 and `level * 10` (volume.rs:30, :117). So the commit's own comment, 'keeps louder/quieter coherent with volume <N> voice commands', was false the day it landed. The spec agrees with the voice path everywhere: the requirement prose at spec.md:104, these scenarios, and the volume_set requirement at spec.md:948 (`percent = level * 10`). That leaves two live behaviours, ±10 on voice and ±8 on MCP, and the hardware rationale behind the one the verdict calls intended is gone. Which step is intended is a question for the owner, so this should be `unsure`, not an unreviewed spec rewrite that would enshrine a dead-hardware calibration in one adapter."
+      }
+    },
+    {
+      "scenario_id": "playback/volume-down-while-current-provider-is-bbc-delegates-to-resolver-host-mixer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:77",
+          "note": "MCP volume_down posts -8."
+        },
+        {
+          "kind": "history",
+          "ref": "d410b231",
+          "note": "Deliberate 2026-05-26 recalibration: 'VolumeUp/VolumeDown delta drops from ±10 to ±8 to match the per-level step', covered by an ±8 delta test (VolumeDown -8 → 52)."
+        }
+      ],
+      "reasoning": "A later, deliberate, tested commit set the MCP step to -8 for a stated reason, so the scenario's -10 is stale. Routing and the ok:true-on-success clause hold. The voice path's leftover -10 is a separate follow-up.",
+      "proposed_spec_text": "#### Scenario: Volume down while current provider is BBC delegates to resolver host mixer\n\n- **WHEN** `current_provider == Bbc`\n- **AND** an MCP client POSTs `{ \"action\": \"volume_down\" }`\n- **THEN** the orchestrator POSTs `{ \"delta_percent\": -8 }` (one step of the calibrated 0-10 level scale) to the resolver's `/volume/host` endpoint\n- **AND** the envelope reports `ok: true` on resolver success",
+      "refutation": {
+        "stance": "disagrees",
+        "confident": true,
+        "argument": "The ±8 step's only stated reason no longer applies, and the original verdict did not weigh that. d410b231 (2026-05-26) recalibrated the scale for 'the Pi's Apple-dongle Headphone mixer'. The 2026-06-11-pipewire-airplay-zones change decommissioned that dongle (design/DESIGN.md:499: 'Apple USB-C dongle fan-out ... decommissioned'; deploy/ansible/inventory/host_vars/radiobox-pi.yml:59-63: 'no Apple USB-C dongle'). Output now goes XVF -> A10 / PipeWire / AirPlay sidecar, which has its own 0-100 scale (spec.md:479). d410b231 also only changed the MCP adapter. The voice path that family users actually hit, skills/playback_control/volume.rs, already existed at that commit (created 91d80116, 2026-05-20) and was left at ±10 and `level * 10` (volume.rs:30, :117). So the commit's own comment, 'keeps louder/quieter coherent with volume <N> voice commands', was false the day it landed. The spec agrees with the voice path everywhere: the requirement prose at spec.md:104, these scenarios, and the volume_set requirement at spec.md:948 (`percent = level * 10`). That leaves two live behaviours, ±10 on voice and ±8 on MCP, and the hardware rationale behind the one the verdict calls intended is gone. Which step is intended is a question for the owner, so this should be `unsure`, not an unreviewed spec rewrite that would enshrine a dead-hardware calibration in one adapter."
+      }
+    },
+    {
+      "scenario_id": "playback/next-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:156",
+          "note": "MCP returns result {action, status: not_supported_for_provider, provider: bbc}, with no resolver or Spotify call."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/mod.rs:54",
+          "note": "The MCP Envelope struct is {ok, tool, result, error} and has no confirmation slot."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:66",
+          "note": "The voice path attaches Confirmation::text(\"there's nothing to skip on the radio\") and it is spoken."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/playback/spec.md:1019",
+          "note": "The later add-absolute-volume-set change (commit 4bbca9d8, 2026-05-23) records: 'the MCP Envelope struct has no such slot (same convention as the existing BBC next MCP refusal path; voice-path callers receive the spoken phrase via SkillOutcome.confirmation)'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-22-extract-playback-ops",
+          "note": "The design keeps the MCP path TTS-free on purpose; spoken confirmations are a voice-adapter concern."
+        }
+      ],
+      "reasoning": "The scenario is not even consistent with itself: its own envelope literal has no confirmation key, yet it requires a confirmation field on the same MCP envelope. A later archived change states outright that the BBC next MCP refusal carries no confirmation and that the phrase reaches voice callers through SkillOutcome.confirmation, which is what ships (and was validated by ear in skip-volume task 12.7/14.2). Every other clause holds. Only the place the phrase lives is wrong.",
+      "proposed_spec_text": "#### Scenario: Next while current provider is BBC returns a refusal envelope and speaks\n\n- **WHEN** `current_provider == Bbc`\n- **AND** the resolver is currently playing BBC content\n- **AND** an MCP client POSTs `{ \"action\": \"next\" }` to `/mcp/tools/playback_control`\n- **THEN** the orchestrator does NOT call the resolver\n- **AND** the orchestrator does NOT call the Spotify Web API\n- **AND** the response envelope is `{ \"ok\": true, \"tool\": \"playback_control\", \"result\": { \"action\": \"next\", \"status\": \"not_supported_for_provider\", \"provider\": \"bbc\" }, \"error\": null }`\n- **AND** the MCP envelope carries no `confirmation` field (the MCP `Envelope` has no such slot)\n- **AND** when the same refusal comes from a voice \"next\" / \"skip\", the voice outcome's confirmation speaks \"there's nothing to skip on the radio\"\n- **AND** BBC playback is unaffected (resolver `getState()` still reports `playing`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest opposing case for `defect`: the originating design really did put the phrase in the MCP envelope. See openspec/changes/archive/2026-05-17-playback-control-skip-volume/design.md:77 (`\"confirmation\": { \"text\": \"there's nothing to skip on the radio\", \"spoken\": true }`) and tasks.md:36 (5.3, 'with `confirmation` set'). The objection fails because tasks.md §14 shows the confirmation was always a SkillOutcome concern, wired to TTS only on the /listen and /say paths. The later add-absolute-volume-set change (spec.md:1019, 4bbca9d8) records as convention that the MCP Envelope (http/mod.rs:54, {ok, tool, result, error}) has no confirmation slot 'same as the existing BBC next MCP refusal path'. The later, recorded decision supersedes the early design sketch, and the voice path speaks the phrase (skip.rs:66, by-ear task 12.7). spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "playback/previous-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:156",
+          "note": "MCP previous under BBC returns the refusal result with no confirmation, because the Envelope (http/mod.rs:54) has no slot for one."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:66",
+          "note": "The voice path speaks \"there's nothing to skip on the radio\" for both next and previous."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/playback/spec.md:1019",
+          "note": "A later archived change (4bbca9d8) records that the BBC skip MCP refusal has no confirmation and that voice callers get the phrase via SkillOutcome.confirmation."
+        }
+      ],
+      "reasoning": "Same as next: the envelope part holds, and the spoken phrase is delivered only on the voice path. A later recorded spec decision says the MCP envelope has no confirmation slot. The spec is stale about where the speech happens, not about whether it happens.",
+      "proposed_spec_text": "#### Scenario: Previous while current provider is BBC returns a refusal envelope and speaks\n\n- **WHEN** `current_provider == Bbc`\n- **AND** an MCP client POSTs `{ \"action\": \"previous\" }`\n- **THEN** the response envelope is `{ \"ok\": true, ..., \"result\": { \"action\": \"previous\", \"status\": \"not_supported_for_provider\", \"provider\": \"bbc\" }, ... }` with no `confirmation` field\n- **AND** when the same refusal comes from a voice \"previous\" / \"go back\", the spoken confirmation is \"there's nothing to skip on the radio\"",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Same opposing case as for next: design.md:77 and tasks.md:36 of the 2026-05-17-playback-control-skip-volume archive put `confirmation` in the envelope. It fails for the same reason. The later recorded convention at spec.md:1019 (add-absolute-volume-set, 4bbca9d8) says the MCP Envelope has no confirmation slot and that the phrase reaches voice callers via SkillOutcome.confirmation. Shipped code matches that: no slot at http/mod.rs:54, and the voice path speaks at skip.rs:66 for both next and previous. spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "playback/container-restart-returns-to-bbc-default",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/playback_memory.rs:48",
+          "note": "current_provider initialises to Bbc and is not persisted (holds)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:116",
+          "note": "Bare resume with no last_bbc returns AppError::PlaybackFailed 'no previous playback to resume' without calling the resolver. It is not a silent no-op."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "The 'no previous playback to resume' failure already existed (Post Slice 6) before the S4 change wrote this scenario (2026-05-15), so the parenthetical was never true for resume."
+        },
+        {
+          "kind": "history",
+          "ref": "4f009538",
+          "note": "The 2026-10-10 bare-resume rework kept this behaviour on purpose: its issue comment says 'last_bbc == None still returns PlaybackFailed \"no previous playback to resume\"', and it added the test resume_mcp_tests::bare_resume_without_last_bbc_fails."
+        }
+      ],
+      "reasoning": "The default-provider and routing parts hold, and stop/pause after a restart are resolver calls that do nothing when idle. For bare resume, the code fails explicitly when nothing has played this session. That behaviour predates the scenario and was reaffirmed, with a dedicated test, by a later deliberate fix, so the code is the intended side and the parenthetical is stale.",
+      "proposed_spec_text": "#### Scenario: Container restart returns to BBC default\n\n- **WHEN** the orchestrator container is restarted\n- **THEN** `current_provider` initialises to `Provider::Bbc`\n- **AND** the first stop/pause after restart routes to the resolver (a no-op if no BBC playback is active)\n- **AND** a bare resume after restart, before any BBC play this session, calls no backend and fails with `playback_failed` \"no previous playback to resume\"",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: read loosely, the parenthetical 'a no-op if no BBC playback is active' is satisfied, because a failed bare resume plays nothing. That would make this no out-trade rather than a defect. It is no case for `defect`: nothing shows a silent-success resume was ever intended. Checked 4f009538's diff. The pre-change Resume branch already returned PlaybackFailed 'no previous playback to resume' when now_playing had no title, and git log -S traces that string to a2aeaecd (2026-04-28), before the scenario was written (60651385/c683a290, 2026-05-15). The 2026-10-10 rework explicitly kept `last_bbc == None` -> PlaybackFailed (.scratch/bbc-resume-after-pause/01, line 41) and added a test for it. The code is deliberate and moved last, so spec-wrong stands."
+      }
+    }
+  ]
+}

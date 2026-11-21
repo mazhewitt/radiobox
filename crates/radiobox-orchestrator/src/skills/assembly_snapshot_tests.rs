@@ -126,6 +126,7 @@ fn build_test_registry_with_lights(lights_runtime: Option<Arc<LightsRuntime>>) -
     b.build()
 }
 
+// spec: speech-understanding/per-skill-tool-ownership-is-exclusive
 #[test]
 fn per_skill_tool_ownership_is_exclusive() {
     let registry = build_test_registry();
@@ -180,6 +181,8 @@ fn registry_dispatch_order_matches_pre_change_order() {
 /// shopping-list, maths. The fallthrough id is added by the picker's own
 /// wiring (`PickerConfig::fallthrough_id`) and is not part of the
 /// registry's view.
+// spec: skill-routing/picker-set-is-preserved-with-waste-collection-appended
+// spec: skill-routing/picker-prompt-does-not-advertise-spotifyskill
 #[test]
 fn registry_picker_advertised_set_matches_pre_change() {
     use std::collections::HashSet;
@@ -236,6 +239,7 @@ fn registry_aggregator_order_matches_pre_change() {
 /// the test doesn't have to distinguish inline `#[cfg(test)] mod tests`
 /// blocks from production code. The spec's promise is "one file change
 /// per new skill," and `server.rs` is that file.
+// spec: skill-routing/each-existing-skill-constructor-is-referenced-once-outside-tests
 #[test]
 fn each_skill_constructor_appears_exactly_once_in_server_rs() {
     use std::fs;
@@ -286,6 +290,7 @@ fn each_skill_constructor_appears_exactly_once_in_server_rs() {
 //    snapshot tests above) the skill is absent and these orderings stay
 //    identical to the pre-change baselines.
 
+// spec: skill-routing/lights-utterance-is-not-stolen-by-spotify-keyword-claim
 #[test]
 fn registry_dispatch_order_includes_lights_before_bbc_and_spotify() {
     use radiobox_voice::skill::Skill;
@@ -379,6 +384,7 @@ fn registry_aggregator_order_pins_control_lights_at_position_10() {
 /// Spec `skill-routing` — "Aggregator tool union includes help": the help
 /// tool is reachable through the aggregator, and the help skill is never
 /// offered to the picker.
+// spec: skill-routing/aggregator-tool-union-includes-help
 #[test]
 fn aggregator_union_includes_help_and_picker_does_not_advertise_it() {
     let registry = build_test_registry();

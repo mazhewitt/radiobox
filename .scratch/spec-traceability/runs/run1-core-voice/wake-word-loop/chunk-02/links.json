@@ -1,0 +1,305 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/wake-captures-speech-and-endpoints-on-trailing-silence-alsa-mode",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_vad_endpoints_before_hard_cap_for_real_utterance",
+     "line": 51
+    },
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_dispatched_wav_includes_preroll_before_wake_detect",
+     "line": 129
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_mode_does_not_play_boop_before_capture",
+     "line": 95
+    }
+   ],
+   "reason": "VAD endpointing before the cap, preroll prepended to the dispatched WAV, no cue before capture, and the 0.5 s /listening/start timeout are each asserted separately.",
+   "unproven": "No single test asserts the WAV spans wake phrase through S + tail, async /listen dispatch with tick+ack in alsa mode, or capture opening right after /listening/start resolves."
+  },
+  {
+   "scenario_id": "wake-word-loop/one-shot-command-spoken-across-the-wake-word-is-captured-intact",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_dispatched_wav_includes_preroll_before_wake_detect",
+     "line": 129
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_mode_does_not_play_boop_before_capture",
+     "line": 95
+    }
+   ],
+   "reason": "Preroll/wake frame lead the dispatched WAV and no boop plays pre-capture, using synthetic sentinel frames.",
+   "unproven": "No assertion that the WAV contains the spoken phrase 'hey jarvis play radio 4' intact, nor the orchestrator wake-phrase strip (speech-understanding) in this flow."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-short-command-spoken-promptly-after-the-wake-word-straddling-the-capture-boundary-is-not-lost-to-a-no-speech-bail",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll_boundary.py",
+     "test_name": "test_window1_min_speech_relaxed_when_preroll_boundary_speech",
+     "line": 228
+    },
+    {
+     "file": "satellite/tests/test_wakeword_preroll_boundary.py",
+     "test_name": "test_window1_priming_invoked_when_enabled",
+     "line": 313
+    },
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_first_window_raw_facts_table",
+     "line": 253
+    }
+   ],
+   "reason": "Relaxed min_speech_ms=0, priming call, and dispatch (not bail) when the gate was relaxed are asserted via stubs and policy tables.",
+   "unproven": "The wake.capture span attribute preroll_boundary_speech=true and end-to-end speech_seen=true on a real decaying-tail signal are not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/a-wake-word-only-utterance-whose-trailing-decay-crosses-the-boundary-dispatches-and-the-orchestrator-s-boop-re-prompts-for-the-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_reprompt.py",
+     "test_name": "test_run_loop_drives_the_reprompt_window_when_the_turn_stripped_empty",
+     "line": 241
+    },
+    {
+     "file": "satellite/tests/test_wakeword_reprompt.py",
+     "test_name": "test_reprompt_window_plays_no_boop_and_dispatches_as_a_wake_turn",
+     "line": 104
+    },
+    {
+     "file": "satellite/tests/test_wakeword_reprompt.py",
+     "test_name": "test_reprompt_dispatch_declines_a_second_reprompt",
+     "line": 182
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "wake_phrase_only_transcript_reprompts_and_holds_the_listen_window",
+     "line": 595
+    }
+   ],
+   "reason": "Satellite re-prompt window (no boop, same turn_id/epoch/confidence, give-up path, one hop) and the orchestrator returning stripped_empty+expecting_reprompt with the listen window held are all asserted.",
+   "unproven": "The scenario's trigger (trailing decay registering a live chunk so window 1 dispatches the wake-only WAV) and second-window no-speech patience equal to the after-boop window are not tested together; orchestrator test does not assert exactly one boop played."
+  },
+  {
+   "scenario_id": "wake-word-loop/the-relaxed-min-speech-gate-and-priming-are-alsa-only-fixture-mode-is-unaffected",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll_boundary.py",
+     "test_name": "test_fixture_mode_never_invokes_preroll_boundary_check_or_priming",
+     "line": 360
+    },
+    {
+     "file": "satellite/tests/test_turn_policy.py",
+     "test_name": "test_first_window_raw_facts_table",
+     "line": 253
+    }
+   ],
+   "reason": "Fixture-mode run asserts the boundary check and priming are never called; the policy table asserts window1_min_speech_ms is the configured value in fixture mode."
+  },
+  {
+   "scenario_id": "wake-word-loop/capture-is-bounded-by-the-hard-cap-when-speech-runs-long",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_vad_hard_cap_when_speech_runs_long",
+     "line": 186
+    }
+   ],
+   "reason": "Asserts capture stops at max_frames with sustained speech and no no-speech bail.",
+   "unproven": "Dispatch to /listen regardless of trailing silence and the tick + deferred ack on the cap path are not asserted for this case."
+  },
+  {
+   "scenario_id": "wake-word-loop/no-speech-bail-out-runs-the-boop-then-listen-decision-tree",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_no_speech_bail_plays_exactly_one_late_boop",
+     "line": 259
+    },
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_run_loop_emits_no_speech_diagnostic",
+     "line": 409
+    },
+    {
+     "file": "satellite/tests/test_wakeword_boop.py",
+     "test_name": "test_alsa_boop_then_speech_dispatches_second_window",
+     "line": 469
+    }
+   ],
+   "reason": "No tick, no deferred ack, no direct dispatch, wake.no_speech logged, one late boop, and a second window opening are asserted.",
+   "unproven": "The branch where the late-boop asset is unavailable (POST /listening/cancel and return to listening) is not asserted by a test found; wake.no_speech level INFO is only loosely checked."
+  },
+  {
+   "scenario_id": "wake-word-loop/sub-threshold-input-is-ignored",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_near_miss.py",
+     "test_name": "test_single_sub_threshold_peak_emits_one_near_miss",
+     "line": 51
+    }
+   ],
+   "reason": "Sub-threshold score yields only a near_miss span, no wake.capture span, and _assert_no_side_effects (no turns/dispatch)."
+  },
+  {
+   "scenario_id": "wake-word-loop/bake-target-produces-all-manifest-wavs-from-a-fresh-checkout",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the manifest parser heredoc is tested; nothing runs the podman/Piper bake or checks produced WAVs are valid 16-bit PCM."
+  },
+  {
+   "scenario_id": "wake-word-loop/bake-target-leaves-cues-entries-untouched",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "scripts/tests/test_bake_canned_cues.py",
+     "test_name": "test_phrase_parser_skips_cues_section",
+     "line": 31
+    }
+   ],
+   "reason": "Runs the bake script's real parser against a manifest with [cues] and asserts boop/tick are not enumerated for Piper and the skip is announced on stderr."
+  },
+  {
+   "scenario_id": "wake-word-loop/initial-phrase-set-covers-acks-markers-playback-verbs-live-station-confirms-and-the-tick-cue",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_canned.py",
+     "test_name": "test_repo_canned_manifest_includes_tick_cue",
+     "line": 59
+    }
+   ],
+   "reason": "Asserts the committed manifest has [cues] including tick.wav and acks WAVs exist on disk.",
+   "unproven": "The specific list of phrase ids (right_you_are ... playing_1xtra) is not asserted, and boop.wav presence is not."
+  },
+  {
+   "scenario_id": "wake-word-loop/satellite-container-ships-the-canned-phrase-set-including-the-tick-cue",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test inspects a built satellite image for /opt/radiobox/canned contents; manifest-loading tests run against the repo directory only."
+  },
+  {
+   "scenario_id": "wake-word-loop/known-canned-id-is-dispatched-and-returns-immediately",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_known_id_returns_202",
+     "line": 82
+    },
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_by_id_known_spawns_thread",
+     "line": 64
+    }
+   ],
+   "reason": "Asserts 202 with the exact body and that playback is dispatched on a daemon background thread targeting the WAV player; the 50 ms bound is implied by the non-blocking dispatch rather than timed."
+  },
+  {
+   "scenario_id": "wake-word-loop/unknown-canned-id-returns-404",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_unknown_id_returns_404",
+     "line": 95
+    },
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_by_id_unknown_returns_false",
+     "line": 57
+    }
+   ],
+   "reason": "404 with the exact error body and no thread started (no audio) are asserted.",
+   "unproven": "The absence of any WARN-or-above log on unknown id is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/empty-manifest-returns-503",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_empty_manifest_returns_503",
+     "line": 107
+    }
+   ],
+   "reason": "503 with {error: manifest_empty} on an empty manifest is asserted.",
+   "unproven": "The startup WARN log of the manifest-load failure is not asserted here."
+  },
+  {
+   "scenario_id": "wake-word-loop/canned-playback-runs-concurrently-with-an-in-flight-chime",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_play_canned.py",
+     "test_name": "test_play_canned_does_not_interrupt_in_flight_chime",
+     "line": 119
+    }
+   ],
+   "reason": "Asserts 202 and that the in-flight chime process is not killed by a canned dispatch.",
+   "unproven": "That /chime/stop afterwards interrupts only the chime and not the canned WAV is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-includes-the-wake-phrase",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_dispatched_wav_includes_preroll_before_wake_detect",
+     "line": 129
+    }
+   ],
+   "reason": "Asserts the dispatched WAV begins with preroll frames preceding the wake frame, with preroll_ms=1500.",
+   "unproven": "Not tested at the 600 ms default or that the WAV starts at about T-600 ms with the actual phrase; wake-phrase strip is orchestrator-side."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-captures-barged-in-command-audio-between-wake-detect-and-capture-open",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_dispatched_wav_includes_preroll_before_wake_detect",
+     "line": 129
+    },
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_preroll_full_buffer_slice_returns_exact_bytes_between_timestamps",
+     "line": 57
+    }
+   ],
+   "reason": "Preroll slice contents are exact between timestamps and the wake frame lands in the dispatched WAV before captured speech.",
+   "unproven": "The specific T to T+80 ms span (audio between wake-detect and capture-open) is not asserted."
+  },
+  {
+   "scenario_id": "wake-word-loop/preroll-buffer-cold-start-logs-partial-slice",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_preroll.py",
+     "test_name": "test_preroll_cold_start_returns_partial_slice_and_logs",
+     "line": 34
+    }
+   ],
+   "reason": "Cold buffer returns the available frames in order and emits a preroll_partial record at DEBUG; run_loop tests show capture continues."
+  }
+ ]
+}

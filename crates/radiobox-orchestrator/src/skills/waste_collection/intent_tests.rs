@@ -15,6 +15,7 @@ fn parse_intent_cardboard_claims() {
     assert_eq!(i, WasteIntent::Next(Stream::Karton));
 }
 
+// spec: skill-routing/bin-day-phrasing-claims-via-regex
 #[test]
 fn parse_intent_bin_day_maps_to_kehricht() {
     let i = parse_intent("when's the next bin day?").unwrap();
@@ -51,6 +52,7 @@ fn parse_intent_next_any() {
     );
 }
 
+// spec: skill-routing/unrelated-date-question-does-not-claim
 #[test]
 fn parse_intent_unrelated_questions_dont_claim() {
     // Per spec scenario: a bare time/date question must NOT claim.
@@ -124,6 +126,7 @@ fn intent_from_tool_stream_maps_canonical_ids() {
 
 // ── Mr. Green claim/vocab (task 5.1, 5.4) ──
 
+// spec: skill-routing/mr-green-next-date-phrasing-claims-via-regex
 #[test]
 fn parse_intent_mr_green_next_day_claims_as_mr_green() {
     // Spec scenario: "when is the next Mr Green day?" → Next(MrGreen).
@@ -142,6 +145,7 @@ fn parse_intent_mr_green_next_day_claims_as_mr_green() {
     );
 }
 
+// spec: skill-routing/mr-green-is-day-phrasing-claims-via-regex
 #[test]
 fn parse_intent_mr_green_is_on_weekday_claims_as_is_on_weekday() {
     // Spec scenario: "is it Mr Green day on Monday?" → IsOnWeekday(MrGreen, Mon).
@@ -166,6 +170,7 @@ fn parse_intent_mr_green_de_phrasing() {
 
 // ── Count-month (tasks 4.4, 5.2, 5.4) ──
 
+// spec: skill-routing/mr-green-count-month-phrasing-claims-via-regex
 #[test]
 fn parse_intent_count_month_mr_green_claims() {
     assert_eq!(
@@ -174,6 +179,7 @@ fn parse_intent_count_month_mr_green_claims() {
     );
 }
 
+// spec: skill-routing/count-month-for-municipal-stream-claims-via-regex
 #[test]
 fn parse_intent_count_month_cardboard_claims() {
     // Spec scenario: count-month for municipal stream — cardboard.
@@ -197,6 +203,7 @@ fn parse_intent_count_month_de_phrasing_claims() {
 
 // ── Cross-stream pickup phrasing (task 5.3, 5.5) ──
 
+// spec: skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green
 #[test]
 fn parse_intent_cross_stream_pickup_routes_to_next_any() {
     // Spec scenario: "what's the next pickup?" (no brand, no stream
@@ -226,6 +233,7 @@ fn intent_from_tool_stream_maps_mr_green() {
 
 // ── Non-claim regression (task 5.5) ──
 
+// spec: skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green
 #[test]
 fn bare_next_pickup_does_not_resolve_to_mr_green() {
     // CRITICAL: brand-name-less generic queries MUST NOT resolve as

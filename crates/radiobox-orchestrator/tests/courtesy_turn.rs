@@ -86,6 +86,7 @@ fn closed_clarification() -> Clarification {
 
 /// A wakeword turn whose whole utterance is a courtesy phrase: claimed,
 /// silent, terminal, and stamped `outcome=courtesy` on the receive span.
+// spec: speech-understanding/a-bare-thank-you-is-silent-and-error-free
 #[test]
 fn courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy() {
     let _guard = env_guard();

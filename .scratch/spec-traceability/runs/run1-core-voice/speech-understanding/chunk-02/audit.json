@@ -1,0 +1,4 @@
+{"capability":"speech-understanding","chunk":2,"rows":[
+{"scenario_id":"speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface","confirmed":true,"reason":"mcp_tools_schema_matches_common_source fetches GET /mcp/tools from a running orchestrator and assert_eq!s the serialized body to default_intent_tools filtered to handled tools, so any byte difference fails; every_advertised_tool_has_a_handler covers advertised==handled."},
+{"scenario_id":"speech-understanding/stop-with-no-chime-stops-the-radio","confirmed":true,"reason":"say_bare_stop_without_chime_falls_through_to_playback_control asserts chime idle, LLM returns playback_control(stop), and the response tool is playback_control and not silence_chime, i.e. override skipped and the normal playback path dispatched."}
+]}

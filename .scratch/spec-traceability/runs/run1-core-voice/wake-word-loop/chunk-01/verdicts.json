@@ -1,0 +1,45 @@
+{
+  "capability": "wake-word-loop",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "wake-word-loop/live-mode-wake-stop-pauses-plays-boop-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-unified-barge-in",
+          "note": "proposal.md marks 'BREAKING: Remove the unconditional pre-capture boop'; capture SHALL open immediately after /listening/start; the delta REMOVES the 'Pre-capture boop cue in alsa mode' requirement and its impact list says fixture scenarios asserting 'boop plays before capture' become 'boop plays after no-speech bail'."
+        },
+        {
+          "kind": "archive-damage",
+          "ref": "openspec/changes/archive/2026-05-23-defer-speech-ack-with-tick/specs/wake-word-loop/spec.md:336",
+          "note": "This later delta MODIFIED the 'Wake-word fixture stop' requirement wholesale, copying the boop-before-capture lines from the older 2026-05-12-add-wake-boop-cue scenario, so the main spec re-acquired prose that unified-barge-in had retired; the same delta's own 'Wake event triggers a VAD-endpointed capture' text says no cue may play between /listening/start and capture-open."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/wake_turn.py:134",
+          "note": "'Open capture immediately - no synchronous pre-capture cue'; wake.capture_open is logged straight after the /listening/start POST resolves; boop only plays on the no-speech late-boop path."
+        },
+        {
+          "kind": "history",
+          "ref": "74ffea33",
+          "note": "'Unified barge-in: one-shot capture, late-boop, chime-duck on wake' - the deliberate commit that removed the pre-capture boop from the satellite."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/wake-word-loop/spec.md:220",
+          "note": "The current main-spec requirement 'Wake event triggers a VAD-endpointed capture' states the service SHALL NOT play any audio cue between /listening/start resolution and capture-open, contradicting this scenario within the same spec."
+        }
+      ],
+      "reasoning": "The code deliberately opens capture with no pre-capture cue (unified-barge-in, 74ffea33), and that change explicitly removed the pre-capture boop requirement and called for scenarios asserting 'boop plays before capture' to be rewritten. The later defer-speech-ack-with-tick delta rewrote this requirement from a stale copy and reintroduced the boop lines, while the spec's own capture requirement forbids any cue there. Code is the intended behaviour; the scenario is archive damage. The scenario name itself says 'plays boop', which is false, so the name is corrected too; the requirement prose ('full pause/boop/dispatch sequence', 'skips the boop cue') carries the same stale wording and should be fixed alongside. Grade kept minor: the out-trade is in a validation scenario's log expectations, not user-facing behaviour.",
+      "proposed_spec_text": "#### Scenario: Live-mode wake stop pauses, captures, plays tick, defers ack, gets cancelled by canned stop, does not unpause\n\n- **WHEN** playback has been started through the deployed voice path\n- **AND** resolver `/state` reports `playing`\n- **AND** the wakeword service is running in `alsa` mode and a wake event is triggered (live mic or injected via ALSA loopback)\n- **AND** the captured utterance resolves to `Playback(Stop)`\n- **THEN** wakeword logs report calling `/listening/start` and receiving `paused: true`\n- **AND** wakeword logs report opening the capture (`wake.capture_open`) immediately after `/listening/start` resolves, with no audio cue played in between\n- **AND** wakeword logs do NOT report playing the boop for this turn (the boop is only the late cue on a first-window no-speech bail)\n- **AND** wakeword logs report playing the speech-end tick after VAD endpoint\n- **AND** wakeword logs report scheduling the deferred speech ack at `T_end + RADIOBOX_ACK_GRACE_MS`\n- **AND** orchestrator logs report `/listen` with `source=wakeword`\n- **AND** orchestrator logs report POSTing `/play-canned/stopped` to the satellite\n- **AND** wakeword logs report `ack.cancelled_by_result` (the canned stop arrived before the deferred-ack timer fired)\n- **AND** wakeword logs do NOT report `ack.fired_deferred` for this turn\n- **AND** resolver `/state` eventually reports `idle` or `stopped`\n- **AND** the orchestrator does NOT call resolver `/unpause` after the stop command",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest case for `defect`: the boop-before-capture text was (re)written by the LATER change 2026-05-23-defer-speech-ack-with-tick (17ff44c8, 11 days after unified-barge-in 74ffea33), and that change's design.md:63 rejects 'Move the boop from wake to speech-end' because it 'loses the wake-heard feedback the user has trained on', which reads as an intent to keep a wake-time boop. It fails: that same delta's own capture requirement (specs/wake-word-loop/spec.md:132) says the service 'SHALL NOT play any audio cue between /listening/start resolution and capture-open', so the 05-23 change cannot have intended a pre-capture boop; its proposal.md:15/design.md:137 reason about the after-boop branch, i.e. the late boop. Its scenario text at :343 is a carried-over copy, not a decision. The code side is deliberate and test-pinned: satellite/tests/test_wakeword_boop.py:3 ('The pre-capture boop has been removed') and :95 test_alsa_mode_does_not_play_boop_before_capture, plus wake_turn.py:134. Later work (speaker-warmup gate wait, 06aad58e 'make the boop mean one thing') only ever defers the late boop, never adds a pre-capture cue. No open change under openspec/changes touches this requirement. spec-wrong stands."
+      }
+    }
+  ]
+}

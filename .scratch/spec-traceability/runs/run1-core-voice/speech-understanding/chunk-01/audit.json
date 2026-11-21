@@ -1,0 +1,4 @@
+{"capability":"speech-understanding","chunk":1,"rows":[
+{"scenario_id":"speech-understanding/station-alias-resolves-correctly","confirmed":true,"reason":"resolve_station is asserted to return bbc_radio_fourfm for 'Radio Four' (station_radio_four_word_form), 'BBC Radio 4' (station_bbc_prefix_stripped) and 'radio 4' (station_case_insensitive); all three WHEN inputs are covered."},
+{"scenario_id":"speech-understanding/weather-utterance-is-no-longer-unresolvable","confirmed":false,"revised_verdict":"partial","reason":"The tomorrow test asserts 200, tool weather_query and horizon tomorrow, but never asserts a spoken forecast for that utterance; the spoken assertion exists only in the 'today' test. The weather skill claim is driven by a stubbed Ollama tool-selection reply.","unproven":"A spoken forecast in the envelope for the 'what's the weather tomorrow' utterance is not asserted (only for 'today'); the skill claiming the utterance is stubbed rather than shown."}
+]}

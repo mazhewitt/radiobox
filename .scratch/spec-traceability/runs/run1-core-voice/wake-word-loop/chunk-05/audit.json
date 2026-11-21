@@ -1,0 +1,5 @@
+{"capability":"wake-word-loop","chunk":5,"rows":[
+{"scenario_id":"wake-word-loop/tv-speech-that-fires-the-detector-is-rejected-silently","confirmed":true,"reason":"Asserts turns==[] and dispatched==[] for a 0.1 score, exactly one wake.verifier_rejected span with turn_id, one preroll-only clip (captured==[]) sharing that turn_id, and a second test asserts model.resets>=1."},
+{"scenario_id":"wake-word-loop/a-real-wake-proceeds-and-records-its-verifier-score","confirmed":true,"reason":"Score 0.9 yields one turn, no rejection span, wake.capture carries verifier_score and wake_confidence; a second test asserts 4dp rounding."},
+{"scenario_id":"wake-word-loop/shadow-mode-records-without-rejecting","confirmed":true,"reason":"Score 0.1 in shadow mode still runs one turn, no rejection span, and wake.capture verifier_score == 0.1."}
+]}

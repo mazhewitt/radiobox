@@ -1,0 +1,14 @@
+{"capability": "skill-routing", "chunk": 1, "rows": [
+  {"scenario_id": "skill-routing/bounded-near-miss-snap-is-conservative",
+   "verdict": "unsure",
+   "grade": "minor",
+   "evidence": [
+     {"kind": "intent", "ref": "openspec/changes/archive/2026-06-07-voice-reliability-cold-start/tasks.md:17", "note": "Task 3.3 records the decision: ship enumerated volume widening alone, no fuzzy snap; it notes the scenario is explicitly optional ('WHEN a fuzzy near-miss snap is enabled') and is left disabled."},
+     {"kind": "intent", "ref": "openspec/changes/archive/2026-06-07-voice-reliability-cold-start/design.md:64", "note": "Open question 'Keep the fuzzy snap or ship enumerated-only? Decide once the corpus shows which near-miss forms actually recur' leaves the snap as a possible future option."},
+     {"kind": "code", "ref": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:223", "note": "match_regex has only anchored regexes; no edit-distance/fuzzy snap exists anywhere in skills/, so the scenario's WHEN precondition ('a fuzzy near-miss snap is enabled') never holds."},
+     {"kind": "history", "ref": "0237c5d3", "note": "The commit that widened the volume fast-path shipped without a snap, matching the task 3.3 decision."}
+   ],
+   "reasoning": "The scenario is conditional and permissive: WHEN a snap is enabled, a single token MAY claim and multi-token utterances are never snapped. No snap was shipped, by a recorded decision (task 3.3), so the precondition never holds and the code does not contradict the scenario: it is vacuously true. This is not an out-trade. The scenario does describe a feature that does not exist, but the design kept it as a deliberate future option, so rewriting it is the owner's call rather than a clear spec-wrong. Grade kept at minor: no user-visible behaviour is at stake.",
+   "question": "Not an out-trade: the scenario is conditional ('WHEN a fuzzy near-miss snap is enabled ... MAY'), and task 3.3 of 2026-06-07-voice-reliability-cold-start deliberately shipped no snap, so the code never meets the precondition and does not violate it. Two readings: (a) keep the scenario as a guard-rail for a possible future snap (design.md open question leaves it open), which needs no action; or (b) rewrite it to state the shipped decision ('no fuzzy snap; near-miss single tokens fall through to the aggregator'), which would trigger a spec-only edit. I lean (a). Keep it as an optional guard-rail, or rewrite it to the no-snap decision?"
+  }
+]}

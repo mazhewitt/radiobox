@@ -92,6 +92,7 @@ class _FakeOkResponse:
 # --- alsa mode: capture opens immediately, no pre-capture audio (task 2.1) ---
 
 
+# spec: wake-word-loop/no-late-boop-when-first-window-speech-is-captured
 def test_alsa_mode_does_not_play_boop_before_capture(monkeypatch):
     """Regression for unified-barge-in: alsa mode MUST NOT play any
     audio cue between /listening/start and the first capture frame.
@@ -319,6 +320,7 @@ def test_alsa_no_speech_bail_plays_exactly_one_late_boop(monkeypatch, tmp_path):
 # --- speech-captured path: zero late-boop calls (task 3.6) ----------------
 
 
+# spec: wake-word-loop/no-late-boop-when-first-window-speech-is-captured
 def test_alsa_speech_captured_path_does_not_play_late_boop(monkeypatch):
     """When VAD captures a real utterance, the late-boop must NOT fire —
     the post-capture canned ack handles confirmation."""
@@ -466,6 +468,7 @@ def test_after_boop_window_patience_reads_its_env_var():
 # --- Option 2: boop-then-listen second window -----------------------------
 
 
+# spec: wake-word-loop/tick-is-suppressed-on-after-boop-second-window-dispatch
 def test_alsa_boop_then_speech_dispatches_second_window(monkeypatch):
     """Option 2 (2026-05-12): after the late-boop, capture re-opens. If the
     user speaks then, the second-window WAV is dispatched. Models the
