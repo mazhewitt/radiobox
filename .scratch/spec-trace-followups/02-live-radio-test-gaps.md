@@ -1,6 +1,6 @@
 # live-radio: write the 18 missing tests (3 major)
 
-Status: needs-triage (2026-11-22 — written by the spec-trace pilot; set to `ready-for-agent` once Maz has read the pilot report and is happy with the shape. The work itself is loop-able: offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, major first. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 3 major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace pilot)

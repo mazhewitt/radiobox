@@ -170,7 +170,7 @@ main session is the one that edits the spec.
 |---|---|---|
 | `defect` | One `.scratch/<slug>/` bug issue each, fixed by TDD per `CLAUDE.md`. Listed in the report | Batched into one issue per capability, `ready-for-agent` when it meets the scratch-loop criteria. Counted in the report, not listed |
 | `spec-wrong` | Claude corrects the spec. Counted, not listed (Maz, 2026-11-21) | Same |
-| `unsure` | On the question list for Maz | Parked in an appendix. Nothing changes (proposed default, awaiting Maz's confirmation) |
+| `unsure` | On the question list for Maz | Parked in `PARKED.md`. Nothing changes (confirmed by Maz, 2026-11-22) |
 
 For defects this ticket only files the follow-ups; it does not fix them.
 
@@ -261,6 +261,19 @@ skips settled out-trades and re-opens one only when the scenario text changes.
   this ticket files. (Spec corrections are in scope; see Step 4.)
 
 ## Open points for Maz
+
+Answered 2026-11-22, after the pilot report:
+
+> "go back as far as it can and say so" is the right behaviour. park the minor
+> questions if you cant answer them. test gaps can be ready for agent.
+
+1. The major/minor line in Step 2: Maz read the pilot's examples of each and
+   raised no objection, so it stands. (Claude's reading, not an explicit yes.)
+2. Minor `unsure` items are parked, with no change and no question to Maz.
+   They are listed in `PARKED.md`.
+3. Test-gap tickets are filed as `ready-for-agent`.
+
+Original wording of points 1 and 2:
 
 1. Is the major/minor line in Step 2 the one you want?
 2. Minor `unsure` items are parked with no change, and you are not asked about

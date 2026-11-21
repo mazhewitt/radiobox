@@ -20,6 +20,21 @@ Of the 6 out-trades: 4 were wrong specs, now corrected (commit `46402ad4`);
 for Maz, below. One of the 4 corrections is partial and carries a minor
 question, also below.
 
+## Answers from Maz (2026-11-22)
+
+> "go back as far as it can and say so" is the right behaviour. park the minor
+> questions if you cant answer them. test gaps can be ready for agent.
+
+- **Q1:** a major defect. Specs rewritten to the decided behaviour
+  (`playback` "BBC live restart routing" and `live-radio`
+  "Programme-restart beyond the rewind window"); fix filed as
+  `.scratch/spec-trace-followups/03-live-restart-out-of-reach-says-so.md`,
+  `ready-for-agent`.
+- **Q2:** parked in `PARKED.md`.
+- **Test gaps:** `.scratch/spec-trace-followups/02` is `ready-for-agent`.
+
+The sections below are the report as Maz read it.
+
 ## 1. Major defects
 
 None decided. One candidate is question 1.
