@@ -899,7 +899,6 @@ spotify-playback/device-lookup-precedes-every-play
 spotify-playback/device-not-found-and-reclaim-fails-returns-a-spoken-error
 spotify-playback/episode-list-lookup-failure-falls-back-to-the-show-context
 spotify-playback/episode-lookup-failure-falls-back-to-the-show-context
-spotify-playback/episode-selection-is-identical-on-the-aggregator-path
 spotify-playback/explicit-album-marker-play-the-x-album-on-spotify
 spotify-playback/explicit-playlist-marker-play-the-x-playlist-on-spotify
 spotify-playback/explicit-podcast-marker-play-the-podcast-x-plays-the-latest-episode

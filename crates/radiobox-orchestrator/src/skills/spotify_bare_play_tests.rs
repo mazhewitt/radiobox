@@ -80,6 +80,16 @@ async fn bare_play_ctx(
     api: &MockServer,
     last_spotify: Option<LastSpotify>,
 ) -> OrchestratorContext {
+    bare_play_ctx_with_config(test_config(dir), dir, accounts, api, last_spotify).await
+}
+
+async fn bare_play_ctx_with_config(
+    config: Config,
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    last_spotify: Option<LastSpotify>,
+) -> OrchestratorContext {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -109,7 +119,7 @@ async fn bare_play_ctx(
             .with_endpoints(accounts.uri(), api.uri()),
     );
 
-    let base = ServerState::new(test_config(dir)).expect("state");
+    let base = ServerState::new(config).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = spotify_client;
     inner.playback.seed_last_spotify_for_test(last_spotify);
@@ -550,4 +560,270 @@ async fn bare_play_cold_replay_transfer_500_recovers_via_drift_and_retries() {
         !dir.path().join("reclaim/reclaim.request").exists(),
         "drift is not hijack — the credential-restoring reclaim must not fire"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Episode selection on the aggregator path
+// (`spotify-playback/episode-selection-is-identical-on-the-aggregator-path`).
+// ---------------------------------------------------------------------------
+
+fn show_episode_command(episode: &str) -> ResolvedCommand {
+    ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: None,
+            playlist: None,
+            show: Some("Hard Fork".to_string()),
+            genre: None,
+            year: None,
+            episode: Some(episode.to_string()),
+            query: None,
+        },
+        heard_text: format!("play the {episode} episode of hard fork on spotify"),
+    }
+}
+
+/// Mount search (a Show pick), devices and transfer; the episodes page, the
+/// currently-playing read and the play PUT are mounted by each test.
+async fn mount_show_search_and_device(api: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "shows": {"items": [{"uri": "spotify:show:HARDFORK", "name": "Hard Fork"}]}
+        })))
+        .mount(api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body(true)))
+        .mount(api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(api)
+        .await;
+}
+
+fn three_episodes() -> serde_json::Value {
+    json!({"items": [
+        {"uri": "spotify:episode:E3", "name": "Ep 3",
+         "release_date": "2026-05-30", "release_date_precision": "day"},
+        {"uri": "spotify:episode:E2", "name": "Ep 2",
+         "release_date": "2026-05-23", "release_date_precision": "day"},
+        {"uri": "spotify:episode:E1", "name": "Ep 1",
+         "release_date": "2026-05-16", "release_date_precision": "day"},
+    ]})
+}
+
+// spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
+#[tokio::test]
+async fn aggregator_show_with_previous_selector_plays_the_resolved_episode_uri() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(three_episodes()))
+        .mount(&api)
+        .await;
+    // Playing E3 -> "previous" selects the next-older entry, E2.
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "item": {"uri": "spotify:episode:E3", "name": "Ep 3"}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_partial_json(json!({"uris": ["spotify:episode:E2"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx(&dir, &accounts, &api, None).await;
+    let outcome = dispatch_play_spotify(&ctx, &show_episode_command("previous"), IntentVia::Llm)
+        .await
+        .expect("previous selector must play the resolved episode");
+    assert_eq!(outcome.result["state"], "playing");
+}
+
+// spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
+#[tokio::test]
+async fn aggregator_unrecognised_selector_defaults_to_latest_episode() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(three_episodes()))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_partial_json(json!({"uris": ["spotify:episode:E3"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx(&dir, &accounts, &api, None).await;
+    dispatch_play_spotify(&ctx, &show_episode_command("zxqv"), IntentVia::Llm)
+        .await
+        .expect("unclassifiable selector falls back to the latest episode");
+}
+
+/// Piper (`POST /speak`) and satellite (`/cancel-ack`, fire-and-forget)
+/// doubles, so a test can observe exactly what the orchestrator speaks.
+struct SpeechDoubles {
+    piper: MockServer,
+    satellite: MockServer,
+}
+
+impl SpeechDoubles {
+    async fn start() -> Self {
+        let piper = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/speak"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "success": true, "duration_ms": 1234, "audio_out": "default",
+                "voice": "en_GB-northern_english_male-medium", "chars": 28,
+            })))
+            .mount(&piper)
+            .await;
+        let satellite = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(202))
+            .mount(&satellite)
+            .await;
+        Self { piper, satellite: satellite }
+    }
+
+    fn config(&self, dir: &TempDir) -> Config {
+        Config {
+            tts_url: self.piper.uri(),
+            tts_enabled: true,
+            tts_timeout_secs: 5,
+            satellite_url: self.satellite.uri(),
+            ..test_config(dir)
+        }
+    }
+
+    /// Every text sent to Piper, in order.
+    async fn spoken(&self) -> Vec<String> {
+        self.piper
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path() == "/speak")
+            .map(|r| {
+                let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+                body["text"].as_str().unwrap_or_default().to_string()
+            })
+            .collect()
+    }
+}
+
+// spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
+#[tokio::test]
+async fn aggregator_selector_that_resolves_nothing_speaks_not_found_and_does_not_play() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    let speech = SpeechDoubles::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(three_episodes()))
+        .mount(&api)
+        .await;
+    // Nothing playing -> "previous" cannot resolve.
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx_with_config(speech.config(&dir), &dir, &accounts, &api, None).await;
+    let failure = dispatch_play_spotify(&ctx, &show_episode_command("previous"), IntentVia::Llm)
+        .await
+        .expect_err("a selector that resolves nothing must fail, not fall back to latest");
+    assert_eq!(failure.kind, SkillFailureKind::ResolveFailed);
+    assert_eq!(failure.message, "spotify_episode_not_found");
+    assert_eq!(speech.spoken().await, vec!["I couldn't find that episode.".to_string()]);
+}
+
+// spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
+#[tokio::test]
+async fn aggregator_date_selector_on_coarse_precision_show_speaks_by_day_error_and_does_not_play() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    let speech = SpeechDoubles::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": [
+            {"uri": "spotify:episode:E3", "name": "Ep 3",
+             "release_date": "2026-05", "release_date_precision": "month"},
+            {"uri": "spotify:episode:E2", "name": "Ep 2",
+             "release_date": "2026-04", "release_date_precision": "month"},
+        ]})))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx_with_config(speech.config(&dir), &dir, &accounts, &api, None).await;
+    let failure = dispatch_play_spotify(&ctx, &show_episode_command("yesterday"), IntentVia::Llm)
+        .await
+        .expect_err("a by-day selector on a month-precision show must fail, not guess");
+    assert_eq!(failure.kind, SkillFailureKind::ResolveFailed);
+    assert_eq!(failure.message, "spotify_episode_coarse_precision");
+    assert_eq!(
+        speech.spoken().await,
+        vec!["I can't pick an episode by day for that show.".to_string()]
+    );
+}
+
+// spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
+#[tokio::test]
+async fn aggregator_episode_lookup_failure_falls_back_to_show_context() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_partial_json(json!({"context_uri": "spotify:show:HARDFORK"})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx(&dir, &accounts, &api, None).await;
+    dispatch_play_spotify(&ctx, &show_episode_command("previous"), IntentVia::Llm)
+        .await
+        .expect("lookup failure must still start the show context");
 }

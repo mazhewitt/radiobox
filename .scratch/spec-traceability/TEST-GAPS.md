@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 850 gaps, 108 major.
+Total: 849 gaps, 107 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3188,13 +3188,8 @@ Total: 850 gaps, 108 major.
   - Test goes in: crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: play two different items and assert the second is reported
   - Why it is a gap, not an out-trade: Mock stores the last play body as now-playing and currently-playing returns it; the e2e test asserts Playing with a title but not which item. (run `run5-infra-b`)
 
-## spotify-playback (44 gaps, 6 major, of which 1 have no test at all)
+## spotify-playback (43 gaps, 5 major, of which 0 have no test at all)
 
-- **major** `spotify-playback/episode-selection-is-identical-on-the-aggregator-path`
-  - Unproven: the whole scenario (no test found). no test drives the aggregator path with an episode selector
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/aggregator.rs:24`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:119`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
-  - Why it is a gap, not an out-trade: dispatch_play_spotify forwards episode into the same resolve_and_play -> resolve_show_episode path. (run `run2-content-and-skills`)
 - **major** `spotify-playback/bare-play-spotify-cold-replays-this-session-s-last-content`
   - Unproven: That the PUT carries the remembered context and the spoken text
   - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:62`, `crates/radiobox-orchestrator/src/skills/spotify/resume.rs:77`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:150`

@@ -1,6 +1,6 @@
 # spotify-playback: write the missing tests (44 gaps, 6 major, of which 1 have no test at all)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: unit U22 landed 2026-11-22; remaining: other spotify-playback units still in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 2)
@@ -62,3 +62,11 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic): U22 episode-selection-is-identical-on-the-aggregator-path
+
+Scenario spotify-playback/episode-selection-is-identical-on-the-aggregator-path is LINKED with 5 tests in crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs; nothing set aside. Test-only, no production edits.
+- Tests: aggregator_show_with_previous_selector_plays_the_resolved_episode_uri, aggregator_unrecognised_selector_defaults_to_latest_episode, aggregator_selector_that_resolves_nothing_speaks_not_found_and_does_not_play, aggregator_date_selector_on_coarse_precision_show_speaks_by_day_error_and_does_not_play, aggregator_episode_lookup_failure_falls_back_to_show_context.
+- Critic finding fixed: the "spoken misses" clause is now asserted on the text actually sent to a Piper wiremock `/speak` (SpeechDoubles harness; bare_play_ctx_with_config split out), plus no PUT /play.
+- Mutations (speak_error removal, SPOTIFY_EPISODE_NOT_FOUND / COARSE_PRECISION constants, CoarsePrecision->NotFound mapping) all turn tests red; files restored. Linked via apply + promote --method mutation --by opus; baseline updated; TEST-GAPS.md regenerated; scan --gate exit 0; make test-local exit 0.
+- Limit: spoken text observed at the Piper HTTP boundary (TTS request body), not as audio. Nothing deferred.
