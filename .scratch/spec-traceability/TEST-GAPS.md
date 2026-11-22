@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 846 gaps, 104 major.
+Total: 845 gaps, 103 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3680,13 +3680,8 @@ Total: 846 gaps, 104 major.
   - Test goes in: timer/service.rs tests: persist, advance clock 15s, reload, assert 105s remaining
   - Why it is a gap, not an out-trade: load_from_disk reloads the timer and remaining is computed from the wall clock, so 120s-30s-15s gives 105s. (run `run3-remaining-user-facing`)
 
-## wake-word-loop (65 gaps, 19 major, of which 2 have no test at all)
+## wake-word-loop (64 gaps, 18 major, of which 1 have no test at all)
 
-- **major** `wake-word-loop/satellite-container-ships-the-canned-phrase-set-including-the-tick-cue`
-  - Unproven: the whole scenario (no test found). Container contents are not inspected by any test; missing WAVs would silence acks and cues.
-  - Implemented at: `satellite/Containerfile:27`, `satellite/src/canned.py:27`
-  - Test goes in: static test over satellite/Containerfile plus manifest/WAV presence
-  - Why it is a gap, not an out-trade: Containerfile COPYs sounds/canned/ to /opt/radiobox/canned/; loader builds the section and flat id->path views from manifest.toml at startup. (run `run1-core-voice`)
 - **major** `wake-word-loop/service-starts-and-remains-in-listening-state`
   - Unproven: the whole scenario (no test found). Model initialised with configured model name, capture opened on the configured device, loop survives a transient error.
   - Implemented at: `satellite/src/detect_loop.py:163`, `satellite/src/capture.py:169`, `satellite/src/wakeword.py:96`

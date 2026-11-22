@@ -1,6 +1,6 @@
 # wake-word-loop: write the missing tests (65 gaps, 19 major, of which 2 have no test at all)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: unit U25 landed 2026-11-22; remaining: other wake-word-loop units in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1)
@@ -62,3 +62,23 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit U25
+
+Linked wake-word-loop/satellite-container-ships-the-canned-phrase-set-including-the-tick-cue to
+test_container_ships_canned_set_and_loader_reads_manifest in
+satellite/tests/test_canned_image_contents.py (`# spec:` tag on line 40), verified by mutation.
+
+Test checks: Containerfile COPY goes to the loader's default dir; .containerignore strips no
+canned file; every manifest id has a committed WAV with boop and tick under [cues]; and
+(critic fix, Option A) a fresh interpreter (`sys.executable -c`, RADIOBOX_CANNED_DIR=<repo>/sounds/canned,
+PYTHONPATH=satellite/src) imports `canned`, and the test asserts `_ACK_PATHS` equals the manifest
+[acks] WAVs (non-empty) and `_CANNED_BY_ID` keys equal every manifest id with tick/boop mapped.
+Subprocess chosen over importlib.reload to avoid leaking state to other tests.
+
+Mutations all red and restored byte-for-byte: canned.py:76 `_ACK_PATHS = []`; `.get("markers", [])`;
+line 75 `= {}, {}`; `_load_manifest_views(Path("/nonexistent"))`; `by_id[phrase_id] = wav` -> `pass`;
+Containerfile COPY dest `/opt/radiobox/cannedX/`; tick.wav removed.
+
+No production code, spec, contract, py-modules changes. TEST-GAPS.md regenerated: 845 gaps, 103 major.
+scan --gate exit 0; make test-local exit 0. Nothing deferred.
