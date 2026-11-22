@@ -18,7 +18,6 @@ asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener
 asr-server/cold-start-tolerates-metal-kernel-compilation
 asr-server/model-swap-downloads-and-checksum-verifies-the-new-weights
 asr-server/orchestrator-restart-does-not-affect-asr-server
-asr-server/server-rejects-unsupported-audio-formats
 asr-server/server-returns-a-transcript-for-a-valid-wav
 asr-server/server-starts-at-boot-and-restarts-on-crash
 asr-server/upgrade-swaps-binary-cleanly-with-a-brief-surfaced-gap

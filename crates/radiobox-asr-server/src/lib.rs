@@ -191,7 +191,7 @@ impl Asr for AsrService {
 /// Rejects anything that isn't 16 kHz / mono / 16-bit PCM.
 fn decode_wav_to_f32(wav_bytes: &[u8]) -> Result<Vec<f32>, TranscribeError> {
     let reader = hound::WavReader::new(Cursor::new(wav_bytes))
-        .map_err(|e| TranscribeError::InvalidWav(format!("WAV header: {e}")))?;
+        .map_err(|e| TranscribeError::InvalidWav(format!("expected 16 kHz mono 16-bit PCM WAV; WAV header: {e}")))?;
     let spec = reader.spec();
     if spec.sample_rate != 16_000 {
         return Err(TranscribeError::InvalidWav(format!(
@@ -253,6 +253,19 @@ mod tests {
         let garbage = b"this is not a wav file";
         let err = decode_wav_to_f32(garbage).unwrap_err();
         assert!(matches!(err, TranscribeError::InvalidWav(_)));
+    }
+
+    // spec: asr-server/server-rejects-unsupported-audio-formats
+    #[test]
+    fn malformed_header_status_names_expected_format() {
+        let err = decode_wav_to_f32(b"this is not a wav file").unwrap_err();
+        let status = Status::from(err);
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
+        assert!(
+            status.message().contains("16 kHz mono 16-bit PCM WAV"),
+            "message should name the expected format, got: {}",
+            status.message()
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)))
+Status: units 1-5 landed 2026-11-22; remaining: units 6-7 — ready-for-agent (was: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -138,3 +138,11 @@ Unit 4 landed. When a /listen request fails multipart validation, its activation
 - Test added: `crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs::validation_failure_record_has_null_skill_and_error_outcome`, written first, red on "monolithic". Tagged, linked with `spec_trace apply`, promoted with `--method mutation`, removed from baseline with `scan --update-baseline`.
 - Mutation: 1 mutation inside the diff, red.
 - Gate: `make test-local` exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 5 landed. Non-WAV bytes still return INVALID_ARGUMENT, but the message now starts "expected 16 kHz mono 16-bit PCM WAV; WAV header: <parser error>". Wrong sample rate, channel count and bit depth rejections are unchanged.
+
+- Test added (written first, red on old code): `crates/radiobox-asr-server/src/lib.rs::tests::malformed_header_status_names_expected_format`. Tagged, linked with `spec_trace apply`, promoted with `--method mutation`, removed from baseline.
+- Mutation: 1 mutation inside the diff, red (the red on old code is the evidence; no separate pass).
+- Gate: `make test-local` exit 0; `make test-all` not run. Nothing deferred.
