@@ -645,7 +645,6 @@ podcasts/utm-fixture-plays-audio-via-orchestrator-listen
 podcasts/utm-fixture-skips-when-wav-files-are-missing
 podcasts/utm-fixture-stops-audio-playback
 provider-named-resume/bbc-live-resume-rejoins-the-live-edge
-provider-named-resume/cold-spotify-session-replays-context-and-seeks
 provider-named-resume/live-radio-announces-station-only
 provider-named-resume/mcp-path-defensively-pauses-the-outgoing-provider
 provider-named-resume/successful-spotify-play-records-last-spotify

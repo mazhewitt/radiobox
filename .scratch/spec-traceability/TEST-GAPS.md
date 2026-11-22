@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 866 gaps, 124 major.
+Total: 865 gaps, 123 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2320,13 +2320,8 @@ Total: 866 gaps, 124 major.
   - Test goes in: resolver/tests/live integration test (POST /play)
   - Why it is a gap, not an out-trade: Empty merged set raises unknown_entity 404. (run `run3-remaining-user-facing`)
 
-## provider-named-resume (3 gaps, 1 major, of which 1 have no test at all)
+## provider-named-resume (2 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `provider-named-resume/cold-spotify-session-replays-context-and-seeks`
-  - Unproven: the whole scenario (no test found). Cold replay with stored context and seek to position_ms is not tested at all.
-  - Implemented at: `crates/radiobox-orchestrator/src/playback_ops/resume.rs:335`
-  - Test goes in: crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs (cold Spotify with last_spotify set)
-  - Why it is a gap, not an out-trade: resume_spotify falls through on NoActiveSession/DeviceNotFound to replay_context then seek_to_position_ms when position_ms is set. (run `run3-remaining-user-facing`)
 - **minor** `provider-named-resume/mcp-path-defensively-pauses-the-outgoing-provider`
   - Unproven: Spotify paused before BBC resumes (ordering).
   - Implemented at: `crates/radiobox-orchestrator/src/playback_ops/resume.rs:66`

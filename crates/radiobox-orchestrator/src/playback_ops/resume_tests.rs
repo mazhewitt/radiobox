@@ -813,6 +813,72 @@ async fn warm_spotify_resume_switches_provider() {
     assert_eq!(state.playback.current_provider().await, Provider::Spotify);
 }
 
+/// Cold: bare resume() finds no session → stored context is re-played on the
+/// device, then seeks to the stored position; provider switches to Spotify.
+// spec: provider-named-resume/cold-spotify-session-replays-context-and-seeks
+#[tokio::test]
+async fn cold_spotify_session_replays_context_and_seeks() {
+    use wiremock::matchers::{body_partial_json, query_param};
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    // Bare resume (no device_id) → 404: the Connect session is gone.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(wiremock::matchers::query_param_is_missing("device_id"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+    // Replay of the stored context on the device.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(query_param("device_id", "dev-id"))
+        .and(body_partial_json(json!({"context_uri": "spotify:playlist:PL1"})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+    // Seek to the stored position.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/seek"))
+        .and(query_param("position_ms", "45000"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let state = spotify_state(&accounts, &api, &dir).await;
+    state
+        .playback
+        .remember_spotify(LastSpotify {
+            uri: "spotify:playlist:PL1".to_string(),
+            kind: ContextKind::Playlist,
+            name: "Daily Mix 1".to_string(),
+            position_ms: Some(45_000),
+        })
+        .await;
+
+    let outcome = resume_provider(&state, ResumeTarget::Spotify)
+        .await
+        .expect("ok");
+    assert_eq!(
+        outcome,
+        ResumeProviderOutcome::Spotify {
+            name: "Daily Mix 1".to_string()
+        }
+    );
+    assert_eq!(state.playback.current_provider().await, Provider::Spotify);
+    drop(state);
+    api.verify().await;
+}
+
 /// last_spotify None + no active session → NothingPlaying, no switch.
 // spec: provider-named-resume/spotify-never-played-this-session
 #[tokio::test]

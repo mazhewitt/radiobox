@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (unit provider-named-resume/cold-spotify-session-replays-context-and-seeks landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -82,6 +82,16 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: provider-named-resume/cold-spotify-session-replays-context-and-seeks
+
+Linked provider-named-resume/cold-spotify-session-replays-context-and-seeks with the test `cold_spotify_session_replays_context_and_seeks` (playback_ops::resume::tests, in resume_tests.rs). It uses a real SpotifyClient against wiremock; the bare play returns 404 (DeviceNotFound), which resume.rs handles like NoActiveSession: replay_context then seek. LastSpotify position_ms is 45000. Expects exactly one transfer, one replay play with context_uri and device_id, one seek with position_ms=45000, outcome Spotify, current_provider BBC to Spotify. No scenario set aside.
+
+Mutation: disabling the seek went red; replaying the wrong URI went red; resume.rs restored byte-for-byte (cmp) and green. 0 mutations inside the diff survived.
+
+Traceability: apply, promote --method mutation, scan --update-baseline and gen_test_gaps run; scan --gate exits 0. No production code or test seam changed. Gate: make test-local exit 0.
+
+Caveat: the test reaches the fallback through DeviceNotFound, not the NoActiveSession variant by name.
 
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: audio-duck-on-wake/pause-preserves-podcast-playback-position
 
