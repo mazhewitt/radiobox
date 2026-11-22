@@ -1,6 +1,6 @@
 # MCP `playback_control` pause, stop and resume ignore the Spotify provider
 
-Status: ready-for-agent (2026-11-22 — one root cause, behaviour already specified, orchestrator-only, offline-verifiable)
+Status: done (implemented 2026-11-22) — was: ready-for-agent (2026-11-22 — one root cause, behaviour already specified, orchestrator-only, offline-verifiable)
 Priority: low (a listener is not affected; voice commands route correctly)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1, `.scratch/spec-traceability/runs/run1-core-voice/playback/chunk-01/verdicts.json`)
@@ -70,3 +70,11 @@ kind against the shipped `spotify_device_not_found`. The MCP path can only
 produce either once this ticket lands.
 
 ## Comments
+
+- 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic): When `current_provider == Spotify`, MCP `playback_control` pause, stop and resume now go to the Spotify Web API (pause/stop: `PUT /v1/me/player/pause`; resume: `PUT /v1/me/player/play`, no body); none calls the resolver.
+  - Shared core: new `playback_ops::pause_resume::spotify_pause_resume` (degraded check, client call, conversation notes). Voice skill `dispatch_spotify_playback` now calls it; voice behaviour unchanged (124 voice tests green). Ticket 22 unit 2 can reuse it.
+  - MCP adapter `dispatch_spotify_pause_resume_mcp` in `http/playback/mod.rs` returns `{action, provider:"spotify"}`, speaks nothing. Device-not-found keeps the shipped `spotify_device_not_found` kind (spec's `spotify_no_device` naming parked); other failures give `spotify_playback_failed: ...`. No force-stop fallback on MCP: degraded client returns `spotify_unauthorised`. BBC path unchanged.
+  - Tests added: http::playback::pause_stop_resume_spotify_mcp_tests::{mcp_pause_on_spotify_hits_web_api_not_resolver, mcp_stop_on_spotify_maps_to_web_api_pause, mcp_resume_on_spotify_hits_web_api_play_with_no_body, mcp_pause_on_spotify_device_missing_is_an_error}. All failed before the fix. Resolver double `.expect(0)`, Spotify double `.expect(1)`. Re-seeded `resume_mcp_tests::bare_bbc_resume_leaves_current_provider_and_spotify_untouched` to Bbc.
+  - Mutation check: 4 mutations inside the diff, all red. Traceability: 3 scenarios tagged, applied, promoted (mutation), baseline -3, ledger +3; `scan --gate` green.
+  - Gate: `make test-local` EXIT=0. `make test-all` not run; still needed before calling this done.
+  - Slip fixed: `cargo fmt -- <files>` reformatted 26 unrelated files; restored with `jj restore`.

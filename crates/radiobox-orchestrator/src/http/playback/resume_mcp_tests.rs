@@ -277,9 +277,10 @@ async fn cold_on_demand_bare_resume_replays_episode_by_pid_and_seeks() {
 
 /// Bare resume SHALL NOT write `current_provider` (openspec playback
 /// §"current_provider") and SHALL NOT defensively pause Spotify — that is
-/// provider-named resume's behaviour only. Seed the provider to Spotify so a
-/// `switch_provider(Bbc)` regression is observable, and wire a non-degraded
-/// Spotify client so a stray pause would hit the mock.
+/// provider-named resume's behaviour only. Wire a non-degraded Spotify client
+/// so a stray pause would hit the mock. (With `current_provider == Spotify`
+/// bare resume goes to the Spotify Web API; that case, and its
+/// provider-unchanged check, live in `pause_stop_resume_spotify_mcp_tests`.)
 #[tokio::test]
 async fn bare_bbc_resume_leaves_current_provider_and_spotify_untouched() {
     let dir = TempDir::new().unwrap();
@@ -321,7 +322,7 @@ async fn bare_bbc_resume_leaves_current_provider_and_spotify_untouched() {
         &api,
     )
     .await;
-    state.playback.switch_provider(Provider::Spotify).await;
+    state.playback.switch_provider(Provider::Bbc).await;
     state
         .playback
         .remember_bbc(LastBbc {
@@ -336,5 +337,5 @@ async fn bare_bbc_resume_leaves_current_provider_and_spotify_untouched() {
     execute_playback_control(&state, PlaybackControlRequestAction::Resume)
         .await
         .expect("resume ok");
-    assert_eq!(state.playback.current_provider().await, Provider::Spotify);
+    assert_eq!(state.playback.current_provider().await, Provider::Bbc);
 }

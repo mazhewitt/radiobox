@@ -6,12 +6,13 @@ use serde_json::{json, Value};
 
 use crate::playback_ops::{
     back_to_live_precheck, back_to_live_seek, restart as playback_restart, skip as playback_skip,
-    volume as playback_volume, volume_set as playback_volume_set, BackToLivePrecheck,
-    BackToLiveSeekOutcome, RestartOutcome, SkipDirection, SkipOutcome, VolumeOutcome,
+    spotify_pause_resume, volume as playback_volume, volume_set as playback_volume_set,
+    BackToLivePrecheck, BackToLiveSeekOutcome, PlaybackOpsError, RestartOutcome, SkipDirection,
+    SkipOutcome, SpotifyPauseResume, SpotifyPauseResumeFailure, VolumeOutcome,
 };
 use crate::resolve::{self, PlaybackEnvelope};
 use crate::server::{BbcContentKind, LastBbc, NowPlayingState, ServerState};
-use crate::spotify::Provider;
+use crate::spotify::{Provider, SpotifyError};
 
 use super::errors::{map_resolve_error, AppError};
 
@@ -32,6 +33,18 @@ pub async fn execute_playback_control_with_delta(
     delta_s: Option<i32>,
     level: Option<u8>,
 ) -> Result<Value, AppError> {
+    // Pause/Stop/Resume while Spotify is current go to the Spotify Web API
+    // via the core shared with the voice skill. Never writes current_provider.
+    if matches!(
+        action,
+        PlaybackControlRequestAction::Pause
+            | PlaybackControlRequestAction::Stop
+            | PlaybackControlRequestAction::Resume
+    ) && state.playback.current_provider().await == Provider::Spotify
+    {
+        return dispatch_spotify_pause_resume_mcp(state, action).await;
+    }
+
     let envelope = match action {
         PlaybackControlRequestAction::Pause => resolve::pause(state.config.as_ref())
             .await
@@ -105,6 +118,54 @@ pub async fn execute_playback_control_with_delta(
         .update_now_playing(|current| update_state_from_envelope(current, &envelope))
         .await;
     Ok(serde_json::to_value(envelope).expect("envelope should serialize"))
+}
+
+/// Thin MCP adapter for Pause/Stop/Resume while `current_provider ==
+/// Spotify`. Stop maps to pause (Spotify has no separate stop). No TTS and no
+/// degraded force-stop fallback on this path: the MCP envelope has no
+/// confirmation slot.
+async fn dispatch_spotify_pause_resume_mcp(
+    state: &Arc<ServerState>,
+    action: PlaybackControlRequestAction,
+) -> Result<Value, AppError> {
+    let (op, action_name) = match action {
+        PlaybackControlRequestAction::Pause => (SpotifyPauseResume::Pause, "pause"),
+        PlaybackControlRequestAction::Stop => (SpotifyPauseResume::Pause, "stop"),
+        PlaybackControlRequestAction::Resume => (SpotifyPauseResume::Resume, "resume"),
+        _ => unreachable!("dispatch_spotify_pause_resume_mcp called with {action:?}"),
+    };
+    let err = match spotify_pause_resume(state, op).await {
+        Ok(()) => {
+            return Ok(json!({
+                "action": action_name,
+                "provider": "spotify",
+            }))
+        }
+        Err(SpotifyPauseResumeFailure::Degraded(reason)) => {
+            PlaybackOpsError::SpotifyUnauthorised(reason)
+        }
+        Err(SpotifyPauseResumeFailure::Call(SpotifyError::Degraded { reason })) => {
+            PlaybackOpsError::SpotifyUnauthorised(reason)
+        }
+        Err(SpotifyPauseResumeFailure::Call(SpotifyError::DeviceNotFound { name })) => {
+            PlaybackOpsError::SpotifyDeviceNotFound(name)
+        }
+        Err(SpotifyPauseResumeFailure::Call(SpotifyError::NoActiveSession)) => {
+            PlaybackOpsError::SpotifyNoActiveSession
+        }
+        Err(SpotifyPauseResumeFailure::Call(other)) => {
+            // No PlaybackOpsError variant fits a generic player-call failure;
+            // keep the same `<kind>: <detail>` message shape.
+            return Err(AppError::PlaybackFailed {
+                tool: Some("playback_control".to_string()),
+                message: format!("spotify_playback_failed: {other}"),
+            });
+        }
+    };
+    Err(AppError::PlaybackFailed {
+        tool: Some("playback_control".to_string()),
+        message: err.to_string(),
+    })
 }
 
 /// Bare `resume` on the BBC: reuse the provider-named-resume BBC routing
@@ -614,6 +675,8 @@ fn update_state_from_envelope(current: &mut NowPlayingState, envelope: &Playback
 mod back_to_live_mcp_tests;
 #[cfg(test)]
 mod last_bbc_memory_tests;
+#[cfg(test)]
+mod pause_stop_resume_spotify_mcp_tests;
 #[cfg(test)]
 mod playback_ops_error_to_app_error_mapping;
 #[cfg(test)]

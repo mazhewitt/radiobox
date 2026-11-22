@@ -1,5 +1,6 @@
 //! Single owner of provider-aware dispatch for the playback verbs that branch
-//! on `current_provider`: skip, restart, volume, back-to-live. Each per-verb
+//! on `current_provider`: skip, restart, volume, back-to-live, and the
+//! Spotify branch of pause/stop/resume. Each per-verb
 //! function reads `current_provider` from `ServerState` and routes internally
 //! to the Spotify client or to `resolve::*` (including `schedule_cache`
 //! lookups for BBC live rewind). Callers — `skills/playback_control/*` (voice)
@@ -35,6 +36,7 @@ pub enum PlaybackOpsError {
 
 // Submodules land in later task groups (tasks 2–9).
 pub mod back_to_live;
+pub mod pause_resume;
 pub mod restart;
 pub mod resume;
 pub mod seek_relative;
@@ -44,6 +46,7 @@ pub mod volume;
 pub use back_to_live::{
     back_to_live_precheck, back_to_live_seek, BackToLivePrecheck, BackToLiveSeekOutcome,
 };
+pub use pause_resume::{spotify_pause_resume, SpotifyPauseResume, SpotifyPauseResumeFailure};
 pub use restart::{restart, RestartOutcome};
 pub use resume::{pause_other_provider, resume_provider, ResumeProviderOutcome};
 pub use seek_relative::{best_effort_title, seek_relative, SeekRelativeOutcome};

@@ -4,8 +4,9 @@ use radiobox_voice::ResolvedCommand;
 use serde_json::json;
 
 use crate::confirmation::speak_error;
+use crate::playback_ops::{spotify_pause_resume, SpotifyPauseResume, SpotifyPauseResumeFailure};
 use crate::skills::OrchestratorContext;
-use crate::spotify::{Provider, SpotifyError};
+use crate::spotify::SpotifyError;
 
 /// Spoken confirmation for the degraded force-stop fallback. Distinct from a
 /// normal (silent) stop and from the play-path "isn't authorised" error so the
@@ -34,77 +35,50 @@ pub(super) async fn dispatch_spotify_playback(
         PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop
     );
 
-    // Pre-flight: a degraded client short-circuits before the pause/resume call
-    // (every Web API call fails). For a user stop/pause, signal the host
-    // force-stop trigger instead of returning the bare error; resume falls
-    // through to the authorisation error.
-    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
-        if is_stop_or_pause {
-            if let Some(outcome) = try_force_stop(ctx, resolved, via, action_name, &reason).await {
-                return Ok(outcome);
-            }
-        }
-        return Err(spotify_unauthorised_failure(ctx, &reason).await);
-    }
+    let op = if is_stop_or_pause {
+        SpotifyPauseResume::Pause
+    } else {
+        SpotifyPauseResume::Resume
+    };
 
-    // dispatch_spotify_playback is only reached for Pause/Stop/Resume;
-    // Next/Previous are handled upstream by dispatch_skip.
-    let result = match request_action {
-        PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-            ctx.state.spotify_client.pause().await
+    // Shared provider-aware core (also used by the MCP handler). A degraded
+    // client short-circuits before any API call: for a user stop/pause,
+    // signal the host force-stop trigger instead of returning the bare error;
+    // resume falls through to the authorisation error.
+    let result = match spotify_pause_resume(&ctx.state, op).await {
+        Err(SpotifyPauseResumeFailure::Degraded(reason)) => {
+            if is_stop_or_pause {
+                if let Some(outcome) =
+                    try_force_stop(ctx, resolved, via, action_name, &reason).await
+                {
+                    return Ok(outcome);
+                }
+            }
+            return Err(spotify_unauthorised_failure(ctx, &reason).await);
         }
-        PlaybackControlRequestAction::Resume => ctx.state.spotify_client.resume().await,
-        other => {
-            // This arm is unreachable at runtime: dispatch_playback routes
-            // Next/Previous via dispatch_skip, Restart via dispatch_restart, and
-            // VolumeUp/VolumeDown via dispatch_volume — all before reaching here.
-            // Only Pause/Stop/Resume arrive at dispatch_spotify_playback. The arm
-            // exists only because PlaybackControlRequestAction has more variants
-            // than the compiler can verify are excluded by the caller.
-            tracing::warn!(
-                target: "spotify",
-                action = ?other,
-                "dispatch_spotify_playback reached unexpectedly for non-pause/resume action",
-            );
-            unreachable!(
-                "dispatch_spotify_playback called with {other:?}; caller must pre-filter non-pause/resume actions"
-            )
-        }
+        Err(SpotifyPauseResumeFailure::Call(err)) => Err(err),
+        Ok(()) => Ok(()),
     };
 
     match result {
-        Ok(()) => {
-            match request_action {
-                PlaybackControlRequestAction::Pause | PlaybackControlRequestAction::Stop => {
-                    ctx.state.conversation.note_user_stopped().await;
-                }
-                PlaybackControlRequestAction::Resume => {
-                    ctx.state
-                        .conversation
-                        .note_provider_playing(Provider::Spotify)
-                        .await;
-                }
-                _ => {}
-            }
-            Ok(SkillOutcome {
-                reply_text: None,
-                via,
-                tool: Some("playback_control".to_string()),
-                result: json!({
-                    "heard_text": resolved.heard_text,
-                    "action": action_name,
-                    "source": "spotify",
-                    "state": match request_action {
-                        PlaybackControlRequestAction::Resume => "playing",
-                        _ => "paused",
-                    },
-                }),
-                confirmation: None,
-                activation_args: crate::skills::shared::activation_args_for(resolved),
-                attributed_skill: Some("playback-control"),
-                follow_up: None,
-            })
-        }
+        Ok(()) => Ok(SkillOutcome {
+            reply_text: None,
+            via,
+            tool: Some("playback_control".to_string()),
+            result: json!({
+                "heard_text": resolved.heard_text,
+                "action": action_name,
+                "source": "spotify",
+                "state": match request_action {
+                    PlaybackControlRequestAction::Resume => "playing",
+                    _ => "paused",
+                },
+            }),
+            confirmation: None,
+            activation_args: crate::skills::shared::activation_args_for(resolved),
+            attributed_skill: Some("playback-control"),
+            follow_up: None,
+        }),
         Err(err) => {
             tracing::warn!(
                 target: "spotify",

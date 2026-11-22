@@ -590,7 +590,6 @@ playback/now-playing-while-current-provider-is-spotify-hits-spotify-web-api
 playback/orchestrator-has-no-bbc-playback-target-enum-or-mpv-invocation
 playback/out-of-range-level-via-mcp-returns-graceful-refusal-json-only
 playback/out-of-range-level-via-voice-surfaces-the-spoken-refusal
-playback/pause-while-current-provider-is-spotify-hits-spotify-web-api
 playback/play-live-radio-forwards-to-resolver-play
 playback/playback-control-forwards-pause-stop-to-resolver-when-current-provider-is-bbc
 playback/post-seek-serialises-with-pause
@@ -622,7 +621,6 @@ playback/restart-when-resolver-is-unreachable-returns-resolver-unavailable-refus
 playback/restart-while-current-provider-is-bbc-on-demand-seeks-resolver-to-0
 playback/restart-while-playing-bbc-live-mid-programme-seeks-back-to-programme-start
 playback/restart-with-nothing-playing-returns-refusal
-playback/resume-while-current-provider-is-spotify-hits-spotify-web-api
 playback/rewinding-a-paused-episode-by-voice-resumes-it
 playback/seek-relative-120-while-playing-bbc-live-in-rewound-mode-stays-within-buffer
 playback/seek-relative-1800-while-playing-bbc-live-at-live-edge-swaps-to-shim
@@ -641,7 +639,6 @@ playback/set-volume-7-while-playing-bbc-lands-at-host-master-70
 playback/spawn-to-playing-timeout-teardown-runs-through-the-queue
 playback/spotify-connect-device-disappears-during-pause
 playback/stop-does-not-switch-the-provider
-playback/stop-while-current-provider-is-spotify-maps-to-pause
 playback/successful-bbc-dispatch-sets-current-provider
 playback/successful-spotify-dispatch-sets-current-provider
 playback/two-rapid-louder-commands-step-host-master-twice
