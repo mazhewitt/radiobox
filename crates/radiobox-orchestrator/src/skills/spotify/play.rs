@@ -59,6 +59,7 @@ pub(super) async fn resolve_and_play(
                     .note_provider_playing(Provider::Spotify)
                     .await;
                 Ok(SkillOutcome {
+                    reply_text: None,
                     via,
                     tool: Some("play_spotify".to_string()),
                     result: json!({
@@ -163,6 +164,7 @@ pub(super) async fn resolve_and_play(
     });
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("play_spotify".to_string()),
         result,

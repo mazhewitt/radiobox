@@ -87,6 +87,7 @@ pub(super) async fn dispatch_spotify_playback(
                 _ => {}
             }
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({
@@ -205,6 +206,7 @@ async fn try_force_stop(
     // state consistent with a normal stop.
     ctx.state.conversation.note_user_stopped().await;
     Some(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result: json!({

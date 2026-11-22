@@ -24,6 +24,7 @@ pub(super) async fn dispatch_restart(
         Ok(RestartOutcome::SpotifyOk) => {
             resume_after_seek(ctx, Provider::Spotify).await;
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({ "action": "restart", "provider": "spotify" }),
@@ -38,6 +39,7 @@ pub(super) async fn dispatch_restart(
         Ok(RestartOutcome::BbcOnDemandOk) => {
             resume_after_seek(ctx, Provider::Bbc).await;
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({
@@ -66,6 +68,7 @@ pub(super) async fn dispatch_restart(
                 format!("going back to the start of {programme_title}")
             };
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({
@@ -220,6 +223,7 @@ fn restart_refusal_envelope(
     spoken: &str,
 ) -> SkillOutcome {
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,

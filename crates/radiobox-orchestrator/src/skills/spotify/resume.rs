@@ -117,6 +117,7 @@ pub(super) fn spotify_bare_play_clarify_outcome(via: IntentVia, heard_text: &str
         on_dismiss: None,
     };
     SkillOutcome {
+        reply_text: None,
         via,
         tool: None,
         result: json!({ "clarify": true, "heard_text": heard_text }),

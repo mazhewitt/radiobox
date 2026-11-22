@@ -143,6 +143,7 @@ pub(crate) async fn dispatch_now_playing(
     }
 
     Ok(SkillOutcome {
+        reply_text: Some(confirmation),
         via,
         tool: Some("now_playing".to_string()),
         result,
@@ -175,6 +176,7 @@ async fn dispatch_spotify_now_playing(
         });
         attach_idle_confirmation(ctx, &mut result).await;
         return Ok(SkillOutcome {
+            reply_text: Some("Nothing is playing.".to_string()),
             via,
             tool: Some("now_playing".to_string()),
             result,
@@ -197,6 +199,7 @@ async fn dispatch_spotify_now_playing(
             });
             attach_idle_confirmation(ctx, &mut result).await;
             return Ok(SkillOutcome {
+                reply_text: Some("Nothing is playing.".to_string()),
                 via,
                 tool: Some("now_playing".to_string()),
                 result,
@@ -235,6 +238,7 @@ async fn dispatch_spotify_now_playing(
         }
     };
 
+    let mut reply_text = None;
     if !should_suppress_spotify_tts(&result) {
         let confirmation = now_playing_confirmation_text(&result);
         let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
@@ -242,9 +246,11 @@ async fn dispatch_spotify_now_playing(
             let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
             result["tts"] = diag;
         }
+        reply_text = Some(confirmation);
     }
 
     Ok(SkillOutcome {
+        reply_text,
         via,
         tool: Some("now_playing".to_string()),
         result,

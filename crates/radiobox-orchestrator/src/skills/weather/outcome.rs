@@ -20,6 +20,7 @@ pub(super) fn geocode_failed_outcome(
     spoken: &str,
 ) -> SkillOutcome {
     SkillOutcome {
+        reply_text: Some(spoken.to_string()),
         via,
         tool: Some("weather_query".to_string()),
         result: json!({
@@ -45,7 +46,11 @@ pub(super) fn weather_outcome(
     location: &str,
     result: serde_json::Value,
 ) -> SkillOutcome {
+    // The prose (`result.spoken`) is the reply: spoken already on Voice,
+    // and sent as text by the WhatsApp fan-out.
+    let reply_text = result["spoken"].as_str().map(str::to_string);
     SkillOutcome {
+        reply_text,
         via,
         tool: Some("weather_query".to_string()),
         result,

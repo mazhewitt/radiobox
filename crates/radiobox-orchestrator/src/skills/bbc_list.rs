@@ -82,6 +82,7 @@ pub(super) async fn dispatch_list_episodes(
     };
 
     let spoken_only = |text: &str, episodes: &[crate::resolve::Episode]| SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("list_episodes".to_string()),
         result: json!({

@@ -59,6 +59,7 @@ pub(super) async fn dispatch_intent(
     let activation = activation_args(intent);
     let _ = dispatch_confirmation(&ctx.state, &prose).await;
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("waste_collection_query".to_string()),
         result: json!({
@@ -90,6 +91,7 @@ pub(super) async fn render_unknown_stream(
         .to_string();
     let _ = dispatch_confirmation(&ctx.state, &prose).await;
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("waste_collection_query".to_string()),
         result: json!({

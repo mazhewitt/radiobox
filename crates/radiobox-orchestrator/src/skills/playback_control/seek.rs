@@ -348,6 +348,7 @@ fn success_envelope_with_parallel_tts(
         }
     }
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,
@@ -389,6 +390,7 @@ fn success_envelope_with_correction(
         }
     }
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,
@@ -408,6 +410,7 @@ fn refusal_envelope(
     spoken: &str,
 ) -> SkillOutcome {
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,
@@ -435,6 +438,7 @@ fn refusal_envelope_with_correction(
         }
     }
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,

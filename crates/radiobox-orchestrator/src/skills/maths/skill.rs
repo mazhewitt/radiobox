@@ -407,6 +407,7 @@ async fn fallback_template(
     let prose = FALLBACK_TEMPLATE_TEXT;
     let _ = dispatch_confirmation(&ctx.state, prose).await;
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: None,
         result: json!({
@@ -428,6 +429,7 @@ fn maths_outcome(
     args: serde_json::Value,
 ) -> SkillOutcome {
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some(tool.to_string()),
         result,

@@ -77,9 +77,17 @@ async fn whatsapp_channel_records_zero_satellite_calls() {
     let ctx = OrchestratorContext::with_channel(state, Channel::Whatsapp);
     let cmd = weather_today_command();
 
-    let _outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+    let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
         .await
         .expect("dispatch_weather succeeds for WhatsApp too");
+
+    // .scratch/spec-trace-followups/17: the prose is the answer, and the
+    // WhatsApp fan-out only sends `confirmation` or `reply_text`. Weather
+    // returns `confirmation: None`, so the prose must ride in `reply_text`
+    // or the asker in the chat hears nothing back.
+    assert!(outcome.confirmation.is_none());
+    let spoken = outcome.result["spoken"].as_str().expect("result.spoken");
+    assert_eq!(outcome.reply_text.as_deref(), Some(spoken));
 
     assert!(
         sat_calls.lock().unwrap().is_empty(),

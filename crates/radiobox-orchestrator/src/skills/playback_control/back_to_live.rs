@@ -33,6 +33,7 @@ fn back_to_live_refusal(
     spoken: &str,
 ) -> SkillOutcome {
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,
@@ -124,6 +125,7 @@ pub(super) async fn dispatch_back_to_live(
             }
 
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result,

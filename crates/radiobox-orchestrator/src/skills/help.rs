@@ -86,6 +86,7 @@ pub(super) async fn dispatch_help(
         subtopic.as_deref(),
     );
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("help".to_string()),
         result: json!({

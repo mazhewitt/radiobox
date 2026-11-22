@@ -256,6 +256,7 @@ pub async fn dispatch_zone(
     });
 
     SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("control_lights_zone_set".to_string()),
         result: json!({

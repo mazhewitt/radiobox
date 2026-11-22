@@ -34,6 +34,7 @@ pub(super) async fn dispatch_skip(
                 .note_provider_playing(Provider::Spotify)
                 .await;
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({
@@ -56,6 +57,7 @@ pub(super) async fn dispatch_skip(
             // BBC live radio has no skip concept — return a graceful
             // refusal with a spoken explanation.
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("playback_control".to_string()),
                 result: json!({

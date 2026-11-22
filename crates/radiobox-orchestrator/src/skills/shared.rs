@@ -64,6 +64,7 @@ pub(crate) async fn chime_override_for_stop(
     }
     ctx.state.chime.silence().await;
     Some(SkillOutcome {
+        reply_text: None,
         via: IntentVia::Regex,
         tool: Some("silence_chime".to_string()),
         result: json!({

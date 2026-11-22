@@ -209,6 +209,12 @@ pub struct SkillOutcome {
     pub result: Value,
     /// `None` means "speak nothing" (e.g. now-playing with no track).
     pub confirmation: Option<Confirmation>,
+    /// Reply prose the skill has ALREADY handled for the kitchen itself
+    /// (spoken via its own `dispatch_confirmation`, or deliberately left
+    /// unspoken on a text channel) while returning `confirmation: None`.
+    /// Text fan-outs (WhatsApp) send it as the reply; nothing dispatches it
+    /// to TTS again. `None` for every skill that uses `confirmation`.
+    pub reply_text: Option<String>,
     /// What gets serialised into `intent.args` in the activation record.
     pub activation_args: Value,
     /// Override for the skill id reported in spans and the activations
@@ -237,6 +243,7 @@ impl SkillOutcome {
             tool: None,
             result: Value::Null,
             confirmation: None,
+            reply_text: None,
             activation_args: Value::Null,
             attributed_skill: None,
             follow_up: None,

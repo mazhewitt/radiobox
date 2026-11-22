@@ -110,6 +110,7 @@ impl Skill<OrchestratorContext> for StubSkill {
 
         let id = self.id;
         Some(Ok(SkillOutcome {
+            reply_text: None,
             via: IntentVia::Regex,
             tool: Some(id.to_string()),
             result: json!({ "skill": id, "captured": captured }),
@@ -938,6 +939,7 @@ mod index_probe_tests {
         ) -> Result<SkillOutcome, SkillFailure> {
             self.dispatch_count.fetch_add(1, Ordering::SeqCst);
             Ok(SkillOutcome {
+                reply_text: None,
                 via: IntentVia::Regex,
                 tool: Some(self.id.to_string()),
                 result: json!({ "skill": self.id }),
@@ -977,6 +979,7 @@ mod index_probe_tests {
         ) -> Option<Result<SkillOutcome, SkillFailure>> {
             self.dispatch_count.fetch_add(1, Ordering::SeqCst);
             Some(Ok(SkillOutcome {
+                reply_text: None,
                 via: IntentVia::Llm,
                 tool: None,
                 result: json!({ "skill": "llm-fallthrough", "captured": utt.text.clone() }),

@@ -1219,7 +1219,6 @@ whatsapp-control/health-reports-the-configured-control-jid
 whatsapp-control/health-updates-inbound-last-seen-at-after-a-webhook
 whatsapp-control/lru-is-in-memory-only
 whatsapp-control/non-allowlisted-chat-is-dropped
-whatsapp-control/now-playing-replies-with-the-spoken-text-in-whatsapp
 whatsapp-control/pi-and-utm-run-with-distinct-control-jids
 whatsapp-control/picker-cannot-select-a-tool
 whatsapp-control/playback-verb-does-not-generate-a-wa-prose-reply

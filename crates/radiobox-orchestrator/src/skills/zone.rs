@@ -163,6 +163,7 @@ async fn dispatch_zone_switch(
     }
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("set_zone".to_string()),
         result,

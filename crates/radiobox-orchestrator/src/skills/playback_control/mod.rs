@@ -442,6 +442,7 @@ pub(crate) async fn dispatch_playback(
     }
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,

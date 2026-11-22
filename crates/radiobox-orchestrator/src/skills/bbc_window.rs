@@ -109,6 +109,7 @@ pub(super) fn bbc_episode_offer_outcome(
         on_dismiss,
     };
     SkillOutcome {
+        reply_text: None,
         via,
         tool: None,
         result: json!({

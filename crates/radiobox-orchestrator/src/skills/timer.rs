@@ -274,6 +274,7 @@ pub(crate) async fn dispatch_timer(
     if !ctx.state.config.timers_enabled {
         let tool = timer_tool_name(&resolved.playable);
         return Ok(SkillOutcome {
+            reply_text: None,
             via,
             tool: Some(tool.to_string()),
             result: json!({
@@ -341,6 +342,7 @@ pub(crate) async fn dispatch_timer(
     };
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some(tool.to_string()),
         result,

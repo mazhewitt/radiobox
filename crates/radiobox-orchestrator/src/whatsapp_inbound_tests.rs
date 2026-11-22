@@ -585,3 +585,43 @@ async fn successful_dispatch_ends_recv_span_ok_without_outcome() {
     assert_eq!(recv["ok"], serde_json::json!(true), "got {recv:?}");
     assert!(recv["attrs"].get("outcome").is_none(), "got {recv:?}");
 }
+
+/// .scratch/spec-trace-followups/17: `now_playing` speaks for itself and
+/// returns `confirmation: None`, so the fan-out used to send nothing to
+/// WhatsApp. The asker must get the spoken text back in the chat — once —
+/// while the kitchen speaks it exactly once (no double-speak).
+// spec: whatsapp-control/now-playing-replies-with-the-spoken-text-in-whatsapp
+#[tokio::test]
+async fn whats_playing_from_whatsapp_sends_spoken_text_once_and_speaks_once() {
+    let (bridge_url, _task, calls) = spawn_bridge_stub().await;
+    let state = make_test_state(bridge_url, "allowed@g.us", 256).await;
+
+    radiobox_common::span::test_capture_start();
+    let resp = call_handler(state, payload("allowed@g.us", "M1", "what's playing")).await;
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+    let spans = take_spans_until_recv(POLL_BUDGET).await;
+
+    let kitchen_speaks = spans
+        .iter()
+        .filter(|s| s["stage"].as_str() == Some("orch.tts.confirm"))
+        .count();
+    assert_eq!(kitchen_speaks, 1, "kitchen must speak exactly once; got {spans:?}");
+
+    wait_for_count(&calls.send, 1, POLL_BUDGET).await;
+    assert_count_stays_at(&calls.send, 1, QUIESCE_BUDGET).await;
+    let sent = calls.send.lock().unwrap().clone();
+    let body = &sent[0];
+    assert_eq!(
+        body.get("message").and_then(Value::as_str),
+        Some("Now playing <dry-run>"),
+        "WhatsApp reply must carry the spoken text; got {body:?}"
+    );
+    assert!(
+        body.to_string().contains("allowed@g.us"),
+        "reply must go to the originating chat; got {body:?}"
+    );
+
+    let reacts = calls.react.lock().unwrap().clone();
+    assert_eq!(reacts.len(), 1, "got {reacts:?}");
+    assert!(reacts[0].to_string().contains("\u{25b6}\u{fe0f}"), "got {reacts:?}");
+}

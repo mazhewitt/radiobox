@@ -304,6 +304,7 @@ pub(super) async fn play_known_episode(
         .await;
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("play_audio".to_string()),
         result,

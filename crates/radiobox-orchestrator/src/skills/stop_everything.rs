@@ -98,6 +98,7 @@ pub(crate) async fn dispatch_stop_everything(
     // voice-timers §8.2 — emergency disable.
     if !ctx.state.config.timers_enabled {
         return Ok(SkillOutcome {
+            reply_text: None,
             via,
             tool: Some("stop_everything".to_string()),
             result: json!({
@@ -127,6 +128,7 @@ pub(crate) async fn dispatch_stop_everything(
     ctx.state.conversation.note_user_stopped().await;
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("stop_everything".to_string()),
         result: json!({

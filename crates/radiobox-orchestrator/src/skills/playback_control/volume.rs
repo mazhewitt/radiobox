@@ -45,6 +45,7 @@ pub(super) async fn dispatch_volume(
             volume_percent,
             clamped,
         }) => Ok(SkillOutcome {
+            reply_text: None,
             via,
             tool: Some("playback_control".to_string()),
             result: json!({
@@ -101,6 +102,7 @@ pub(super) async fn dispatch_volume_set(
 ) -> Result<SkillOutcome, SkillFailure> {
     if level > 10 {
         return Ok(SkillOutcome {
+            reply_text: None,
             via,
             tool: Some("playback_control".to_string()),
             result: json!({
@@ -126,6 +128,7 @@ pub(super) async fn dispatch_volume_set(
             volume_percent,
             clamped,
         }) => Ok(SkillOutcome {
+            reply_text: None,
             via,
             tool: Some("playback_control".to_string()),
             result: json!({

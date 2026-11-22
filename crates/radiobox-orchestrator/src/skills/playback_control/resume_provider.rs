@@ -55,6 +55,7 @@ pub(super) async fn dispatch_resume_provider(
     }
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("playback_control".to_string()),
         result,

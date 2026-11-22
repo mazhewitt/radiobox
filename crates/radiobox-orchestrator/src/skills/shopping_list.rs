@@ -230,6 +230,7 @@ pub(crate) async fn dispatch_shopping_list(
     }
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("add_to_shopping_list".to_string()),
         result,

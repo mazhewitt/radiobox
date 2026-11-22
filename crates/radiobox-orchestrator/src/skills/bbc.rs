@@ -556,6 +556,7 @@ fn bbc_pick_from_outcome(via: IntentVia, ask: &crate::on_demand::AskUser) -> Ski
         on_dismiss: None,
     };
     SkillOutcome {
+        reply_text: None,
         via,
         tool: None,
         result: json!({
@@ -632,6 +633,7 @@ fn bbc_clarify_outcome(original_query: &str) -> SkillOutcome {
         on_dismiss: None,
     };
     SkillOutcome {
+        reply_text: None,
         via: IntentVia::Llm,
         tool: None,
         result: json!({ "clarify": true }),
@@ -708,6 +710,7 @@ pub(super) async fn dispatch_live_station(
         .await;
 
     Ok(SkillOutcome {
+        reply_text: None,
         via,
         tool: Some("play_live_radio".to_string()),
         result,
@@ -823,6 +826,7 @@ pub(super) async fn dispatch_audio(
                 .note_provider_playing(crate::spotify::Provider::Bbc)
                 .await;
             Ok(SkillOutcome {
+                reply_text: None,
                 via,
                 tool: Some("play_audio".to_string()),
                 result,

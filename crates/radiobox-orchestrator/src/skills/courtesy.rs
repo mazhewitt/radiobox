@@ -83,6 +83,7 @@ impl Skill<OrchestratorContext> for CourtesySkill {
         _claim: Claim,
     ) -> Result<SkillOutcome, SkillFailure> {
         Ok(SkillOutcome {
+            reply_text: None,
             via: IntentVia::Regex,
             tool: Some(COURTESY_TOOL.to_string()),
             result: json!({ "state": "courtesy" }),

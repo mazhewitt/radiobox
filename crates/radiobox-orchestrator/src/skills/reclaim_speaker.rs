@@ -118,6 +118,7 @@ async fn dispatch_reclaim(ctx: &OrchestratorContext) -> Result<SkillOutcome, Ski
     let device = reclaim_kitchen_device(ctx).await;
     if let Some(dev) = device {
         Ok(SkillOutcome {
+            reply_text: None,
             via: IntentVia::Regex,
             tool: Some("reclaim_speaker".to_string()),
             result: json!({

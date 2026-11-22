@@ -276,14 +276,23 @@ async fn dispatch_and_fanout(
                 // and fan the same text out to WhatsApp as a prose reply. Skills
                 // that speak themselves (e.g. shopping-list) return
                 // `confirmation: None` and stay silent here — no double-speak.
-                if let Some(confirmation) = &outcome.confirmation {
-                    let _ = crate::confirmation::dispatch_confirmation_hinted(&state, confirmation)
+                // Self-speaking skills whose reply IS the answer (now-playing,
+                // weather) carry it in `reply_text`: WhatsApp gets the text,
+                // the kitchen is not dispatched again.
+                let reply = match (&outcome.confirmation, &outcome.reply_text) {
+                    (Some(confirmation), _) => {
+                        let _ = crate::confirmation::dispatch_confirmation_hinted(
+                            &state,
+                            confirmation,
+                        )
                         .await;
-                    if let Err(err) = state
-                        .whatsapp_client
-                        .send(&target.chat_jid, &confirmation.text)
-                        .await
-                    {
+                        Some(confirmation.text.as_str())
+                    }
+                    (None, Some(text)) => Some(text.as_str()),
+                    (None, None) => None,
+                };
+                if let Some(text) = reply {
+                    if let Err(err) = state.whatsapp_client.send(&target.chat_jid, text).await {
                         tracing::warn!(
                             kind = "whatsapp_send_failed",
                             chat_jid = %target.chat_jid,
