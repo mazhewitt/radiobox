@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -136,3 +136,13 @@ Unit 5 (pi-deployment/load-failure-preserves-rollback-tarballs) is done, retry a
 - Mutation: 3 mutations inside the diff, all red (quadlet_install/image_delivery order swap, piper prune gate removal, one failed_when removal).
 - Gate: `make test-local` exit 0.
 - Deferred: proof is structural only, no playbook run; real handler behaviour needs a VM deploy. Option 2 (restart unrelated services whose load succeeded) is new behaviour needing a spec delta, out of scope. One header line ("image prune runs after the restarts") remains inaccurate, left to keep scope tight.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 6 landed
+
+Unit 6 (resolver /health reports the build identifier). The Quadlet template deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2 now has `Environment=RADIOBOX_RESOLVER_VERSION={{ resolver_image_tag }}` in [Container], next to RADIOBOX_XVF_DMIX_RATE. It is not in resolver.env.j2 because env_rendering runs before image_delivery sets resolver_source_rev. resolver/src/health.ts already reads this variable, so /health resolver.version becomes debian-trixie-<rev>. Only the value changes; response shape and contracts untouched.
+
+- Test: deploy/_lib/tests/test_resolver_version_env.py::ResolverVersionWiringTests::test_quadlet_passes_image_tag_as_resolver_version reads the real template; asserts the exact line appears once, only one RADIOBOX_RESOLVER_VERSION=, and it sits inside [Container].
+- Mutation: 3 mutations of the template (line deleted, tag swapped for resolver_source_rev, variable renamed), all red.
+- Gate: `make test-local` exit 0.
+- Critic findings: both fixed. The inert render test was deleted (it rendered its own constant and always skipped in the gate, which has no jinja2); the resolver.env.j2 guard was dropped (could not fail on revert).
+- Deferred: not tagged against the traceability scenario, no spec_trace apply; the test proves wiring only, not the post-restart /health readback (needs a deploy), so resolver-packaging/upgrade-path-is-image-build-image-load-restart stays unproven in the baseline. No playbook run.

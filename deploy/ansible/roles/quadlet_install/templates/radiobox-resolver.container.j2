@@ -26,6 +26,9 @@ EnvironmentFile=/etc/radiobox/resolver.env
 # pipewire_enabled=false rollback path. Must match every other plug_XVF3800
 # opener (piper/wakeword/librespot).
 Environment=RADIOBOX_XVF_DMIX_RATE={{ xvf_dmix_rate | default(48000) }}
+# Build identifier for /health resolver.version (resolver/src/health.ts). Set here,
+# not in resolver.env: env_rendering runs before image_delivery defines the tag.
+Environment=RADIOBOX_RESOLVER_VERSION={{ resolver_image_tag }}
 {{ _audio_device_directive | default('# AddDevice omitted: host exposes no /dev/snd') }}
 {{ _resolver_audio_group_directive | default('# GroupAdd omitted: no capture hardware on this host') }}
 Volume=/var/lib/radiobox/bbc-storage-state.json:/app/bbc-storage-state.json:Z
