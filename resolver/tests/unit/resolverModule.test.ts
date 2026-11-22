@@ -988,6 +988,36 @@ describe('Resolver.searchAudio — candidate-list path', () => {
 
     expect(spans[0].attrs).toMatchObject({ outcome: 'miss' })
     expect(spans[2].attrs).toMatchObject({ outcome: 'miss' })
+    expect(spans[2].attrs).not.toHaveProperty('miss_reason')
+    expect(spans[2].ok).toBe(true)
+  })
+
+  // spec: content-resolution/network-proxy-failure-triggers-fallback
+  it('marks tier3 as failed (ok:false, miss_reason search_failed, reason) when the browser search failed, and still returns tier1 candidates', async () => {
+    const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce({
+      candidates: [
+        { programme_id: 'b006qykl', title: 'In Our Time', href: '/sounds/brand/b006qykl', source: 'tier1' },
+      ],
+      rankPathPre: 'merged',
+      tier1Count: 1,
+      tier3Count: 0,
+      tier3BrandsProbed: 0,
+      tier3BrandsPromoted: 0,
+      shortCircuitedTier3: false,
+      chosenProgrammeId: null,
+      tier3Failure: 'geo-blocked',
+    })
+
+    const { resolver } = await buildResolver()
+
+    const { result, spans } = await captureSpans(() => resolver.searchAudio('in our time'))
+
+    expect(result.candidates.map(c => c.programme_id)).toEqual(['b006qykl'])
+    expect(spans.map(s => s.stage)).toEqual(['resolver.tier1', 'resolver.tier2', 'resolver.tier3'])
+    expect(spans[0].attrs).toMatchObject({ outcome: 'win' })
+    expect(spans[2].ok).toBe(false)
+    expect(spans[2].attrs).toMatchObject({ miss_reason: 'search_failed', error: 'geo-blocked' })
   })
 })
 

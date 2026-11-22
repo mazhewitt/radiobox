@@ -55,7 +55,10 @@ const resolver = createResolver({
   getVpnReadiness,
   getLiveFeedDecision,
   getCookieHeader,
-  log: { info: (obj, msg) => app.log.info(obj, msg) },
+  log: {
+    info: (obj, msg) => app.log.info(obj, msg),
+    warn: (obj, msg) => app.log.warn(obj, msg),
+  },
 })
 
 // ── /resolve ──────────────────────────────────────────────────────────────────

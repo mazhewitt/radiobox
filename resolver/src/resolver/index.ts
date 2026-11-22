@@ -20,7 +20,9 @@ export type ContentQuery =
 
 export interface ResolverLog {
   info: (fields: object, msg: string) => void
-  warn?: (fields: object, msg: string) => void
+  /** Required: a missing wiring must fail the typecheck, not silently log a
+   *  failure (e.g. a Tier 3 search failure) at info. */
+  warn: (fields: object, msg: string) => void
   error?: (fields: object, msg: string) => void
 }
 
@@ -74,9 +76,15 @@ export function createResolver(deps: ResolverDeps): Resolver {
           if (failure) throw failure.error
           return skip('search_only')
         }],
-        ['tier3', ({ result }) => result!.shortCircuitedTier3
-          ? skip('catalog_short_circuit')
-          : { outcome: result!.tier3Count > 0 ? 'win' : 'miss' }],
+        ['tier3', ({ result }) => {
+          if (result!.shortCircuitedTier3) return skip('catalog_short_circuit')
+          const failure = result!.tier3Failure
+          if (failure === undefined) return { outcome: result!.tier3Count > 0 ? 'win' : 'miss' }
+          // A failed browser search is recorded the way the cascade records a
+          // failed tier: a failing run (span `ok: false`) with a miss_reason,
+          // so it never reads as a plain miss. The walk keeps tier1's result.
+          return { attrs: { outcome: 'miss', miss_reason: 'search_failed', error: failure }, run: async () => { throw new Error(failure) } }
+        }],
       ])
       return walk.result!
     },

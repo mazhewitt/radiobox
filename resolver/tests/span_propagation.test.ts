@@ -157,7 +157,7 @@ async function makeApp(_logLines: string[], stream: Writable): Promise<TestServe
     getVpnReadiness: async () => ({ connected: true, detected_country: 'GB', last_check: '2026-05-20T00:00:00Z' }),
     getLiveFeedDecision: async () => ({ feed: 'uk', degraded: false, basis: 'probe_gb' }),
     getCookieHeader: async () => '',
-    log: { info: (obj, msg) => app.log.info(obj, msg) },
+    log: { info: (obj, msg) => app.log.info(obj, msg), warn: (obj, msg) => app.log.warn(obj, msg) },
   })
 
   registerPlayRoute(app, { resolver })

@@ -1,6 +1,6 @@
 # A failed Tier 3 search is swallowed without a log line
 
-Status: ready-for-agent (2026-11-22 — behaviour already specified, resolver-only, offline-verifiable, no response-shape change)
+Status: done (implemented 2026-11-22) — was: ready-for-agent (2026-11-22 — behaviour already specified, resolver-only, offline-verifiable, no response-shape change)
 Priority: low (a listener notices nothing; an operator loses the reason)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 2, `.scratch/spec-traceability/runs/run2-content-and-skills/content-resolution/chunk-01/verdicts.json`)
@@ -48,3 +48,8 @@ and record it with `python3 scripts/spec_trace.py apply` and
 (`.scratch/spec-traceability/03-spec-trace-tool-interface.md`).
 
 ## Comments
+
+- 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic): A failed Tier 3 search is now logged at warn (query and reason) and the `resolver.tier3` span is `ok:false`, `outcome:'miss'`, `miss_reason:'search_failed'`, `error:<reason>`. A failure still counts as zero candidates and Tier 1 still runs. The reason travels on the internal optional `MergedResult.tier3Failure`; response shape and `contracts/` unchanged.
+  - Critic finding fixed, not rebutted: production wired only `info`, so the warn fell back to info. `ResolverLog.warn` is now required (resolver/src/resolver/index.ts), production passes `app.log.warn` (resolver/src/index.ts), the `?? log.info` fallback is gone (searchAudio.ts), and span_propagation.test.ts passes `warn`. Removing the prod wiring fails `tsc` with TS2741, and `npm run build` runs in `make test-local`.
+  - Tests: mergedSearch.test.ts (failing Tier 3 counts as zero candidates, keeps Tier 1, carries reason; succeeding carries none), searchAudioLog.test.ts (warns with query and reason; no warn when not failed), resolverModule.test.ts (tier3 span marked failed, tier1 candidates still returned). Tagged, ledger rows added (mutation-verified), scenario dropped from traceability/baseline.txt.
+  - Mutation: 5 mutations inside the diff, all red. Gate: `make test-local` EXIT=0. Nothing deferred.

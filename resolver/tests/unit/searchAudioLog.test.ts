@@ -32,9 +32,14 @@ function merged(candidates: Candidate[]) {
 
 function capture() {
   const lines: Record<string, unknown>[] = []
+  const warnLines: Record<string, unknown>[] = []
   return {
     lines,
-    log: { info: (obj: Record<string, unknown>) => { lines.push(JSON.parse(JSON.stringify(obj))) } },
+    warnLines,
+    log: {
+      info: (obj: Record<string, unknown>) => { lines.push(JSON.parse(JSON.stringify(obj))) },
+      warn: (obj: Record<string, unknown>) => { warnLines.push(JSON.parse(JSON.stringify(obj))) },
+    },
   }
 }
 
@@ -98,5 +103,27 @@ describe('searchAudio — relevance_gate on the merged audio search line', () =>
     await searchAudio(mockPage, 'alpha bravo charlie', log as never)
 
     expect(lines[0]).toMatchObject({ relevance_gate: 'dropped:1 kept:1' })
+  })
+})
+
+describe('searchAudio — Tier 3 failure reason', () => {
+  // spec: content-resolution/network-proxy-failure-triggers-fallback
+  it('warns with the query and the failure reason when the Tier 3 search failed', async () => {
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce({ ...merged([]), tier3Count: 0, tier3Failure: 'geo-blocked' } as never)
+
+    const { warnLines, log } = capture()
+    await searchAudio(mockPage, 'in our time', log as never)
+
+    expect(warnLines).toHaveLength(1)
+    expect(warnLines[0]).toMatchObject({ query: 'in our time', tier: 'tier3', reason: 'geo-blocked' })
+  })
+
+  it('does not warn when the Tier 3 search did not fail', async () => {
+    vi.mocked(mergedAudioSearch).mockResolvedValueOnce(merged([]) as never)
+
+    const { warnLines, log } = capture()
+    await searchAudio(mockPage, 'in our time', log as never)
+
+    expect(warnLines).toHaveLength(0)
   })
 })

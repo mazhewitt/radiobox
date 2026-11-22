@@ -40,6 +40,13 @@ export interface MergedResult {
   tier3BrandsPromoted: number
   shortCircuitedTier3: boolean
   chosenProgrammeId: string | null
+  /**
+   * Why the Tier 3 browser search failed, when it did. A failure still counts
+   * as zero Tier 3 candidates (the search continues with Tier 1); this field
+   * only carries the reason out to the log line and the `resolver.tier3` span.
+   * Absent when Tier 3 succeeded or was not awaited (short-circuit).
+   */
+  tier3Failure?: string
 }
 
 const PID_RE = /^[bmp][0-9a-z]{7}$/
@@ -535,7 +542,11 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
   // Start both legs concurrently. Wrap tier3 in a swallowed catch so a Tier 3
   // failure on the short-circuit path doesn't surface as an unhandled rejection.
   const tier1 = tier1Search(name)
-  const tier3Promise: Promise<Candidate[]> = tier3Search(page, name).catch(() => [])
+  let tier3Failure: string | undefined
+  const tier3Promise: Promise<Candidate[]> = tier3Search(page, name).catch((error: unknown) => {
+    tier3Failure = error instanceof Error ? error.message : String(error)
+    return []
+  })
 
   if (tier1.length === 1) {
     // Short-circuit gate: the canonical scorer is symmetric, so a one-token
@@ -629,6 +640,7 @@ export async function mergedAudioSearch(page: Page, name: string): Promise<Merge
     tier3BrandsPromoted: promoted_count,
     shortCircuitedTier3: false,
     chosenProgrammeId: null,
+    ...(tier3Failure !== undefined ? { tier3Failure } : {}),
   }
 }
 

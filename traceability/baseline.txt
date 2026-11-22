@@ -208,7 +208,6 @@ content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
 content-resolution/mcp-envelope-shape-is-unchanged
 content-resolution/merged-path-log-line-when-the-catalog-does-not-win-outright
 content-resolution/mpv-plays-the-signed-url-without-cookies-or-headers
-content-resolution/network-proxy-failure-triggers-fallback
 content-resolution/non-brand-candidates-are-untouched
 content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm
 content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick

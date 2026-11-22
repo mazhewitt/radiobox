@@ -68,5 +68,11 @@ export async function searchAudio(
     relevance_gate: `dropped:${dropped} kept:${kept}`,
   }, 'merged audio search')
 
+  // Spec content-resolution "Network/proxy failure triggers fallback": a Tier 3
+  // failure counts as zero candidates, but its reason must reach the logs.
+  if (result.tier3Failure !== undefined) {
+    log.warn({ query: name, tier: 'tier3', reason: result.tier3Failure }, 'tier3 search failed; continuing with tier1 candidates')
+  }
+
   return result
 }

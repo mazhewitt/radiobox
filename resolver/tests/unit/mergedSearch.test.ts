@@ -123,6 +123,25 @@ describe('mergedAudioSearch', () => {
     expect(result.tier3Count).toBe(0) // never awaited
   })
 
+  // spec: content-resolution/network-proxy-failure-triggers-fallback
+  it('a failing Tier 3 search counts as zero candidates, keeps Tier 1, and carries the reason', async () => {
+    setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
+    vi.mocked(searchCandidates).mockRejectedValueOnce(new Error('net::ERR_PROXY_CONNECTION_FAILED'))
+
+    // Below the short-circuit threshold, so the merge awaits Tier 3.
+    const result = await mergedAudioSearch(mockPage, 'our time')
+
+    expect(result.rankPathPre).toBe('merged')
+    expect(result.tier3Count).toBe(0)
+    expect(result.candidates.map(c => c.programme_id)).toContain('b006qykl')
+    expect(result.tier3Failure).toBe('net::ERR_PROXY_CONNECTION_FAILED')
+  })
+
+  it('a succeeding Tier 3 search carries no failure reason', async () => {
+    const result = await mergedAudioSearch(mockPage, 'saturday kitchen')
+    expect(result).not.toHaveProperty('tier3Failure')
+  })
+
   // 9.3 ─── Non-catalog brand: Tier 1 empty, Tier 3 returns results — NOT a 404
   // spec: podcasts/curated-catalog-miss-does-not-404
   // spec: podcasts/heard-name-does-not-match-any-catalog-title-strongly-enough
