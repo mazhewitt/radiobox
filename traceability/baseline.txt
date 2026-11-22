@@ -294,7 +294,6 @@ latency-observability/dispatch-span-captures-network-round-trip
 latency-observability/dur-ms-uses-monotonic-clock
 latency-observability/error-tts-span-emitted-on-failure-paths-only
 latency-observability/first-playing-span-captures-playback-start-latency
-latency-observability/missing-header-is-tolerated-not-rejected
 latency-observability/optimistic-confirm-tts-span-emitted-on-play-flow
 latency-observability/orchestrator-inherits-turn-id-and-forwards-downstream
 latency-observability/orchestrator-test-asserts-header-inheritance-and-forwarding

@@ -72,7 +72,7 @@ async function run(o: Opts, call: (r: ReturnType<typeof createResolver>) => Prom
     },
   }
   return await new Promise<{ result?: unknown; error?: unknown }>((resolve) => {
-    runWithTurnId('t', 'self', log, () => {
+    runWithTurnId('t', 'inherited', log, () => {
       call(resolver).then(result => resolve({ result }), error => resolve({ error }))
     })
   })

@@ -534,8 +534,8 @@ async fn background_dispatch_spans_share_one_turn_id() {
     assert!(
         spans
             .iter()
-            .any(|s| s["attrs"]["turn_id_origin"].as_str() == Some("self")),
-        "self-minted turn must be tagged turn_id_origin=self; got {spans:?}"
+            .all(|s| s["attrs"]["turn_id_origin"].as_str() == Some("self")),
+        "every span of a self-minted turn must be tagged turn_id_origin=self; got {spans:?}"
     );
 }
 

@@ -235,11 +235,13 @@ describe('span propagation — /play with X-Radiobox-Turn header (task 4.6)', ()
 
     for (const span of spans) {
       expect(span.turn_id).toBe(turnId)
+      expect((span.attrs as Record<string, unknown>)?.turn_id_origin).toBeUndefined()
     }
   })
 })
 
 describe('span propagation — missing X-Radiobox-Turn header (task 4.7)', () => {
+  // spec: latency-observability/missing-header-is-tolerated-not-rejected
   it('generates a self turn_id and still emits spans when header is absent', async () => {
     const { lines, stream } = makeLogCapture()
     const server = await makeApp(lines, stream)
@@ -263,6 +265,11 @@ describe('span propagation — missing X-Radiobox-Turn header (task 4.7)', () =>
     expect(turnIds.size).toBe(1)
     const [selfTurnId] = turnIds
     expect(selfTurnId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+
+    // Every span for a self-minted turn is tagged so the missing header is observable
+    for (const span of spans) {
+      expect((span.attrs as Record<string, unknown>)?.turn_id_origin).toBe('self')
+    }
   })
 })
 

@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — unit 2 landed 2026-11-22; remaining: units 1, 3, 4, 5, 6, 7, 8 — was: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -94,3 +94,14 @@ discards the assertion output (`2>/dev/null`) and prints the generic
 with a stubbed response, as the other verify tests do.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 2 landed
+
+Unit 2 is done. When a request arrives without `X-Radiobox-Turn`, every span now carries `attrs.turn_id_origin = "self"`, on both the resolver and the orchestrator. Only span attrs change: response bodies and contracts are untouched, and nothing changes when the header is present.
+
+- Resolver: `withSpan` adds the attr when the stored origin is `'self'`, into a copy, so the caller's `attrs` is never mutated. resolver/tests/span_propagation.test.ts: the missing-header test requires the tag on every span; the with-header audio test requires no span to have it.
+- Orchestrator: `radiobox-common` gained a second task-local and `run_with_turn_id_origin(turn_id, origin, f)`. Inside a self-origin scope `SpanGuard::start` adds the tag, only to spans for that same turn. `/listen`, `/say` and WhatsApp inbound use it; their hand-written tag on `orch.recv` is gone. Tests: `missing_turn_id_header_is_generated_and_tagged` (every span of the turn, requires a span other than `orch.recv`; failed before the fix on `voice.asr`), whatsapp_inbound_tests `.any` changed to `.all`, new `radiobox-common` unit test `self_origin_tags_every_span_inherited_tags_none`.
+- Mutation: 5 mutations inside the diff, all red. Both new assertions failed before the fix.
+- Caveat: the resolver test builds its own Fastify app and copies the `onRequest` hook from `index.ts`, so it proves `withSpan` plus that copy, not the real wiring. The `cascadeSpanCharacterisation` helper hard-coded origin `'self'` (28 exact-match span checks picked up the new attr); changed to `'inherited'`.
+- Traceability: scenario tagged in both tests, `spec_trace apply` run, links promoted with method mutation, removed from baseline via `scan --update-baseline`; `scan --gate` clean. No openspec/specs edits.
+- Gate: `make test-local` exit 0. Nothing deferred.

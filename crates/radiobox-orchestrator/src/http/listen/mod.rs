@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use axum::extract::{Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use radiobox_common::span::{run_with_turn_id, SpanGuard};
+use radiobox_common::span::{run_with_turn_id_origin, SpanGuard};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -142,12 +142,9 @@ pub(super) async fn post_listen(
     mut multipart: Multipart,
 ) -> Response {
     let (turn_id, origin) = extract_turn_id(&headers);
-    run_with_turn_id(turn_id, crate::conversation::with_turn_epoch(async move {
+    run_with_turn_id_origin(turn_id, origin, crate::conversation::with_turn_epoch(async move {
         let started_at = Instant::now();
         let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
-        if origin == "self" {
-            recv_span.set_attr("turn_id_origin", "self");
-        }
 
         let fields = match parse_listen_multipart(&mut multipart).await {
             Ok(fields) => fields,

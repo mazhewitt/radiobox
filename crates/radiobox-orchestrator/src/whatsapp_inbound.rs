@@ -200,12 +200,12 @@ pub async fn post_whatsapp_inbound(
     // then shares it, tagged `turn_id_origin = "self"` per latency-observability.
     let state_for_task = state.clone();
     let turn_id = uuid::Uuid::new_v4();
-    tokio::spawn(radiobox_common::span::run_with_turn_id(
+    tokio::spawn(radiobox_common::span::run_with_turn_id_origin(
         turn_id,
+        "self",
         async move {
             let mut recv_span =
                 radiobox_common::span::SpanGuard::start("orchestrator", "orch.recv", turn_id);
-            recv_span.set_attr("turn_id_origin", "self");
             recv_span.set_attr("source", "whatsapp");
             match dispatch_and_fanout(state_for_task, payload).await {
                 Ok(()) => recv_span.end(true),

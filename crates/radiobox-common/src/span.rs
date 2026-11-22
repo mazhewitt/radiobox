@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 tokio::task_local! {
     static CURRENT_TURN_ID: Uuid;
+    static SELF_MINTED_TURN_ID: Uuid;
 }
 
 /// Run `f` with the given `turn_id` available via [`current_turn_id`].
@@ -15,6 +16,22 @@ where
     F: Future<Output = O>,
 {
     CURRENT_TURN_ID.scope(turn_id, f).await
+}
+
+/// Like [`run_with_turn_id`], but `origin == "self"` marks the turn as minted
+/// locally (no inbound `X-Radiobox-Turn`): every [`SpanGuard`] started for it
+/// inside `f` carries `attrs.turn_id_origin = "self"`.
+pub async fn run_with_turn_id_origin<F, O>(turn_id: Uuid, origin: &str, f: F) -> O
+where
+    F: Future<Output = O>,
+{
+    if origin == "self" {
+        SELF_MINTED_TURN_ID
+            .scope(turn_id, CURRENT_TURN_ID.scope(turn_id, f))
+            .await
+    } else {
+        CURRENT_TURN_ID.scope(turn_id, f).await
+    }
 }
 
 /// Return the turn ID set by the nearest enclosing [`run_with_turn_id`], or `None`.
@@ -96,6 +113,14 @@ pub struct SpanGuard {
     ended: bool,
 }
 
+fn self_origin_attrs(turn_id: Uuid) -> HashMap<String, AttrValue> {
+    let mut attrs = HashMap::new();
+    if SELF_MINTED_TURN_ID.try_with(|id| *id == turn_id).unwrap_or(false) {
+        attrs.insert("turn_id_origin".to_string(), AttrValue::from("self"));
+    }
+    attrs
+}
+
 impl SpanGuard {
     /// Start a span for `stage` on `component`, tagged with `turn_id`.
     pub fn start(component: &'static str, stage: &'static str, turn_id: Uuid) -> Self {
@@ -109,7 +134,7 @@ impl SpanGuard {
             turn_id,
             t_start_unix_ns,
             monotonic_start: Instant::now(),
-            attrs: HashMap::new(),
+            attrs: self_origin_attrs(turn_id),
             ended: false,
         }
     }
@@ -427,5 +452,29 @@ mod tests {
         assert_eq!(v["dur_ms"], 7);
         assert_eq!(v["t_start_unix_ns"], 12345);
         assert_eq!(v["attrs"]["intent"], "live_radio");
+    }
+
+    #[tokio::test]
+    async fn self_origin_tags_every_span_inherited_tags_none() {
+        let tid = Uuid::new_v4();
+        let selfed = run_with_turn_id_origin(tid, "self", async {
+            assert_eq!(current_turn_id(), Some(tid));
+            SpanGuard::start("orchestrator", "orch.x", tid).attrs.clone()
+        })
+        .await;
+        assert!(matches!(selfed.get("turn_id_origin"), Some(AttrValue::Str(s)) if s == "self"));
+
+        let inherited = run_with_turn_id_origin(tid, "inherited", async {
+            SpanGuard::start("orchestrator", "orch.x", tid).attrs.clone()
+        })
+        .await;
+        assert!(!inherited.contains_key("turn_id_origin"));
+
+        // A span for a different turn inside a self scope is not mis-tagged.
+        let other = run_with_turn_id_origin(tid, "self", async {
+            SpanGuard::start("orchestrator", "orch.x", Uuid::new_v4()).attrs.clone()
+        })
+        .await;
+        assert!(!other.contains_key("turn_id_origin"));
     }
 }

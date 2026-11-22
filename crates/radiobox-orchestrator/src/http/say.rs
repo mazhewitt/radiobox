@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use radiobox_common::span::{run_with_turn_id, SpanGuard};
+use radiobox_common::span::{run_with_turn_id_origin, SpanGuard};
 
 use crate::confirmation::dispatch_confirmation_hinted;
 use crate::server::ServerState;
@@ -26,11 +26,8 @@ pub(super) async fn post_say(
     payload: Result<Json<SayRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let (turn_id, origin) = extract_turn_id(&headers);
-    run_with_turn_id(turn_id, async move {
+    run_with_turn_id_origin(turn_id, origin, async move {
         let mut recv_span = SpanGuard::start("orchestrator", "orch.recv", turn_id);
-        if origin == "self" {
-            recv_span.set_attr("turn_id_origin", "self");
-        }
         let request = match payload {
             Ok(payload) => payload.0,
             Err(err) => {

@@ -66,7 +66,8 @@ export async function withSpan<T>(
       t_start_unix_ns: tStartUnixNs,
       dur_ms: durMs,
       ok,
-      attrs,
+      // Copy at emit time: never mutate the caller's attrs object.
+      attrs: ctx?.origin === 'self' ? { ...attrs, turn_id_origin: 'self' } : attrs,
     })
   }
 }

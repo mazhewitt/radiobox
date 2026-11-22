@@ -381,6 +381,7 @@ fn stop_failure_emits_no_tts_error_span() {
 }
 
 /// Missing X-Radiobox-Turn header: orchestrator generates one and tags turn_id_origin=self.
+// spec: latency-observability/missing-header-is-tolerated-not-rejected
 #[test]
 fn missing_turn_id_header_is_generated_and_tagged() {
     let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -424,6 +425,22 @@ fn missing_turn_id_header_is_generated_and_tagged() {
             span["attrs"]["turn_id_origin"].as_str(),
             Some("self"),
             "self-generated turn_id must be tagged turn_id_origin=self"
+        );
+    }
+
+    // Every span for the self-minted turn carries the tag, not just orch.recv.
+    let self_tid = recv_span.expect("orch.recv")["turn_id"].clone();
+    let turn_spans: Vec<&Value> = spans.iter().filter(|v| v["turn_id"] == self_tid).collect();
+    let stages: Vec<&str> = turn_spans.iter().filter_map(|v| v["stage"].as_str()).collect();
+    assert!(
+        stages.iter().any(|s| *s != "orch.recv"),
+        "need a non-orch.recv span to prove the tag spreads; got {stages:?}"
+    );
+    for span in &turn_spans {
+        assert_eq!(
+            span["attrs"]["turn_id_origin"].as_str(),
+            Some("self"),
+            "every span of a self-minted turn must carry turn_id_origin=self: {span}"
         );
     }
 
