@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -82,3 +82,15 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 — escalated by scratch-loop after two failed attempts
+
+The working tree was clean at escalation (nothing to restore).
+
+Both attempts were stopped by the same two confirmed major critic findings in `crates/radiobox-orchestrator/src/conversation_tests.rs` (listening-window test).
+
+1. The supersede branch never asserts that playback returns to its pre-duck state, and the code does not get there. The reply and expiry branches assert `conv.intent().await == PlaybackIntent::Playing`; the supersede branch only counts unpause calls. The second `conv.start` runs while intent is `ListenDucked{token: first}`. `Conversation::start` re-ducks only from `Playing` (conversation.rs:418-431, :425), so intent stays on `first` while `current` becomes `second`. `complete(second)` sends /unpause, but the final CAS (conversation.rs:882-885) needs `Some(t) == claimed_token`, i.e. `first == second`, which is false. Intent therefore stays `ListenDucked{token: first}`. The trailing `complete(first)`/`cancel(first)` return early because `current` is None (conversation.rs:845-853). Production takes the same path (http/listening.rs:24 begin_turn, then :77 start). The audible restore happens (one HTTP unpause) but the orchestrator's model of "playback returned" does not. Rule (c) of the recorded decision says an honest red means the scenario is an out-trade, to be set aside with evidence. Rule (e) says never tag a partly proven scenario. The ledger row was promoted as `verified mutation` and baseline.txt dropped it. Next step: add the intent assertion after the supersede block. If red (predicted), set the scenario aside as an out-trade citing conversation.rs:425 and :882-885 and revert its ledger/baseline/TEST-GAPS changes. Alternatively record that the "level" clause means audible playback only, and explain why the stuck intent is acceptable for supersede but not for the other close paths. Do not promote while the AND clause is unasserted.
+
+2. The expiry branch waits for the watchdog with fixed wall-clock sleeps (`sleep(100ms)`, `sleep(200ms + WATCHDOG_WINDOW_GRACE + 400ms)`, `sleep(300ms)`), which breaks CODING_STANDARDS.md "Hard: no wall-clock synchronisation". Fix: poll `unpauses` and intent against a bounded deadline (e.g. `tokio::time::timeout(5s, loop until unpauses >= 1)`). For "no second restore", check that `conv.current()` is None and no watchdog for that token remains (Stale or Fired). Do not sleep and re-count.
+
+Attempt 2 ended "blocked" on the same findings.
