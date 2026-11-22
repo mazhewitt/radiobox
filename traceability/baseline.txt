@@ -997,7 +997,6 @@ vm-service-packaging/reader-follows-the-superseded-capability-to-its-replacement
 voice-help/closed-loop-phrasing-test-gates-authored-docs
 voice-help/question-shaped-command-performs-the-action
 voice-help/topic-subtopic-question-gets-the-authored-subtopic-answer
-voice-timers/a-salvaged-non-arming-timer-command-is-unaffected
 voice-timers/bare-cancel-is-not-a-timer-command-prompt-enforced
 voice-timers/bare-pause-routes-to-radio-not-timer-prompt-enforced
 voice-timers/cancel-an-active-timer
@@ -1021,7 +1020,6 @@ voice-timers/starting-a-timer-with-no-chime-active-is-unchanged
 voice-timers/stop-during-chime-silences-only-the-chime
 voice-timers/stop-with-no-chime-stops-the-radio-as-today
 voice-timers/timer-survives-a-quadlet-redeploy
-voice-timers/variant-phrasings-are-accepted
 wake-word-loop/a-different-utterance-still-supersedes
 wake-word-loop/a-follow-up-dispatch-does-not-chain-another-window
 wake-word-loop/a-genuinely-new-wake-after-the-turn-still-triggers

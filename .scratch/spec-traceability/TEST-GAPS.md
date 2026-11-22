@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 848 gaps, 106 major.
+Total: 846 gaps, 104 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3637,18 +3637,8 @@ Total: 848 gaps, 106 major.
   - Test goes in: crates/radiobox-orchestrator/src/skills/help.rs tests: call dispatch_help with a Help playable and assert the confirmation text.
   - Why it is a gap, not an out-trade: dispatch_help does pure lookup and returns Confirmation::text(spoken) with no resolver or LLM call; selection of the verbatim text is tested, the dispatch wrapper and aggregator selection are not. (run `run3-remaining-user-facing`)
 
-## voice-timers (10 gaps, 3 major, of which 2 have no test at all)
+## voice-timers (8 gaps, 1 major, of which 0 have no test at all)
 
-- **major** `voice-timers/a-salvaged-non-arming-timer-command-is-unaffected`
-  - Unproven: the whole scenario (no test found). no test covers salvaged cancel_timer: cancels, unchanged ack, audit log
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:297`, `crates/radiobox-orchestrator/src/skills/timer.rs:420`
-  - Test goes in: timer.rs tests next to the salvaged start_timer tests: dispatch_timer(CancelTimer, salvaged=true)
-  - Why it is a gap, not an out-trade: cancel_timer with salvaged=true runs execute_cancel_timer unchanged (canned timer-cancelled) and logs state_change.salvaged=true. (run `run3-remaining-user-facing`)
-- **major** `voice-timers/variant-phrasings-are-accepted`
-  - Unproven: the whole scenario (no test found). no test feeds the three phrasings or asserts 600 and identical confirmation
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:106`, `crates/radiobox-orchestrator/src/skills/duration.rs:11`
-  - Test goes in: timer.rs unit tests (add three phrasings incl. 'ten minutes' asserting StartTimer 600)
-  - Why it is a gap, not an out-trade: Regex claim plus parse_duration handles '10 minutes', '10 minute timer' and number words, yielding 600s and the same ack; LLM prompt carries the same examples. (run `run3-remaining-user-facing`)
 - **major** `voice-timers/stop-during-chime-silences-only-the-chime`
   - Unproven: POST /chime/stop, resolver stop not called, radio keeps playing
   - Implemented at: `crates/radiobox-orchestrator/src/skills/shared.rs:54`

@@ -878,4 +878,125 @@ mod tests {
             confirmation.text
         );
     }
+
+    // spec: voice-timers/variant-phrasings-are-accepted
+    #[tokio::test]
+    async fn variant_timer_phrasings_all_arm_600s_with_identical_confirmation() {
+        let phrasings = [
+            "set a timer for 10 minutes",
+            "set a 10 minute timer",
+            "set a timer for ten minutes",
+        ];
+        let mut confirmations = Vec::new();
+        for phrase in phrasings {
+            // Gemma side (offline proxy — the live model is not exercised):
+            // the scoped prompt carries each phrasing as a few-shot mapped
+            // to start_timer(duration_secs=600). In practice the regex
+            // pre-claim below takes these phrasings before Gemma is asked.
+            let few_shot = format!("'{phrase}' → start_timer(duration_secs=600)");
+            assert!(
+                TIMER_SCOPED_SYSTEM_PROMPT.contains(&few_shot),
+                "scoped Gemma prompt must map {phrase:?} to start_timer 600"
+            );
+            let resolved = TimerSkill::match_regex(&Utterance::text(phrase))
+                .unwrap_or_else(|| panic!("{phrase:?} must be claimed"));
+            assert!(
+                matches!(
+                    resolved.playable,
+                    ResolvedPlayable::StartTimer { duration_secs: 600 }
+                ),
+                "{phrase:?} must resolve to start_timer 600, got {:?}",
+                resolved.playable
+            );
+            let ctx = timer_test_ctx();
+            let outcome = dispatch_timer(&ctx, &resolved, IntentVia::Regex, false)
+                .await
+                .expect("dispatch ok");
+            let armed = ctx
+                .state
+                .timer_service
+                .snapshot_with_remaining(crate::timer::service::Selector::MostRecent)
+                .expect_most_recent()
+                .expect("timer must be armed");
+            assert_eq!(
+                armed.0.duration.as_secs(), 600,
+                "{phrase:?} must record a 600 s timer"
+            );
+            let c = outcome.confirmation.expect("start_timer confirms");
+            confirmations.push((c.text, c.canned_id_hint));
+        }
+        assert_eq!(confirmations[0].0, "Timer set for 10 minutes");
+        assert!(
+            confirmations.iter().all(|c| *c == confirmations[0]),
+            "confirmation must be identical across phrasings: {confirmations:?}"
+        );
+    }
+
+    // spec: voice-timers/a-salvaged-non-arming-timer-command-is-unaffected
+    #[tokio::test]
+    async fn salvaged_cancel_timer_cancels_with_unchanged_ack_and_audit_log() {
+        if std::env::var("RADIOBOX_SALVAGED_CANCEL_CHILD").is_ok() {
+            // Child process: run the dispatch so the parent can read stderr.
+            let ctx = timer_test_ctx();
+            let resolved = ResolvedCommand {
+                playable: ResolvedPlayable::CancelTimer,
+                heard_text: "cancel the timer".to_string(),
+            };
+            dispatch_timer(&ctx, &resolved, IntentVia::Llm, true)
+                .await
+                .expect("child dispatch ok");
+            return;
+        }
+        let ctx = timer_test_ctx();
+        let start = start_timer_resolved(300, "set a 5 minute timer");
+        dispatch_timer(&ctx, &start, IntentVia::Regex, false)
+            .await
+            .expect("arm");
+        let resolved = ResolvedCommand {
+            playable: ResolvedPlayable::CancelTimer,
+            heard_text: "cancel the timer".to_string(),
+        };
+        let outcome = dispatch_timer(&ctx, &resolved, IntentVia::Llm, true)
+            .await
+            .expect("dispatch ok");
+        assert!(
+            ctx.state
+                .timer_service
+                .snapshot_with_remaining(crate::timer::service::Selector::MostRecent)
+                .expect_most_recent()
+                .is_none(),
+            "salvaged cancel_timer must cancel the timer"
+        );
+        let c = outcome.confirmation.expect("cancel confirms");
+        assert_eq!(c.text, "Timer cancelled.");
+        assert_eq!(c.canned_id_hint.as_deref(), Some("timer-cancelled"));
+        assert_eq!(outcome.tool.as_deref(), Some("cancel_timer"));
+
+        // Audit clause: the line goes to stderr, so observe it from a child
+        // run of this same test — async and bounded, killed on timeout.
+        let child = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "skills::timer::tests::salvaged_cancel_timer_cancels_with_unchanged_ack_and_audit_log",
+                "--nocapture",
+            ])
+            .env("RADIOBOX_SALVAGED_CANCEL_CHILD", "1")
+            .kill_on_drop(true)
+            .output();
+        let out = tokio::time::timeout(std::time::Duration::from_secs(120), child)
+            .await
+            .expect("child test run timed out")
+            .expect("spawn child");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "child run must execute exactly this test and pass: status={:?} stdout={stdout} stderr={stderr}",
+            out.status
+        );
+        assert!(
+            stderr.contains("state_change.salvaged=true tool=cancel_timer"),
+            "audit line missing from child stderr: {stderr}"
+        );
+    }
 }
