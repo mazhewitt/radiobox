@@ -1,7 +1,7 @@
 export const meta = {
   name: 'scratch-loop',
   description: 'Work the ready-for-agent .scratch queue: pick, package, implement, verify (gate + two-lens critic + refutation + mutation), land, repeat',
-  whenToUse: 'Run with Workflow({name:"scratch-loop", args:{today:"YYYY-MM-DD", scope?:"<.scratch subdir>", only?:["<issue file>", ...], onlyNote?:"<unit-order notes>", max?:N, finalGate?:bool, coAuthor?:"Claude <model> <noreply@anthropic.com>"}})',
+  whenToUse: 'Run with Workflow({name:"scratch-loop", args:{today:"YYYY-MM-DD", scope?:"<.scratch subdir>", only?:["<issue file>", ...], onlyNote?:"<unit-order notes>", max?:N, finalGate?:bool, testGap?:bool, coAuthor?:"Claude <model> <noreply@anthropic.com>"}})',
   phases: [
     { title: 'Queue', detail: 'clean-tree check, scan .scratch for ready-for-agent, re-verify loop-ability, order' },
     { title: 'Package', detail: 'spec text, sibling couplings, test surface — in parallel' },
@@ -23,6 +23,10 @@ const MAX = (args && args.max) || 99
 // Selected grouping: an ordered list of issue files (repo-relative). When set, only these are worked, in this order.
 const ONLY = (args && Array.isArray(args.only) && args.only.length) ? args.only : null
 const ONLY_NOTE = (args && args.onlyNote) || ''
+// Test-gap units add tests for behaviour that already exists: the diff is tests only, so the
+// mutation stage mutates the production code each test claims to prove, and one critic lens
+// checks the tagged scenario clause by clause (.scratch/spec-traceability/TEST-GAPS.md).
+const TEST_GAP = !!(args && args.testGap)
 const inOnly = f => !ONLY || ONLY.some(o => f === o || f.endsWith(o) || o.endsWith(f))
 const FINAL_GATE = !(args && args.finalGate === false)
 // The model is not visible to the script; pass coAuthor when the session runs on a different one.
@@ -266,6 +270,7 @@ async function runGate(item, tag) {
 }
 
 function mutationPrompt(impl) {
+  if (TEST_GAP) return `Mutation-test the NEW tests. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. This unit adds tests for behaviour that already exists, so the diff is tests only and there is no changed production line to mutate. For each new or extended test: find the production branch that implements the scenario clause the test asserts, delete or invert it, run the focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. One mutation per distinct clause a test claims. A test that stays green when the code it claims to prove is broken is inert: report it with wentRed=false. Never set guard=true in this mode. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
   return `Mutation-test the NEW tests only. Diff: \`jj diff\` in ${CWD}. You are the only agent using the tree right now. Tests claimed: ${JSON.stringify(impl.testsAdded)}. For each new test: delete or invert the branch it claims to cover — the mutated line must be one the diff added or changed — run its focused command (${impl.testCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside first, cmp after), confirm GREEN. Report every test that stayed green under mutation — that test is inert. A test that only goes red when you mutate code OUTSIDE the diff is a guard on existing behaviour, not coverage of this change: report it with guard=true and the outside file in \`mutation\`. Guards are reported, not failed: they leave allTestsObserveDefect true. Leave the tree exactly as you found it; verify with jj diff --stat before and after being identical.${RAILS}`
 }
 
@@ -275,6 +280,11 @@ const LENSES = [
   ['spec-and-tests', `(1) does any openspec/specs/ requirement now contradict the change, or does it alter spec'd behaviour without a delta under openspec/changes/? (2) would each new test still pass with the change reverted — name the exact double or fixture that cannot see the defect; reason from the code, do not run it; (3) is the default/unchanged path byte-identical, or has scope silently widened?`],
   ['couplings-and-deploy', `(1) read the sibling .scratch files in the same directory (and any archived issue they cite) and check the change does not break a recorded decision or accepted mitigation there; (2) deploy/rollback/partial-run paths: an old binary reading new state, a partial Ansible run, enable-before-image-rebuild, a container restart mid-change.`],
 ]
+
+const TEST_GAP_LENSES = [
+  ['scenario-coverage', `this is a test-gap unit: it adds tests for behaviour the code already has, and links them to scenarios with \`spec: <capability>/<scenario-slug>\` tags and rows in traceability/ledger.tsv. (1) For each tag or ledger row the diff adds, read that scenario in openspec/specs/<capability>/spec.md and check the tagged test sets up every WHEN condition and asserts EVERY THEN/AND clause; name each clause that is not asserted (major: the link claims more than the test proves). (2) Would the test still pass if the production behaviour were absent — name the exact double or fixture that cannot see it; reason from the code, do not run it. (3) Is a test bent to pass: does it assert what the code does where the scenario says something else? That is a blocker; the scenario is an out-trade and the unit must be escalated, not landed. (4) Did the diff change production behaviour? Anything beyond a visibility or test-seam change is major.`],
+]
+const ACTIVE_LENSES = () => (TEST_GAP ? TEST_GAP_LENSES : LENSES)
 
 function criticPrompt(item, name, q) {
   return `Review the uncommitted change in ${CWD} (\`jj diff\`; the change is the diff against @-). Lens "${name}": ${q}
@@ -308,7 +318,7 @@ async function verify(item, impl, prior) {
   if (!prior) {
     const [g, ...panel] = await parallel([
       () => runGate(item, ''),
-      ...LENSES.map(([name, q]) => () => agent(criticPrompt(item, name, q),
+      ...ACTIVE_LENSES().map(([name, q]) => () => agent(criticPrompt(item, name, q),
         { schema: FINDINGS, phase: 'Verify', label: `critic:${name}:${item.title}`, agentType: 'critic', model: 'opus', effort: 'medium' })),
     ])
     gate = g

@@ -1,6 +1,6 @@
 # live-radio: write the 18 missing tests (3 major)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, major first. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", major first. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 3 major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace pilot)
@@ -16,7 +16,7 @@ an existing test file.
 
 ## Units
 
-This is a multi-unit issue: one gap per scratch-loop iteration, major first.
+This is a multi-unit issue, major gaps first.
 
 Major (a regression here would change what someone hears):
 
@@ -54,5 +54,17 @@ Then the 15 minor gaps in the order `TEST-GAPS.md` lists them.
   `python3 .scratch/spec-traceability/tools/gen_test_gaps.py`.
 - Do not edit `openspec/specs/` from this ticket. If a scenario turns out to be
   wrong, that is an out-trade for the main session.
+
+## Unit size and landing (changed 2026-11-22)
+
+A unit is a group of gaps for one capability that go in the same test file,
+not a single gap; the run that works this ticket lists its units. One gap per
+iteration would take the loop hundreds of hours.
+
+When a unit lands, do not change the Status line and do not mark this ticket
+done: it stays `ready-for-agent` until its part of `TEST-GAPS.md` is empty. Add
+one Comments entry per unit naming the scenarios linked and the scenarios set
+aside (red on unchanged code, or provable only on hardware), with the reason.
+Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
