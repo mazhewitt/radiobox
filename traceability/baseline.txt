@@ -523,7 +523,6 @@ pi-deployment/host-session-pipewire-is-masked-after-deploy-on-the-pi
 pi-deployment/hosts-without-the-xvf-are-unaffected
 pi-deployment/idempotent-deploy-does-not-prune
 pi-deployment/living-room-airplay-path-runs-on-any-host-sharing-the-onkyo-s-subnet
-pi-deployment/load-failure-preserves-rollback-tarballs
 pi-deployment/missing-jid-host-var-is-detected-at-deploy-time
 pi-deployment/only-the-container-pipewire-holds-the-xvf-card
 pi-deployment/operator-rotates-the-hue-key-after-a-bridge-reset

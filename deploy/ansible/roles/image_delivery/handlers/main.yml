@@ -8,15 +8,29 @@
 # every freshly-loaded image is already claimed by a running container and
 # cannot be reaped by its own deploy.
 #
-# A load that errors out (cmd non-zero) raises and notifies nothing, so prune
-# is skipped and the prior tarballs remain — that is the "never leave zero
-# usable images" invariant from the pi-deployment spec.
+# A load that errors out (rc non-zero) does not fail its handler — a failed
+# handler would end handler execution for the host and skip every OTHER
+# service's prune too. Instead each service's tarball prune is gated on its
+# own `<service>_load.rc`, so the failed service keeps its prior tarballs (the
+# "never leave zero usable images" invariant from the pi-deployment spec) while
+# unrelated services still prune. The last handler in this file then fails the
+# host, which stops handler execution BEFORE any restart: the `restart
+# <service>` handlers that actually fire are quadlet_install's same-named,
+# ungated copies (a notify resolves to the last-loaded handler of that name,
+# and quadlet_install is listed after image_delivery in update.yml and
+# bootstrap.yml). So on a failed load no service restarts — the restart
+# handlers below are shadowed and never run.
 
 - name: load chromium image
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-bbc-chromium-{{ chromium_image_tag }}.tar"
   register: chromium_load
-  changed_when: "'Loaded image' in chromium_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in chromium_load.stdout or chromium_load.rc != 0"
   notify:
     - "prune chromium tarballs"
     - "restart chromium"
@@ -26,7 +40,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-resolver-{{ resolver_image_tag }}.tar"
   register: resolver_load
-  changed_when: "'Loaded image' in resolver_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in resolver_load.stdout or resolver_load.rc != 0"
   notify:
     - "prune resolver tarballs"
     - "restart resolver"
@@ -36,7 +55,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-orchestrator-{{ orchestrator_image_tag }}.tar"
   register: orchestrator_load
-  changed_when: "'Loaded image' in orchestrator_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in orchestrator_load.stdout or orchestrator_load.rc != 0"
   notify:
     - "prune orchestrator tarballs"
     - "restart orchestrator"
@@ -46,7 +70,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-piper-{{ piper_image_tag }}.tar"
   register: piper_load
-  changed_when: "'Loaded image' in piper_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in piper_load.stdout or piper_load.rc != 0"
   notify:
     - "prune piper tarballs"
     - "restart piper"
@@ -56,7 +85,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-wakeword-{{ wakeword_image_tag }}.tar"
   register: wakeword_load
-  changed_when: "'Loaded image' in wakeword_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in wakeword_load.stdout or wakeword_load.rc != 0"
   notify:
     - "prune wakeword tarballs"
     - "restart wakeword"
@@ -66,7 +100,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-whatsapp-{{ whatsapp_image_tag }}.tar"
   register: whatsapp_load
-  changed_when: "'Loaded image' in whatsapp_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in whatsapp_load.stdout or whatsapp_load.rc != 0"
   notify:
     - "prune whatsapp tarballs"
     - "restart whatsapp"
@@ -76,7 +115,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-pipewire-{{ pipewire_image_tag }}.tar"
   register: pipewire_load
-  changed_when: "'Loaded image' in pipewire_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in pipewire_load.stdout or pipewire_load.rc != 0"
   notify:
     - "prune pipewire tarballs"
     - "restart pipewire"
@@ -86,7 +130,12 @@
   ansible.builtin.command:
     cmd: "podman load -i /var/cache/radiobox/images/radiobox-airplay-{{ airplay_image_tag }}.tar"
   register: airplay_load
-  changed_when: "'Loaded image' in airplay_load.stdout"
+  # Never fail here: a failed handler ends handler execution for the host,
+  # which would also skip every other service's prune. Report the failure as
+  # "changed" so it still notifies, and let the gates below skip this
+  # service's prune/restart; the final handler fails the deploy.
+  failed_when: false
+  changed_when: "'Loaded image' in airplay_load.stdout or airplay_load.rc != 0"
   notify:
     - "prune airplay tarballs"
     - "restart airplay"
@@ -114,17 +163,20 @@
     patterns: "radiobox-bbc-chromium-*.tar"
     file_type: file
   register: _chromium_tarballs
+  when: chromium_load.rc | default(0) == 0
   listen: "prune chromium tarballs"
 
 - name: chromium tarballs — decide
   ansible.builtin.set_fact:
     _chromium_keep: "{{ (_chromium_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _chromium_remove: "{{ (_chromium_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: chromium_load.rc | default(0) == 0
   listen: "prune chromium tarballs"
 
 - name: chromium tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "chromium — kept: {{ _chromium_keep | map('basename') | list }}, removed: {{ _chromium_remove | map('basename') | list }}"
+  when: chromium_load.rc | default(0) == 0
   listen: "prune chromium tarballs"
 
 - name: chromium tarballs — delete old
@@ -132,6 +184,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _chromium_remove }}"
+  when: chromium_load.rc | default(0) == 0
   listen: "prune chromium tarballs"
 
 # resolver
@@ -141,17 +194,20 @@
     patterns: "radiobox-resolver-*.tar"
     file_type: file
   register: _resolver_tarballs
+  when: resolver_load.rc | default(0) == 0
   listen: "prune resolver tarballs"
 
 - name: resolver tarballs — decide
   ansible.builtin.set_fact:
     _resolver_keep: "{{ (_resolver_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _resolver_remove: "{{ (_resolver_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: resolver_load.rc | default(0) == 0
   listen: "prune resolver tarballs"
 
 - name: resolver tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "resolver — kept: {{ _resolver_keep | map('basename') | list }}, removed: {{ _resolver_remove | map('basename') | list }}"
+  when: resolver_load.rc | default(0) == 0
   listen: "prune resolver tarballs"
 
 - name: resolver tarballs — delete old
@@ -159,6 +215,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _resolver_remove }}"
+  when: resolver_load.rc | default(0) == 0
   listen: "prune resolver tarballs"
 
 # orchestrator
@@ -168,17 +225,20 @@
     patterns: "radiobox-orchestrator-*.tar"
     file_type: file
   register: _orchestrator_tarballs
+  when: orchestrator_load.rc | default(0) == 0
   listen: "prune orchestrator tarballs"
 
 - name: orchestrator tarballs — decide
   ansible.builtin.set_fact:
     _orchestrator_keep: "{{ (_orchestrator_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _orchestrator_remove: "{{ (_orchestrator_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: orchestrator_load.rc | default(0) == 0
   listen: "prune orchestrator tarballs"
 
 - name: orchestrator tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "orchestrator — kept: {{ _orchestrator_keep | map('basename') | list }}, removed: {{ _orchestrator_remove | map('basename') | list }}"
+  when: orchestrator_load.rc | default(0) == 0
   listen: "prune orchestrator tarballs"
 
 - name: orchestrator tarballs — delete old
@@ -186,6 +246,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _orchestrator_remove }}"
+  when: orchestrator_load.rc | default(0) == 0
   listen: "prune orchestrator tarballs"
 
 # piper
@@ -195,17 +256,20 @@
     patterns: "radiobox-piper-*.tar"
     file_type: file
   register: _piper_tarballs
+  when: piper_load.rc | default(0) == 0
   listen: "prune piper tarballs"
 
 - name: piper tarballs — decide
   ansible.builtin.set_fact:
     _piper_keep: "{{ (_piper_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _piper_remove: "{{ (_piper_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: piper_load.rc | default(0) == 0
   listen: "prune piper tarballs"
 
 - name: piper tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "piper — kept: {{ _piper_keep | map('basename') | list }}, removed: {{ _piper_remove | map('basename') | list }}"
+  when: piper_load.rc | default(0) == 0
   listen: "prune piper tarballs"
 
 - name: piper tarballs — delete old
@@ -213,6 +277,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _piper_remove }}"
+  when: piper_load.rc | default(0) == 0
   listen: "prune piper tarballs"
 
 # wakeword
@@ -222,17 +287,20 @@
     patterns: "radiobox-wakeword-*.tar"
     file_type: file
   register: _wakeword_tarballs
+  when: wakeword_load.rc | default(0) == 0
   listen: "prune wakeword tarballs"
 
 - name: wakeword tarballs — decide
   ansible.builtin.set_fact:
     _wakeword_keep: "{{ (_wakeword_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _wakeword_remove: "{{ (_wakeword_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: wakeword_load.rc | default(0) == 0
   listen: "prune wakeword tarballs"
 
 - name: wakeword tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "wakeword — kept: {{ _wakeword_keep | map('basename') | list }}, removed: {{ _wakeword_remove | map('basename') | list }}"
+  when: wakeword_load.rc | default(0) == 0
   listen: "prune wakeword tarballs"
 
 - name: wakeword tarballs — delete old
@@ -240,6 +308,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _wakeword_remove }}"
+  when: wakeword_load.rc | default(0) == 0
   listen: "prune wakeword tarballs"
 
 # pipewire
@@ -249,17 +318,20 @@
     patterns: "radiobox-pipewire-*.tar"
     file_type: file
   register: _pipewire_tarballs
+  when: pipewire_load.rc | default(0) == 0
   listen: "prune pipewire tarballs"
 
 - name: pipewire tarballs — decide
   ansible.builtin.set_fact:
     _pipewire_keep: "{{ (_pipewire_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _pipewire_remove: "{{ (_pipewire_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: pipewire_load.rc | default(0) == 0
   listen: "prune pipewire tarballs"
 
 - name: pipewire tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "pipewire — kept: {{ _pipewire_keep | map('basename') | list }}, removed: {{ _pipewire_remove | map('basename') | list }}"
+  when: pipewire_load.rc | default(0) == 0
   listen: "prune pipewire tarballs"
 
 - name: pipewire tarballs — delete old
@@ -267,6 +339,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _pipewire_remove }}"
+  when: pipewire_load.rc | default(0) == 0
   listen: "prune pipewire tarballs"
 
 # airplay
@@ -276,17 +349,20 @@
     patterns: "radiobox-airplay-*.tar"
     file_type: file
   register: _airplay_tarballs
+  when: airplay_load.rc | default(0) == 0
   listen: "prune airplay tarballs"
 
 - name: airplay tarballs — decide
   ansible.builtin.set_fact:
     _airplay_keep: "{{ (_airplay_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _airplay_remove: "{{ (_airplay_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: airplay_load.rc | default(0) == 0
   listen: "prune airplay tarballs"
 
 - name: airplay tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "airplay — kept: {{ _airplay_keep | map('basename') | list }}, removed: {{ _airplay_remove | map('basename') | list }}"
+  when: airplay_load.rc | default(0) == 0
   listen: "prune airplay tarballs"
 
 - name: airplay tarballs — delete old
@@ -294,6 +370,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _airplay_remove }}"
+  when: airplay_load.rc | default(0) == 0
   listen: "prune airplay tarballs"
 
 # whatsapp
@@ -303,17 +380,20 @@
     patterns: "radiobox-whatsapp-*.tar"
     file_type: file
   register: _whatsapp_tarballs
+  when: whatsapp_load.rc | default(0) == 0
   listen: "prune whatsapp tarballs"
 
 - name: whatsapp tarballs — decide
   ansible.builtin.set_fact:
     _whatsapp_keep: "{{ (_whatsapp_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int] | map(attribute='path') | list }}"
     _whatsapp_remove: "{{ (_whatsapp_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:] | map(attribute='path') | list }}"
+  when: whatsapp_load.rc | default(0) == 0
   listen: "prune whatsapp tarballs"
 
 - name: whatsapp tarballs — log kept/removed
   ansible.builtin.debug:
     msg: "whatsapp — kept: {{ _whatsapp_keep | map('basename') | list }}, removed: {{ _whatsapp_remove | map('basename') | list }}"
+  when: whatsapp_load.rc | default(0) == 0
   listen: "prune whatsapp tarballs"
 
 - name: whatsapp tarballs — delete old
@@ -321,6 +401,7 @@
     path: "{{ item }}"
     state: absent
   loop: "{{ _whatsapp_remove }}"
+  when: whatsapp_load.rc | default(0) == 0
   listen: "prune whatsapp tarballs"
 
 # --- Restart handlers ---
@@ -398,4 +479,18 @@
 - name: podman images — log prune result
   ansible.builtin.debug:
     msg: "{{ _image_prune.stdout_lines | default([]) }}"
+  listen: "prune podman images"
+
+# Declared last in this role => fires after every tarball prune and the podman
+# image prune, but before quadlet_install's ungated `restart <service>`
+# handlers (later in the play's handler list). Restores the deploy failure the
+# load handlers no longer raise themselves, and that failure is what keeps a
+# restart off an Image= tag that was never loaded (Pull=never quadlets) — do
+# not move it after the restarts or drop it.
+- name: image loads — fail if any podman load failed
+  ansible.builtin.fail:
+    msg: "podman load failed for: {{ _failed_loads }} — prior tarballs kept"
+  vars:
+    _failed_loads: "{{ {'chromium': chromium_load | default({}), 'resolver': resolver_load | default({}), 'orchestrator': orchestrator_load | default({}), 'piper': piper_load | default({}), 'wakeword': wakeword_load | default({}), 'whatsapp': whatsapp_load | default({}), 'pipewire': pipewire_load | default({}), 'airplay': airplay_load | default({})} | dict2items | selectattr('value.rc', 'defined') | rejectattr('value.rc', 'equalto', 0) | map(attribute='key') | list }}"
+  when: _failed_loads | length > 0
   listen: "prune podman images"

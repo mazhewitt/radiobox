@@ -202,5 +202,106 @@ class PruneWiringTests(unittest.TestCase):
             )
 
 
+def _handler_blocks(text: str) -> dict[str, str]:
+    """Map each handler's `- name:` to its body (text up to the next handler)."""
+    blocks = {}
+    for chunk in ("\n" + text).split("\n- name: ")[1:]:
+        name, _, body = chunk.partition("\n")
+        blocks[name.strip()] = body
+    return blocks
+
+
+PLAYBOOKS_WITH_IMAGE_DELIVERY = [
+    REPO_ROOT / "deploy/ansible/update.yml",
+    REPO_ROOT / "deploy/ansible/bootstrap.yml",
+]
+
+
+def _play_handlers(playbook: Path) -> list[tuple[str, str, str]]:
+    """(role, handler name, body) for every role handler, in play order."""
+    roles = [
+        line.split("role:", 1)[1].strip()
+        for line in playbook.read_text().splitlines()
+        if line.strip().startswith("- role:")
+    ]
+    assert "image_delivery" in roles, playbook
+    out = []
+    for role in roles:
+        f = REPO_ROOT / "deploy/ansible/roles" / role / "handlers/main.yml"
+        if f.exists():
+            out += [(role, n, b) for n, b in _handler_blocks(f.read_text()).items()]
+    return out
+
+
+class LoadFailureIsolationTests(unittest.TestCase):
+    # Text assertions only: no offline harness runs real Ansible handler
+    # semantics, so these prove the file's structure, not the runtime outcome.
+
+    def setUp(self):
+        self.text = IMAGE_DELIVERY_HANDLERS.read_text()
+        self.blocks = _handler_blocks(self.text)
+        self.services = [
+            n[len("load "):-len(" image")]
+            for n in self.blocks
+            if n.startswith("load ") and n.endswith(" image")
+        ]
+        self.assertEqual(len(self.services), 8)
+
+    # spec: pi-deployment/load-failure-preserves-rollback-tarballs
+    def test_a_failed_load_cannot_end_other_services_handlers(self):
+        # Default Ansible ends handler execution for the host when a handler
+        # fails; one bad tarball would then suppress every other service's
+        # prune. Each load handler must therefore never fail the handler run.
+        for svc in self.services:
+            body = self.blocks[f"load {svc} image"]
+            self.assertIn("failed_when: false", body, f"load {svc} image")
+            self.assertIn(
+                f"{svc}_load.rc != 0", body.split("changed_when:", 1)[1].split("\n", 1)[0],
+                f"a failed {svc} load must still notify so the failure check runs",
+            )
+
+    def test_each_service_prune_is_gated_on_its_own_load(self):
+        gate = "when: {svc}_load.rc | default(0) == 0"
+        for svc in self.services:
+            prune_steps = [
+                body for name, body in self.blocks.items()
+                if f'listen: "prune {svc} tarballs"' in body
+            ]
+            self.assertEqual(len(prune_steps), 4, svc)
+            for body in prune_steps:
+                self.assertIn(gate.format(svc=svc), body, svc)
+                for other in self.services:
+                    if other != svc:
+                        self.assertNotIn(f"{other}_load", body, svc)
+
+    def test_a_failed_load_fails_the_host_before_any_restart_fires(self):
+        # Handlers fire in the play's handler-list order (roles in play
+        # order), and a notify resolves to the LAST-loaded handler of that
+        # name — so `restart <svc>` runs quadlet_install's ungated copy, not
+        # image_delivery's. The failure stop must come after every tarball
+        # prune yet before every restart that actually fires, so a service is
+        # never restarted onto a tag whose load failed.
+        name = "image loads — fail if any podman load failed"
+        body = self.blocks[name]
+        self.assertIn("ansible.builtin.fail", body)
+        self.assertIn('listen: "prune podman images"', body)
+        for svc in self.services:
+            self.assertIn(f"{svc}_load", body, svc)
+        for playbook in PLAYBOOKS_WITH_IMAGE_DELIVERY:
+            handlers = _play_handlers(playbook)
+            names = [n for _, n, _ in handlers]
+            fail_at = names.index(name)
+            for i, (role, _, hbody) in enumerate(handlers):
+                if role == "image_delivery" and "tarballs\"" in hbody:
+                    self.assertLess(i, fail_at, f"{playbook.name}: prune after fail")
+            for svc in self.services:
+                restart = f"restart {svc}"
+                effective = len(names) - 1 - names[::-1].index(restart)
+                self.assertGreater(
+                    effective, fail_at,
+                    f"{playbook.name}: effective {restart!r} "
+                    f"({handlers[effective][0]}) fires before the load-failure stop",
+                )
+
 if __name__ == "__main__":
     unittest.main()

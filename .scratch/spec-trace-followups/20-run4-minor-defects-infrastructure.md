@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -126,3 +126,13 @@ The fix adds an optional 4th parameter to `withSpan`, `opts?: { okWhen?: (result
 - Mutation: 2 mutations inside the diff, all red.
 - Traceability: `// spec:` tag added, `spec_trace.py apply` run (ledger row 239 verified/mutation), baseline updated. No openspec/specs edits.
 - Gate: full resolver suite 1281 passed; `make test-local` exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 5 landed
+
+Unit 5 (pi-deployment/load-failure-preserves-rollback-tarballs) is done, retry addressing the critic's finding (Option 1, minimal). A `notify: restart <svc>` resolves to the last-loaded handler with that name, which is quadlet_install's ungated copy (update.yml:26-27 and bootstrap.yml:25-27 list image_delivery before quadlet_install), so `when:` gates on image_delivery's restart handlers never ran.
+
+- deploy/ansible/roles/image_delivery/handlers/main.yml: removed the eight dead restart gates (restart section byte-identical to before); rewrote header and final fail-handler comments to describe the real order. On a failed load, other services' tarball prunes and the podman image prune still run, then the fail handler stops the host before quadlet_install's ungated restarts. Load handlers use `failed_when: false`; `changed_when` also counts `rc != 0`; each service's four prune steps are gated on its own `<svc>_load.rc`; the fail handler listens on "prune podman images".
+- deploy/_lib/tests/test_prune_images.py: test_a_failed_load_cannot_end_other_services_handlers (linked), test_each_service_prune_is_gated_on_its_own_load, test_a_failed_load_fails_the_host_before_any_restart_fires (reads handlers in play order for update.yml and bootstrap.yml).
+- Mutation: 3 mutations inside the diff, all red (quadlet_install/image_delivery order swap, piper prune gate removal, one failed_when removal).
+- Gate: `make test-local` exit 0.
+- Deferred: proof is structural only, no playbook run; real handler behaviour needs a VM deploy. Option 2 (restart unrelated services whose load succeeded) is new behaviour needing a spec delta, out of scope. One header line ("image prune runs after the restarts") remains inaccurate, left to keep scope tight.
