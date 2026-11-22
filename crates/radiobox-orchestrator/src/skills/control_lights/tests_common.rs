@@ -43,13 +43,25 @@ pub(super) fn runtime_with(zones: Vec<(Vec<&str>, Arc<dyn LightZone>)>) -> Light
 }
 
 pub(super) fn fixture_zone(name: &str) -> (Arc<dyn LightZone>, Arc<Mutex<Vec<LightCommand>>>) {
+    fixture_zone_with_outcome(
+        name,
+        ZoneOutcome::Ok {
+            partial_failures: vec![],
+        },
+    )
+}
+
+/// [`fixture_zone`] whose every `set` resolves to `outcome` (e.g.
+/// `AllFailed` for the spoken-failure path).
+pub(super) fn fixture_zone_with_outcome(
+    name: &str,
+    outcome: ZoneOutcome,
+) -> (Arc<dyn LightZone>, Arc<Mutex<Vec<LightCommand>>>) {
     let log = Arc::new(Mutex::new(Vec::new()));
     let backend = RecordingZone {
         name: name.into(),
         log: log.clone(),
-        outcome: ZoneOutcome::Ok {
-            partial_failures: vec![],
-        },
+        outcome,
     };
     (Arc::new(backend) as Arc<dyn LightZone>, log)
 }
@@ -71,6 +83,26 @@ pub(super) fn lights_test_config() -> Config {
 pub(super) fn lights_ctx(runtime: LightsRuntime) -> OrchestratorContext {
     let state = ServerState::new_with_lights(lights_test_config(), Some(Arc::new(runtime)))
         .expect("state with lights runtime");
+    OrchestratorContext::new(state)
+}
+
+/// Like [`lights_ctx`] but with live TTS pointed at `tts_url` and the
+/// satellite at `satellite_url`, so the spoken confirmation reaches a stub.
+pub(super) fn lights_ctx_with_tts(
+    runtime: LightsRuntime,
+    tts_url: String,
+    satellite_url: String,
+) -> OrchestratorContext {
+    let cfg = Config {
+        dry_run: false,
+        tts_enabled: true,
+        tts_url,
+        tts_timeout_secs: 5,
+        satellite_url,
+        ..lights_test_config()
+    };
+    let state =
+        ServerState::new_with_lights(cfg, Some(Arc::new(runtime))).expect("state with lights");
     OrchestratorContext::new(state)
 }
 

@@ -29,6 +29,8 @@ pub mod colour;
 pub mod config;
 pub mod dispatch;
 #[cfg(test)]
+mod dispatch_speech_tests;
+#[cfg(test)]
 mod dispatch_tests;
 pub mod hue;
 pub mod init;

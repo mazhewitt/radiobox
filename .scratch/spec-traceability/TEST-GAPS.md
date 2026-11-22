@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 855 gaps, 113 major.
+Total: 852 gaps, 110 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3036,23 +3036,8 @@ Total: 855 gaps, 113 major.
   - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs: assert start_timer 600 with Ollama unreachable
   - Why it is a gap, not an out-trade: The timer regex resolves 'set a 10 minute timer' to StartTimer 600 and dispatch_timer arms the timer with no LLM call; only the regex match is tested, not /listen dispatch without Ollama. (run `run1-core-voice`)
 
-## spoken-response (16 gaps, 3 major, of which 3 have no test at all)
+## spoken-response (13 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `spoken-response/failure-template-synthesised-live`
-  - Unproven: the whole scenario (no test found). The AllFailed zone outcome producing the failure phrase sent to Piper.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:171`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
-  - Why it is a gap, not an out-trade: dispatch_zone formats "{zone} lights aren't responding" on ZoneOutcome::AllFailed and speaks it via speak_error. (run `run3-remaining-user-facing`)
-- **major** `spoken-response/piper-is-cold-but-the-lights-still-flip-on-time`
-  - Unproven: the whole scenario (no test found). That a slow/blocked Piper does not delay dispatch_zone returning or the zone command completing.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:146`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:196`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
-  - Why it is a gap, not an out-trade: zone.set is awaited first, then speak_error is tokio::spawn-ed detached so Piper latency cannot gate the device command. (run `run3-remaining-user-facing`)
-- **major** `spoken-response/success-template-synthesised-live`
-  - Unproven: the whole scenario (no test found). The exact string sent to Piper after a successful zone command.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:158`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
-  - Why it is a gap, not an out-trade: dispatch_zone formats "{zone} lights {state}" on ZoneOutcome::Ok and speaks it via speak_error (live Piper, no canned pool); no test asserts the text reaches Piper. (run `run3-remaining-user-facing`)
 - **minor** `spoken-response/command-fails-and-error-speech-also-fails`
   - Unproven: the whole scenario (no test found). typed ollama_unreachable preserved with a failed tts diagnostic
   - Implemented at: `crates/radiobox-orchestrator/src/http/errors.rs:274`

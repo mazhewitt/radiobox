@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-agent (unit speaker-zones/a-voice-zone-switch-resumes-after-the-reply landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit provider-named-resume/cold-spotify-session-replays-context-and-seeks landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (unit spoken-response/U19 (success-template-synthesised-live, failure-template-synthesised-live, piper-is-cold-but-the-lights-still-flip-on-time) landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit speaker-zones/a-voice-zone-switch-resumes-after-the-reply landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit provider-named-resume/cold-spotify-session-replays-context-and-seeks landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -82,6 +82,19 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spoken-response U19 (failure-template-synthesised-live)
+
+All 3 scenarios linked, mutation-tested and promoted. Tests are in the new dispatch_speech_tests.rs (crates/radiobox-orchestrator/src/skills/control_lights/).
+- spoken-response/success-template-synthesised-live -> zone_success_speaks_zone_lights_state_via_live_piper. For On and Off, the stubbed Piper /speak receives exactly "kitchen lights on/off"; /play-canned is never hit.
+- spoken-response/failure-template-synthesised-live -> zone_all_failed_speaks_not_responding_via_live_piper. AllFailed gives /speak exactly "kitchen lights aren't responding", success=false, no canned clip.
+- spoken-response/piper-is-cold-but-the-lights-still-flip-on-time -> cold_piper_does_not_gate_the_zone_command. Piper stub held on a Notify; dispatch_zone returns with zone.set(On) already logged while Piper is blocked; after release the confirmation still arrives.
+
+Assumptions: Piper /speak plays the WAV itself, so the exact /speak body is the "dispatches the WAV" boundary. The cold-start test proves relays are not gated on Piper, not real timing against the latency budget (needs hardware).
+
+Mutations (each red, restored byte-for-byte, green): success phrase without state word -> success test red; "aren't responding" changed -> failure test red; speak_error awaited inline -> cold test red (timed out).
+
+Test-seam changes only: tests_common.rs gained fixture_zone_with_outcome and lights_ctx_with_tts; control_lights/mod.rs registers the new module. Traceability: apply, promote --method mutation, scan --update-baseline, gen_test_gaps run; scan --gate exit 0. Gate: make test-local exit 0. Mistake, undone: an accidental workspace-wide cargo fmt reformatted ~30 unrelated files; all reverted, gate re-run on the clean tree. Pre-existing fmt drift elsewhere unchanged. Nothing deferred.
 
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: provider-named-resume/cold-spotify-session-replays-context-and-seeks
 
