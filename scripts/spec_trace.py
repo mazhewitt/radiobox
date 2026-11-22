@@ -169,6 +169,37 @@ GATE_KEYS = ("unlinked_not_in_baseline", "baseline_linked", "baseline_missing",
              "suspect", "dangling_tags", "orphan_rows", "untracked_tags")
 
 
+# What to do about each --gate category. Printed once per failing category.
+_T = "python3 scripts/spec_trace.py"
+GATE_HINTS = {
+    "unlinked_not_in_baseline": (
+        "a scenario has no test linked to it. Link it (write a links file and run "
+        f"`{_T} apply --by <who> <links.json>`, see "
+        ".scratch/spec-traceability/03-spec-trace-tool-interface.md), or accept it as "
+        f"unproven for now with `{_T} scan --update-baseline --accept-new`."),
+    "baseline_linked": (
+        "a scenario listed as unproven is now linked. Tighten the baseline with "
+        f"`{_T} scan --update-baseline` and commit traceability/baseline.txt."),
+    "baseline_missing": (
+        "the baseline names a scenario that no longer exists (renamed or removed). "
+        f"Run `{_T} scan --update-baseline`; add `--accept-new` if a rename left the "
+        "new name unlinked."),
+    "suspect": (
+        "a scenario's text changed after a test was linked to it. Re-read the linked "
+        "test against the new text; if it still proves the scenario run "
+        f"`{_T} promote --method human --by <who> <scenario id>`, otherwise fix the test first."),
+    "dangling_tags": (
+        "a `spec:` tag names a scenario that does not exist (renamed or removed). "
+        "Update the tag comment in the test file to the new scenario id, or delete it."),
+    "orphan_rows": (
+        "traceability/ledger.tsv has a row whose scenario is gone, or whose test file no "
+        "longer carries the tag. Restore the tag above the test, or delete the row."),
+    "untracked_tags": (
+        "a `spec:` tag has no ledger row. Record it with "
+        f"`{_T} apply --by <who> <links.json>`, or remove the tag."),
+}
+
+
 def gate_failures(report):
     """[(category, item)] for every --gate offender."""
     return [(k, item) for k in GATE_KEYS for item in report[k]]
@@ -215,6 +246,9 @@ def cmd_scan(args, out):
         fails = gate_failures(report)
         for k, item in fails:
             sys.stderr.write(f"gate: {k}: {_fmt_item(item)}\n")
+        for k in GATE_KEYS:
+            if any(fk == k for fk, _ in fails):
+                sys.stderr.write(f"fix: {k}: {GATE_HINTS[k]}\n")
         return 1 if fails else 0
     return 0
 

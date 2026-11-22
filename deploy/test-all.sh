@@ -163,6 +163,17 @@ run_local() {
       scripts.tests.test_spec_trace_rows scripts.tests.test_spec_trace_apply
   )
   (
+    # Spec-traceability gate: every OpenSpec scenario is either linked to the
+    # test that proves it (traceability/ledger.tsv + a `spec:` tag above the
+    # test) or listed as unproven in traceability/baseline.txt. Goes red when a
+    # new scenario is neither, when a linked scenario's text has changed since
+    # the link was made (the spec drifted from its test), or when a tag and the
+    # ledger disagree. The gate prints a `fix:` line per category saying what to
+    # run. Turned on by Maz, 2026-11-23 (.scratch/spec-traceability/SUMMARY.md).
+    cd "$REPO_ROOT"
+    python3 scripts/spec_trace.py scan --gate > /dev/null
+  )
+  (
     # Web-query provider eval harness (scripts/web-query-eval.py), offline:
     # request shapes, response parsing, the blind sheet and the report maths.
     cd "$REPO_ROOT"

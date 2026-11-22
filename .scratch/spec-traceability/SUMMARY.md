@@ -131,9 +131,8 @@ time a real test that did not assert every clause.
   linked test.
 - `.claude/workflows/spec-trace.js`: link (Sonnet), audit (Sonnet), classify
   (Sonnet), adjudicate (Opus), refute (Opus), per chunk of up to 25 scenarios.
-- `scripts/check-source-file-size.sh` now skips tag lines (`799f0adb`). **Maz
-  has not confirmed this.** The alternative is re-anchoring each file as its
-  tags trip the gate.
+- `scripts/check-source-file-size.sh` now skips tag lines (`799f0adb`). Maz
+  confirmed keeping this on 2026-11-23.
 - Part C helpers in `tools/` (digest, out-trade digest, spec-correction
   applier, test-gap list generator). These have no tests.
 
@@ -142,13 +141,15 @@ plus five prose-alignment agents and two implementers.
 
 ## What is not done
 
-1. **The scan gate is not on.** `spec_trace.py scan --gate` exists and is
-   tested but is not in `make test-local`, and `traceability/baseline.txt`
-   does not exist. Turning it on is Maz's call: from then on a new scenario
-   must be linked or added to the baseline, and editing a linked scenario
-   turns the gate red until the link is re-confirmed. That is the drift check
-   this programme was for, and it will also interrupt the 19 open changes when
-   they archive.
+1. ~~The scan gate is not on.~~ **Turned on 2026-11-23** on Maz's instruction
+   ("turn on the scan gate, keep the size gate change").
+   `traceability/baseline.txt` lists the 1,236 scenarios with no link, and
+   `spec_trace.py scan --gate` runs in `make test-local`. From now on a new
+   scenario must be linked or added to the baseline, and editing a linked
+   scenario turns the gate red until the link is re-confirmed. The gate
+   prints a `fix:` line per category, and `CLAUDE.md` ("Spec ↔ test
+   traceability") says what to do in each case. Expect it to fire when the
+   19 open changes archive.
 2. **The two major defects and 26 minor ones are ticketed, not fixed.**
 3. **873 test gaps are listed, not closed.**
 4. **134 scenarios cannot be checked from the repo and are not linked to

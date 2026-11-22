@@ -2,6 +2,7 @@
 
 Contract: .scratch/spec-traceability/03-spec-trace-tool-interface.md.
 """
+from pathlib import Path
 import json
 import unittest
 
@@ -123,6 +124,39 @@ class Gate(ScanBase):
         code, _, err = self.scan("--gate")
         self.assertGate(code, "unlinked_not_in_baseline", err)
         self.assertIn("cap/three", err)
+
+    def test_red_gate_says_how_to_fix_each_category(self):
+        # A red gate must tell whoever hit it what to do, once per category.
+        self.clean()
+        self.baseline()
+        code, _, err = self.scan("--gate")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(err.count("fix: unlinked_not_in_baseline:"), 1, err)
+        self.assertIn("--update-baseline --accept-new", err)
+        self.assertIn("spec_trace.py apply", err)
+
+        self.baseline("cap/three", "cap/two")
+        code, _, err = self.scan("--gate")
+        self.assertIn("fix: baseline_linked:", err)
+        self.assertIn("--update-baseline", err)
+        self.assertNotIn("fix: unlinked_not_in_baseline:", err)
+
+    def test_green_gate_prints_no_fix_lines(self):
+        self.clean()
+        code, _, err = self.scan("--gate")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("fix:", err)
+
+    def test_every_gate_category_has_a_fix_hint(self):
+        from scripts.tests.test_spec_trace import run as _run  # noqa: F401  (module import check)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "spec_trace_cli_under_test", Path(__file__).parent.parent / "spec_trace.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(set(mod.GATE_HINTS), set(mod.GATE_KEYS))
+        for hint in mod.GATE_HINTS.values():
+            self.assertTrue(hint.strip())
 
     def test_baseline_entry_linked(self):
         self.clean()
