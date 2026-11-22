@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 869 gaps, 127 major.
+Total: 868 gaps, 126 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -1195,7 +1195,7 @@ Total: 869 gaps, 127 major.
   - Test goes in: satellite/tests/test_span_propagation.py
   - Why it is a gap, not an out-trade: Both wake.capture and wake.capture_after_boop set the gap from first_speech_ns - wake_detect_ns. (run `run4-keepalive-and-infra-a`)
 
-## light-control (34 gaps, 6 major, of which 4 have no test at all)
+## light-control (33 gaps, 5 major, of which 3 have no test at all)
 
 - **major** `light-control/all-kitchen-relays-unreachable`
   - Unproven: the whole scenario (no test found). timeout-to-spoken-failure path is not asserted end to end
@@ -1212,11 +1212,6 @@ Total: 869 gaps, 127 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:104`
   - Test goes in: dispatch_tests.rs with a capturing Piper stub asserting 'kitchen lights on'
   - Why it is a gap, not an out-trade: dispatch_zone speaks format!("{} lights {}") via speak_error (Piper) on success. (run `run2-content-and-skills`)
-- **major** `light-control/two-of-three-shelly-relays-succeed`
-  - Unproven: the whole scenario (no test found). real ShellyZone partial-failure outcome (still success) is never exercised; only a TestZone copy of the loop is
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:160`, `crates/radiobox-orchestrator/src/skills/control_lights/shelly.rs:172`
-  - Test goes in: shelly.rs wiremock test with three devices (two 200, one 500) plus a dispatch_tests case for spoken text
-  - Why it is a gap, not an out-trade: Real ShellyZone::set returns Ok with partial_failures and warns per failed device; dispatch_zone speaks success. (run `run2-content-and-skills`)
 - **major** `light-control/bridge-unreachable-at-startup-no-cache`
   - Unproven: the periodic rediscovery loop that self-heals the zones is not tested
   - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/init.rs:76`, `crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:346`

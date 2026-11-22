@@ -338,7 +338,6 @@ light-control/qualified-w3c-colour-name-keeps-its-qualifier
 light-control/same-name-resolves-to-both-a-room-and-a-zone
 light-control/spoken-room-synonym-snaps-to-the-configured-zone
 light-control/successful-pairing
-light-control/two-of-three-shelly-relays-succeed
 light-control/two-shelly-relays-in-one-zone-receive-the-command-in-parallel
 light-control/unknown-zone-is-not-claimed
 light-control/verbose-input-is-trimmed-to-canonical-slots
