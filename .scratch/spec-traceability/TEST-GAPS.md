@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 844 gaps, 102 major.
+Total: 843 gaps, 101 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -4109,13 +4109,8 @@ Total: 844 gaps, 102 major.
   - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs
   - Why it is a gap, not an out-trade: IsToday/IsTomorrow give yes/no, and no includes the next date. (run `run3-remaining-user-facing`)
 
-## weather-forecast (31 gaps, 3 major, of which 2 have no test at all)
+## weather-forecast (30 gaps, 2 major, of which 1 have no test at all)
 
-- **major** `weather-forecast/gemma-timeout-falls-back-to-the-template`
-  - Unproven: the whole scenario (no test found). 4 s bound, template spoken, timeout WARN: no test at all.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:17`, `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:204`
-  - Test goes in: weather dispatch test with a slow Gemma stub (paused tokio time)
-  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
 - **major** `weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none`
   - Unproven: the whole scenario (no test found). that the forecast is spoken via dispatch_confirmation exactly once and confirmation is None
   - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:221`, `crates/radiobox-orchestrator/src/skills/weather/outcome.rs:54`

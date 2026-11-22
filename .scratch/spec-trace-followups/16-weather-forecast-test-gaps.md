@@ -1,6 +1,6 @@
 # weather-forecast: write the missing tests (31 gaps, 3 major, of which 2 have no test at all)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent — unit U28 (gemma-timeout-falls-back-to-the-template) landed 2026-11-22; remaining: other weather-forecast units in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 2)
@@ -62,3 +62,6 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit U28
+Linked weather-forecast/gemma-timeout-falls-back-to-the-template to gemma_timeout_speaks_template_within_bound_and_warns_timeout (new crates/radiobox-orchestrator/src/skills/weather/gemma_timeout_tests.rs, registered in weather/mod.rs). Passed on unchanged code: a test gap, not an out-trade; no production change, no test seam (swaps public ServerState.voice_config via Arc::get_mut). Stubs: Ollama /api/chat never answers (client timeout 60 s so only the 4 s prose bound ends it), Piper stub records /speak text; dispatch_weather on Voice channel; logs via thread-local subscriber. Asserts: dispatch takes 4-4.8 s; state ok, spoken == template, Piper got it once; WARN "Gemma prose call timed out, using template" present and "failed" absent. Real clock, adds ~4 s to lib tests. Mutations (all red, dispatch.rs restored, cmp-verified): timeout 5 s (after tightening bound 5.5 -> 4.8), empty string on timeout, "failed" log message. Ledger row added, baseline line dropped, TEST-GAPS.md regenerated, scan --gate 0. make test-local exit 0. Nothing deferred.

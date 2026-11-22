@@ -1122,7 +1122,6 @@ weather-forecast/default-location-is-pre-seeded-into-the-geocoder-cache
 weather-forecast/default-location-query-envelope-is-unchanged
 weather-forecast/first-attempt-transient-failure-is-masked-by-the-retry
 weather-forecast/gemma-error-falls-back-to-the-today-template
-weather-forecast/gemma-timeout-falls-back-to-the-template
 weather-forecast/global-fallback-when-no-result-is-in-the-bias-list
 weather-forecast/is-it-going-to-rain-tomorrow-routes-to-weather-query-tomorrow
 weather-forecast/is-it-raining-in-lugano-tomorrow-routes-to-weather-query-tomorrow-location-lugano
