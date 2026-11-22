@@ -1,6 +1,6 @@
 # Spec-trace run 5 report: the last 13 infrastructure capabilities (200 scenarios)
 
-Date: 2026-11-23 (workflow run 2026-11-22)
+Date: 2026-11-22 (workflow run 2026-11-22)
 Run files: `.scratch/spec-traceability/runs/run5-infra-b/`
 Plan: `02-workflow-plan.md`. Rules for verdicts: `01-out-trade-adjudication.md`.
 Summary of the whole pass: `SUMMARY.md`.

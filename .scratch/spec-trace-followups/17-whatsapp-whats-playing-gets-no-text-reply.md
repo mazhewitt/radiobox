@@ -1,6 +1,6 @@
 # "What's playing?" sent from WhatsApp gets a reaction but no text reply
 
-Status: code landed 2026-11-23, Pi deploy outstanding — was: ready-for-agent (2026-11-22 — behaviour already specified, orchestrator-only, offline-verifiable; one implementation choice left to the implementer, see "What to build")
+Status: code landed 2026-11-22, Pi deploy outstanding — was: ready-for-agent (2026-11-22 — behaviour already specified, orchestrator-only, offline-verifiable; one implementation choice left to the implementer, see "What to build")
 Priority: medium (major out-trade: a WhatsApp command does not do what it is for)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3, `.scratch/spec-traceability/runs/run3-remaining-user-facing/whatsapp-control/chunk-01/verdicts.json`)
@@ -68,7 +68,7 @@ a Pi deploy to take effect; leave the issue open with that note.
 
 ## Comments
 
-### 2026-11-23 (scratch-loop, opus-implementer + adversarial-critic)
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
 
 Fixed: a WhatsApp "what's playing" turn now gets the spoken text back in the chat once, the kitchen speaks once, and the reaction still lands. New `SkillOutcome.reply_text: Option<String>` (crates/radiobox-voice/src/skill.rs) holds text a self-speaking skill already spoke; the WhatsApp fan-out in whatsapp_inbound.rs speaks+sends `confirmation`, else sends `reply_text` without speaking, else nothing (shopping-list unchanged). Other SkillOutcome literals set `reply_text: None`; voice and /say paths ignore it. now_playing sets it on the BBC branch, the spoken Spotify branch and the Spotify idle branches; with Spotify TTS suppressed it stays None (left alone).
 

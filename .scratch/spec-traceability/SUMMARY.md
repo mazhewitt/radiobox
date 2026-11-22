@@ -1,6 +1,6 @@
 # Spec traceability: summary of the first full pass
 
-Date: 2026-11-23. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-23.
+Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
 ## What was asked
@@ -64,7 +64,9 @@ classed as covered by an open change.)
 2. **"What's playing?" from WhatsApp gets a reaction but no text reply.**
    `.scratch/spec-trace-followups/17-whatsapp-whats-playing-gets-no-text-reply.md`.
 
-Neither is fixed yet. Both tickets are `ready-for-agent` and need a Pi deploy.
+Both were fixed on `main` on 2026-11-22 (`8582a6e5`, `9f5a90d8`), verified by
+`make test-local`, mutation tests and the dev-VM end-to-end tests. Neither is
+live until the next Pi deploy.
 
 ### Major out-trades that were wrong specs (4), all corrected
 
@@ -132,7 +134,7 @@ time a real test that did not assert every clause.
 - `.claude/workflows/spec-trace.js`: link (Sonnet), audit (Sonnet), classify
   (Sonnet), adjudicate (Opus), refute (Opus), per chunk of up to 25 scenarios.
 - `scripts/check-source-file-size.sh` now skips tag lines (`799f0adb`). Maz
-  confirmed keeping this on 2026-11-23.
+  confirmed keeping this on 2026-11-22.
 - Part C helpers in `tools/` (digest, out-trade digest, spec-correction
   applier, test-gap list generator). These have no tests.
 
@@ -141,7 +143,7 @@ plus five prose-alignment agents and two implementers.
 
 ## What is not done
 
-1. ~~The scan gate is not on.~~ **Turned on 2026-11-23** on Maz's instruction
+1. ~~The scan gate is not on.~~ **Turned on 2026-11-22** on Maz's instruction
    ("turn on the scan gate, keep the size gate change").
    `traceability/baseline.txt` lists the 1,236 scenarios with no link, and
    `spec_trace.py scan --gate` runs in `make test-local`. From now on a new
@@ -150,7 +152,8 @@ plus five prose-alignment agents and two implementers.
    prints a `fix:` line per category, and `CLAUDE.md` ("Spec ↔ test
    traceability") says what to do in each case. Expect it to fire when the
    19 open changes archive.
-2. **The two major defects and 26 minor ones are ticketed, not fixed.**
+2. **The 26 minor defects are ticketed, not fixed.** The two major ones are
+   fixed on `main` and wait for a Pi deploy.
 3. **873 test gaps are listed, not closed.**
 4. **134 scenarios cannot be checked from the repo and are not linked to
    anything.** About 90 are deployment behaviour that a `verify-pi` or

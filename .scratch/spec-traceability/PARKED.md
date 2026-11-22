@@ -158,7 +158,7 @@ lean; the full question and evidence are in the chunk's `verdicts.json` under
 - `pi-deployment/volume-removal-forces-re-pair` (chunk-01). Not an out-trade: after `podman volume rm` the paired-check probe hits a missing whatsmeow_device table, takes the fail-safe 'permit' path, and the bridge starts and prints a QR (main.go:1821); the 0-device decline only applies to a logged-out store that still exists. Lean: scenario holds, reclassify as covered. Answer 'agree' to drop the out-trade, or 'prod check' to verify on the dev VM that an empty volume takes the fail-safe branch.
 - `pi-deployment/missing-jid-host-var-is-detected-at-deploy-time` (chunk-01). A missing radiobox_shopping_list_group_jid renders an empty JID silently (default('') in orchestrator.env.j2, orchestrator only warns), while the scenario wants deploy to fail in env_rendering; both landed in 16e444c0 and tasks 9.5/9.6 record only the runtime warn. Lean: defect (add an assert in env_rendering, giving ci_vms a JID), since a silent empty JID breaks shopping-list adds in a way you only notice when they fail. Answer 'spec' to add the assert, or 'code' to rewrite the scenario to 'renders empty, orchestrator logs a warning, add_to_shopping_list returns a validation error'.
 
-## Run 5 (2026-11-23): the last infrastructure capabilities
+## Run 5 (2026-11-22): the last infrastructure capabilities
 
 Five minor out-trades; the full question and evidence are in the chunk's
 `verdicts.json` under `runs/run5-infra-b/<capability>/`.

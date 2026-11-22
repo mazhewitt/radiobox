@@ -1,8 +1,8 @@
 # Run 5 capabilities: write the missing tests (103 gaps across the last 13 capabilities)
 
-Status: ready-for-agent (2026-11-23 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 1 major gap), low (the rest)
-Reported: 2026-11-23
+Reported: 2026-11-22
 Reporter: claude (spec-trace run 5)
 
 The list, with the code location and the target test file for each gap, is in

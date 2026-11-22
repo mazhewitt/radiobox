@@ -1,8 +1,8 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: ready-for-agent (2026-11-23 — seven independent units covering ten scenarios, each specified; do one unit per iteration)
+Status: ready-for-agent (2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)
 Priority: low (none changes what a listener hears)
-Reported: 2026-11-23
+Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
 
 In each unit the spec is already right and the code does not do it. Do not

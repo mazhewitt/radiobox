@@ -169,7 +169,7 @@ run_local() {
     # new scenario is neither, when a linked scenario's text has changed since
     # the link was made (the spec drifted from its test), or when a tag and the
     # ledger disagree. The gate prints a `fix:` line per category saying what to
-    # run. Turned on by Maz, 2026-11-23 (.scratch/spec-traceability/SUMMARY.md).
+    # run. Turned on by Maz, 2026-11-22 (.scratch/spec-traceability/SUMMARY.md).
     cd "$REPO_ROOT"
     python3 scripts/spec_trace.py scan --gate > /dev/null
   )

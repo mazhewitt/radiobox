@@ -1,6 +1,6 @@
 # Live "restart the programme" claims to be at the start when the start is out of reach
 
-Status: code landed 2026-11-23, Pi deploy outstanding — was: ready-for-agent (2026-11-22 — behaviour decided by Maz, see Decision; orchestrator-only, offline-verifiable, no resolver contract change)
+Status: code landed 2026-11-22, Pi deploy outstanding — was: ready-for-agent (2026-11-22 — behaviour decided by Maz, see Decision; orchestrator-only, offline-verifiable, no resolver contract change)
 Priority: medium
 Reported: 2026-11-22
 Reporter: claude (spec-trace pilot, question Q1 in `.scratch/spec-traceability/REPORT-2026-11-22-pilot-live-radio.md`)
@@ -95,7 +95,7 @@ Pi deploy to take effect; leave the issue open with that note.
 
 ## Comments
 
-### 2026-11-23 (scratch-loop, opus-implementer + adversarial-critic)
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
 
 Orchestrator now says it went back as far as it can when the live rewind falls short of the programme start. Critic findings both fixed: (blocker) `resolve/schedule.rs` `seek()` read `rewound_s`/`position_s` with `as_u64()`, so a fractional clamp (e.g. 21598.4) was treated as missing; new `whole_seconds()` parses as f64 and floors, keeping the 1 s tolerance. (major) all new test doubles send fractional values (600.4, 21598.4, 300.4), red on the old parse.
 Files: resolve/schedule.rs, playback_ops/restart.rs, skills/playback_control/restart.rs, http/playback/mod.rs, http/playback/restart_mcp_tests.rs, traceability/{ledger.tsv,baseline.txt}.
