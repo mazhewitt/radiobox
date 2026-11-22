@@ -171,6 +171,7 @@ mod tests {
             kind: "zone",
             name: "snug".to_string(),
             tool: "control_lights_zone_set",
+            heard_text: String::new(),
         }
         .into();
 
@@ -211,6 +212,7 @@ mod tests {
                 kind: "zone",
                 name: "snug".to_string(),
                 tool: "control_lights_zone_set",
+                heard_text: String::new(),
             }
             .into(),
         );

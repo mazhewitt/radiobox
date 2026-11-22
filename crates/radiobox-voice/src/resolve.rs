@@ -62,6 +62,7 @@ pub fn resolve(cmd: ParsedCommand) -> Result<ResolvedCommand> {
                 kind: "station",
                 name: station.clone(),
                 tool: "play_live_radio",
+                heard_text: heard_text.clone(),
             })?;
             ResolvedPlayable::LiveStation(id.to_string())
         }
@@ -167,7 +168,9 @@ mod tests {
 
     /// The unresolved-station error is the spec'd, user-visible failure
     /// (`speech-understanding`: "Tool identified but entity cannot be
-    /// resolved") — pinned byte-for-byte, typed fields included.
+    /// resolved") — pinned byte-for-byte, typed fields included. The
+    /// message carries the unresolved name AND the `heard_text`.
+    // spec: speech-understanding/tool-identified-but-entity-cannot-be-resolved
     #[test]
     fn resolve_unresolved_station_error_is_byte_identical() {
         let err = resolve(parsed(
@@ -178,10 +181,16 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "could not resolve station 'Station Xyzzy' — model picked 'play_live_radio' but the \
-             entity is not in our mapping"
+             entity is not in our mapping (heard: 'play Station Xyzzy')"
         );
         match err.downcast_ref::<VoiceError>() {
-            Some(VoiceError::UnresolvedEntity { kind, name, tool }) => {
+            Some(VoiceError::UnresolvedEntity {
+                kind,
+                name,
+                tool,
+                heard_text,
+            }) => {
+                assert_eq!(heard_text, "play Station Xyzzy");
                 assert_eq!(*kind, "station");
                 assert_eq!(name, "Station Xyzzy");
                 assert_eq!(*tool, "play_live_radio");

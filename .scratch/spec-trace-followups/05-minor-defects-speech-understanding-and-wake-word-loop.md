@@ -1,6 +1,6 @@
 # Two minor defects: unresolved-entity error omits what was heard; missing boop asset is not logged
 
-Status: ready-for-agent (2026-11-22 — two independent units, each specified, offline-verifiable; do one per iteration)
+Status: ready-for-agent (unit 1 landed 2026-11-22; remaining: unit 2 — missing boop asset WARN) — was: ready-for-agent (2026-11-22 — two independent units, each specified, offline-verifiable; do one per iteration)
 Priority: low (neither changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1, `.scratch/spec-traceability/runs/run1-core-voice/`)
@@ -57,3 +57,15 @@ scenario ID and record it with `python3 scripts/spec_trace.py apply` and
 (`.scratch/spec-traceability/03-spec-trace-tool-interface.md`).
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+Unit 1 is done: the unresolved-entity error now includes `heard_text`. I added `heard_text: String` to `VoiceError::UnresolvedEntity`, and the message now ends with "(heard: '<heard_text>')". `resolve()` fills the field from the parsed command. The 404 status, `error.kind` `unknown_entity`, the tool name and the spoken apology ("Sorry, I could not find that BBC audio.") are unchanged; `map_voice_error` already builds the message from the error text. Five test-only constructors in the orchestrator needed the new field (empty string) to compile.
+
+TDD order: extended `resolve_unresolved_station_error_is_byte_identical` (new expected string and field) and added an assertion to `say_post_action_and_typed_error_paths_speak_when_enabled` that the 404 message contains "Station Xyzzy" and "play station xyzzy". The /say test went red first, then both passed.
+
+Mutation check: with `{heard_text}` removed from the message, both tests failed; code restored.
+
+Traceability: both tests tagged `spec: speech-understanding/tool-identified-but-entity-cannot-be-resolved`; `spec_trace.py apply`, `promote --method mutation --by opus`, `scan --update-baseline` dropped the scenario from `baseline.txt`. Scan gate clean.
+
+Gate: `make test-local` exit 0. `make test-all` not run. Unit 2 (missing-boop WARN) not started.

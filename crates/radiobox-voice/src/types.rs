@@ -271,12 +271,13 @@ pub enum VoiceError {
 
     #[error(
         "could not resolve {kind} '{name}' — model picked '{tool}' but the entity is not in our \
-         mapping"
+         mapping (heard: '{heard_text}')"
     )]
     UnresolvedEntity {
         kind: &'static str,
         name: String,
         tool: &'static str,
+        heard_text: String,
     },
 }
 

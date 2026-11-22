@@ -415,6 +415,7 @@ fn recoverable_clarify_covers_the_reaskable_voice_errors() {
         kind: "station",
         name: "radio 7".into(),
         tool: "play_live_radio",
+        heard_text: String::new(),
     }
     .into();
     let bad_arg: anyhow::Error = VoiceError::BadArgument {
@@ -695,6 +696,7 @@ fn unresolved_entity_maps_to_unknown_entity_terminal_failure() {
         kind: "station",
         name: "radio 7".into(),
         tool: "play_live_radio",
+        heard_text: String::new(),
     }
     .into();
     let failure = extraction_error_to_skill_failure(&err);

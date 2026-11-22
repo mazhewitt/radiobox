@@ -371,6 +371,7 @@ mod tests {
             kind: "station",
             name: "radio nowhere".to_string(),
             tool: "play_live_station",
+            heard_text: String::new(),
         }
         .into();
         let failure = voice_pipeline_error_to_skill_failure(&err);

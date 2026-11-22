@@ -874,7 +874,6 @@ speech-understanding/the-voice-bridge-tool-list-contains-play-audio-and-not-the-
 speech-understanding/threshold-is-env-tunable
 speech-understanding/timer-phrases-match-the-regex
 speech-understanding/tool-call-turns-are-unaffected
-speech-understanding/tool-identified-but-entity-cannot-be-resolved
 speech-understanding/wake-word-captured-utterance-requesting-a-live-station
 speech-understanding/wakeword-captured-stop-audio-resolves-to-the-same-command
 speech-understanding/weather-utterance-is-no-longer-unresolvable

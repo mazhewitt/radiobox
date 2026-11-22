@@ -123,6 +123,7 @@ async fn say_tts_failure_is_diagnostic_not_command_failure() {
     );
 }
 
+// spec: speech-understanding/tool-identified-but-entity-cannot-be-resolved
 #[tokio::test]
 async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
     let _guard = lock_env();
@@ -200,6 +201,11 @@ async fn say_post_action_and_typed_error_paths_speak_when_enabled() {
     assert_eq!(
         body["error"]["kind"],
         Value::String("unknown_entity".to_string())
+    );
+    let message = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("Station Xyzzy") && message.contains("play station xyzzy"),
+        "unknown_entity message must carry the unresolved name and heard_text: {body}"
     );
     assert_eq!(body["tool"], Value::String("play_live_radio".to_string()));
     assert_eq!(body["result"]["tts"]["success"], Value::Bool(true));
