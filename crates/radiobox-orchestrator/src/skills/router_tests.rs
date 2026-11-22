@@ -1639,3 +1639,74 @@ async fn courtesy_prefix_on_a_real_command_routes_normally() {
     assert_eq!(route_result.skill_id, "bbc");
     assert_eq!(fallthrough_probe.dispatches(), 1);
 }
+
+// skill-routing "Help tool joins the aggregator union without stealing
+// action turns": with the help skill registered exactly as server.rs does
+// (catalog built from the skills registered before it, help appended
+// last), claimed utterances route exactly as without it, and the
+// aggregator fallthrough is never consulted.
+
+// spec: skill-routing/claimed-routes-are-unaffected-by-the-help-fragment
+#[tokio::test]
+async fn claimed_routes_are_unaffected_by_the_help_fragment() {
+    use radiobox_voice::skill::Skill as _;
+
+    let ctx = test_ctx();
+    let production_skills = |ctx: &OrchestratorContext| -> Vec<super::BoxedSkill> {
+        vec![
+            Box::new(super::CourtesySkill::new()),
+            Box::new(NowPlayingSkill::new()),
+            Box::new(PlaybackControlSkill::new()),
+            Box::new(BbcSkill::new()),
+            Box::new(SpotifySkill::new(
+                ctx.state.spotify_client.clone(),
+                ctx.state.playback.clone(),
+            )),
+            Box::new(StopEverythingSkill::new()),
+            Box::new(TimerSkill::new()),
+        ]
+    };
+
+    let (without_ft, without_probe) = StubSkill::fallthrough("llm-fallthrough");
+    let without_help = SkillRouter::new(production_skills(&ctx), Box::new(without_ft));
+
+    let mut with_skills = production_skills(&ctx);
+    let catalog = Arc::new(super::HelpCatalog::from_skills(&with_skills));
+    with_skills.push(Box::new(super::HelpSkill::new(catalog)));
+    assert!(
+        with_skills.iter().any(|s| s.id() == "help"),
+        "the help skill must be registered"
+    );
+    let (with_ft, with_probe) = StubSkill::fallthrough("llm-fallthrough");
+    let with_help = SkillRouter::new(with_skills, Box::new(with_ft));
+
+    for (utterance, claiming) in [
+        ("back to live", "playback-control"),
+        ("play the Beatles on Spotify", "spotify"),
+    ] {
+        let before = without_help.route(&ctx, Utterance::text(utterance)).await;
+        let after = with_help.route(&ctx, Utterance::text(utterance)).await;
+
+        assert_eq!(before.skill_id, claiming, "'{utterance}' baseline");
+        assert_eq!(after.skill_id, claiming, "'{utterance}' with help");
+        assert_eq!(before.route_path, super::RoutePath::Claimed);
+        assert_eq!(after.route_path, super::RoutePath::Claimed);
+        assert!(after.picker_pick.is_none());
+        match (&before.result, &after.result) {
+            (Ok(b), Ok(a)) => {
+                assert_eq!(a.tool, b.tool, "'{utterance}' tool");
+                assert_eq!(a.result, b.result, "'{utterance}' result");
+            }
+            (Err(b), Err(a)) => {
+                assert_eq!(format!("{a:?}"), format!("{b:?}"), "'{utterance}' failure");
+            }
+            _ => panic!("'{utterance}' dispatch differs with help registered"),
+        }
+    }
+    assert_eq!(without_probe.dispatches(), 0);
+    assert_eq!(
+        with_probe.dispatches(),
+        0,
+        "the aggregator (and so the help tool) must never be consulted"
+    );
+}

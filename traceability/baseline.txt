@@ -711,7 +711,6 @@ skill-routing/bbc-keyword-beats-spotify-music-account-noun
 skill-routing/bounded-near-miss-snap-is-conservative
 skill-routing/canonical-off-phrasing-claims
 skill-routing/cardboard-query-claims-via-regex
-skill-routing/claimed-routes-are-unaffected-by-the-help-fragment
 skill-routing/dispatch-order-is-preserved-with-waste-collection-appended
 skill-routing/jarvis-stop-no-comma-also-regex-claims
 skill-routing/jarvis-stop-regex-claims-to-playbackcontrolskill-stop-via-say
@@ -729,7 +728,6 @@ skill-routing/skill-is-in-the-picker-option-set
 skill-routing/skip-forward-1-minute-claims-to-playbackcontrolskill-with-seekrelative-60
 skill-routing/the-bare-verb-next-is-still-a-playback-control-turn
 skill-routing/the-vocabulary-is-exact-longer-titles-are-not-hijacked
-skill-routing/timer-phrasing-with-a-duration-never-routes-to-maths
 skill-routing/utterance-containing-a-music-account-noun-claim-routes-to-spotifyskill
 skill-routing/utterance-containing-spotify-claim-routes-to-spotifyskill
 skill-routing/utterance-not-containing-the-keyword-set-does-not-reach-spotifyskill

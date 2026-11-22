@@ -62,3 +62,12 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit U13 landed
+
+Tests only; no production, visibility or test-seam changes. Both scenarios linked, none set aside.
+
+- skill-routing/claimed-routes-are-unaffected-by-the-help-fragment: linked. `claimed_routes_are_unaffected_by_the_help_fragment` in crates/radiobox-orchestrator/src/skills/router_tests.rs. Two routers with the real skills in production order, one with `HelpSkill` appended as server.rs does. For "back to live" and "play the Beatles on Spotify" asserts the claiming skill, `RoutePath::Claimed`, no `picker_pick`, identical dispatch with and without help, and 0 aggregator fallthroughs.
+- skill-routing/timer-phrasing-with-a-duration-never-routes-to-maths: linked. `timer_phrasing_with_a_duration_is_claimed_and_never_reaches_the_picker` in new crates/radiobox-orchestrator/tests/timer_claim_skips_picker.rs. Drives `/listen` end to end against a wiremock Ollama that would answer "maths"; asserts 0 `/api/chat` requests, `route_path` = claimed, `intent.skill` = timer.
+- Mutation: spotify claim skipped, claim phase bypassed with help registered, `TimerSkill::claim` returning None, timer claim skipped (picker then routed to maths): each red, restored, green.
+- Traceability: apply, promote --method mutation, scan --update-baseline, gen_test_gaps.py; scan --gate exit 0. `make test-local` exit 0. router_tests.rs formatting drift left alone.

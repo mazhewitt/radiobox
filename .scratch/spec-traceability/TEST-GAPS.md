@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 865 gaps, 123 major.
+Total: 863 gaps, 121 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2419,18 +2419,8 @@ Total: 865 gaps, 123 major.
   - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
   - Why it is a gap, not an out-trade: normalize_item does not split on conjunctions and one send is made per call. (run `run3-remaining-user-facing`)
 
-## skill-routing (37 gaps, 15 major, of which 2 have no test at all)
+## skill-routing (35 gaps, 13 major, of which 0 have no test at all)
 
-- **major** `skill-routing/claimed-routes-are-unaffected-by-the-help-fragment`
-  - Unproven: the whole scenario (no test found)
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/mod.rs:372`, `crates/radiobox-orchestrator/src/skills/mod.rs:376`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/router_tests.rs: 'back to live' and 'play the Beatles on Spotify' with help registered route Claimed and the fallthrough is not invoked
-  - Why it is a gap, not an out-trade: route_claimed_at returns on the first claim with RoutePath::Claimed and never reaches the aggregator. (run `run1-core-voice`)
-- **major** `skill-routing/timer-phrasing-with-a-duration-never-routes-to-maths`
-  - Unproven: the whole scenario (no test found). picker never invoked, route_path claimed and intent.skill timer are not asserted end to end
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:189`
-  - Test goes in: skills/router_tests.rs: route 'set a timer for five minutes' through the router
-  - Why it is a gap, not an out-trade: TimerSkill::claim returns a claim from match_regex before the picker phase. (run `run1-core-voice`)
 - **major** `skill-routing/a-station-phrase-with-a-trailing-clue-is-not-a-regex-station-match`
   - Unproven: see the reason below
   - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:150`, `crates/radiobox-orchestrator/src/skills/bbc.rs:324`
