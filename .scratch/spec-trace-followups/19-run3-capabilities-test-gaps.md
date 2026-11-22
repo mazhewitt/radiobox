@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-agent (unit spoken-response/U19 (success-template-synthesised-live, failure-template-synthesised-live, piper-is-cold-but-the-lights-still-flip-on-time) landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit speaker-zones/a-voice-zone-switch-resumes-after-the-reply landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit provider-named-resume/cold-spotify-session-replays-context-and-seeks landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit spoken-response/U19 (success-template-synthesised-live, failure-template-synthesised-live, piper-is-cold-but-the-lights-still-flip-on-time) landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit speaker-zones/a-voice-zone-switch-resumes-after-the-reply landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-agent (unit provider-named-resume/cold-spotify-session-replays-context-and-seeks landed 2026-11-22; remaining: the rest of the gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -82,6 +82,10 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop) — escalated after two failed attempts
+
+The implementer returned null with no output on both attempts, so no unit landed. The attempt's uncommitted changes (TEST-GAPS.md, mr_green_loader.rs, traceability/baseline.txt, traceability/ledger.tsv) were reverted with jj restore. Needs a human to look at which unit was being attempted.
 
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover (U23)
 
