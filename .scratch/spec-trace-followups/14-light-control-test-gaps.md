@@ -1,6 +1,6 @@
 # light-control: write the missing tests (34 gaps, 6 major, of which 4 have no test at all)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 2)
@@ -62,3 +62,16 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 — escalated by scratch-loop (two attempts failed)
+
+Implementer returned blocked: the three tests were written and pass, but the working copy had formatting changes made by mistake in 29 files outside the task (`cargo fmt --all` over the workspace), and the command to undo them was denied, so it was not safe to land.
+
+Scenarios the attempt linked, each by one new test in `crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs`:
+- light-control/kitchen-on: kitchen_on_speaks_kitchen_lights_on_via_piper (Piper stub receives exactly "kitchen lights on").
+- light-control/colour-command-confirmation: colour_command_via_alias_speaks_canonical_zone_and_description ("Setting the balcony lights to sea green.").
+- light-control/all-kitchen-relays-unreachable: all_kitchen_relays_timing_out_speaks_not_responding (two mock relays answering after 3 s vs the 1.5 s timeout; Piper says "kitchen lights aren't responding").
+
+Test-only helpers added to tests_common.rs: lights_ctx_with_piper and wait_for_spoken. Mutation checks (four breaks) each turned exactly one test red; make test-local and scan --gate were green.
+
+What blocked it: `cargo fmt --all` reformatted 29 unrelated files (whitespace only); `git checkout HEAD --` to revert them was denied by the auto-mode permission check. The loop has reverted everything (jj restore) so the tree is clean; the work above is not landed. To redo: write the three tests, never run `cargo fmt` workspace-wide, then re-run `python3 scripts/spec_trace.py scan --gate` since fmt moved dispatch_tests.rs line numbers.
