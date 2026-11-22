@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — unit 7 landed 2026-11-22; remaining: units 1, 8 (unit 1 not for the loop) — was: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — unit 8 landed 2026-11-22; remaining: unit 1 (unit 1 not for the loop) — was: ready-for-agent — unit 7 landed 2026-11-22; remaining: units 1, 8 (unit 1 not for the loop) — was: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -156,3 +156,11 @@ Verifier resolver and orchestrator probes print a log pointer. Retry fixed the c
 - Gate: make test-local exit 0 (focused test 32, deploy/_lib discover 407).
 - Critic finding (Probe M :447 not covered): fixed, not rebutted.
 - Deferred: the test is textual only, proving the hint text sits in a fail_msg, not that Ansible renders it on a real host; only `make verify-vm` observes that and it was not run.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 8 landed
+- Probe S9 in `run_play_smoke_probe` (deploy/satellite/verify.sh) now says why the /play check failed: "Probe S9: POST /play smoke failed: AssertionError: stream_url should not be in response — check: <log hint>". If no request gets a response it says "no response from POST /play". A passing check prints what it printed before.
+- Cause: the Python assertion's stderr was discarded (`2>/dev/null`), so every failure printed the same generic message. Fix: stderr captured, last assertion line goes into the message.
+- TDD: new deploy/_lib/tests/test_verify_play_smoke_message.py (PlaySmokeFailureMessageTests: test_stream_url_regression_is_named_in_the_failure, test_missing_state_is_named_in_the_failure, test_good_body_still_passes). Extracts the function from verify.sh, runs it in bash with stubs for run_remote_root/probe_pass/probe_fail/sleep; python not stubbed. 2 of 3 red before the fix.
+- Traceability: resolver-packaging/verifier-fails-when-play-returns-a-stream-url linked via `spec_trace.py apply`, promoted `--method mutation`, `scan --update-baseline` dropped it from baseline.
+- Mutation: 3 mutations inside the diff, all red. Gate: make test-local exit 0.
+- Deferred: nothing deployed, verify not run on any host. Remaining: unit 1 (resolver contract change), not for the loop.

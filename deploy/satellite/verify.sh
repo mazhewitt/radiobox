@@ -277,18 +277,23 @@ run_play_smoke_probe() {
   # S9: POST /play smoke — returns 200 with state field, no stream_url
   local resolver_play_smoke_ok=false
   local resolver_play_smoke_payload=""
+  local resolver_play_smoke_reason="no response from POST /play"
+  local resolver_play_smoke_err=""
   for _ in $(seq 1 15); do
     if resolver_play_smoke_payload="$(run_remote_root "curl -fsS --max-time 15 -X POST http://127.0.0.1:3000/play -H 'content-type: application/json' -d '{\"kind\":\"live_radio\",\"name\":\"radio4\"}'" 2>/dev/null)"; then
-      if printf '%s' "$resolver_play_smoke_payload" | python3 -c "
+      if resolver_play_smoke_err="$(printf '%s' "$resolver_play_smoke_payload" | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 assert 'state' in d, 'missing state'
 assert 'stream_url' not in d, 'stream_url should not be in response'
 assert d.get('state') in ('playing', 'loading', 'error'), f'unexpected state: {d[\"state\"]}'
-" 2>/dev/null; then
+" 2>&1 >/dev/null)"; then
         resolver_play_smoke_ok=true
         break
       fi
+      # Keep the assertion text (e.g. "stream_url should not be in response")
+      # so the failure names the regression, not just "smoke failed".
+      resolver_play_smoke_reason="$(printf '%s\n' "$resolver_play_smoke_err" | tail -n 1)"
     fi
     sleep 2
   done
@@ -296,7 +301,7 @@ assert d.get('state') in ('playing', 'loading', 'error'), f'unexpected state: {d
   if [[ "$resolver_play_smoke_ok" == true ]]; then
     probe_pass "Probe S9: POST /play live_radio smoke returns 200 with state and no stream_url"
   else
-    probe_fail "Probe S9: POST /play smoke failed — check: $RESOLVER_LOG_HINT"
+    probe_fail "Probe S9: POST /play smoke failed: ${resolver_play_smoke_reason} — check: $RESOLVER_LOG_HINT"
   fi
 }
 

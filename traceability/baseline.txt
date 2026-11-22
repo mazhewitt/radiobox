@@ -688,7 +688,6 @@ resolver-packaging/storage-state-survives-an-image-upgrade
 resolver-packaging/ten-consecutive-gluetun-cycles-do-not-exhaust-resources
 resolver-packaging/upgrade-path-is-image-build-image-load-restart
 resolver-packaging/verifier-fails-when-mpv-is-missing-from-the-image
-resolver-packaging/verifier-fails-when-play-returns-a-stream-url
 resolver-packaging/verifier-passes-after-a-successful-provision
 resolver-packaging/virgin-host-reports-an-honest-empty-catalog
 resolver-packaging/virgin-host-reports-an-honest-empty-index-and-re-crawls-in-the-background
