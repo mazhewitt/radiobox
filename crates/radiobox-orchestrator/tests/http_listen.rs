@@ -937,6 +937,135 @@ async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript()
     }
 }
 
+/// Spec (`speech-understanding`, "/listen always invokes ASR on a wake-captured
+/// WAV"): a `source=wakeword` WAV reaches the ASR `Transcribe` RPC BEFORE any
+/// LLM call, and the only utterance text the LLM sees is the transcript with
+/// the wake phrase stripped — asserted as exact equality on every `/api/chat`
+/// body, with no audio (`images`) riding alongside. One ordered event log is
+/// shared by the ASR stub and the Ollama stub so "before" is observed, not
+/// assumed; the transcript
+/// ("tell me about otters") matches no closed-vocab regex, so it falls through
+/// to the LLM aggregator.
+// spec: speech-understanding/listen-always-invokes-asr-on-a-wake-captured-wav
+#[tokio::test]
+async fn listen_wakeword_wav_hits_asr_before_llm_and_llm_sees_only_stripped_text() {
+    struct OrderedAsr {
+        log: Arc<Mutex<Vec<String>>>,
+    }
+    #[tonic::async_trait]
+    impl Asr for OrderedAsr {
+        async fn transcribe(
+            &self,
+            _req: TonicRequest<TranscribeRequest>,
+        ) -> Result<TonicResponse<TranscribeResponse>, Status> {
+            self.log.lock().unwrap().push("asr".to_string());
+            Ok(TonicResponse::new(TranscribeResponse {
+                transcript: "Hey Jarvis, tell me about otters.".to_string(),
+                dur_ms: 1,
+                model_id: "stub".to_string(),
+            }))
+        }
+    }
+
+    let _guard = env_guard();
+    let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let llm_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind asr stub");
+    let asr_addr = listener.local_addr().expect("asr addr");
+    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    let asr_log = log.clone();
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(AsrServer::new(OrderedAsr { log: asr_log }))
+            .serve_with_incoming(incoming)
+            .await
+            .expect("asr stub serve");
+    });
+
+    let (llm_log, llm_seen) = (log.clone(), llm_bodies.clone());
+    let ollama = spawn_server(Router::new().route(
+        "/api/chat",
+        post(move |Json(body): Json<Value>| {
+            let (log, seen) = (llm_log.clone(), llm_seen.clone());
+            async move {
+                log.lock().unwrap().push("llm".to_string());
+                seen.lock().unwrap().push(body);
+                Json(json!({
+                    "message": { "role": "assistant", "content": "" },
+                    "done": true,
+                    "done_reason": "stop"
+                }))
+            }
+        }),
+    ))
+    .await;
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let mut cfg = test_config();
+    cfg.asr_url = format!("http://{asr_addr}");
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let _ = app
+        .oneshot(multipart_listen_request(
+            "rb-asr-first-1",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    let events = log.lock().unwrap().clone();
+    assert_eq!(
+        events.first().map(String::as_str),
+        Some("asr"),
+        "events: {events:?}"
+    );
+    assert!(
+        events.iter().any(|e| e == "llm"),
+        "turn must reach the LLM: {events:?}"
+    );
+
+    // "Only utterance text": every /api/chat call carries exactly one user
+    // message whose content is the stripped transcript, verbatim (a JSON
+    // string, not a multimodal array), and no audio rides alongside it —
+    // Gemma audio would go in an `images` field, top-level or per-message.
+    let bodies = llm_bodies.lock().unwrap().clone();
+    assert!(!bodies.is_empty(), "LLM was never called");
+    for body in &bodies {
+        assert!(
+            body.get("images").is_none(),
+            "audio sent to the LLM: {body}"
+        );
+        let messages = body["messages"].as_array().expect("messages array");
+        assert!(
+            messages.iter().all(|m| m.get("images").is_none()),
+            "audio sent to the LLM in a message: {body}"
+        );
+        let user: Vec<&Value> = messages
+            .iter()
+            .filter(|m| m["role"] != "system")
+            .map(|m| &m["content"])
+            .collect();
+        assert_eq!(
+            user,
+            vec![&Value::String("tell me about otters.".to_string())],
+            "the stripped transcript must be the only utterance text: {body}"
+        );
+    }
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
 /// Spec (`speech-understanding`, "CLI stop audio resolves to playback
 /// control"): `stop.wav` posted with source `cli` while resolver playback is
 /// `playing` reports tool `playback_control`, action `stop` and `heard_text`.
