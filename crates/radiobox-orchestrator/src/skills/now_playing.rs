@@ -17,7 +17,8 @@ use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::map_resolver_error_for_skill;
 use crate::resolve;
-use crate::spotify::{NowPlaying as SpotifyNowPlaying, Provider};
+use crate::server::{NowPlayingState, ServerState};
+use crate::spotify::{NowPlaying as SpotifyNowPlaying, Provider, SpotifyError};
 
 static NOW_PLAYING_RE: LazyLock<Regex> = LazyLock::new(|| {
     // Note the trailing `(?:\s+on\s+\S.+)?` — accepts "what's playing
@@ -112,25 +113,9 @@ pub(crate) async fn dispatch_now_playing(
         return dispatch_spotify_now_playing(ctx, resolved, via).await;
     }
 
-    let envelope: Value = resolve::playback_state(ctx.state.config.as_ref())
+    let current = bbc_now_playing(&ctx.state)
         .await
-        .map_err(|err| map_resolver_error_for_skill("now_playing", err.to_string()))?;
-
-    let mut current = ctx.state.playback.now_playing().await;
-    if let Some(s) = envelope.get("state").and_then(Value::as_str) {
-        current.state = s.to_string();
-    }
-    if let Some(t) = envelope.get("title").and_then(Value::as_str) {
-        current.title = Some(t.to_string());
-    }
-    if let Some(src) = envelope.get("source").and_then(Value::as_str) {
-        current.source = Some(src.to_string());
-    }
-    if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
-        current.tier = Some(tier.to_string());
-    }
-    current.media_time = envelope.get("position_s").and_then(Value::as_f64);
-    current.duration = envelope.get("duration_s").and_then(Value::as_f64);
+        .map_err(|err| map_resolver_error_for_skill("now_playing", err))?;
 
     let mut result =
         serde_json::to_value(current.clone()).expect("now playing state should serialize");
@@ -164,39 +149,14 @@ async fn dispatch_spotify_now_playing(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    if let Some(reason) = ctx.state.spotify_client.is_degraded().await {
-        // now_playing on a degraded Spotify client: report idle rather
-        // than spoken error — asking "what's playing" should never
-        // produce an auth error. (D7 explicitly speaks for play/
-        // playback_control; nothing for now_playing.)
-        tracing::warn!(target: "spotify", reason, "now_playing fell back to idle (degraded)");
-        let mut result = serde_json::json!({
-            "state": "idle",
-            "source": "spotify",
-        });
-        attach_idle_confirmation(ctx, &mut result).await;
-        return Ok(SkillOutcome {
-            reply_text: Some("Nothing is playing.".to_string()),
-            via,
-            tool: Some("now_playing".to_string()),
-            result,
-            confirmation: None,
-            activation_args: super::shared::activation_args_for(resolved),
-            attributed_skill: Some("now-playing"),
-            follow_up: None,
-        });
-    }
-    let now = match ctx.state.spotify_client.currently_playing().await {
-        Ok(n) => n,
+    let mut result = match spotify_now_playing(&ctx.state).await {
+        Ok(result) => result,
         Err(err) => {
-            // Spotify API blip — report idle but log. now_playing is a
-            // diagnostic verb; failing it with a hard error is worse UX
-            // than reporting idle and letting the user retry.
-            tracing::warn!(target: "spotify", error = %err, "now_playing spotify call failed; reporting idle");
-            let mut result = serde_json::json!({
-                "state": "idle",
-                "source": "spotify",
-            });
+            // Voice only: asking "what's playing" should never speak an auth
+            // or API error, so a degraded client or a failed Web API call is
+            // reported as idle. The MCP surface returns the typed error.
+            tracing::warn!(target: "spotify", error = %err, "now_playing spotify unavailable; reporting idle");
+            let mut result = spotify_idle();
             attach_idle_confirmation(ctx, &mut result).await;
             return Ok(SkillOutcome {
                 reply_text: Some("Nothing is playing.".to_string()),
@@ -208,33 +168,6 @@ async fn dispatch_spotify_now_playing(
                 attributed_skill: Some("now-playing"),
                 follow_up: None,
             });
-        }
-    };
-
-    let mut result = match now {
-        SpotifyNowPlaying::Idle => serde_json::json!({
-            "state": "idle",
-            "source": "spotify",
-        }),
-        SpotifyNowPlaying::Playing {
-            title,
-            artist,
-            position_ms,
-            duration_ms,
-        } => {
-            let mut v = serde_json::json!({
-                "state": "playing",
-                "title": title,
-                "source": "spotify",
-                "position_s": (position_ms as f64) / 1000.0,
-            });
-            if let Some(a) = artist {
-                v["artist"] = Value::String(a);
-            }
-            if let Some(d_ms) = duration_ms {
-                v["duration_s"] = serde_json::json!((d_ms as f64) / 1000.0);
-            }
-            v
         }
     };
 
@@ -258,6 +191,75 @@ async fn dispatch_spotify_now_playing(
         activation_args: super::shared::activation_args_for(resolved),
         attributed_skill: Some("now-playing"),
         follow_up: None,
+    })
+}
+
+/// BBC now-playing: the resolver's `/state` applied to the remembered
+/// record. Title and source come from the resolver alone, so an idle or
+/// stopped resolver clears a stale remembered title. Shared by the voice
+/// skill and `GET /mcp/tools/now_playing`. `Err` carries the resolver
+/// error text for the caller's own error mapping.
+pub(crate) async fn bbc_now_playing(state: &ServerState) -> Result<NowPlayingState, String> {
+    let envelope: Value = resolve::playback_state(state.config.as_ref())
+        .await
+        .map_err(|err| err.to_string())?;
+    let mut current = state.playback.now_playing().await;
+    if let Some(s) = envelope.get("state").and_then(Value::as_str) {
+        current.state = s.to_string();
+    }
+    current.title = envelope
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    current.source = envelope
+        .get("source")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
+        current.tier = Some(tier.to_string());
+    }
+    current.media_time = envelope.get("position_s").and_then(Value::as_f64);
+    current.duration = envelope.get("duration_s").and_then(Value::as_f64);
+    Ok(current)
+}
+
+fn spotify_idle() -> Value {
+    serde_json::json!({ "state": "idle", "source": "spotify" })
+}
+
+/// Spotify now-playing from `/v1/me/player/currently-playing`, shaped like
+/// the BBC result with `source = "spotify"`. Idle on 204 / no item. A
+/// degraded client is `Err(SpotifyError::Degraded)`; a failed Web API call
+/// is its `SpotifyError`. Each caller decides what a failure means: the
+/// voice skill speaks idle, `GET /mcp/tools/now_playing` returns a typed
+/// error. Shared by both.
+pub(crate) async fn spotify_now_playing(state: &ServerState) -> Result<Value, SpotifyError> {
+    if let Some(reason) = state.spotify_client.is_degraded().await {
+        return Err(SpotifyError::Degraded { reason });
+    }
+    let now = state.spotify_client.currently_playing().await?;
+    Ok(match now {
+        SpotifyNowPlaying::Idle => spotify_idle(),
+        SpotifyNowPlaying::Playing {
+            title,
+            artist,
+            position_ms,
+            duration_ms,
+        } => {
+            let mut v = serde_json::json!({
+                "state": "playing",
+                "title": title,
+                "source": "spotify",
+                "position_s": (position_ms as f64) / 1000.0,
+            });
+            if let Some(a) = artist {
+                v["artist"] = Value::String(a);
+            }
+            if let Some(d_ms) = duration_ms {
+                v["duration_s"] = serde_json::json!((d_ms as f64) / 1000.0);
+            }
+            v
+        }
     })
 }
 
@@ -366,5 +368,31 @@ mod tests {
     fn speak_tts_when_state_field_is_missing() {
         let no_state = serde_json::json!({ "source": "spotify" });
         assert!(!should_suppress_spotify_tts(&no_state));
+    }
+
+    /// Voice keeps the idle answer on a degraded Spotify client: asking
+    /// "what's playing" never speaks an auth error (the MCP surface types it).
+    #[tokio::test]
+    async fn voice_now_playing_on_degraded_spotify_speaks_idle() {
+        let cfg = crate::config::Config {
+            spotify_token_path: std::path::PathBuf::from(
+                "/tmp/radiobox-now-playing-test-no-token.json",
+            ),
+            ..crate::config::Config::test_default()
+        };
+        let state = ServerState::new(cfg).expect("state");
+        state.playback.switch_provider(Provider::Spotify).await;
+        let ctx = OrchestratorContext::new(state);
+        assert!(ctx.state.spotify_client.is_degraded().await.is_some());
+        let resolved = ResolvedCommand {
+            playable: ResolvedPlayable::NowPlaying,
+            heard_text: "what's playing".to_string(),
+        };
+        let outcome = dispatch_now_playing(&ctx, &resolved, IntentVia::Regex)
+            .await
+            .expect("degraded Spotify now_playing is not a voice failure");
+        assert_eq!(outcome.reply_text.as_deref(), Some("Nothing is playing."));
+        assert_eq!(outcome.result["state"], "idle");
+        assert_eq!(outcome.result["source"], "spotify");
     }
 }

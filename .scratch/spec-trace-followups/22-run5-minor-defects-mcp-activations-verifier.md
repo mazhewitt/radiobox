@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
+Status: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent (was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -111,3 +111,14 @@ Unit 1 landed. MCP `play_spotify` now returns typed errors: unauthorised -> 503 
 - Mutation: 3 mutations inside the diff, all red then green on restore.
 - Traceability: 3 scenarios linked, left baseline; `scan --gate` clean.
 - Gate: `make test-local` EXIT=0. `make test-all` not run. Pre-existing rustfmt diff in `turn_decision_tests.rs` untouched.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 2 landed. MCP `now_playing` is provider-aware and clears a stale title when idle. On Spotify failure it returns a typed error, not `{ok:true,state:idle}`.
+
+- `skills/now_playing.rs`: shared `spotify_now_playing(&ServerState)` returns `Result<Value, SpotifyError>`; degraded -> `Err(Degraded)`; 204/no item -> Ok idle `{state:idle, source:spotify}`. Voice path still speaks "Nothing is playing." (WARN log); voice behaviour unchanged.
+- `http/status.rs`: with provider Spotify, errors map via `now_playing_spotify_error`: degraded -> 503 `spotify_unauthorised`; unreachable/transfer-failed -> 503 `spotify_unreachable`; other 4xx -> 502 `spotify_play_failed` (kind reused from unit 1; the name says "play" for a read, renaming is a separate decision). BBC branch takes title/source from the resolver only, so an idle resolver clears a stale title.
+- Tests (`mcp_spotify_contract.rs`): `now_playing_reports_spotify_source_when_provider_is_spotify`, `now_playing_reflects_an_idle_resolver_when_provider_is_bbc`, `now_playing_spotify_degraded_returns_503_spotify_unauthorised`, `now_playing_spotify_api_5xx_returns_503_spotify_unreachable`, `now_playing_spotify_api_4xx_returns_502_spotify_play_failed`, `now_playing_spotify_204_is_idle_not_an_error`; plus `now_playing.rs::tests::voice_now_playing_on_degraded_spotify_speaks_idle`.
+- Mutation: 7 mutations inside the diff, all red.
+- Traceability: scenarios linked, baseline rows removed; `scan --gate` clean.
+- Gate: `make test-local` EXIT=0. `make test-all` not run.

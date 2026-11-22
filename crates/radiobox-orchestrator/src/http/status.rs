@@ -9,11 +9,12 @@ use serde_json::Value;
 use crate::health::{
     dependency_health, dependency_health_tts, dependency_health_whatsapp, DependencyKey,
 };
-use crate::resolve;
 use crate::server::{
     A10Health, HealthResponse, OrchestratorHealth, RankerHealth, ServerState, SpotifyHealth,
     ToolCallHealth,
 };
+use crate::skills::now_playing::{bbc_now_playing, spotify_now_playing};
+use crate::spotify::{Provider, SpotifyError};
 
 use super::errors::{map_resolver_error, AppError};
 use super::ok;
@@ -106,23 +107,30 @@ pub(super) async fn get_health(State(state): State<Arc<ServerState>>) -> Json<He
 pub(super) async fn get_now_playing(
     State(state): State<Arc<ServerState>>,
 ) -> Result<impl IntoResponse, AppError> {
-    let envelope: Value = resolve::playback_state(state.config.as_ref())
+    if state.playback.current_provider().await == Provider::Spotify {
+        let result = spotify_now_playing(&state)
+            .await
+            .map_err(now_playing_spotify_error)?;
+        return Ok(ok(Some("now_playing"), result).into_response());
+    }
+    let current = bbc_now_playing(&state)
         .await
-        .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err.to_string()))?;
-    let mut current = state.playback.now_playing().await;
-    if let Some(s) = envelope.get("state").and_then(Value::as_str) {
-        current.state = s.to_string();
+        .map_err(|err| map_resolver_error(Some("now_playing".to_string()), err))?;
+    Ok(ok(Some("now_playing"), current).into_response())
+}
+
+/// A Spotify failure on `GET /mcp/tools/now_playing` is a typed error, never
+/// an idle answer: degraded → 503 `spotify_unauthorised`; 5xx, transport or
+/// parse failure → 503 `spotify_unreachable`; any other rejection → 502
+/// `spotify_play_failed` (the same kinds `play_spotify` uses).
+fn now_playing_spotify_error(err: SpotifyError) -> AppError {
+    let tool = Some("now_playing".to_string());
+    let message = err.to_string();
+    match err {
+        SpotifyError::Degraded { .. } => AppError::SpotifyUnauthorised { tool, message },
+        SpotifyError::Unreachable(_) | SpotifyError::TransferFailed { .. } => {
+            AppError::SpotifyUnreachable { tool, message }
+        }
+        _ => AppError::SpotifyPlayFailed { tool, message },
     }
-    if let Some(t) = envelope.get("title").and_then(Value::as_str) {
-        current.title = Some(t.to_string());
-    }
-    if let Some(src) = envelope.get("source").and_then(Value::as_str) {
-        current.source = Some(src.to_string());
-    }
-    if let Some(tier) = envelope.get("tier").and_then(Value::as_str) {
-        current.tier = Some(tier.to_string());
-    }
-    current.media_time = envelope.get("position_s").and_then(Value::as_f64);
-    current.duration = envelope.get("duration_s").and_then(Value::as_f64);
-    Ok(ok(Some("now_playing"), current))
 }

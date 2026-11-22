@@ -1,4 +1,5 @@
-//! HTTP contract checks for the `play_spotify` MCP endpoint.
+//! HTTP contract checks for the `play_spotify` MCP endpoint, and for
+//! `now_playing` choosing its source by `current_provider`.
 //!
 //! Only validation-and-discovery is exercised here — the success path
 //! requires mocking accounts.spotify.com + api.spotify.com (the
@@ -29,14 +30,20 @@ async fn spawn_orchestrator() -> String {
 }
 
 async fn spawn_router(cfg: Config) -> String {
+    spawn_router_with_state(cfg).await.0
+}
+
+/// A router on `cfg`, with the `ServerState` handed back so a test can set
+/// `current_provider` or seed now-playing.
+async fn spawn_router_with_state(cfg: Config) -> (String, std::sync::Arc<ServerState>) {
     let state = ServerState::new(cfg).expect("server state");
-    let router = http::router(state);
+    let router = http::router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     });
-    format!("http://{}", addr)
+    (format!("http://{}", addr), state)
 }
 
 async fn json_post(base: &str, path: &str, body: Value) -> (StatusCode, Value) {
@@ -132,9 +139,9 @@ async fn play_spotify_degraded_client_returns_503_spotify_unauthorised() {
     assert_eq!(body["error"]["kind"], "spotify_unauthorised");
 }
 
-/// A valid (non-degraded) token file plus a mocked accounts service, so the
-/// client can mint an access token and reach the API base under test.
-async fn spawn_with_spotify(dir: &TempDir, accounts: &MockServer, api_base: String) -> String {
+/// Config with a valid (non-degraded) token file plus a mocked accounts
+/// service, so the client can mint an access token and reach the API base.
+async fn spotify_config(dir: &TempDir, accounts: &MockServer, api_base: String) -> Config {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -142,7 +149,7 @@ async fn spawn_with_spotify(dir: &TempDir, accounts: &MockServer, api_base: Stri
             "refresh_token": "RT",
             "client_id": "test_client_id",
             "obtained_at": 0u64,
-            "scopes": "user-modify-playback-state",
+            "scopes": "user-modify-playback-state user-read-currently-playing",
         })
         .to_string(),
     )
@@ -161,7 +168,12 @@ async fn spawn_with_spotify(dir: &TempDir, accounts: &MockServer, api_base: Stri
     cfg.spotify_token_path = token_path;
     cfg.subsystems.spotify_accounts_base = accounts.uri();
     cfg.subsystems.spotify_api_base = api_base;
-    spawn_router(cfg).await
+    cfg
+}
+
+/// A router on that config.
+async fn spawn_with_spotify(dir: &TempDir, accounts: &MockServer, api_base: String) -> String {
+    spawn_router(spotify_config(dir, accounts, api_base).await).await
 }
 
 // spec: mcp-tool-surface/spotify-web-api-is-unreachable
@@ -231,4 +243,188 @@ async fn play_spotify_play_call_5xx_returns_502_spotify_play_failed() {
     assert_eq!(body["tool"], "play_spotify");
     assert_eq!(body["result"], Value::Null);
     assert_eq!(body["error"]["kind"], "spotify_play_failed");
+}
+
+/// Like `spawn_with_spotify` but with a resolver URL and the `ServerState`
+/// handed back, so a test can set `current_provider` and seed now-playing.
+async fn spawn_with_spotify_and_state(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api_base: String,
+    resolver_url: String,
+) -> (String, std::sync::Arc<ServerState>) {
+    let mut cfg = spotify_config(dir, accounts, api_base).await;
+    cfg.resolver_url = resolver_url;
+    spawn_router_with_state(cfg).await
+}
+
+// spec: mcp-tool-surface/now-playing-reports-spotify-source-when-provider-is-spotify
+#[tokio::test]
+async fn now_playing_reports_spotify_source_when_provider_is_spotify() {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    use radiobox_orchestrator::spotify::Provider;
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "is_playing": true,
+            "progress_ms": 61000,
+            "item": {
+                "name": "Come Together",
+                "duration_ms": 259000,
+                "artists": [{"name": "The Beatles"}],
+                "album": {"name": "Abbey Road"}
+            }
+        })))
+        .mount(&api)
+        .await;
+    // The resolver is playing something else: a provider-blind handler
+    // would report Radio 4 / tier2.
+    let resolver = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/playing-live")))
+        .mount(&resolver)
+        .await;
+    let (base, state) =
+        spawn_with_spotify_and_state(&dir, &accounts, api.uri(), resolver.uri()).await;
+    state.playback.switch_provider(Provider::Spotify).await;
+
+    let r = reqwest::get(format!("{base}/mcp/tools/now_playing"))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = r.json::<Value>().await.unwrap();
+    assert_eq!(body["ok"], true, "body: {body}");
+    assert_eq!(body["result"]["state"], "playing", "body: {body}");
+    assert_eq!(body["result"]["source"], "spotify", "body: {body}");
+    assert_eq!(body["result"]["title"], "Come Together", "body: {body}");
+    assert!(body["result"].get("stream_url").is_none(), "body: {body}");
+    assert!(
+        resolver.received_requests().await.unwrap().is_empty(),
+        "resolver must not be asked when Spotify is current"
+    );
+}
+
+// spec: mcp-tool-surface/now-playing-reflects-an-idle-resolver-when-provider-is-bbc
+#[tokio::test]
+async fn now_playing_reflects_an_idle_resolver_when_provider_is_bbc() {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let resolver = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(contract("state/idle")))
+        .mount(&resolver)
+        .await;
+    let (base, state) = spawn_with_spotify_and_state(
+        &dir,
+        &accounts,
+        "http://127.0.0.1:9".to_string(),
+        resolver.uri(),
+    )
+    .await;
+    // A stale remembered play from earlier in the session.
+    state
+        .playback
+        .update_now_playing(|np| {
+            np.state = "playing".to_string();
+            np.title = Some("More or Less".to_string());
+            np.source = Some("tier1".to_string());
+        })
+        .await;
+
+    let r = reqwest::get(format!("{base}/mcp/tools/now_playing"))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let body = r.json::<Value>().await.unwrap();
+    assert_eq!(body["result"]["state"], "idle", "body: {body}");
+    assert_eq!(body["result"]["title"], Value::Null, "body: {body}");
+    assert_eq!(body["result"]["source"], Value::Null, "body: {body}");
+    assert!(body["result"].get("stream_url").is_none(), "body: {body}");
+}
+
+/// GET `/mcp/tools/now_playing` with Spotify current against `api_base`;
+/// the resolver is unreachable, so a provider-blind handler fails differently.
+async fn spotify_now_playing_against(api_base: String) -> (StatusCode, Value) {
+    use radiobox_orchestrator::spotify::Provider;
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let (base, state) =
+        spawn_with_spotify_and_state(&dir, &accounts, api_base, "http://127.0.0.1:9".into()).await;
+    state.playback.switch_provider(Provider::Spotify).await;
+    let r = reqwest::get(format!("{base}/mcp/tools/now_playing"))
+        .await
+        .unwrap();
+    (r.status(), r.json::<Value>().await.unwrap())
+}
+
+#[tokio::test]
+async fn now_playing_spotify_degraded_returns_503_spotify_unauthorised() {
+    // test_config's token file does not exist → the client is degraded.
+    use radiobox_orchestrator::spotify::Provider;
+    let (base, state) = spawn_router_with_state(test_config()).await;
+    state.playback.switch_provider(Provider::Spotify).await;
+    let r = reqwest::get(format!("{base}/mcp/tools/now_playing"))
+        .await
+        .unwrap();
+    let status = r.status();
+    let body = r.json::<Value>().await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "now_playing");
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_unauthorised");
+}
+
+#[tokio::test]
+async fn now_playing_spotify_api_5xx_returns_503_spotify_unreachable() {
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
+        .mount(&api)
+        .await;
+    let (status, body) = spotify_now_playing_against(api.uri()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "now_playing");
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_unreachable");
+}
+
+#[tokio::test]
+async fn now_playing_spotify_api_4xx_returns_502_spotify_play_failed() {
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("Insufficient client scope"))
+        .mount(&api)
+        .await;
+    let (status, body) = spotify_now_playing_against(api.uri()).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "now_playing");
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_play_failed");
+}
+
+#[tokio::test]
+async fn now_playing_spotify_204_is_idle_not_an_error() {
+    // Nothing playing on Spotify is a real answer, not a failure.
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/currently-playing"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    let (status, body) = spotify_now_playing_against(api.uri()).await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["result"]["state"], "idle");
+    assert_eq!(body["result"]["source"], "spotify");
 }

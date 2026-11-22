@@ -442,8 +442,6 @@ maths-and-conversions/volume-to-mass-with-no-ingredient-is-unsupported
 mcp-tool-surface/a-model-that-still-emits-the-retired-tool-takes-the-unknown-tool-path
 mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas
 mcp-tool-surface/list-episodes-schema-declares-name-and-heard-text
-mcp-tool-surface/now-playing-reflects-an-idle-resolver-when-provider-is-bbc
-mcp-tool-surface/now-playing-reports-spotify-source-when-provider-is-spotify
 mcp-tool-surface/now-playing-returns-canonical-state-from-resolver-state-when-provider-is-bbc
 mcp-tool-surface/play-audio-for-a-non-curated-brand-still-resolves-via-tier-3
 mcp-tool-surface/play-audio-forwards-to-resolver-and-returns-no-stream-url
