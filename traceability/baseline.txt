@@ -813,7 +813,6 @@ speech-understanding/listen-with-no-asr-url-fails-fast-at-boot
 speech-understanding/louder-utterance-produces-playback-control-action-volume-up
 speech-understanding/low-confidence-wakeword-miss-stays-silent
 speech-understanding/maths-prompt-fragment-is-present-in-the-default-aggregate-prompt
-speech-understanding/next-utterance-produces-playback-control-action-next
 speech-understanding/no-table-entry-strips-a-legitimate-play-jarvis-name-command
 speech-understanding/no-tool-matches-the-utterance
 speech-understanding/non-empty-post-strip-transcript-proceeds-normally
@@ -821,8 +820,6 @@ speech-understanding/one-definition-site
 speech-understanding/orchestrator-unreachable-from-the-laptop
 speech-understanding/playback-control-utterance
 speech-understanding/podcast-name-matches-existing-mapping
-speech-understanding/previous-utterance-produces-playback-control-action-previous
-speech-understanding/quieter-utterance-produces-playback-control-action-volume-down
 speech-understanding/repeated-wake-phrases-collapse-to-whatever-follows-the-last-one
 speech-understanding/schema-enum-matches-the-runtime-enum
 speech-understanding/scoped-skill-dispatch-sends-a-text-only-chat-message

@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 858 gaps, 116 major.
+Total: 855 gaps, 113 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2668,23 +2668,8 @@ Total: 858 gaps, 116 major.
   - Test goes in: resolver/tests/unit/zoneRoute.test.ts
   - Why it is a gap, not an out-trade: Route returns 400 with {error:{kind:'validation',message}} and does not call setZone; status and no-call are tested, the envelope body is not. (run `run3-remaining-user-facing`)
 
-## speech-understanding (76 gaps, 39 major, of which 3 have no test at all)
+## speech-understanding (73 gaps, 36 major, of which 0 have no test at all)
 
-- **major** `speech-understanding/next-utterance-produces-playback-control-action-next`
-  - Unproven: the whole scenario (no test found). no test for next decode or dispatch
-  - Implemented at: `crates/radiobox-common/src/skill_prompts.rs:145`, `crates/radiobox-voice/src/tools.rs:286`, `crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:23`
-  - Test goes in: crates/radiobox-voice/src/tools.rs tests and crates/radiobox-orchestrator/tests/http_listen.rs
-  - Why it is a gap, not an out-trade: Prompt maps next/skip to action=next, parse_action gives PlaybackAction::Next, skip.rs handles it. (run `run1-core-voice`)
-- **major** `speech-understanding/previous-utterance-produces-playback-control-action-previous`
-  - Unproven: the whole scenario (no test found). no test for previous decode
-  - Implemented at: `crates/radiobox-common/src/skill_prompts.rs:146`, `crates/radiobox-voice/src/tools.rs:287`
-  - Test goes in: crates/radiobox-voice/src/tools.rs tests
-  - Why it is a gap, not an out-trade: Prompt maps previous/go back to action=previous and parse_action gives PlaybackAction::Previous. (run `run1-core-voice`)
-- **major** `speech-understanding/quieter-utterance-produces-playback-control-action-volume-down`
-  - Unproven: the whole scenario (no test found). no test for volume_down decode
-  - Implemented at: `crates/radiobox-common/src/skill_prompts.rs:144`, `crates/radiobox-voice/src/tools.rs:285`
-  - Test goes in: crates/radiobox-voice/src/tools.rs tests
-  - Why it is a gap, not an out-trade: Prompt maps quieter/turn it down to volume_down and parse_action gives PlaybackAction::VolumeDown. (run `run1-core-voice`)
 - **major** `speech-understanding/a-bare-reply-is-understood-as-the-implied-action`
   - Unproven: End-to-end play of Radio 4 in the same conversation from a bare reply.
   - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:644`, `crates/radiobox-orchestrator/src/follow_up.rs:363`
