@@ -402,6 +402,7 @@ podcasts/heard-name-matches-a-directory-title-strongly-enough-to-short-circuit	t
 podcasts/malformed-directory-entries-are-skipped-not-fatal	test:resolver/tests/unit/catalogDirectory.test.ts::logs a warning with the skip count	verified	critic	sonnet	2026-11-22	a13c19716831
 podcasts/malformed-directory-entries-are-skipped-not-fatal	test:resolver/tests/unit/catalogDirectory.test.ts::parses all well-formed entries, skipping malformed ones	verified	critic	sonnet	2026-11-22	a13c19716831
 podcasts/malformed-directory-entries-are-skipped-not-fatal	test:resolver/tests/unit/catalogDirectory.test.ts::skips the entry missing a feedUrl	verified	critic	sonnet	2026-11-22	a13c19716831
+podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure	test:resolver/tests/unit/catalogDirectory.test.ts::logs a single WARN carrying both the fetch failure and the missing snapshot	verified	mutation	opus	2026-11-22	b91078e7f5b9
 podcasts/periodic-refresh-is-daily-and-failure-tolerant	test:resolver/tests/unit/catalogRefresher.test.ts::degraded retry keeps retrying on failure and recovers on a later window	verified	critic	sonnet	2026-11-22	6d39911b1f24
 podcasts/periodic-refresh-is-daily-and-failure-tolerant	test:resolver/tests/unit/catalogRefresher.test.ts::failed tick keeps prior entries	verified	critic	sonnet	2026-11-22	6d39911b1f24
 podcasts/periodic-refresh-is-daily-and-failure-tolerant	test:resolver/tests/unit/catalogRefresher.test.ts::tick after 24h does fetch	verified	critic	sonnet	2026-11-22	6d39911b1f24

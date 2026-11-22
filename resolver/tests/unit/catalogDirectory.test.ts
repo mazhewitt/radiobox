@@ -117,6 +117,30 @@ describe('loadCatalog — failure ladder', () => {
 
     expect(result.source).toBe('snapshot')
     expect(result.catalog.size).toBe(17)
+    // parseDirectory may add its own skip-count WARN for the fixture; only the
+    // fetch-failure WARN is counted here.
+    const fetchWarns = logger.warn.mock.calls.filter((c) => String(c[0]).includes('fetch failed'))
+    expect(fetchWarns).toHaveLength(1)
+    expect(String(fetchWarns[0][0])).toContain('falling back to snapshot')
+  })
+
+  // spec: podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure
+  it('logs a single WARN carrying both the fetch failure and the missing snapshot', async () => {
+    const logger = noopLogger()
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('boom'))
+
+    const result = await loadCatalog(logger, {
+      url: 'http://test.invalid',
+      snapshotPath: join(tmpDir, 'does-not-exist.json'),
+      fetchImpl,
+    })
+
+    expect(result.source).toBe('empty')
+    expect(result.catalog.size).toBe(0)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    const msg = String(logger.warn.mock.calls[0][0])
+    expect(msg).toContain('boom')
+    expect(msg).toContain('no snapshot')
   })
 
   it('returns an empty catalog without throwing when both network and snapshot fail', async () => {
@@ -150,6 +174,7 @@ describe('loadCatalog — failure ladder', () => {
 
     expect(result.source).toBe('empty')
     expect(result.catalog.size).toBe(0)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 
   it('does NOT overwrite a good snapshot when the fetch yields zero usable entries (schema drift)', async () => {

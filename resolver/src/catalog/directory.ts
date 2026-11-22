@@ -153,15 +153,17 @@ export async function loadCatalog(logger: Logger, options: DirectoryOptions = {}
     return { catalog, source: 'network' }
   } catch (netErr) {
     const path = options.snapshotPath ?? defaultSnapshotPath()
-    logger.warn(
-      `catalog directory fetch failed (${errorMessage(netErr)}); falling back to snapshot`,
-    )
     try {
       const raw = readFileSync(path, 'utf8')
       const catalog = parseDirectory(raw, logger)
+      logger.warn(
+        `catalog directory fetch failed (${errorMessage(netErr)}); falling back to snapshot`,
+      )
       return { catalog, source: 'snapshot' }
     } catch {
-      logger.warn('catalog directory: no network and no snapshot; starting with an empty catalog')
+      logger.warn(
+        `catalog directory fetch failed (${errorMessage(netErr)}) and no snapshot; starting with an empty catalog`,
+      )
       return { catalog: new Map(), source: 'empty' }
     }
   }

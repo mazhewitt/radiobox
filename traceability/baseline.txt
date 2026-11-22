@@ -651,7 +651,6 @@ playback/watchdog-respawn-waits-for-an-in-flight-pause-body
 podcasts/a-phonetic-candidate-s-emitted-score-is-capped
 podcasts/a-pid-absent-from-the-catalog-resolves-via-the-brand-path-not-rss
 podcasts/directory-is-loaded-at-startup-before-the-listener-binds
-podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure
 podcasts/play-a-non-curated-brand-via-the-merged-path
 podcasts/play-directory-listed-brand-via-tier-1-short-circuit
 podcasts/play-in-our-time-routes-to-this-capability
