@@ -1003,7 +1003,6 @@ tts-packaging/piper-quadlet-is-installed-and-active
 tts-packaging/read-only-verify-does-not-speak
 tts-packaging/speak-plays-cleanly-through-the-usb-output-device
 tts-packaging/verifier-passes-on-alsa-guest
-tts-packaging/verifier-passes-on-null-audio-guest
 turn-audit/a-failed-date-is-visible-in-loki-not-only-on-stderr
 turn-audit/a-truncated-loki-query-is-flagged-not-silently-trusted
 turn-audit/asr-divergence-is-not-checked-across-a-bail-then-recapture-boundary

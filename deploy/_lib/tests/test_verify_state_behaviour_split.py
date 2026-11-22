@@ -356,3 +356,44 @@ class CaptureSourceMutedStateCheckTests(unittest.TestCase):
         self.assertEqual(_resolve("capture_mute_guard", vm), "true")
         self.assertEqual(_resolve("capture_mute_guard", pi), "false")
         self.assertEqual(_resolve("capture_mute_guard", ci), "false")
+
+
+def _z6_block() -> str:
+    text = ROLE.read_text()
+    start = text.index("# Probe Z6")
+    return text[start:text.index("# Probe ZW3", start)]
+
+
+def _selects(when: str | None, backend: str) -> bool:
+    if when is None:
+        return True
+    m = re.fullmatch(r"\(verify_audio_backend \| trim\) == '(\w+)'", when.strip())
+    if not m:
+        raise AssertionError(f"unrecognised Z6 when clause: {when!r}")
+    return m.group(1) == backend
+
+
+class Z6NullAudioBackendTests(unittest.TestCase):
+    # spec: tts-packaging/verifier-passes-on-null-audio-guest
+    def test_every_audio_backend_selects_a_z6_task_and_null_reports_skip(self):
+        tasks = re.split(r"(?m)^- name: ", _z6_block())[1:]
+        for backend in ("alsa", "pipewire", "null"):
+            with self.subTest(backend=backend):
+                chosen = []
+                for body in tasks:
+                    m = re.search(r"(?m)^  when: (.+)$", body)
+                    if _selects(m.group(1) if m else None, backend):
+                        chosen.append(body)
+                self.assertEqual(
+                    len(chosen), 1,
+                    f"backend {backend!r} must select exactly one Z6 task",
+                )
+                body = chosen[0]
+                if backend == "null":
+                    self.assertIn("ansible.builtin.debug", body)
+                    self.assertNotIn("ansible.builtin.shell", body)
+                    self.assertIn("audible validation was skipped", body)
+                    self.assertIn("no ALSA backend is present", body)
+                else:
+                    # the skip report never stands in for a real transport check
+                    self.assertNotIn("audible validation was skipped", body)

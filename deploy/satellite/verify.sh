@@ -443,10 +443,13 @@ run_piper_speak_probe() {
   fi
   pipewire_stall_skip Z7 && return 0
 
-  if piper_speak_smoke; then
-    probe_pass "Probe Z7: Piper /speak smoke completed (${PIPER_SPEAK_LATENCY})"
-  else
+  if ! piper_speak_smoke; then
     probe_fail "Probe Z7: Piper /speak smoke failed — check: $PIPER_LOG_HINT"
+  elif [[ "$(read_remote_env_value piper RADIOBOX_TTS_AUDIO_OUT || true)" == "null" ]]; then
+    # Null-audio guest: synthesis + null playback is the whole smoke.
+    probe_pass "Probe Z7: Piper /speak smoke completed (${PIPER_SPEAK_LATENCY}); audible validation was skipped because no ALSA backend is present (RADIOBOX_TTS_AUDIO_OUT=null)"
+  else
+    probe_pass "Probe Z7: Piper /speak smoke completed (${PIPER_SPEAK_LATENCY})"
   fi
 }
 

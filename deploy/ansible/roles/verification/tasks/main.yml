@@ -633,6 +633,11 @@
   changed_when: false
   when: (verify_audio_backend | trim) == 'pipewire'
 
+- name: Report Piper audio transport skipped (null backend)
+  ansible.builtin.debug:
+    msg: "Z6 PASS: Piper uses null audio output; audible validation was skipped because no ALSA backend is present"
+  when: (verify_audio_backend | trim) == 'null'
+
 # Probe ZW3 (all hosts; replaces the Pi-only `arecord -l` task): the wakeword
 # container sees its configured capture device. Null-audio hosts validate via
 # fixture mode instead.

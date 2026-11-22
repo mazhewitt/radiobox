@@ -75,6 +75,7 @@ run() {  # env: VERIFY_UNITS, PLAY_RC, TRANSPORT, HANG_PWDUMP, HANG_EXEC, INVASI
     probe_fail() { echo \"FAIL \$1\"; echo \"fail: \$1\" >> \"\$G/calls\"; failures=\$((failures+1)); }
     piper_speak_smoke() { echo 'Z7 ran' >> \"\$G/calls\"; PIPER_SPEAK_LATENCY=1ms; }
     wakeword_fixture_roundtrip_probe() { echo 'ZW6 ran' >> \"\$G/calls\"; }
+    read_remote_env_value() { :; }  # Z7 null-audio check: not a null guest
     PIPER_LOG_HINT=x; WAKEWORD_LOG_HINT=x; WAKEWORD_ENV_IN_FIXTURE=0
     eval \"\$WRAPPERS\"
     pipewire_stall_preprobe

@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: units 1-5 landed 2026-11-22; remaining: units 6-7 — ready-for-agent (was: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))))
+Status: units 1-5 and 7 landed 2026-11-22; remaining: unit 6 — ready-for-agent (was: units 1-5 landed 2026-11-22; remaining: units 6-7 — ready-for-agent (was: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)))))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -146,3 +146,13 @@ Unit 5 landed. Non-WAV bytes still return INVALID_ARGUMENT, but the message now 
 - Test added (written first, red on old code): `crates/radiobox-asr-server/src/lib.rs::tests::malformed_header_status_names_expected_format`. Tagged, linked with `spec_trace apply`, promoted with `--method mutation`, removed from baseline.
 - Mutation: 1 mutation inside the diff, red (the red on old code is the evidence; no separate pass).
 - Gate: `make test-local` exit 0; `make test-all` not run. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 7 landed (tts-packaging/verifier-passes-on-null-audio-guest). Both critic findings fixed.
+
+- verify.sh Z7: `run_piper_speak_probe` fails on a failed smoke first; on success it reads RADIOBOX_TTS_AUDIO_OUT via `read_remote_env_value` and, when `null`, passes with "audible validation was skipped because no ALSA backend is present (RADIOBOX_TTS_AUDIO_OUT=null)". Read happens after the invasive gate. Stub added to scripts/tests/test_pipewire_stall_probe.sh.
+- Role Z6: null-backend debug task kept; role test requires exactly one Z6 task per backend and no skip wording on alsa/pipewire.
+- Tests: deploy/_lib/tests/test_verify_invasive_flag.py::PiperSpeakNullAudioTests (3 tests); deploy/_lib/tests/test_verify_state_behaviour_split.py::Z6NullAudioBackendTests (rewritten).
+- Mutation: 4 by hand, all caught. Traceability: linked to both tests, promoted by mutation, off baseline; `scan --gate` clean.
+- Gate: `make test-local` exit 0. No playbook or deploy run. Unit 6 outstanding.

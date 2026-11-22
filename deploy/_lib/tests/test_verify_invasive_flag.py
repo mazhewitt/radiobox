@@ -267,7 +267,8 @@ class SideEffectProbeGateTests(unittest.TestCase):
         # PW0 found no engine stall (.scratch/vm-test-suite-gaps/03).
         stubs.add("pipewire_stall_skip", "return 1")
         helpers = ""
-        for helper in ("piper_speak_smoke", "orchestrator_listening_start_ready"):
+        for helper in ("piper_speak_smoke", "orchestrator_listening_start_ready",
+                       "read_remote_env_value"):
             if f"{helper}() {{" in text:
                 helpers += extract_function(text, helper)
         script = (
@@ -322,6 +323,56 @@ class SideEffectProbeGateTests(unittest.TestCase):
     def test_role_no_longer_speaks(self):
         # R:493 was the role's own Pi /speak; Z7 (gated) is the kept copy.
         self.assertNotIn("/speak", VERIFICATION_ROLE.read_text())
+
+
+class PiperSpeakNullAudioTests(unittest.TestCase):
+    """tts-packaging: on a null-audio guest (RADIOBOX_TTS_AUDIO_OUT=null) the
+    Z7 smoke still passes on a successful synthesis/null-playback, and says
+    that audible validation was skipped because no ALSA backend is present."""
+
+    NULL_NOTE = "audible validation was skipped because no ALSA backend is present"
+
+    def run_z7(self, audio_out: str, smoke_ok: bool) -> str:
+        text = VERIFY_SH.read_text()
+        stubs = Stubs()
+        stubs.add("probe_pass", 'echo "PASS: $1"')
+        stubs.add("probe_fail", 'echo "FAIL: $1"; failures=$((failures+1))')
+        stubs.add("pipewire_stall_skip", "return 1")
+        # the real reader runs; only the remote exec is stubbed, answering for
+        # piper.env's RADIOBOX_TTS_AUDIO_OUT key
+        stubs.add(
+            "run_remote_root",
+            'case "$1" in *RADIOBOX_TTS_AUDIO_OUT*/etc/radiobox/piper.env*) '
+            f'echo {audio_out} ;; *) return 1 ;; esac',
+        )
+        smoke = ('PIPER_SPEAK_LATENCY="120ms service duration"; return 0'
+                 if smoke_ok else "return 1")
+        stubs.add("piper_speak_smoke", smoke)
+        script = (
+            "set -euo pipefail; failures=0; PIPER_LOG_HINT=loghint\n"
+            + extract_function(text, "read_remote_env_value")
+            + extract_function(text, "run_piper_speak_probe")
+            + "run_piper_speak_probe; echo failures=$failures\n"
+        )
+        res = run_bash(script, stubs=stubs, env={"RADIOBOX_VERIFY_INVASIVE": "1"})
+        return res.stdout + res.stderr
+
+    # spec: tts-packaging/verifier-passes-on-null-audio-guest
+    def test_null_audio_guest_passes_the_smoke_and_reports_audible_skip(self):
+        out = self.run_z7("null", smoke_ok=True)
+        self.assertIn("PASS: Probe Z7: Piper /speak smoke completed (120ms service duration)", out, out)
+        self.assertIn(self.NULL_NOTE, out, out)
+        self.assertIn("failures=0", out, out)
+
+    def test_null_audio_guest_still_fails_a_failed_smoke(self):
+        out = self.run_z7("null", smoke_ok=False)
+        self.assertIn("FAIL: Probe Z7: Piper /speak smoke failed", out, out)
+        self.assertIn("failures=1", out, out)
+
+    def test_alsa_guest_does_not_claim_audible_validation_was_skipped(self):
+        out = self.run_z7("alsa", smoke_ok=True)
+        self.assertIn("PASS: Probe Z7: Piper /speak smoke completed (120ms service duration)\n", out, out)
+        self.assertNotIn(self.NULL_NOTE, out, out)
 
 
 class TestAllGateTests(unittest.TestCase):
