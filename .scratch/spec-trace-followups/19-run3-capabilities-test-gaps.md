@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -104,3 +104,16 @@ Both attempts were stopped by the same two confirmed major critic findings in `c
 2. The expiry branch waits for the watchdog with fixed wall-clock sleeps (`sleep(100ms)`, `sleep(200ms + WATCHDOG_WINDOW_GRACE + 400ms)`, `sleep(300ms)`), which breaks CODING_STANDARDS.md "Hard: no wall-clock synchronisation". Fix: poll `unpauses` and intent against a bounded deadline (e.g. `tokio::time::timeout(5s, loop until unpauses >= 1)`). For "no second restore", check that `conv.current()` is None and no watchdog for that token remains (Stale or Fired). Do not sleep and re-count.
 
 Attempt 2 ended "blocked" on the same findings.
+
+### 2026-11-22 — escalated by scratch-loop after two failed attempts (audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend)
+
+Implementer returned blocked: this scenario is SET ASIDE under rule (c), so the unit is not done. The earlier draft tagged two tests (orchestrator `listening_start_during_firing_chime_ducks_chime_by_20db` and satellite `test_attenuate_chime_stops_sd_and_replays_pcm_scaled_by_requested_db`) and promoted the scenario. By that draft's own account the two tests together still leave clauses unasserted, and rule (e) says never tag a scenario that is only partly proven.
+
+What the tests do prove: the /listening/start response is {paused:false, chime_ducked:true}, exactly one /chime/duck call is made with delta_db=20, and the satellite calls sd.stop before sd.play and replays the same PCM scaled by 10^(-20/20) at the same rate. Both were green on unchanged code and red under mutation.
+
+Clauses that cannot be asserted offline:
+1. "the satellite POSTs to /listening/start" while a chime is firing. The wakeword loop does not know the chime state. test_wakeword_boop covers the POST and capture only with no chime playing.
+2. "the chime continues playing at the attenuated level through the capture window". Needs real PortAudio output and timing across processes; the sd mock records only calls.
+3. "the satellite opens the VAD-endpointed capture immediately" while the chime is being ducked. Needs the wake loop and chime ducking running together across processes.
+
+All five changed files were reverted (the two tests, ledger rows, baseline line, TEST-GAPS.md). The scenario is unproven in the baseline again; `spec_trace scan --gate` exits 0 and the tree is clean. Production code was never touched. To land it, the clauses need an integration surface (wake loop with a live sounddevice chime) or a human decision to split the scenario.
