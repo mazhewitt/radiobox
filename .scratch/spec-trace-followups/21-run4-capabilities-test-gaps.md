@@ -86,3 +86,12 @@ Critic finding (hung-handler linked on text-only test) fixed with the socket tes
 ### 2026-11-22 (scratch-loop escalation)
 
 Two attempts failed. The implementer returned blocked: "Set aside: hardware/live-only. Three of the four clauses (units return to active, /health vpn.connected=true and detected_country=GB, restart counter goes up by exactly one) and the WHEN (a runtime healthcheck kill and recreate) cannot be asserted offline. The implementation evidence is radiobox-gluetun.container.j2:107 (ExecStartPost) and :102 (Upholds appears only in a comment)." No code changes were left in the tree (jj diff was empty).
+
+### 2026-11-22 — scratch-loop escalation (two attempts failed)
+
+Attempt 1: confirmed critic finding (major). Scenario tagged as fully linked, but the test proves only part of its THEN clause ('orchestrator starts with Hue control available') in deploy/_lib/tests/test_hue_app_key_provisioning.py. Scenario openspec/specs/pi-deployment/spec.md:464 has THEN 'Ansible renders the app_key JSON to the configured mount path with mode 0640 AND the orchestrator starts with Hue control available, no manual file copy required'. The tagged test (lines 33-63) only greps the Jinja source (env_rendering/tasks/main.yml:593-605, orchestrator.env.j2:104, the Quadlet Volume line). Nothing renders the payload and checks it against the orchestrator reader HueAppKey::load (crates/radiobox-orchestrator/src/skills/control_lights/hue.rs:49-65: app_key String, bridge_ip IpAddr, empty app_key bails), and nothing checks Hue control comes up. A Rust struct rename or bridge_ip type change would leave the test green while Hue degrades to 'app_key missing/unparseable' (init.rs:124-125) on a fresh Pi. The ledger row and baseline removal still claimed full proof.
+Suggested: Option 1: render the copy task's `content` expression with fake key and IP (jinja2 plus json.dumps, matching Ansible's to_json; no playbook or inventory), write to a fixture, and add a Rust test (pattern: init_tests.rs:56 unreachable_bridge_no_cache_degrades_and_registers_zone) asserting HueAppKey::load accepts that shape; tag both tests, keep ledger/baseline entries. Option 2: remove the `# spec:` tag, ledger row and baseline deletion, and set the scenario aside as live-only.
+
+Attempt 2: blocked on the same confirmed critic finding (identical to attempt 1).
+
+The working tree was clean at escalation; nothing to revert.
