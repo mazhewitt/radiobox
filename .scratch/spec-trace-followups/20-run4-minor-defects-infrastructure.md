@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — unit 8 landed 2026-11-22; remaining: unit 1 (unit 1 not for the loop) — was: ready-for-agent — unit 7 landed 2026-11-22; remaining: units 1, 8 (unit 1 not for the loop) — was: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-human — units 2 to 8 landed 2026-11-22; unit 1 remaining (resolver contract change, not for the loop) — was: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
