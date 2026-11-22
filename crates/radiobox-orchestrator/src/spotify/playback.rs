@@ -120,10 +120,10 @@ impl SpotifyClient {
             });
         }
         if status.is_server_error() {
-            return Err(SpotifyError::Unreachable(format!(
-                "play HTTP {}: {}",
-                status, text
-            )));
+            return Err(SpotifyError::PlayFailed {
+                status: status.as_u16(),
+                body: text,
+            });
         }
         if is_benign_restriction(status, &text) {
             // Playback is starting (or already active) on the device even though

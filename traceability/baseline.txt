@@ -451,11 +451,8 @@ mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-epis
 mcp-tool-surface/play-live-radio-forwards-to-resolver-play-and-returns-no-stream-url
 mcp-tool-surface/play-spotify-schema-declares-query-and-heard-text
 mcp-tool-surface/play-spotify-searches-and-plays-an-album-or-playlist
-mcp-tool-surface/play-spotify-when-spotify-is-unauthorised-returns-a-typed-error
 mcp-tool-surface/play-spotify-with-empty-or-whitespace-only-query
 mcp-tool-surface/playback-control-pauses-an-in-flight-stream
-mcp-tool-surface/spotify-play-call-fails-with-a-non-401-5xx
-mcp-tool-surface/spotify-web-api-is-unreachable
 mcp-tool-surface/test-fixtures-assert-state-and-source-not-url
 mcp-tool-surface/validation-failure-returns-http-400-with-a-typed-error
 network-isolation/a-vpn-exit-bbc-has-flagged-fails-the-probe

@@ -133,7 +133,7 @@ pub(super) async fn recover_drifted_play(
         .await),
         None => Err(speak_silent_failure(
             ctx,
-            SkillFailureKind::Internal,
+            SkillFailureKind::SpotifyUnreachable,
             "spotify_unreachable",
             SPOTIFY_UNREACHABLE,
         )

@@ -9,6 +9,9 @@ use axum::http::StatusCode;
 use radiobox_orchestrator::config::Config;
 use radiobox_orchestrator::{http, server::ServerState};
 use serde_json::{json, Value};
+use tempfile::TempDir;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn test_config() -> Config {
     Config {
@@ -22,7 +25,11 @@ fn test_config() -> Config {
 }
 
 async fn spawn_orchestrator() -> String {
-    let state = ServerState::new(test_config()).expect("server state");
+    spawn_router(test_config()).await
+}
+
+async fn spawn_router(cfg: Config) -> String {
+    let state = ServerState::new(cfg).expect("server state");
     let router = http::router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -106,26 +113,122 @@ async fn play_spotify_missing_query_returns_400_validation() {
     assert_eq!(body["error"]["kind"], "validation");
 }
 
+// spec: mcp-tool-surface/play-spotify-when-spotify-is-unauthorised-returns-a-typed-error
 #[tokio::test]
-async fn play_spotify_degraded_client_returns_spoken_error() {
-    // Token file is non-existent → SpotifyClient is degraded → handler
-    // speaks "not authorised" and returns a silenced failure. The HTTP
-    // status maps via skill_failure_to_app_error → 500 internal
-    // (mapping of Internal SkillFailureKind to HTTP). The shape of the
-    // envelope is more important than the exact status — assert kind.
+async fn play_spotify_degraded_client_returns_503_spotify_unauthorised() {
+    // Token file is non-existent → SpotifyClient is degraded → the voice
+    // path speaks "not authorised"; the MCP envelope is a typed 503.
     let base = spawn_orchestrator().await;
-    let (_status, body) = json_post(
+    let (status, body) = json_post(
         &base,
         "/mcp/tools/play_spotify",
         json!({ "query": "Charli XCX", "heard_text": "play charli xcx on spotify" }),
     )
     .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body: {body}");
     assert_eq!(body["ok"], false);
     assert_eq!(body["tool"], "play_spotify");
-    // The error message contains the degradation diagnostic.
-    let msg = body["error"]["message"].as_str().unwrap_or_default();
-    assert!(
-        msg.to_lowercase().contains("spotify"),
-        "expected spotify-related message, got: {msg}"
-    );
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_unauthorised");
+}
+
+/// A valid (non-degraded) token file plus a mocked accounts service, so the
+/// client can mint an access token and reach the API base under test.
+async fn spawn_with_spotify(dir: &TempDir, accounts: &MockServer, api_base: String) -> String {
+    let token_path = dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        json!({
+            "refresh_token": "RT",
+            "client_id": "test_client_id",
+            "obtained_at": 0u64,
+            "scopes": "user-modify-playback-state",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT",
+            "refresh_token": "RT",
+            "expires_in": 3600,
+            "token_type": "Bearer",
+        })))
+        .mount(accounts)
+        .await;
+    let mut cfg = test_config();
+    cfg.spotify_token_path = token_path;
+    cfg.subsystems.spotify_accounts_base = accounts.uri();
+    cfg.subsystems.spotify_api_base = api_base;
+    spawn_router(cfg).await
+}
+
+// spec: mcp-tool-surface/spotify-web-api-is-unreachable
+#[tokio::test]
+async fn play_spotify_api_unreachable_returns_503_spotify_unreachable() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    // Port 9 (discard) is refused on loopback — the API base is unreachable.
+    let base = spawn_with_spotify(&dir, &accounts, "http://127.0.0.1:9".to_string()).await;
+    let (status, body) = json_post(
+        &base,
+        "/mcp/tools/play_spotify",
+        json!({ "query": "Charli XCX", "heard_text": "play charli xcx on spotify" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "play_spotify");
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_unreachable");
+    // The orchestrator is still up and answering.
+    let r = reqwest::get(format!("{base}/mcp/tools")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+}
+
+// spec: mcp-tool-surface/spotify-play-call-fails-with-a-non-401-5xx
+#[tokio::test]
+async fn play_spotify_play_call_5xx_returns_502_spotify_play_failed() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:RUTH", "name": "Running Up That Hill"}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": [
+            {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"}
+        ]})))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(502).set_body_string("Bad Gateway"))
+        .mount(&api)
+        .await;
+    let base = spawn_with_spotify(&dir, &accounts, api.uri()).await;
+    let (status, body) = json_post(
+        &base,
+        "/mcp/tools/play_spotify",
+        json!({ "track": "running up that hill", "heard_text": "play running up that hill on spotify" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "play_spotify");
+    assert_eq!(body["result"], Value::Null);
+    assert_eq!(body["error"]["kind"], "spotify_play_failed");
 }

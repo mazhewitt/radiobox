@@ -43,6 +43,7 @@ pub(super) fn failure_diagnostic(err: &SpotifyError) -> &'static str {
         SpotifyError::DeviceNotFound { .. } => "spotify_device_not_found",
         SpotifyError::Unreachable(_) => "spotify_unreachable",
         SpotifyError::TransferFailed { .. } => "spotify_unreachable",
+        SpotifyError::PlayFailed { .. } => "spotify_play_failed",
         SpotifyError::Rejected { .. } => "spotify_play_failed",
         SpotifyError::Validation(_) => "spotify_validation",
         SpotifyError::NoActiveSession => "spotify_no_active_session",
@@ -79,6 +80,9 @@ pub(super) fn log_spotify_failure(err: &SpotifyError, query: &str) {
         SpotifyError::TransferFailed { status, body } => {
             warn!(target: "spotify", diagnostic, status, body, "play_spotify failed: transfer 5xx")
         }
+        SpotifyError::PlayFailed { status, body } => {
+            warn!(target: "spotify", diagnostic, status, body, "play_spotify failed: play 5xx")
+        }
         SpotifyError::Rejected { status, body } => {
             warn!(target: "spotify", diagnostic, status, body, "play_spotify failed: 4xx")
         }
@@ -102,7 +106,7 @@ pub(super) async fn map_spotify_error_ctx(
         SpotifyError::Degraded { .. } => {
             speak_silent_failure(
                 ctx,
-                SkillFailureKind::Internal,
+                SkillFailureKind::SpotifyUnauthorised,
                 diagnostic,
                 SPOTIFY_NOT_AUTHORISED,
             )
@@ -132,7 +136,7 @@ pub(super) async fn map_spotify_error_ctx(
         SpotifyError::Unreachable(_) => {
             speak_silent_failure(
                 ctx,
-                SkillFailureKind::Internal,
+                SkillFailureKind::SpotifyUnreachable,
                 diagnostic,
                 SPOTIFY_UNREACHABLE,
             )
@@ -145,16 +149,16 @@ pub(super) async fn map_spotify_error_ctx(
             // callers. Same spoken error as `Unreachable` (its pre-split home).
             speak_silent_failure(
                 ctx,
-                SkillFailureKind::Internal,
+                SkillFailureKind::SpotifyUnreachable,
                 diagnostic,
                 SPOTIFY_UNREACHABLE,
             )
             .await
         }
-        SpotifyError::Rejected { .. } => {
+        SpotifyError::PlayFailed { .. } | SpotifyError::Rejected { .. } => {
             speak_silent_failure(
                 ctx,
-                SkillFailureKind::Internal,
+                SkillFailureKind::SpotifyPlayFailed,
                 diagnostic,
                 SPOTIFY_UNREACHABLE,
             )
@@ -277,6 +281,10 @@ mod tests {
             SpotifyError::TransferFailed {
                 status: 500,
                 body: "Internal Server Error".into(),
+            },
+            SpotifyError::PlayFailed {
+                status: 502,
+                body: "Bad Gateway".into(),
             },
             SpotifyError::Rejected {
                 status: 403,

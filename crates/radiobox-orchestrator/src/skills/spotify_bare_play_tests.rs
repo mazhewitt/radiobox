@@ -396,7 +396,7 @@ async fn bare_play_api_5xx_during_resume_check_keeps_existing_error_mapping() {
         failure.message, "spotify_unreachable",
         "5xx during the resume check must take the existing unreachable error mapping"
     );
-    assert_eq!(failure.kind, SkillFailureKind::Internal);
+    assert_eq!(failure.kind, SkillFailureKind::SpotifyUnreachable);
 }
 
 /// Critic blocker fix: `spotify-speaker-reclaim`'s requirement ("a

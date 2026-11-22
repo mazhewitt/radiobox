@@ -145,7 +145,7 @@ impl Skill<OrchestratorContext> for SpotifySkill {
             warn!(target: "spotify", reason, "play_spotify dispatch aborted — client degraded");
             return Err(speak_silent_failure(
                 ctx,
-                SkillFailureKind::Internal,
+                SkillFailureKind::SpotifyUnauthorised,
                 "spotify_unauthorised",
                 SPOTIFY_NOT_AUTHORISED,
             )

@@ -77,6 +77,18 @@ pub enum AppError {
         tool: Option<String>,
         message: String,
     },
+    SpotifyUnauthorised {
+        tool: Option<String>,
+        message: String,
+    },
+    SpotifyUnreachable {
+        tool: Option<String>,
+        message: String,
+    },
+    SpotifyPlayFailed {
+        tool: Option<String>,
+        message: String,
+    },
 }
 
 impl AppError {
@@ -101,6 +113,9 @@ impl AppError {
             AppError::Internal { .. } => "internal",
             AppError::WhatsAppUnreachable { .. } => "whatsapp_unreachable",
             AppError::WhatsAppSendFailed { .. } => "whatsapp_send_failed",
+            AppError::SpotifyUnauthorised { .. } => "spotify_unauthorised",
+            AppError::SpotifyUnreachable { .. } => "spotify_unreachable",
+            AppError::SpotifyPlayFailed { .. } => "spotify_play_failed",
         }
     }
 
@@ -115,7 +130,10 @@ impl AppError {
             | AppError::PlaybackFailed { message, .. }
             | AppError::Internal { message, .. }
             | AppError::WhatsAppUnreachable { message, .. }
-            | AppError::WhatsAppSendFailed { message, .. } => message,
+            | AppError::WhatsAppSendFailed { message, .. }
+            | AppError::SpotifyUnauthorised { message, .. }
+            | AppError::SpotifyUnreachable { message, .. }
+            | AppError::SpotifyPlayFailed { message, .. } => message,
         }
     }
 
@@ -129,7 +147,10 @@ impl AppError {
             | AppError::PlaybackFailed { tool, .. }
             | AppError::Internal { tool, .. }
             | AppError::WhatsAppUnreachable { tool, .. }
-            | AppError::WhatsAppSendFailed { tool, .. } => tool.clone(),
+            | AppError::WhatsAppSendFailed { tool, .. }
+            | AppError::SpotifyUnauthorised { tool, .. }
+            | AppError::SpotifyUnreachable { tool, .. }
+            | AppError::SpotifyPlayFailed { tool, .. } => tool.clone(),
             AppError::UnknownEntity { tool, .. } => Some(tool.clone()),
         }
     }
@@ -141,10 +162,13 @@ impl AppError {
             AppError::ResolverUnreachable { .. }
             | AppError::GeoBlocked { .. }
             | AppError::OllamaUnreachable { .. }
-            | AppError::WhatsAppUnreachable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            | AppError::WhatsAppUnreachable { .. }
+            | AppError::SpotifyUnauthorised { .. }
+            | AppError::SpotifyUnreachable { .. } => StatusCode::SERVICE_UNAVAILABLE,
             AppError::ResolveFailed { .. }
             | AppError::PlaybackFailed { .. }
-            | AppError::WhatsAppSendFailed { .. } => StatusCode::BAD_GATEWAY,
+            | AppError::WhatsAppSendFailed { .. }
+            | AppError::SpotifyPlayFailed { .. } => StatusCode::BAD_GATEWAY,
             AppError::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -187,6 +211,9 @@ pub fn app_error_to_skill_failure(err: AppError) -> radiobox_voice::SkillFailure
         AppError::WhatsAppUnreachable { outdated: true, .. } => K::WhatsAppOutdated,
         AppError::WhatsAppUnreachable { .. } => K::WhatsAppUnreachable,
         AppError::WhatsAppSendFailed { .. } => K::WhatsAppSendFailed,
+        AppError::SpotifyUnauthorised { .. } => K::SpotifyUnauthorised,
+        AppError::SpotifyUnreachable { .. } => K::SpotifyUnreachable,
+        AppError::SpotifyPlayFailed { .. } => K::SpotifyPlayFailed,
     };
     radiobox_voice::SkillFailure {
         kind,
@@ -232,6 +259,9 @@ pub fn skill_failure_to_app_error(f: radiobox_voice::SkillFailure) -> AppError {
             outdated: true,
         },
         K::WhatsAppSendFailed => AppError::WhatsAppSendFailed { tool, message },
+        K::SpotifyUnauthorised => AppError::SpotifyUnauthorised { tool, message },
+        K::SpotifyUnreachable => AppError::SpotifyUnreachable { tool, message },
+        K::SpotifyPlayFailed => AppError::SpotifyPlayFailed { tool, message },
     }
 }
 
@@ -360,6 +390,12 @@ pub fn spoken_error_message(error: &AppError) -> &'static str {
         }
         AppError::WhatsAppUnreachable { .. } => "I couldn't reach WhatsApp, please try again.",
         AppError::WhatsAppSendFailed { .. } => "WhatsApp didn't accept that, please try again.",
+        // Same text as the Spotify skill's own spoken errors (which speak
+        // before converting, so these are a fallback only).
+        AppError::SpotifyUnauthorised { .. } => "Sorry, Spotify isn't authorised right now.",
+        AppError::SpotifyUnreachable { .. } | AppError::SpotifyPlayFailed { .. } => {
+            "Sorry, Spotify isn't reachable right now."
+        }
     }
 }
 

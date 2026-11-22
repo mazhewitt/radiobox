@@ -374,6 +374,13 @@ pub enum SkillFailureKind {
     /// across the skill round-trip.
     WhatsAppOutdated,
     WhatsAppSendFailed,
+    /// Spotify Web API client is degraded (refresh token missing/invalid).
+    SpotifyUnauthorised,
+    /// Spotify Web API transport failure, timeout, or non-play 5xx.
+    SpotifyUnreachable,
+    /// The Spotify play call (`PUT /v1/me/player/play`) returned 5xx, or
+    /// another non-401 rejection of the play request.
+    SpotifyPlayFailed,
 }
 
 /// What a skill returns from `claim` when it wants the turn. The router

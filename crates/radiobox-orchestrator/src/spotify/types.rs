@@ -38,6 +38,13 @@ pub enum SpotifyError {
     #[error("spotify transfer failed: HTTP {status} — {body}")]
     TransferFailed { status: u16, body: String },
 
+    /// The play step of a play (`PUT /v1/me/player/play` in `play_context`)
+    /// returned 5xx. Distinct from [`Self::Unreachable`] so the MCP surface
+    /// can answer 502 `spotify_play_failed` rather than 503; the voice path
+    /// speaks the same unreachable error as before.
+    #[error("spotify play failed: HTTP {status} — {body}")]
+    PlayFailed { status: u16, body: String },
+
     /// Caller-provided input was invalid (e.g. empty query).
     #[error("validation: {0}")]
     Validation(String),

@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: ready-for-agent (2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)
+Status: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -101,3 +101,13 @@ verification tests do (`deploy/TESTING.md`), and never run a playbook against
 the Pi or the NAS.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 1 landed. MCP `play_spotify` now returns typed errors: unauthorised -> 503 `spotify_unauthorised`; Web API unreachable -> 503 `spotify_unreachable`; play-call 5xx -> 502 `spotify_play_failed`. Voice path speech unchanged.
+
+- Added `SpotifyUnauthorised`/`SpotifyUnreachable`/`SpotifyPlayFailed` to `SkillFailureKind` and `AppError`; new `SpotifyError::PlayFailed {status, body}` from the play step of `play_context` only; `map_spotify_error_ctx` and the early degraded/no-device exits remap kinds.
+- Tests added (all in `crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs`): `play_spotify_degraded_client_returns_503_spotify_unauthorised`, `play_spotify_api_unreachable_returns_503_spotify_unreachable`, `play_spotify_play_call_5xx_returns_502_spotify_play_failed`. `spotify_bare_play_tests.rs` resume-check 5xx test now expects `SpotifyUnreachable` (message unchanged).
+- Mutation: 3 mutations inside the diff, all red then green on restore.
+- Traceability: 3 scenarios linked, left baseline; `scan --gate` clean.
+- Gate: `make test-local` EXIT=0. `make test-all` not run. Pre-existing rustfmt diff in `turn_decision_tests.rs` untouched.
