@@ -1,6 +1,6 @@
 # Run 4 capabilities: write the missing tests (160 gaps across 10 keep-alive and infrastructure capabilities)
 
-Status: unit U04 landed 2026-11-22; ready-for-agent, remaining units per TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: unit U04 landed 2026-11-22; ready-for-agent, remaining units per TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 5 major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4)
@@ -82,3 +82,7 @@ Linked and promoted as mutation-tested:
 
 Test seam (no behaviour change): GET /health moved from resolver/src/index.ts into exported registerHealthRoute(app) in resolver/src/health.ts.
 Critic finding (hung-handler linked on text-only test) fixed with the socket test. Traceability applied, baseline updated, TEST-GAPS.md regenerated; scan --gate and make test-local exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop escalation)
+
+Two attempts failed. The implementer returned blocked: "Set aside: hardware/live-only. Three of the four clauses (units return to active, /health vpn.connected=true and detected_country=GB, restart counter goes up by exactly one) and the WHEN (a runtime healthcheck kill and recreate) cannot be asserted offline. The implementation evidence is radiobox-gluetun.container.j2:107 (ExecStartPost) and :102 (Upholds appears only in a comment)." No code changes were left in the tree (jj diff was empty).
