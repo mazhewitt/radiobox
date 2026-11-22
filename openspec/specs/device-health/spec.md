@@ -69,18 +69,19 @@ The runtime health-check command SHALL resolve its target using the same deploy 
 - **AND** the returned `target` object identifies the resolved provider and host it checked
 
 ### Requirement: Gluetun VPN health is checked
-The runtime health-check command SHALL verify Gluetun VPN tunnel readiness by checking systemd unit state, container log tunnel markers, and kill-switch configuration. When the unit is active but the VPN tunnel cannot be confirmed, the check SHALL report `degraded`.
+The runtime health-check command SHALL verify Gluetun VPN tunnel readiness by checking systemd unit state, Gluetun's container-local control-server health endpoint (probed via `podman exec`), and kill-switch configuration. When the unit is active but the VPN tunnel cannot be confirmed, the check SHALL report `degraded`.
 
 #### Scenario: Gluetun is healthy with tunnel established
 - **WHEN** `radiobox-gluetun.service` is active
-- **AND** Gluetun container logs confirm a public IP through the tunnel
-- **AND** the Gluetun env file has kill-switch enabled
+- **AND** Gluetun's container-local control-server health endpoint (`GLUETUN_HEALTH_URL`, probed via `podman exec`) answers successfully
 - **THEN** the Gluetun check status is `healthy`
+- **AND** the check detail reports `tunnel_up: true` and `killswitch_on`, which is true only when the Gluetun env file sets both `GLUETUN_FIREWALL=on` and `FIREWALL=on` (informational; it does not change the status)
 
 #### Scenario: Gluetun is active but tunnel not confirmed
 - **WHEN** `radiobox-gluetun.service` is active
-- **AND** neither the container log marker nor the bbc egress country check confirms the tunnel
+- **AND** Gluetun's container-local control-server health endpoint (`GLUETUN_HEALTH_URL`, probed via `podman exec`) does not answer successfully
 - **THEN** the Gluetun check status is `degraded`
+- **AND** the check detail reports `tunnel_up: false`
 
 ### Requirement: Health-check uses systemctl is-active for all services
 The runtime health-check command SHALL probe systemd unit state with `systemctl is-active` for all five services (Gluetun, orchestrator, resolver, Piper, wakeword) before attempting any HTTP health check. An inactive or unknown unit state SHALL result in `failed` status for that check.

@@ -8,7 +8,7 @@ Defines the Raspberry Pi 5 satellite as a supported deployment target for the fu
 
 ### Requirement: Pi runs the full Radiobox container stack
 
-The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the UTM VM. On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (decommission record: the archived `pipewire-airplay-zones` change). The `kitchen` zone is **Pi-only** — it needs the physical XVF3800 DAC, which UTM lacks. The `living_room` AirPlay path needs only same-subnet mDNS to the Onkyo, and the UTM VM is bridged onto the Onkyo's `192.168.2.x` subnet, so the live AirPlay path IS validatable on UTM (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09) — UTM is not restricted to mocked zone logic. By default UTM deploys with `pipewire_enabled: false` (the zone feature is opt-in), but it can be enabled on UTM to exercise the real living-room path. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
+The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using the same Ansible roles, Quadlet templates, and arm64 image build pipeline as on the dev VM (VMware Fusion, `laptop_vms`). On the Pi, the stack comprises the seven containers shared with UTM (gluetun, resolver, bbc-chromium, orchestrator, piper, wakeword, whatsapp) plus, gated by `pipewire_enabled`: the `radiobox-pipewire` container (PipeWire + WirePlumber, owns the XVF3800 card, exposes the `kitchen` XVF-DAC sink and a `living_room` pipe-sink), and the `radiobox-airplay` sidecar (a `pyatv` AirPlay-2 sender that reads the pipe-sink FIFO and streams to the Onkyo, plus eISCP wake). The former `radiobox-audio-tee` container is removed (decommission record: the archived `pipewire-airplay-zones` change). The `kitchen` zone is **Pi-only** — it needs the physical XVF3800 DAC, which UTM lacks. The `living_room` AirPlay path needs only same-subnet mDNS to the Onkyo, and the UTM VM is bridged onto the Onkyo's `192.168.2.x` subnet, so the live AirPlay path IS validatable on UTM (live FIFO → Onkyo confirmed audible from UTM, 2026-06-09) — UTM is not restricted to mocked zone logic. By default UTM deploys with `pipewire_enabled: false` (the zone feature is opt-in), but it can be enabled on UTM to exercise the real living-room path. No Pi-specific container images, roles, or Quadlets SHALL exist; the PipeWire + airplay containers' deploy SHALL be gated by the single `pipewire_enabled` host_var (true on the Pi, default false elsewhere).
 
 #### Scenario: PipeWire container active on the Pi
 
@@ -20,7 +20,7 @@ The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using
 
 - **WHEN** `make deploy-pi` completes successfully
 - **THEN** `systemctl status radiobox-audio-tee.service` reports the unit as `not-found` (the container and its Quadlet are removed)
-- **AND** no `snd-aloop` module is loaded for audio routing
+- **AND** no `snd-aloop` auto-load configuration remains (`/etc/modules-load.d/snd-aloop.conf` and `/etc/modprobe.d/snd-aloop.conf` are absent), so no `snd-aloop` module is loaded for audio routing after the next boot (a module left loaded by a pre-cutover deploy is not unloaded by the deploy itself)
 
 #### Scenario: Core seven containers active on the Pi
 
@@ -42,8 +42,8 @@ The system SHALL deploy the Radiobox container stack on the Pi 5 satellite using
 #### Scenario: Pi reuses unchanged Ansible roles
 
 - **WHEN** the bootstrap playbook runs against the `pi` host group
-- **THEN** the role chain executed is identical to the UTM target (`base_packages`, `podman_systemd`, `gluetun_netns`, `image_delivery`, `env_rendering`, `quadlet_install`, `service_lifecycle`)
-- **AND** no role contains a `when: inventory_hostname == 'radiobox-pi'` style branch
+- **THEN** the role chain executed is identical to the dev VM (`laptop_vms`) target (`base_packages`, `podman_systemd`, `nm_podman_unmanaged`, `gluetun_netns`, `image_delivery`, `env_rendering`, `quadlet_install`, `service_lifecycle`), with `nm_podman_unmanaged` self-skipping on hosts without NetworkManager
+- **AND** no role in that chain contains a `when: inventory_hostname == 'radiobox-pi'` style branch (Pi-specific behaviour is driven by host_vars such as `pipewire_enabled`)
 - **AND** the PipeWire container is added to the deploy via the same `quadlet_install` role and `image_delivery` source-rev path mapping as the shared containers, gated only by `pipewire_enabled`
 
 ### Requirement: USB audio device is passed through to the PipeWire container
@@ -355,17 +355,17 @@ The `image_delivery` role SHALL emit an end-of-deploy summary listing each servi
 
 #### Scenario: A single-service commit rebuilds only that service
 
-- **GIVEN** the working tree is clean and the previous deploy is on the Pi at SHAs `chromium=A, resolver=A, orchestrator=A, piper=A, wakeword=A, whatsapp=A`
+- **GIVEN** the working tree is clean and the previous deploy is on the Pi with every per-service image (`chromium`, `resolver`, `orchestrator`, `piper`, `wakeword`, `pipewire`, `airplay`, `whatsapp`) built from commit `A`
 - **WHEN** the next commit modifies only `crates/radiobox-orchestrator/src/main.rs` (giving HEAD a new short SHA `B`)
 - **AND** `make deploy-pi` runs
-- **THEN** the end-of-deploy summary shows `orchestrator tag=debian-bookworm-B action=built` and the other five services as `action=reused`
+- **THEN** the end-of-deploy summary shows `orchestrator tag=debian-bookworm-B action=built` and the other seven services as `action=reused` (on a host with `pipewire_enabled: false`, `pipewire` and `airplay` instead show `action=skipped (pipewire_enabled=false)`)
 - **AND** the Ansible `Copy <service> image archive to target` task is `changed=true` only for orchestrator
 - **AND** the PLAY RECAP for the `image_delivery` role shows fewer `changed=` than under the previous monorepo-wide rev scheme
 
 #### Scenario: An idempotent deploy reuses every tarball
 
 - **WHEN** `make deploy-pi` runs twice in succession against an unchanged working tree
-- **THEN** the second run shows all six services as `action=reused` in the summary
+- **THEN** the second run shows all eight services (`chromium`, `resolver`, `orchestrator`, `piper`, `wakeword`, `pipewire`, `airplay`, `whatsapp`) as `action=reused` in the summary (on a host with `pipewire_enabled: false`, `pipewire` and `airplay` instead show `action=skipped (pipewire_enabled=false)`)
 - **AND** the Ansible PLAY RECAP shows `changed=0` for the `image_delivery` role
 - **AND** no `load <service> image` handler fires on the second run
 
@@ -445,7 +445,7 @@ This codifies the operational contract: free-form prose that doesn't regex-claim
 #### Scenario: Unclaimed free-form utterance is routed via the picker on the Pi
 
 - **WHEN** the Pi orchestrator receives an utterance via `/listen` that no regex-claim or scoped-keyword-claim matches (e.g. *"find me a podcast about climate"*)
-- **THEN** the activations record's `route_path` is `picker`, not `aggregator`
+- **THEN** the activations record's `route_path` is `picker_routed`, not `aggregator_fallthrough`
 - **AND** the activations record's `picker_kind` is one of `"classifier"` (classifier alone, confidence ≥ 0.6), `"classifier_fallback_llm"` (classifier below threshold, LLM picker fell back successfully), or `"llm"` (LLM-picker direct path, only when classifier weights are missing or `RADIOBOX_SKILL_PICKER_KIND=llm`)
 - **AND** the `voice.intent` span emitted on that turn carries `attrs.scope = "scoped"` and `attrs.skill` equal to the picker-selected skill identifier (one of `weather`, `bbc`, `timer`, `shopping_list`)
 

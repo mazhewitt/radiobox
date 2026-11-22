@@ -7,13 +7,13 @@ TBD - created by archiving change resolver-consolidation. Update Purpose after a
 
 ### Requirement: Resolver runs in a Podman container built from this repository
 
-The unified resolver service SHALL run inside a Podman container produced by `resolver/Containerfile`. The image SHALL bundle the built `dist/` plus production `node_modules` and any runtime config the resolver reads. The image SHALL NOT include Chromium (which lives in the separate `radiobox-bbc-chromium` image) and SHALL NOT include the Rust orchestrator binary. The image SHALL be tagged on the dated scheme `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` to match the slice-3/4/5 image conventions.
+The unified resolver service SHALL run inside a Podman container produced by `resolver/Containerfile`. The image SHALL bundle the built `dist/` plus production `node_modules` and any runtime config the resolver reads. The image SHALL NOT include Chromium (which lives in the separate `radiobox-bbc-chromium` image) and SHALL NOT include the Rust orchestrator binary. The image SHALL be tagged `localhost/radiobox-resolver:debian-trixie-<rev>`, where `<rev>` is the short SHA of the last commit touching the resolver's build inputs (`-dirty-<epoch>` suffix for uncommitted changes), to match the slice-3/4/5 image conventions.
 
 #### Scenario: Image is built and loaded on the guest
 
 - **WHEN** the canonical deployment automation runs the resolver image-delivery tasks
-- **THEN** an image tagged `localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>` is built locally for `linux/arm64`
-- **AND** the image is loaded onto the guest via `podman save | ssh ... podman load`
+- **THEN** an image tagged `localhost/radiobox-resolver:debian-trixie-<rev>` is built on the control machine for `linux/arm64`, where `<rev>` is the short SHA of the last commit touching the resolver's build inputs (`resolver/` excluding `resolver/chromium/`), suffixed `-dirty-<epoch>` when those paths are locally modified
+- **AND** the image is exported with `podman save` to a tarball, copied to the guest's image cache, and loaded there with `podman load`
 - **AND** `podman image exists localhost/radiobox-resolver:<tag>` returns 0 on the guest
 
 #### Scenario: Image does not contain a Chromium binary or the orchestrator
@@ -22,12 +22,13 @@ The unified resolver service SHALL run inside a Podman container produced by `re
 - **THEN** both outputs are `absent`
 - **AND** `podman image inspect` reports the image's compressed size is comparable to the slice-4 vm-service image (target ~120MB)
 
-#### Scenario: Image build is skipped if the dated tag already exists locally
+#### Scenario: Image build is skipped if the tagged image archive already exists locally
 
-- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no resolver source changes on the same day
-- **THEN** the second invocation logs that the local image with the dated tag already exists
-- **AND** does not invoke `podman build`
-- **AND** still ensures the guest has the image (idempotent push)
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no resolver source changes since the previous run
+- **THEN** the resolver tag resolves to the same `debian-trixie-<rev>` and the control-machine build and export steps are skipped by their `creates:` guard on `.cache/radiobox/images/radiobox-resolver-<tag>.tar`
+- **AND** `podman build` is not invoked for the resolver
+- **AND** the end-of-deploy image delivery summary reports `resolver tag=<tag> action=reused` when the guest already holds that archive
+- **AND** the guest still ends up with the image (idempotent push)
 
 ### Requirement: Resolver is managed by a Quadlet `.container` unit
 
@@ -47,13 +48,11 @@ The resolver container SHALL be lifecycle-managed by a Quadlet `.container` unit
 - **AND** does not restart the unit
 - **AND** the running container's identity (creation timestamp) is unchanged
 
-#### Scenario: Legacy vm-service Quadlet and image are removed
+#### Scenario: No legacy vm-service Quadlet or image is deployed
 
-- **WHEN** the canonical deployment automation has run on a guest where the legacy `radiobox-vm-service.container` Quadlet source previously existed
-- **THEN** `/etc/containers/systemd/radiobox-vm-service.container` no longer exists
-- **AND** `systemctl cat radiobox-vm-service.service` returns "no such unit" (or equivalent)
-- **AND** `podman image exists localhost/radiobox-vm-service:<any-tag>` returns non-zero on the guest after the legacy image cleanup step
-- **AND** the running container set on the guest contains exactly one resolver container (no parallel vm-service container)
+- **WHEN** the canonical deployment automation has run on a guest
+- **THEN** it installs no `radiobox-vm-service.container` Quadlet source and loads no `localhost/radiobox-vm-service` image (the one-time cleanup from the vm-service rename ran under the retired `deploy/satellite/setup.sh` and is not part of the automation)
+- **AND** the running container set on the guest contains exactly one resolver container
 
 ### Requirement: Resolver container joins the `bbc` network namespace via Gluetun
 
@@ -204,7 +203,7 @@ The verify playbook (`make verify-*`) SHALL include probes that assert the follo
 
 ### Requirement: Resolver image bundles mpv
 
-The resolver image SHALL include the `mpv` binary on `$PATH`. The Containerfile SHALL install it via the distribution's package manager (`apt-get install -y mpv` for the bookworm-slim base) and SHALL fail the build if `mpv --version` returns non-zero in the final stage. The bundled mpv version SHALL be documented in the Containerfile comment header.
+The resolver image SHALL include the `mpv` binary on `$PATH`. The Containerfile SHALL install it via the distribution's package manager (`apt-get install -y mpv` for the trixie-slim base) and SHALL fail the build if `mpv --version` returns non-zero in the final stage. The bundled mpv version SHALL be documented in the Containerfile comment header.
 
 #### Scenario: Image build verifies mpv is on PATH
 
@@ -213,11 +212,11 @@ The resolver image SHALL include the `mpv` binary on `$PATH`. The Containerfile 
 - **AND** the build fails if the command exits non-zero or the binary is missing
 - **AND** the resulting image runs `command -v mpv` to a non-empty path
 
-#### Scenario: Image size delta from mpv is documented
+#### Scenario: Bundled mpv version is documented
 
-- **WHEN** an operator inspects the image with `podman image inspect`
-- **THEN** the compressed size has grown relative to the slice-6 image by the documented mpv-package delta (~30–60MB)
-- **AND** the change is recorded in the Containerfile's leading comment block
+- **WHEN** an operator reads the resolver Containerfile's leading comment block
+- **THEN** it records the bundled mpv version and where it comes from (e.g. `mpv 0.40.x (Debian trixie, apt)`)
+- **AND** that version matches the distribution base the runtime stage is built `FROM`
 
 ### Requirement: Resolver Quadlet exposes /dev/snd to the container
 
@@ -247,17 +246,17 @@ The Jinja2 template under `quadlet_install/templates/` is the sole source for th
 
 ### Requirement: Resolver env file declares the audio-output knob
 
-`/etc/radiobox/resolver.env` SHALL include a `RADIOBOX_AUDIO_OUT` line. The provisioner SHALL set its value per environment: `alsa` on the qemu dev VM (per the slice-7 spike outcome — the Lima qemu guest with `audio.device: coreaudio` exposes a working `snd_hda_intel` card) and on Pi (slice 10), and `null` on guests without ALSA hardware (vz Lima, legacy SSH targets, CI). The resolver SHALL read this value and pass it through to mpv via `--ao=<value>`.
+`/etc/radiobox/resolver.env` SHALL include a `RADIOBOX_AUDIO_OUT` line. The provisioner SHALL set its value per environment: `pipewire` when `pipewire_enabled` (the Fusion dev VM and the Pi), `alsa` on other hosts that expose `/dev/snd/controlC0`, and `null` on guests without ALSA hardware (e.g. CI). The resolver SHALL read this value and pass it through to mpv via `--ao=<value>`.
 
-#### Scenario: Provisioner writes the audio-out env on the qemu dev VM
+#### Scenario: Provisioner writes the audio-out env on the dev VM
 
-- **WHEN** the canonical deployment automation runs against the qemu Lima dev VM
-- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=alsa`
+- **WHEN** the canonical deployment automation runs against the Fusion dev VM (`laptop_vms`, `pipewire_enabled: true`)
+- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=pipewire`
 - **AND** restarting the resolver picks up the value without a rebuild
 
 #### Scenario: Provisioner falls back to `null` on guests without ALSA
 
-- **WHEN** the canonical deployment automation runs against a guest with no `/dev/snd/controlC*` (vz Lima, legacy SSH target)
+- **WHEN** the canonical deployment automation runs against a guest with PipeWire disabled (`pipewire_enabled: false`, e.g. a CI VM) and no `/dev/snd/controlC0`
 - **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=null`
 - **AND** the resolver container still starts successfully
 
@@ -319,12 +318,7 @@ Unlike the podcast catalog, which is one HTTP request to re-fetch, the programme
 
 ### Requirement: BBC session material is never tracked in version control
 
-BBC session material — browser profiles (e.g. Chromium user-data directories),
-cookie stores, saved-login databases, and captured storage state
-(`bbc-storage-state*.json`) — SHALL NOT be tracked in the repository. The repo
-SHALL carry an automated guard, run as part of `make test-local`, that fails
-when any tracked path matches a known browser-profile or session-artifact
-pattern.
+BBC session material — browser profiles (e.g. Chromium user-data directories), cookie stores, saved-login databases, and captured storage state (`bbc-storage-state*.json`) — SHALL NOT be tracked in the repository. The repo SHALL carry an automated guard, run as part of `make test-local`, that fails when any tracked path matches a known browser-profile or session-artifact pattern.
 
 #### Scenario: Guard rejects a tracked browser profile
 

@@ -9,7 +9,7 @@ Describe the network-isolation capability for provisioning a `bbc` network names
 The canonical deployment automation (`ansible-playbook deploy/ansible/bootstrap.yml` and `update.yml`) SHALL leave the host with `/var/run/netns/bbc` bind-mounted from the network namespace of a long-running Gluetun container. The bind-mount SHALL be live (its inode matches the running Gluetun container's `/proc/<pid>/ns/net`) so `ip netns exec bbc …` and systemd's `NetworkNamespacePath=/var/run/netns/bbc` both target the same namespace.
 
 #### Scenario: Fresh dev VM is provisioned end-to-end
-- **WHEN** an operator runs `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` from the MacBook laptop against a fresh Lima-managed Debian arm64 guest with valid NordVPN credentials supplied via inventory or extra vars
+- **WHEN** an operator runs `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` against a fresh VMware Fusion-hosted Debian arm64 guest (set up by `make setup-dev-host`) with valid NordVPN credentials supplied via inventory or extra vars
 - **THEN** Podman is installed on the guest
 - **AND** a Gluetun container is running, configured for NordVPN UK, with the in-container kill-switch enabled
 - **AND** `/var/run/netns/bbc` exists and is a bind-mount of the Gluetun container's network namespace
@@ -18,13 +18,14 @@ The canonical deployment automation (`ansible-playbook deploy/ansible/bootstrap.
 
 #### Scenario: Bind-mount survives a Gluetun container restart
 - **WHEN** the Gluetun container is restarted (e.g. `systemctl restart` of its unit, or a Podman-side restart)
-- **THEN** `/var/run/netns/bbc` is re-bound to the new container's namespace by the time the unit reports active
-- **AND** the bind-mount inode matches `/proc/$(podman inspect -f '{{.State.Pid}}' gluetun)/ns/net`
+- **THEN** once gluetun is up, its `ExecStartPost` starts `radiobox-bbc-netns.service` (without blocking), and `/var/run/netns/bbc` is re-bound to the new container's namespace by the time `radiobox-bbc-netns.service` reports active
+- **AND** the bind-mount inode matches `/proc/$(podman inspect -f '{{.State.Pid}}' radiobox-gluetun)/ns/net`
 
 #### Scenario: NordVPN credentials missing or invalid aborts early
-- **WHEN** the canonical deployment automation is run without valid NordVPN credentials in inventory or extra vars
-- **THEN** the script exits non-zero before bind-mounting any netns or stopping `nordlynxd` in root
-- **AND** the error message names the expected env keys and points at `deploy/satellite/README.md`
+- **WHEN** the bootstrap or update playbook runs without decryptable NordVPN credentials (`nordvpn_openvpn_user` / `nordvpn_openvpn_password`) for the target host in inventory or extra vars
+- **THEN** the playbook exits non-zero before starting Gluetun or bind-mounting any netns
+- **AND** the error names the missing or undecryptable secret input
+- **AND** credentials that are present but rejected by NordVPN are not detected at deploy time; they surface at runtime as Gluetun AUTH_FAILED under the unit's restart backoff
 
 ### Requirement: Root namespace keeps its LAN default route and stops running an on-device VPN
 The provisioning script SHALL leave root netns with its existing LAN default route, MUST stop and disable `nordlynxd` (and its associated systemd services) so root has no on-device VPN, and MUST NOT modify the LAN interface, sshd, or mDNS configuration.
@@ -121,7 +122,7 @@ The namespace-presence and kill-switch invariants are state checks and run in th
 
 ### Requirement: Gluetun and bbc-chromium services are Quadlet-managed `.container` units
 
-The container lifecycle for Gluetun, the Chromium container, and the resolver container that all join Gluetun's `bbc` namespace SHALL be sourced from Quadlet `.container` files under `/etc/containers/systemd/`, which generate their corresponding `.service` units. Runtime service names SHALL be `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service`. The legacy `radiobox-vm-service.service` and its Quadlet source SHALL be removed by the provisioner.
+The container lifecycle for Gluetun, the Chromium container, and the resolver container that all join Gluetun's `bbc` namespace SHALL be sourced from Quadlet `.container` files under `/etc/containers/systemd/`, which generate their corresponding `.service` units. Runtime service names SHALL be `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service`. The provisioner SHALL NOT install a `radiobox-vm-service` Quadlet source; removal of artefacts left by the pre-Quadlet provisioner is not part of the automation.
 
 #### Scenario: Quadlet sources exist for all three services
 
@@ -131,12 +132,12 @@ The container lifecycle for Gluetun, the Chromium container, and the resolver co
 - **AND** `/etc/containers/systemd/radiobox-resolver.container` exists
 - **AND** `systemctl cat` for each `radiobox-gluetun.service`, `radiobox-bbc-chromium.service`, and `radiobox-resolver.service` shows they are generated from those Quadlet files
 
-#### Scenario: Legacy hand-authored units and the legacy vm-service Quadlet are removed
+#### Scenario: Only Quadlet sources define the gluetun and bbc-chromium services
 
-- **WHEN** setup runs on a host that still has `/etc/systemd/system/radiobox-gluetun.service`, `/etc/systemd/system/radiobox-bbc-chromium.service`, or `/etc/containers/systemd/radiobox-vm-service.container`
-- **THEN** all three legacy paths are removed
-- **AND** only Quadlet-generated units remain authoritative
-- **AND** `systemctl cat radiobox-vm-service.service` returns "no such unit"
+- **WHEN** the canonical deployment automation completes
+- **THEN** it installs `radiobox-gluetun` and `radiobox-bbc-chromium` only as Quadlet sources under `/etc/containers/systemd/`, with no hand-authored `/etc/systemd/system/radiobox-gluetun.service` or `/etc/systemd/system/radiobox-bbc-chromium.service`
+- **AND** it installs no `radiobox-vm-service` Quadlet
+- **AND** removing artefacts left by the pre-Quadlet shell provisioner is not part of the automation (that one-time migration was retired on 2026-09-29)
 
 #### Scenario: Behavioural semantics remain unchanged after migration
 

@@ -7,21 +7,21 @@ TBD - created by archiving change resolver-consolidation. Update Purpose after a
 
 ### Requirement: Tier ordering and fallback are owned by the resolver
 
-The resolver SHALL implement the same tier ordering and fallback semantics that previously lived in `crates/radiobox-orchestrator/src/resolve.rs`: live radio tries Tier 2 then falls back to Tier 3; podcasts try Tier 1 then fall back to Tier 3; on-demand uses Tier 3 metadata then Tier 2 media-selector. Network/proxy failures fall back to the next tier; definitive "not found" responses do NOT fall back. The resolver SHALL log every tier transition with a structured reason line so that orchestrator-side debugging does not require resolver shell access.
+The resolver SHALL implement the same tier ordering and fallback semantics that previously lived in `crates/radiobox-orchestrator/src/resolve.rs`: live radio tries Tier 2 only, with no Tier 3 fallback (a Tier 2 failure is `tier_exhausted`); podcasts try Tier 1 then fall back to Tier 3; on-demand uses Tier 3 metadata then Tier 2 media-selector. Network/proxy failures fall back to the next tier, except for live radio; definitive "not found" responses do NOT fall back. The resolver SHALL log every tier transition with a structured reason line so that orchestrator-side debugging does not require resolver shell access.
 
-#### Scenario: Tier 2 transient failure falls back to Tier 3 for live radio
+#### Scenario: Tier 2 failure for live radio does not fall back to Tier 3
 
-- **WHEN** the resolver's Tier 2 deterministic-URL step fails (e.g. the station is not in the deterministic list)
-- **THEN** the resolver falls back to Tier 3 (browser-driven live-radio resolution)
-- **AND** logs include both the Tier 2 failure reason and the Tier 3 attempt
-- **AND** the response, if Tier 3 succeeds, has `tier: "tier3"` and the appropriate stream URL
+- **WHEN** the resolver's Tier 2 live-radio step fails for a known station (network error, geo-block, or an unexpected MediaSelector or manifest response)
+- **THEN** the resolver does NOT attempt a browser-driven Tier 3 resolution: the `resolver.tier3` span is emitted with `outcome: "skip"` and `skip_reason: "live_radio_no_tier3"`
+- **AND** the response is HTTP 422 with `error.kind: "tier_exhausted"` and the Tier 2 failure reason recorded in `tried`
+- **AND** the only retry is `/play`'s one-shot fallback to the international (WW) feed after a UK play chosen on the readiness-timeout rule fails
 
 #### Scenario: Definitive "not found" does not trigger fallback
 
 - **WHEN** the resolver receives `{ "kind": "live_radio", "name": "Station Xyzzy" }`
-- **AND** the station is unknown to the deterministic-URL list and the browser search yields no canonical station page
+- **AND** the station is not in the resolver's station list
 - **THEN** the response is HTTP 404 with body `{ "error": { "kind": "unknown_entity", "message": "..." } }`
-- **AND** no tier fallback is attempted
+- **AND** no tier is attempted and no browser search is made
 
 #### Scenario: All tiers exhausted
 
@@ -177,8 +177,9 @@ The resolver SHALL expose `POST /play`, `POST /play/chosen`, `POST /pause`, `POS
 #### Scenario: POST /play for a BBC Sounds exclusive uses the in-process cookie jar
 
 - **WHEN** the resolver has a populated `bbc-storage-state.json` and the orchestrator sends `POST /play` with `{ "kind": "audio", "name": "<an exclusive programme>" }`
-- **THEN** the resolver's MediaSelector call uses the in-process cookies
-- **AND** mpv is spawned with `--http-header-fields=Cookie: <jar>` so HLS playlist refreshes and segment fetches authenticate
+- **THEN** the resolver's browser context, loaded from that storage state, is used for the Tier 3 page lookup that extracts the episode's VPID
+- **AND** the resolver's MediaSelector call for that VPID is made without cookies and returns an anonymous signed stream URL
+- **AND** mpv is spawned with no Cookie header and no other auth-bearing config
 - **AND** the response is HTTP 200 with `state: "playing"` and `source: "tier3"`
 - **AND** no cookie material crosses the orchestrator/resolver boundary
 
@@ -229,15 +230,15 @@ The resolver SHALL maintain at most one mpv child at any time. When `POST /play`
 
 ### Requirement: Resolver applies an audio-output env knob to mpv
 
-The resolver SHALL read `RADIOBOX_AUDIO_OUT` (default `alsa`) from its environment and pass its value as `--ao=<value>` to every spawned mpv. Valid values for this slice are `alsa` and `null`. The provisioner SHALL set this value per environment (Pi: `alsa`; dev VM: per the slice-7 spike outcome).
+The resolver SHALL read `RADIOBOX_AUDIO_OUT` (default `alsa`) from its environment and pass its value as `--ao=<value>` to every spawned mpv. Valid values for this slice are `alsa`, `pipewire` and `null`. The provisioner SHALL set this value per environment (`pipewire` when `pipewire_enabled`, which is the Pi and the dev VM; otherwise `alsa` or `null` by host audio hardware).
 
 #### Scenario: Dev VM uses --ao=null when configured
 
-- **WHEN** `RADIOBOX_AUDIO_OUT=null` is set in `/etc/radiobox/resolver.env` on the dev VM
+- **WHEN** `RADIOBOX_AUDIO_OUT=null` is set in the resolver's environment (a dev or CI guest with no audio device)
 - **AND** the orchestrator sends `POST /play`
-- **THEN** the resolver spawns `mpv --ao=null …`
-- **AND** mpv reports `idle-active=false` even with no audio hardware available
-- **AND** `GET /state` reports `state: "playing"`
+- **THEN** the resolver spawns no mpv process and moves straight to `playing`
+- **AND** `GET /state` reports `state: "playing"` with the content's title and source
+- **AND** `/pause`, `/unpause` and `/stop` act on that state without an mpv process
 - **AND** no audio is produced
 
 #### Scenario: Pi uses --ao=alsa for real audio output

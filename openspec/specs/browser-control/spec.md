@@ -93,8 +93,10 @@ The service SHALL report the current browser authentication state, page context,
 #### Scenario: Status with authenticated session and active playback
 - **WHEN** a GET request is made to `/status`
 - **AND** the browser is authenticated with a valid BBC ID session
-- **AND** a BBC Sounds page is loaded with media playing
-- **THEN** the response includes `{ "session": { "authenticated": true, "email": "user@example.com" }, "page": { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm", "title": "BBC Radio 4 FM" }, "playback": { "state": "playing", "mediaTime": 120.5, "duration": null, "source": "https://..." } }`
+- **AND** the browser's current page is `https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm`
+- **AND** the resolver's mpv player is playing BBC Radio 4 resolved through Tier 2
+- **THEN** the response includes `{ "session": { "authenticated": true, "email": "user@example.com" }, "page": { "url": "https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm", "title": "BBC Radio 4 FM" }, "playback": { "state": "playing", "mediaTime": 120.5, "duration": null, "source": "tier2" } }`
+- **AND** `playback` is the resolver's mpv playback state (`source` is the tier label `tier1`, `tier2` or `tier3`, not a media URL), not a probe of the browser page
 - **AND** the HTTP status is 200
 
 #### Scenario: Status with unauthenticated session
@@ -134,11 +136,13 @@ The service SHALL report the current browser authentication state, page context,
 - **AND** the response body contains an `error` field describing the browser unavailability
 - **AND** callers are expected to consult `/health` for the infrastructure condition
 
-#### Scenario: Status when playback probe fails
+#### Scenario: Status reports mpv playback state without probing the page
 - **WHEN** a GET request is made to `/status`
-- **AND** the browser is up but the playback-state probe throws
-- **THEN** the response includes `{ "playback": { "state": "error", "error": "<message>" } }`
-- **AND** the HTTP status is 200 (the endpoint does NOT silently report `idle` when the probe actually failed)
+- **AND** the browser is up
+- **THEN** the response's `playback` is a copy of the resolver's in-memory mpv playback state, the state machine behind `/play`, `/pause` and `/stop`
+- **AND** `/status` does NOT probe the browser page or its media element for playback state
+- **AND** an mpv error is reported as `{ "playback": { "state": "error", "error": { "code": <error-code>, "message": "..." } } }`, not as `idle`
+- **AND** the HTTP status is 200
 
 ### Requirement: Evaluate arbitrary JavaScript
 The service SHALL provide an escape hatch for running JavaScript in the page context.
@@ -227,7 +231,7 @@ The resolver SHALL manage a single persistent Chromium instance running in a Pod
 #### Scenario: Resolver retries CDP connection while Chromium is still booting
 - **WHEN** the resolver starts
 - **AND** the Chromium container is starting but CDP is not yet bound
-- **THEN** the resolver retries the CDP connection internally with bounded back-off totalling at most 30 seconds
+- **THEN** the resolver retries the CDP connection internally with bounded exponential back-off of about 30 seconds (default delays 0.5 s, 1 s, 2 s, 4 s, 8 s, 16 s between attempts, overridable via `CDP_RETRY_DELAYS_MS`)
 - **AND** succeeds without exiting if Chromium becomes reachable within that window
 
 #### Scenario: CDP disconnect causes the resolver to recover in-process
@@ -238,7 +242,8 @@ The resolver SHALL manage a single persistent Chromium instance running in a Pod
 #### Scenario: Resolver restart leaves Chromium running
 - **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
 - **THEN** the Chromium container continues running uninterrupted
-- **AND** the new resolver instance reconnects to the existing Chromium browser context
+- **AND** the new resolver instance reconnects over CDP to the still-running Chromium (without launching a Chromium process of its own)
+- **AND** opens a fresh browser context loaded from the saved storage state, so the BBC ID session carries over
 
 ### Requirement: VPN dependency
 All resolver requests to BBC Sounds domains, MediaSelector, and Tier 1 RSS endpoints SHALL egress via the Gluetun-terminated NordVPN UK tunnel that owns the `bbc` network namespace. The resolver SHALL have no network reachability to the host's LAN; if the Gluetun tunnel is down, the resolver SHALL fail closed (no fall-back to direct or non-VPN egress).
@@ -255,12 +260,12 @@ All resolver requests to BBC Sounds domains, MediaSelector, and Tier 1 RSS endpo
 - **AND** no resolver request leaks to direct (non-VPN) egress
 
 ### Requirement: Orchestrator delegates all Tier 3 work to the resolver via `POST /resolve`
-The orchestrator SHALL delegate Tier 3 browser automation entirely to the resolver via the `content-resolution-service` capability's `POST /resolve` endpoint. The orchestrator SHALL NOT call `/navigate`, `/action`, `/snapshot`, `/playback/*`, `/resolve/on-demand`, or `/evaluate` directly. Those endpoints remain available on the resolver for resolver-internal use, debug tooling, and tests, but they are no longer the contract any external caller depends on.
+The orchestrator SHALL delegate Tier 3 browser automation entirely to the resolver via the `content-resolution-service` capability's canonical content surface (`POST /resolve/candidates`, `POST /resolve/chosen`, `POST /play`, `POST /play/chosen`), not the debug side door `POST /resolve`. The orchestrator SHALL NOT call `/navigate`, `/action`, `/snapshot`, `/playback/*`, `/resolve/on-demand`, or `/evaluate` directly. Those endpoints remain available on the resolver for resolver-internal use, debug tooling, and tests, but they are no longer the contract any external caller depends on.
 
-#### Scenario: Orchestrator's Tier 3 entry is `POST /resolve`
+#### Scenario: Orchestrator's Tier 3 entry is the resolver's canonical play surface
 - **WHEN** the orchestrator receives an MCP tool call that requires Tier 3 (e.g. `play_audio`)
-- **THEN** the orchestrator's only call against the resolver is `POST /resolve`
-- **AND** the orchestrator does NOT issue `/navigate`, `/action`, `/snapshot`, `/playback/play`, `/playback/pause`, `/playback/stop`, `/playback/state`, or `/resolve/on-demand`
+- **THEN** the orchestrator calls only the resolver's canonical content surface specified in `content-resolution-service` (`POST /resolve/candidates`, `POST /resolve/chosen`, `POST /play`, `POST /play/chosen`, and the playback transport endpoints), and does not post to the debug side door `POST /resolve`
+- **AND** the orchestrator does NOT issue `/navigate`, `/action`, `/snapshot`, `/evaluate`, `/playback/play`, `/playback/pause`, `/playback/stop`, `/playback/state`, or `/resolve/on-demand`
 
 #### Scenario: Resolver-internal use of the a11y-tree primitives is preserved
 - **WHEN** the resolver's own Tier 3 implementation needs to navigate, snapshot, click, or query playback state to do its job
@@ -287,9 +292,10 @@ The systemd unit that runs the Chromium-in-`bbc` container SHALL have its source
 
 #### Scenario: Hand-written legacy `radiobox-bbc-chromium.service` is removed
 
-- **WHEN** the canonical deployment automation runs on a guest where the legacy `/etc/systemd/system/radiobox-bbc-chromium.service` previously existed
-- **THEN** the legacy file no longer exists at that path
+- **WHEN** the canonical deployment automation (Ansible) runs on a guest
+- **THEN** it installs no hand-written `/etc/systemd/system/radiobox-bbc-chromium.service`
 - **AND** the only unit source for Chromium is the Quadlet `.container` file
+- **AND** the one-time removal of a pre-Quadlet hand-written unit was a slice-4 cutover step and is no longer performed or verified by deployment
 
 ### Requirement: Browser runtime diagnostics are evidence-based
 The browser-control capability SHALL support Phase 2 diagnostics that confirm the VM browser runtime's codec support via live probes, not repo-level assumptions alone.
@@ -331,7 +337,7 @@ The Chromium runtime SHALL be supplied by a Podman container image built from th
 - **AND** the Fastify unit's CDP retry loop fails fast and exits non-zero before binding port 3000
 
 ### Requirement: Restarts are deterministic and leave no orphan processes
-Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee that a restart of either unit leaves no stale processes from the prior instance holding the ports they bind. The Fastify unit owns port 3000 in root; the Chromium container owns port 9222 inside `bbc` (exposed to root via Gluetun's port-map). Each unit's `ExecStartPre=` SHALL clean up its own prior state before starting (`podman rm -f <name>` for the container; orphan-port termination for Fastify).
+Both the resolver and Chromium (container) systemd units SHALL guarantee that a restart of either unit leaves no stale processes from the prior instance holding the ports they bind. The resolver container owns port 3000 inside `bbc`; the Chromium container owns port 9222 inside `bbc` (exposed to root via Gluetun's port-map). Each unit's `ExecStartPre=` SHALL clean up its own prior state before starting (`podman rm -f <name>` for the container; no host-side orphan-port termination is needed because the resolver runs only as a Quadlet container).
 
 #### Scenario: Fastify restart after a clean stop
 - **WHEN** an operator runs `sudo systemctl restart resolver`
@@ -346,10 +352,11 @@ Both the Fastify (root) and Chromium (container) systemd units SHALL guarantee t
 - **AND** Gluetun is unaffected
 
 #### Scenario: Restart with pre-existing orphan Fastify process
-- **WHEN** an operator runs `sudo systemctl restart resolver`
-- **AND** a stale `node index.js` process (started outside the systemd unit) is already holding port 3000
-- **THEN** the systemd `ExecStartPre` cleanup terminates the orphan
-- **AND** the new instance binds the port cleanly
+- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`
+- **AND** a prior `radiobox-resolver` container from an earlier instance still exists
+- **THEN** the Quadlet unit's `ExecStartPre=-/usr/bin/podman rm -f radiobox-resolver` removes it before the new container starts
+- **AND** the new container binds port 3000 inside `bbc` cleanly
+- **AND** the unit does no host-side orphan-port termination: the resolver runs only as the Quadlet container, so there is no host `node index.js` process to clean up (orphan listeners inside `bbc` are covered by resolver-packaging "Restart with a pre-existing orphan listener inside bbc")
 
 #### Scenario: Deploy script never starts the service outside systemd
 - **WHEN** the canonical deployment automation updates the resolver on the VM
@@ -375,93 +382,95 @@ The resolver's `/status` endpoint SHALL include the path and version string of t
 The service SHALL expose playback as intent-level verbs, so callers can start, pause, and stop BBC Sounds media without knowing page-specific ARIA labels.
 
 #### Scenario: Play on a loaded BBC Sounds play page
-- **WHEN** a BBC Sounds play page is loaded (live or on-demand)
-- **AND** a POST request is made to `/playback/play` with an empty body
-- **THEN** the service locates the play/pause control via the a11y tree using an approved set of accessible names (e.g., `Play`, `Resume`, `/^Play /i`)
-- **AND** clicks it
-- **AND** waits up to 2000ms for the playback state to become `playing` or `loading`
-- **AND** responds with the canonical playback-state object reflecting the result
+- **WHEN** a BBC Sounds play page is loaded in the browser (live or on-demand)
+- **AND** a POST request is made to `/playback/play`
+- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** audio is started only through the mpv-backed `POST /play`, which resolves the content and spawns mpv without clicking the page's play control
 
 #### Scenario: Pause while playing
-- **WHEN** playback state is `playing`
+- **WHEN** mpv playback state is `playing`
 - **AND** a POST request is made to `/playback/pause`
-- **THEN** the service clicks the pause control via the a11y tree
-- **AND** responds with a playback-state object whose `state` is `paused`
+- **THEN** the resolver responds with HTTP 404 because no `/playback/pause` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** pausing is done only through the mpv-backed `POST /pause`, which pauses mpv over its JSON IPC and responds with `state: "paused"`
 
 #### Scenario: Stop on on-demand content
-- **WHEN** playback state is `playing` or `paused` on an on-demand BBC Sounds page
+- **WHEN** on-demand content is playing or paused
 - **AND** a POST request is made to `/playback/stop`
-- **THEN** the service pauses the media AND seeks the media element's `currentTime` to 0
-- **AND** responds with a playback-state object whose `state` is `stopped`
+- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** stopping is done only through the mpv-backed `POST /stop`, which stops and terminates mpv and responds with `state: "idle"`
 
 #### Scenario: Stop on a live stream
-- **WHEN** playback state is `playing` on a BBC Sounds live page
-- **AND** no dedicated stop control is present
+- **WHEN** live radio is playing
 - **AND** a POST request is made to `/playback/stop`
-- **THEN** the service pauses the media (live streams cannot be seeked to 0 meaningfully)
-- **AND** responds with a playback-state object whose `state` is `stopped`
+- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** stopping is done only through the mpv-backed `POST /stop`, which stops and terminates mpv and responds with `state: "idle"`
 
 #### Scenario: Stop when already paused
-- **WHEN** playback state is `paused` or `stopped`
+- **WHEN** playback is `paused` or already stopped
 - **AND** a POST request is made to `/playback/stop`
-- **THEN** the service does NOT attempt to click a pause control (BBC relabels the button to "Play" when paused)
-- **AND** for on-demand content, seeks the media element's `currentTime` to 0
-- **AND** responds with HTTP 200 and a playback-state object whose `state` is `stopped`
+- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** stopping is done only through the mpv-backed `POST /stop`, which responds with HTTP 200 and `state: "idle"`
 
 #### Scenario: Play on a page with no playback surface
-- **WHEN** the browser is on a page that has no matching play control (e.g., a blank page or a page with no BBC media player)
+- **WHEN** the browser is on any page, including a blank page or one with no BBC media player
 - **AND** a POST request is made to `/playback/play`
-- **THEN** the service responds with HTTP 404 and an error naming the capability (`playback control not found`)
-- **AND** no page interaction occurs
-- **AND** this is the expected behavior even if no media element is yet in the DOM — BBC Sounds instantiates the media element when play is clicked, so play does NOT require a pre-existing media element
+- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
 
 #### Scenario: Pause or stop when no media element is present
-- **WHEN** the browser is on a page that has no `<audio>` or `<video>` element (including shadow DOM)
+- **WHEN** the browser is on any page, with or without an `<audio>` or `<video>` element
 - **AND** a POST request is made to `/playback/pause` or `/playback/stop`
-- **THEN** the service responds with HTTP 409 and an error describing that no media element is present
-- **AND** no page interaction occurs
+- **THEN** the resolver responds with HTTP 404 because no `/playback/pause` or `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
 
 #### Scenario: Playback control not found on a page expected to have one
-- **WHEN** a BBC Sounds page is loaded but no element matches any accepted play/pause accessible-name pattern
+- **WHEN** a BBC Sounds page is loaded in the browser
 - **AND** a POST request is made to `/playback/play`
-- **THEN** the service responds with HTTP 404 and an error naming the capability (`playback control not found`)
-- **AND** logs the page URL and a snapshot of the media region for diagnosis
+- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)
+- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked
+- **AND** no `playback control not found` error or media-region snapshot is produced, because the resolver never looks for a play/pause control
 
 ### Requirement: Canonical playback-state shape
-The service SHALL expose a single canonical representation of media playback state, derived from the page's actual `HTMLMediaElement`, usable both standalone and as part of broader status reporting.
+The service SHALL expose a single canonical representation of media playback state, derived from the resolver's mpv playback state (mpv JSON IPC events), usable both standalone (`GET /state`) and as part of broader status reporting.
 
 #### Scenario: Query playback state while playing
-- **WHEN** a GET request is made to `/playback/state`
-- **AND** a BBC Sounds page is loaded with media playing
-- **THEN** the response includes `state: "playing"` plus `mediaTime` (seconds), `duration` (seconds or null for live), and `source` (the current media element `currentSrc`)
+- **WHEN** a GET request is made to `/state`
+- **AND** mpv is playing content started through `POST /play`
+- **THEN** the response includes `state: "playing"` plus `mediaTime` (seconds), `duration` (seconds, or null/absent for live) and `source` (the tier that resolved the content: `tier1`, `tier2` or `tier3`)
+- **AND** a GET request to `/playback/state` responds with HTTP 404 because that route no longer exists
 
 #### Scenario: State shape enumerates six values
-- **WHEN** a GET request is made to `/playback/state` under any browser condition
+- **WHEN** a GET request is made to `/state` under any condition
 - **THEN** the `state` field is always one of: `playing`, `paused`, `stopped`, `loading`, `error`, `idle`
-- **AND** `idle` is reported when no BBC Sounds page with a media element is loaded
-- **AND** `loading` is reported when the media element's `readyState` is below `HAVE_CURRENT_DATA` (regardless of the `paused` flag — the post-click transient is paused=true while BBC's player wires up the stream, and must not read as `stopped`)
-- **AND** `error` is reported when the media element's `error` property is set, together with `error.code` and `error.message`
-- **AND** `stopped` is reported when the media element is paused AND either `currentTime === 0` (on-demand at start) OR the duration is non-finite (live stream — live pause is functionally stop because resuming re-snaps to the live edge)
+- **AND** `idle` is reported when no mpv playback session is running (including after `POST /stop`)
+- **AND** `loading` is reported after mpv is spawned and before mpv reports that playback has started
+- **AND** `error` is reported when playback fails, together with error detail
+- **AND** `stopped` is reported when mpv reaches the end of the content
+- **AND** the state is tracked from mpv IPC events, not derived from a browser media element
 
-#### Scenario: State derivation uses the shadow-DOM media element
-- **WHEN** the service derives playback state
-- **THEN** it walks shadow roots of the current page to locate the first `<audio>` or `<video>` element
-- **AND** extracts `readyState`, `paused`, `currentTime`, `duration`, `error`, and `currentSrc` in a single page evaluation
-- **AND** maps those fields to the canonical state value deterministically
+#### Scenario: State derivation uses mpv IPC events
+- **WHEN** the service tracks playback state
+- **THEN** it updates the canonical state from mpv JSON IPC property changes (`pause`, `idle-active`, `playback-time`, `duration`, `eof-reached`, `media-title`) on the resolver's mpv child process
+- **AND** it does not walk the browser page's shadow roots or read any `<audio>`/`<video>` element
 
-#### Scenario: Derivation is the only place that reads media-element DOM state
+#### Scenario: Playback state has one canonical source
 - **WHEN** a developer or caller needs playback state
-- **THEN** they obtain it via `/playback/state` or the `playback` field on `/status`
-- **AND** do not need to write custom `/evaluate` scripts to inspect the media element
+- **THEN** they obtain it via `GET /state` or the `playback` field on `/status`, both of which report the resolver's mpv-backed state
+- **AND** do not need to write custom `/evaluate` scripts to inspect a browser media element
 
 ### Requirement: Status endpoint includes playback
 The `/status` endpoint SHALL include the canonical playback-state object so a single call can report service, browser, and playback health together.
 
 #### Scenario: Status with active playback
 - **WHEN** a GET request is made to `/status`
-- **AND** a BBC Sounds page is loaded with media playing
-- **THEN** the response includes a `playback` field equal to the object that `/playback/state` would return for the same page
-- **AND** existing `/status` fields (service health, page, browser binary metadata) are unchanged
+- **AND** mpv is playing content started through `POST /play`
+- **THEN** the response includes a `playback` field carrying the same mpv-backed playback state (`state`, `mediaTime`, `duration`, `source`, `title`) that `GET /state` reports
+- **AND** the existing `/status` fields `session` and `page` are unchanged
 
 #### Scenario: Status when no media is present
 - **WHEN** a GET request is made to `/status`
@@ -469,12 +478,13 @@ The `/status` endpoint SHALL include the canonical playback-state object so a si
 - **THEN** the `playback` field is present with `state: "idle"`
 
 ### Requirement: Playback is controlled exclusively through `/playback/*`
-Callers SHALL use the `/playback/*` verbs to start, pause, or stop BBC Sounds playback, and SHALL NOT drive playback by posting to `/action` with BBC play/pause accessible names. The generic `/action` endpoint remains available for non-playback interactions (e.g., clicking a search-result card), but is not the contract for playback.
+Callers SHALL use the mpv-backed `POST /play`, `POST /pause`, `POST /unpause`, `POST /stop` and `GET /state` endpoints to start, pause, resume, stop and query BBC Sounds playback (the `/playback/*` endpoints are not registered), and SHALL NOT drive playback by posting to `/action` with BBC play/pause accessible names. The generic `/action` endpoint remains available for non-playback interactions (e.g., clicking a search-result card), but is not the contract for playback.
 
 #### Scenario: Playback via the dedicated verbs
-- **WHEN** a caller needs to start, pause, or stop playback on a BBC Sounds page
-- **THEN** it posts to `/playback/play`, `/playback/pause`, or `/playback/stop`
-- **AND** receives a canonical playback-state object in the response
+- **WHEN** a caller needs to pause, resume, or stop BBC Sounds playback
+- **THEN** it posts to the mpv-backed `/pause`, `/unpause`, or `/stop` endpoints (playback is started with `POST /play`)
+- **AND** receives a playback-state object `{ state, title, started_at }` in the response
+- **AND** the legacy browser-playback endpoints `/playback/play`, `/playback/pause`, `/playback/stop` and `/playback/state` are not registered and answer 404
 
 #### Scenario: `/action` is used for non-playback clicks
 - **WHEN** a caller needs to click an element that is not a media play/pause/stop control (for example, a search-result link)

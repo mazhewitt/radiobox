@@ -105,13 +105,14 @@ ignored and the effective interval falls back to the 10s default, which with
 - **THEN** the healthcheck does not mark the container unhealthy
 - **AND** the container is not killed or recreated before the start period elapses
 
-#### Scenario: Fast-crash loop settles to a failed state
+#### Scenario: Fast-crash loop backs off instead of thrashing
 
-- **WHEN** gluetun is genuinely unrecoverable in a way that makes the container exit shortly after start (e.g. revoked credentials), so systemd restarts it on the `RestartSec` cadence
-- **THEN** after `StartLimitBurst` restarts within the `[Unit]`-section `StartLimitIntervalSec` (300s) the unit settles in the `failed` state instead of thrashing the shared `bbc` netns
-- **AND** `systemctl show radiobox-gluetun -p StartLimitIntervalUSec` reports `5min` (300s), confirming the directive is honoured (not the silently-ignored `[Service]` placement that falls back to 10s)
-- **AND** that failed state is observable to the operator-pull `device-health` checker
-- **AND** a *running-but-degraded* tunnel (container up, health failing — e.g. a sustained upstream outage) is recreated on the slow health-driven cadence and is intentionally NOT capped by the storm guard, because the tunnel may recover at any time
+- **WHEN** gluetun is genuinely unrecoverable, either because the container exits shortly after start or because it keeps failing its healthcheck (e.g. lapsed or revoked credentials), so systemd restarts it repeatedly
+- **THEN** systemd's restart backoff (`RestartSec=5`, `RestartSteps=6`, `RestartMaxDelaySec=1h`) grows the delay between restarts geometrically from 5s to a 1h ceiling instead of thrashing the shared `bbc` netns
+- **AND** the first retry is still 5s, so an ordinary transient wedge recovers as fast as it would without backoff
+- **AND** the unit is NOT capped into `failed`: it keeps retrying at the backed-off cadence and self-heals once the fault clears, with no operator `systemctl reset-failed`
+- **AND** `systemctl show radiobox-gluetun -p StartLimitIntervalUSec` reports `5min` (300s), confirming the `[Unit]`-section guard is honoured (not the silently-ignored `[Service]` placement that falls back to 10s)
+- **AND** a *running-but-degraded* tunnel (container up, health failing, e.g. a sustained upstream outage) is recreated on the health-driven cadence, throttled by the same backoff, and is intentionally NOT capped by the storm guard, because the tunnel may recover at any time
 
 ### Requirement: Gluetun's internal VPN-only restart is disabled in favour of unit-level recovery
 

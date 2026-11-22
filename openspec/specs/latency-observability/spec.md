@@ -132,7 +132,8 @@ The orchestrator component SHALL emit spans for the following stages while handl
 
 - **WHEN** the orchestrator receives `/listen`
 - **THEN** an `orch.recv` span is emitted with `dur_ms` equal to the handler's total wall time
-- **AND** `attrs` includes the resolved intent kind (e.g., `live_radio`, `programme`, `stop`) when known
+- **AND** once the turn has been routed, `attrs.route_path` records how it was routed (`claimed`, `index_probed`, `picker_routed`, or `aggregator_fallthrough`)
+- **AND** when the routed skill handles the turn successfully, `attrs.skill` records the owning skill id (e.g. `bbc`, `playback-control`) and `attrs.via` records how that skill dispatched it (`regex`, `llm`, or `none`)
 
 #### Scenario: ASR span emitted on every /listen
 
@@ -171,9 +172,9 @@ The orchestrator component SHALL emit spans for the following stages while handl
 
 #### Scenario: Optimistic confirm TTS span emitted on Play flow
 
-- **WHEN** the orchestrator executes the optimistic Play flow
-- **THEN** an `orch.tts.confirm` span is emitted before `orch.resolve`
-- **AND** `dur_ms` reflects the Piper round-trip for the confirmation utterance
+- **WHEN** the orchestrator executes the optimistic Play flow (a live station)
+- **THEN** an `orch.tts.confirm` span is emitted for the same turn as `orch.resolve`, its interval overlapping the resolver call because the confirmation runs concurrently with resolver `/play` (per the `spoken-response` capability)
+- **AND** `dur_ms` reflects the whole confirmation dispatch: the satellite canned-WAV request when the phrase has a canned WAV, otherwise (or on canned fallback) the Piper round-trip
 
 #### Scenario: Resolve span emitted on every resolver call
 
@@ -244,9 +245,10 @@ There is deliberately no `"timeout"` value. The Tier 1 fetch sets no deadline of
 
 #### Scenario: VPN-required tier is skipped without VPN
 
-- **WHEN** VPN is not active and the resolver attempts a content-resolution request
-- **THEN** `resolver.tier2` and `resolver.tier3` spans (if emitted) record `attrs.outcome = "skip"` with `attrs.skip_reason = "vpn_inactive"`
-- **AND** `resolver.tier1` may still be attempted normally
+- **WHEN** the VPN is not connected to a UK exit and the resolver attempts an on-demand search request (`audio_search`)
+- **THEN** `resolver.tier1`, `resolver.tier2` and `resolver.tier3` spans are each emitted with `attrs.outcome = "skip"` and `attrs.skip_reason = "vpn_unavailable"`
+- **AND** the request fails with the same `vpn_unavailable` (503) error
+- **AND** a request for a tier1 (RSS) candidate does not need the VPN: `resolver.tier1` is attempted normally and `resolver.tier2` / `resolver.tier3` skip with `attrs.skip_reason = "tier1_path"`
 
 #### Scenario: First-playing span captures playback start latency
 

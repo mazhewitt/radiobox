@@ -60,28 +60,28 @@ The endpoint MUST return HTTP 200 for all self-reportable conditions — infrast
 - **AND** callers can use this timestamp to decide whether to re-check or fall back
 
 ### Requirement: Orchestrator gates Tier 2 and Tier 3 on /health
-The orchestrator SHALL call `/health` before delegating Tier 2 (BBC API) or Tier 3 (browser automation) operations, and MUST NOT maintain a separate VPN-only endpoint contract.
+The orchestrator SHALL NOT call the resolver's `/health` before delegating Tier 2 (BBC API) or Tier 3 (browser automation) operations; the resolver checks VPN and browser readiness itself and answers 503 `vpn_unavailable` or `browser_unavailable`, and the orchestrator MUST NOT maintain a separate VPN-only endpoint contract.
 
 #### Scenario: Orchestrator proceeds when VPN and browser are both ready
-- **WHEN** the orchestrator receives a Tier 3 request
-- **AND** makes a GET request to `/health`
-- **AND** the response has `vpn.connected === true` and `browser.running === true`
-- **THEN** the orchestrator delegates the browser operation
+- **WHEN** the orchestrator receives a request that needs Tier 2 or Tier 3 resolution
+- **THEN** the orchestrator delegates it to the resolver (`POST /resolve`, `/resolve/chosen`, `/resolve/candidates` or `/play`) without first calling the resolver's `/health`
+- **AND** the resolver checks VPN and browser readiness internally and, when the exit is UK-eligible and the browser is ready, performs the operation
 
-#### Scenario: Orchestrator falls back when VPN is unavailable
-- **WHEN** the orchestrator makes a GET request to `/health`
-- **AND** the response has `vpn.connected === false`
-- **THEN** the orchestrator does NOT delegate Tier 2 or Tier 3 operations
-- **AND** falls back to Tier 1 if available
+#### Scenario: Resolver refuses on-demand Tier 2 and Tier 3 when VPN is unavailable
+- **WHEN** the resolver receives an on-demand request needing Tier 2 or Tier 3
+- **AND** its in-netns readiness check reports the exit is not UK-eligible
+- **THEN** the resolver does NOT attempt Tier 2 or Tier 3 and returns HTTP 503 with `error.kind: "vpn_unavailable"`, which the orchestrator maps to its envelope error
+- **AND** Tier 1 (RSS) candidates are still resolved, since they are not VPN-gated
+- **AND** the orchestrator does not consult `/health` to make this decision
 
-#### Scenario: Orchestrator falls back when browser is down
-- **WHEN** the orchestrator makes a GET request to `/health`
-- **AND** the response has `vpn.connected === true` and `browser.running === false`
-- **THEN** the orchestrator skips Tier 3
-- **AND** falls back to Tier 1 if available
+#### Scenario: Resolver refuses browser-driven Tier 3 when the browser is down
+- **WHEN** the resolver receives a request that needs the browser for Tier 3
+- **AND** the browser is not ready
+- **THEN** the resolver does NOT attempt the browser operation and returns HTTP 503 with `error.kind: "browser_unavailable"`, which the orchestrator maps to its envelope error
+- **AND** requests that do not need the browser (Tier 1 RSS, live radio, brand candidates resolved via the Programmes JSON lookup) are still served
+- **AND** the orchestrator does not consult `/health` to make this decision
 
-#### Scenario: Orchestrator falls back when /health is unreachable
-- **WHEN** the orchestrator makes a GET request to `/health`
-- **AND** the request returns a non-2xx status or network error
-- **THEN** the orchestrator treats BOTH VPN and browser as unavailable
-- **AND** falls back to lower tiers
+#### Scenario: Unreachable resolver /health does not gate delegation
+- **WHEN** the resolver's `/health` returns a non-2xx status or a network error
+- **THEN** the orchestrator's own `/health` reports the `resolver` dependency as `reachable: false` with a `reason`
+- **AND** the orchestrator does not use that result to skip or reroute content requests; a request that cannot reach the resolver fails with `resolver_unreachable`
