@@ -83,6 +83,14 @@ Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
 
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover (U23)
+
+Linked spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover with `test_kitchen_blob_overwrites_foreign_credentials_before_restart` in the new deploy/_lib/tests/test_reclaim_script_restores_blob.py. It runs a temp copy of the real radiobox-librespot-reclaim.sh with /var/lib/radiobox rewritten to a temp dir; podman, systemctl and install are stubbed bash functions. Starts with a foreign credentials.json; asserts `install` runs before `restart`, credentials.json holds the kitchen blob at restart time, and the foreign content never reaches the restart. No production or test-seam change.
+
+Limits: "authenticates as the kitchen account" is proven only by which file is on disk at restart; "would reconnect as foreign" by the mutation check. `-o root -m 600` is not checked (belongs to the managed-secret scenario). A second, untagged test `test_missing_blob_refuses_rather_than_bare_restart` checks a missing blob exits non-zero with no restart.
+
+Mutation: replacing the install line (script line 67) with `true` -> red; restored byte-for-byte, green. Mutation run inside the diff: 0 mutations, all red. Traceability: apply, promote --method mutation, baseline updated, TEST-GAPS.md regenerated; scan --gate exit 0. Gate: make test-local exit 0. Nothing deferred or set aside.
+
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-degraded-stop/background-ducking-pause-does-not-force-stop (U21)
 
 Linked spotify-degraded-stop/background-ducking-pause-does-not-force-stop with `degraded_ducking_pause_fails_best_effort_and_does_not_force_stop` in a new #[cfg(test)] mod in crates/radiobox-orchestrator/src/http/listening.rs. No production code, visibility or test seam changed. Degraded Spotify client (token file missing), force-stop on via a temp sentinel file, provider Spotify; calls the /listening/start handler directly. Asserts 200 with paused=false and source=spotify, the "spotify pause failed" WARN logged, no sentinel file written, and forcestop.last_signal_wall() None. Logs captured with a thread-local tracing subscriber; if it flakes alongside other tests, move it to its own test binary.

@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 849 gaps, 107 major.
+Total: 848 gaps, 106 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3406,13 +3406,8 @@ Total: 849 gaps, 107 major.
   - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
   - Why it is a gap, not an out-trade: parse_relative_date + nearest on-or-before selection implemented. (run `run2-content-and-skills`)
 
-## spotify-speaker-reclaim (8 gaps, 2 major, of which 1 have no test at all)
+## spotify-speaker-reclaim (7 gaps, 1 major, of which 0 have no test at all)
 
-- **major** `spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover`
-  - Unproven: the whole scenario (no test found). No test asserts the blob restore precedes the restart or overwrites a foreign credentials.json.
-  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:67`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:70`
-  - Test goes in: deploy/_lib/tests/ (new test beside test_forcestop_units.py: run the script with stubbed podman/systemctl and assert credentials.json is overwritten before restart)
-  - Why it is a gap, not an out-trade: The reclaim script installs the kitchen blob over the cache credentials.json (line 67) before systemctl restart (line 70). (run `run3-remaining-user-facing`)
 - **major** `spotify-speaker-reclaim/voice-command-reclaims-and-confirms`
   - Unproven: dispatch_reclaim success path (reclaim triggered, device reappears, confirmation spoken) is not exercised; only the regex and the pure text helper are.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs:117`, `crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs:35`

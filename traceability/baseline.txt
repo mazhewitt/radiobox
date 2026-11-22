@@ -937,7 +937,6 @@ spotify-playback/user-asks-to-play-an-artist
 spotify-playback/yesterday-selects-the-episode-released-on-or-before-yesterday
 spotify-playback/zero-spotify-search-results-does-not-fall-back-to-bbc
 spotify-speaker-reclaim/background-ducking-failure-does-not-trigger-reclaim
-spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover
 spotify-speaker-reclaim/kitchen-credential-blob-is-provisioned-as-a-managed-secret
 spotify-speaker-reclaim/orchestrator-signals-reclaim-without-host-privilege
 spotify-speaker-reclaim/reclaim-cooldown-prevents-restart-storms
