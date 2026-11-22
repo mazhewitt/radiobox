@@ -619,7 +619,6 @@ playback/set-volume-5-while-playing-spotify-lands-at-host-master-50
 playback/set-volume-7-while-playing-bbc-lands-at-host-master-70
 playback/spawn-to-playing-timeout-teardown-runs-through-the-queue
 playback/spotify-connect-device-disappears-during-pause
-playback/successful-bbc-dispatch-sets-current-provider
 playback/successful-spotify-dispatch-sets-current-provider
 playback/two-rapid-louder-commands-step-host-master-twice
 playback/voice-restart-on-bbc-live-and-mcp-restart-on-bbc-live-share-the-schedule-cache-lookup

@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 867 gaps, 125 major.
+Total: 866 gaps, 124 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -1989,13 +1989,8 @@ Total: 867 gaps, 125 major.
   - Test goes in: deploy/_lib/tests/test_prune_images.py: assert the install task is a top-level task not guarded by a load notify
   - Why it is a gap, not an out-trade: Pruner install is an unconditional copy task (not a handler), so a script-only change is installed; the next handler run uses it. (run `run4-keepalive-and-infra-a`)
 
-## playback (53 gaps, 10 major, of which 1 have no test at all)
+## playback (52 gaps, 9 major, of which 0 have no test at all)
 
-- **major** `playback/successful-bbc-dispatch-sets-current-provider`
-  - Unproven: the whole scenario (no test found). No test starts from Spotify, plays live/scoped BBC and asserts provider becomes Bbc.
-  - Implemented at: `crates/radiobox-orchestrator/src/playback_memory.rs:107`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc*.rs tests, starting from provider Spotify
-  - Why it is a gap, not an out-trade: BBC play call sites record_bbc_play then switch provider to Bbc after confirmation (see record_bbc_play doc). (run `run1-core-voice`)
 - **major** `playback/bare-resume-does-not-switch-the-provider`
   - Unproven: Spotify is actually resumed and provider stays Spotify.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:60`

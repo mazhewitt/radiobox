@@ -401,6 +401,95 @@ async fn dispatch_routes_stored_resolved_live_station_to_dispatch_live_station()
     assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
 }
 
+/// Live half of the provider-switch scenario: starting from Spotify, a
+/// successful "play radio 4" live-station dispatch flips
+/// `current_provider` back to Bbc.
+// spec: playback/successful-bbc-dispatch-sets-current-provider
+#[tokio::test]
+async fn dispatch_live_station_success_switches_provider_from_spotify_to_bbc() {
+    use crate::spotify::Provider;
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let resolver = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/play"))
+        .and(body_partial_json(
+            json!({ "kind": "live_radio", "name": "bbc_radio_fourfm" }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(crate::resolve::contracts::contract("play/live-radio")),
+        )
+        .expect(1)
+        .mount(&resolver)
+        .await;
+
+    let ctx = dispatch_test_ctx(&dir, resolver.uri());
+    ctx.state.playback.switch_provider(Provider::Spotify).await;
+    assert_eq!(ctx.state.playback.current_provider().await, Provider::Spotify);
+
+    let resolved = BbcSkill::match_regex(&Utterance::text("play radio 4".to_string()))
+        .expect("play radio 4 should match");
+    let claim = Claim::empty()
+        .with_resolved(resolved)
+        .with_diagnostic("bbc-live");
+    let outcome = BbcSkill::new()
+        .dispatch(&ctx, &Utterance::text("play radio 4".to_string()), claim)
+        .await
+        .expect("live-station dispatch should succeed");
+    assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
+    assert_eq!(ctx.state.playback.current_provider().await, Provider::Bbc);
+}
+
+/// Scoped half of the provider-switch scenario: starting from Spotify, a
+/// scoped BBC dispatch whose resolver `/play` succeeds flips
+/// `current_provider` back to Bbc.
+// spec: playback/successful-bbc-dispatch-sets-current-provider
+#[tokio::test]
+async fn dispatch_scoped_audio_success_switches_provider_from_spotify_to_bbc() {
+    use crate::spotify::Provider;
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let resolver = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/play"))
+        .and(body_partial_json(
+            json!({ "kind": "audio", "name": NEWS_PROGRAMME_PID }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(crate::resolve::contracts::contract("play/tier1")),
+        )
+        .expect(1)
+        .mount(&resolver)
+        .await;
+
+    let ctx = dispatch_test_ctx(&dir, resolver.uri());
+    ctx.state.playback.switch_provider(Provider::Spotify).await;
+    assert_eq!(ctx.state.playback.current_provider().await, Provider::Spotify);
+
+    let resolved = ResolvedCommand {
+        playable: ResolvedPlayable::Audio {
+            name: NEWS_PROGRAMME_PID.to_string(),
+            episode: None,
+        },
+        heard_text: "play the news".to_string(),
+    };
+    let claim = Claim::empty()
+        .with_resolved(resolved)
+        .with_diagnostic("bbc-live");
+    let outcome = BbcSkill::new()
+        .dispatch(&ctx, &Utterance::text("play the news".to_string()), claim)
+        .await
+        .expect("scoped dispatch should succeed");
+    assert_eq!(outcome.tool.as_deref(), Some("play_audio"));
+    assert_eq!(ctx.state.playback.current_provider().await, Provider::Bbc);
+}
+
 // ---- Group 6: clarify-on-failure ----
 
 #[test]
