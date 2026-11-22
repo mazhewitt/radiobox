@@ -291,3 +291,11 @@ prose still describes an audio-to-Gemma fallback that no longer exists;
 `wakeword-packaging` describes the boop as 16 kHz / ~250 ms where the asset is
 22.05 kHz / ~0.4 s; and `test-harness` still says UTM or Lima in its Purpose,
 two requirements and several uncorrected scenarios, so that spec is now mixed.
+
+### 2026-11-23 — run 5 written up; first full pass complete
+
+The two hand-off notes above are closed: run 5 has its report
+(`REPORT-2026-11-23-run5-infra-b.md`), its minor-defect ticket
+(`.scratch/spec-trace-followups/22`), its test-gap work order (`23`) and its
+parked questions. `SUMMARY.md` covers the whole pass and lists what is not
+done, including the scan gate, which waits for Maz's go-ahead.

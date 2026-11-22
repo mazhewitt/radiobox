@@ -1,0 +1,178 @@
+# Spec traceability: summary of the first full pass
+
+Date: 2026-11-23. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-23.
+Per-run detail: the `REPORT-*.md` files beside this one.
+
+## What was asked
+
+Maz, 2026-11-21: a way to link the OpenSpec scenarios to the tests that prove
+them; for every place the spec and the system have drifted ("out-trades"),
+Claude decides whether it is a real defect or a wrong spec, fixes wrong specs
+without listing them, and shows Maz only major-functionality out-trades and
+the major questions it cannot decide; and a second list of test gaps, where
+the behaviour exists but no test proves it.
+
+## Where the 1,671 scenarios ended up
+
+| | Scenarios |
+|---|---|
+| Linked to a test (tagged, in the ledger) | 435 |
+| Test gap: the code does it, no test proves all of it | 873 |
+| Out-trade: spec and code disagreed | 220 |
+| Cannot be checked from the repo | 134 |
+| Covered by an open change | 9 |
+
+Of the 435 links, 423 were confirmed by the audit stage and 12 pilot links
+were not audited (the pilot sampled; later runs audited every link).
+
+By area:
+
+| Area | Scenarios | Linked | Test gap | Out-trade | Cannot check |
+|---|---|---|---|---|---|
+| User-facing (26 capabilities: pilot, runs 1 to 3) | 1,139 | 365 | 610 | 112 | 44 |
+| Keep-alive and infrastructure (23 capabilities: runs 4 and 5) | 532 | 70 | 263 | 108 | 90 |
+
+The infrastructure specs are far less tested and far staler: 13% linked and
+20% out-trade, against 32% and 10% for the user-facing ones.
+
+## The out-trades
+
+| Outcome | Scenarios |
+|---|---|
+| Spec was wrong; corrected | 150 |
+| Spec was wrong; correction deferred to the `web-query-skill` change | 3 |
+| Major defect | 2 |
+| Minor defect, ticketed | 26 |
+| Minor, could not decide; parked | 40 |
+
+(The total is 221, not 220, because the pilot's major question was first
+classed as covered by an open change.)
+
+### Major defects (2)
+
+1. **Live "restart the programme" claims to be at the start when the start is
+   out of reach.** Decided by Maz on 2026-11-22: go back as far as it can and
+   say so. Specs rewritten; fix in
+   `.scratch/spec-trace-followups/03-live-restart-out-of-reach-says-so.md`.
+2. **"What's playing?" from WhatsApp gets a reaction but no text reply.**
+   `.scratch/spec-trace-followups/17-whatsapp-whats-playing-gets-no-text-reply.md`.
+
+Neither is fixed yet. Both tickets are `ready-for-agent` and need a Pi deploy.
+
+### Major out-trades that were wrong specs (4), all corrected
+
+- Live radio has no Tier 3 browser fallback (removed on purpose in May). Found
+  three times, in `live-radio`, `content-resolution` and
+  `content-resolution-service`; two of the three were graded major.
+- A missing Hue app key no longer stops the orchestrator starting (approved by
+  Maz, 2026-06-05).
+- The browser-driven `/playback/*` endpoints no longer exist.
+
+### Spec corrections (150)
+
+Commits `46402ad4`, `0f601f8c`, `fe4f0fcc`, `afd5d9c7`, `a7fb5bf2`, `aec89df7`;
+each message lists its scenarios, and the reasoning is in the run's
+`verdicts.json` files. Also `a14f9641` (four duplicated scenario names made
+unique) and `c7b50375` (the live-restart decision).
+
+The same few causes account for most of them:
+
+- A change removed or moved something and carried no delta for the specs that
+  mentioned it: the browser playback surface, the live-radio Tier 3 fallback,
+  the `canned_ack` envelope field, the pre-capture boop.
+- A later delta copied an old requirement forward wholesale, stale scenario
+  included. `openspec archive` replaces a MODIFIED requirement as a block, so
+  this is easy to do.
+- Names and numbers that moved on: UTM and Lima for the dev VM, six container
+  images, date-based image tags, ALSA as the only audio output.
+- Scenarios that were never true as written: a threshold that could not be
+  met, a response field that never existed.
+
+### Parked (40 scenarios, 32 entries in `PARKED.md`)
+
+Minor differences where neither side could be shown to be intended. The only
+cluster is the volume scale: voice and the MCP endpoint use different
+mappings, and the MCP one was tuned for hardware that has since been removed
+(8 scenarios; noted on `.scratch/volume-set-perceptual-feel/01`).
+
+## The test gaps
+
+873, in `TEST-GAPS.md`, with the code location and target test file for each.
+Work orders, all `ready-for-agent`: `.scratch/spec-trace-followups/02`, `07`
+to `10`, `12` to `16`, `19`, `21`, `23`.
+
+131 are graded major, but 88 of those are from run 1, before the grading was
+tightened to "the unproven part is itself what someone would hear". Runs 2 to
+5 graded 40 of 619 major. Counting only major scenarios with no test at all
+gives a short list: 13 in run 1, 7 in run 2, 14 in run 3, listed in those
+reports.
+
+Most gaps are one unasserted clause in a scenario that is otherwise tested.
+The audit stage produced many of them: it rejected about one link in seven (75 of 498), each
+time a real test that did not assert every clause.
+
+## What was built
+
+- `scripts/spec_trace.py` (with `spec_trace_core.py`, `spec_trace_rows.py`,
+  `spec_trace_apply.py`): parses the specs, chunks them, validates agent
+  output, writes tags and the ledger, and scans for unlinked scenarios,
+  suspect links (scenario text changed since linking), dangling tags and
+  orphan rows. 116 unit tests, run by `make test-local`.
+- `traceability/ledger.tsv`: one row per link, with status (`claimed` or
+  `verified`), method, who, date and the scenario-text hash.
+- Tags in the test files: `// spec: <capability>/<scenario-slug>` above each
+  linked test.
+- `.claude/workflows/spec-trace.js`: link (Sonnet), audit (Sonnet), classify
+  (Sonnet), adjudicate (Opus), refute (Opus), per chunk of up to 25 scenarios.
+- `scripts/check-source-file-size.sh` now skips tag lines (`799f0adb`). **Maz
+  has not confirmed this.** The alternative is re-anchoring each file as its
+  tags trip the gate.
+- Part C helpers in `tools/` (digest, out-trade digest, spec-correction
+  applier, test-gap list generator). These have no tests.
+
+Cost: 415 workflow agents and about 32M tokens across seven workflow runs,
+plus five prose-alignment agents and two implementers.
+
+## What is not done
+
+1. **The scan gate is not on.** `spec_trace.py scan --gate` exists and is
+   tested but is not in `make test-local`, and `traceability/baseline.txt`
+   does not exist. Turning it on is Maz's call: from then on a new scenario
+   must be linked or added to the baseline, and editing a linked scenario
+   turns the gate red until the link is re-confirmed. That is the drift check
+   this programme was for, and it will also interrupt the 19 open changes when
+   they archive.
+2. **The two major defects and 26 minor ones are ticketed, not fixed.**
+3. **873 test gaps are listed, not closed.**
+4. **134 scenarios cannot be checked from the repo and are not linked to
+   anything.** About 90 are deployment behaviour that a `verify-pi` or
+   `verify-vm` check may cover; mapping each to a named check and recording it
+   as a `verify-pi:<check>` ledger row is a separate pass. The rest are
+   live-model behaviour, by-ear checks and process statements.
+5. **12 pilot links are unaudited.**
+6. **Three corrections wait on `web-query-skill`**
+   (`.scratch/spec-trace-followups/06`).
+7. **Known residue**, listed under "Left for a later pass" in each report. The
+   main items: `test-harness` mixes UTM and Fusion naming; eight
+   `browser-control` scenarios now say only that a removed route is not
+   registered and could be deleted; three requirement headings are false but
+   were not renamed because open changes match on headings; run 1's gaps were
+   graded under the looser rule.
+8. **Only one direction was checked.** Behaviour the code has and no scenario
+   describes was out of scope.
+
+## How far to trust it
+
+- A `verified` link means a second Sonnet agent read the test and agreed it
+  asserts every clause. Nobody ran a mutation. Treat it as a strong claim, not
+  a proof.
+- A test gap rests on an agent reading the code and judging that it implements
+  the scenario. A new test that fails on unchanged code means the gap was
+  really an out-trade.
+- Every spec correction had an adjudicator, a refuter and a read by the main
+  session, and from run 1 a prose pass that checked statements against the
+  code. That pass caught one correction that did not hold (the speaker warm-up
+  window), which was reverted and parked. Others like it may remain.
+- The main session read every major verdict and verified the evidence for the
+  major ones itself. For the roughly 145 minor corrections it read the
+  proposed text and relied on the two agents for the evidence.
