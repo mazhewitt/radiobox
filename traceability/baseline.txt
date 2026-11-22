@@ -870,7 +870,6 @@ spotify-connect-drift-recovery/a-stranded-session-is-recovered-before-a-user-tur
 spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up
 spotify-connect-drift-recovery/a-watcher-that-loses-its-input-stream-does-not-linger
 spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up
-spotify-connect-drift-recovery/cooldown-bounds-restart-frequency
 spotify-connect-drift-recovery/ducking-calls-do-not-trigger-drift-recovery
 spotify-connect-drift-recovery/stamp-is-written-after-the-restart-completes
 spotify-connect-drift-recovery/wedged-reconnect-loop-is-recovered-before-a-user-turn

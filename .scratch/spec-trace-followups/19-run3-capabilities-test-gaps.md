@@ -83,6 +83,14 @@ Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
 
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-connect-drift-recovery/cooldown-bounds-restart-frequency (U20)
+
+Linked spotify-connect-drift-recovery/cooldown-bounds-restart-frequency with `test_second_detection_inside_the_cooldown_does_not_restart_again` (DriftwatchLiveStreamTests in deploy/_lib/tests/test_librespot_driftwatch.py, spec tag at line 516). Cooldown set to 10s; stub journal plays three stranded episodes (closes at 0s, 4s, 16s). Asserts exactly two `restart radiobox-librespot.service` calls, one "within cooldown" skip, and the decision order restarting, within cooldown, restarting. Polls with `_wait_for` against a bounded deadline (no fixed sleep); curl is stubbed as a no-op bash function in this test only.
+
+Critic findings (fixed sleep; only half the THEN asserted) both fixed, none rebutted. Mutations: guard `-lt 0` (restart storm) red; `if true` (cooldown never ends) red; script restored, git diff on it empty, green.
+
+Traceability: ledger row `verified mutation opus` (ledger.tsv:609); out of baseline and TEST-GAPS.md; scan --gate exit 0. No production or test-seam change. Gate: make test-local exit 0. Nothing deferred.
+
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spoken-response U19 (failure-template-synthesised-live)
 
 All 3 scenarios linked, mutation-tested and promoted. Tests are in the new dispatch_speech_tests.rs (crates/radiobox-orchestrator/src/skills/control_lights/).

@@ -513,6 +513,63 @@ class DriftwatchLiveStreamTests(_LiveWatcherHarness):
         self.assertNotIn("-W interactive", argv_log.read_text())
 
 
+    # spec: spotify-connect-drift-recovery/cooldown-bounds-restart-frequency
+    def test_second_detection_inside_the_cooldown_does_not_restart_again(self):
+        # Three stranded episodes against a 10s cooldown. Each fires ~2-3s after
+        # its close (STRANDED_SECS=2, TICK_SECS=1):
+        #   close@0  -> FIRE ~2  -> restart (cooldown starts)
+        #   close@4  -> FIRE ~6  -> ~4s into the cooldown: skipped
+        #   close@16 -> FIRE ~18 -> ~16s after the restart: restarts again
+        line = (
+            "printf '%s.000000 pi radiobox-librespot[1]: "
+            "[t ERROR librespot_core::session] Connection to server closed.\\n' "
+            '"$(date +%s)"\n'
+        )
+        journal = (
+            "#!/bin/sh\n" + line + "sleep 4\n" + line + "sleep 12\n" + line + "sleep 600\n"
+        )
+        tmp, env = self._sandbox(journal=journal)
+        env["DRIFTWATCH_COOLDOWN_SECS"] = "10"
+        # No-op the fire-and-forget orchestrator notify so it cannot reach
+        # anything on this host or stall the loop.
+        env["BASH_FUNC_curl%%"] = "() { :; }"
+        proc = self._start_watcher(tmp, env)
+        out = tmp / "watcher.out"
+        restart_log = tmp / "systemctl.log"
+
+        def restarts() -> list[str]:
+            if not restart_log.exists():
+                return []
+            return [
+                ln
+                for ln in restart_log.read_text().splitlines()
+                if "restart radiobox-librespot.service" in ln
+            ]
+
+        # The skip line and the second restart are written by the same serial
+        # loop, in that order, so waiting for two restarts covers both.
+        self._wait_for(
+            lambda: len(restarts()) >= 2 or proc.poll() is not None,
+            self.RESTART_DEADLINE_SECS + 15,
+        )
+        self._kill_watcher(proc)
+        watcher_log = out.read_text()
+
+        self.assertEqual(watcher_log.count("drift signature C at"), 3, watcher_log)
+        # THEN: the detection inside the cooldown does not restart the unit...
+        self.assertEqual(watcher_log.count("within cooldown"), 1, watcher_log)
+        # ...until the cooldown elapses: the next detection restarts it again.
+        self.assertEqual(len(restarts()), 2, watcher_log)
+        decisions = [
+            ln
+            for ln in watcher_log.splitlines()
+            if "drift signature C at" in ln
+        ]
+        self.assertIn("— restarting", decisions[0])
+        self.assertIn("within cooldown", decisions[1])
+        self.assertIn("— restarting", decisions[2])
+
+
 class DriftwatchNotifiesOrchestratorTests(_LiveWatcherHarness):
     """After a successful restart the watcher tells the orchestrator, so it can
     resume Spotify playback the restart interrupted

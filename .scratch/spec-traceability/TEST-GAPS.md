@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 852 gaps, 110 major.
+Total: 851 gaps, 109 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3104,13 +3104,8 @@ Total: 852 gaps, 110 major.
   - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_say.rs (add overlap timing with slow TTS stub)
   - Why it is a gap, not an out-trade: dispatch_live_station drives execute_resolve_and_play and dispatch_confirmation under tokio::join!; join waits for both. (run `run3-remaining-user-facing`)
 
-## spotify-connect-drift-recovery (9 gaps, 1 major, of which 1 have no test at all)
+## spotify-connect-drift-recovery (8 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `spotify-connect-drift-recovery/cooldown-bounds-restart-frequency`
-  - Unproven: the whole scenario (no test found). Entire scenario: second detection inside cooldown must not restart again (guards against a restart storm interrupting audio).
-  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:318`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:328`
-  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py (live-stream test with a second FIRE inside DRIFTWATCH_COOLDOWN_SECS, asserting a single restart)
-  - Why it is a gap, not an out-trade: Cooldown marker is read before restart and written after; no test drives a second detection inside the window. (run `run3-remaining-user-facing`)
 - **minor** `spotify-connect-drift-recovery/a-deploy-that-changes-the-watcher-makes-the-change-live`
   - Unproven: Actual restart on deploy and running process using deployed logic.
   - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:537`
