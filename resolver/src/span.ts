@@ -42,6 +42,7 @@ export async function withSpan<T>(
   stage: string,
   attrs: Record<string, unknown>,
   fn: () => Promise<T>,
+  opts?: { okWhen?: (result: T) => boolean },
 ): Promise<T> {
   const ctx = als.getStore()
   const tStartUnixNs = Date.now() * 1_000_000
@@ -49,7 +50,8 @@ export async function withSpan<T>(
   let ok = false
   try {
     const result = await fn()
-    ok = true
+    // Opt-in: a resolved result can still be a failure (e.g. a poll timeout).
+    ok = opts?.okWhen ? opts.okWhen(result) : true
     return result
   } catch (err) {
     ok = false

@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 — was: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -115,3 +115,14 @@ New test first: `crates/radiobox-orchestrator/tests/asr_span_transcript_len.rs::
 - Mutation: 1 mutation inside the diff, all red.
 - Traceability: tagged `// spec: latency-observability/asr-span-emitted-on-every-listen`, linked with `spec_trace.py apply --by scratch-loop` (one ledger row), `scan --update-baseline` removed it from the baseline, `scan --gate` clean. No openspec edits.
 - Gate: `make test-local` exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 4 landed
+
+Unit 4 is fixed. When the playback-start poll times out, the `resolver.mpv.first_playing` span now emits `ok: false`. It still carries `attrs.reason = "no_playback_time_advance"`. The return value is unchanged (`state: 'error'`), so the `/play` response body and `contracts/` did not move.
+
+The fix adds an optional 4th parameter to `withSpan`, `opts?: { okWhen?: (result) => boolean }`, in resolver/src/span.ts. Other callers keep the old default (`ok = true` when the callback resolves). `waitForPlayingOrError` in resolver/src/firstPlaying.ts passes `okWhen: () => spanAttrs.reason !== 'no_playback_time_advance'`. The early return on a terminal `error`/`idle` state keeps `ok: true`, because the spec only names the timeout.
+
+- Tests (TDD, failed first with ok true): resolver/tests/unit/firstPlayingSpan.test.ts "emits ok:false with reason no_playback_time_advance when the poll times out" and "emits ok:true when playback-time advances".
+- Mutation: 2 mutations inside the diff, all red.
+- Traceability: `// spec:` tag added, `spec_trace.py apply` run (ledger row 239 verified/mutation), baseline updated. No openspec/specs edits.
+- Gate: full resolver suite 1281 passed; `make test-local` exit 0. Nothing deferred.

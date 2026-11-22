@@ -76,5 +76,5 @@ export async function waitForPlayingOrError(timeoutMs: number): Promise<{ state:
     // Timed out without observing real playback-time advance. Treat as error so
     // /play surfaces this rather than reporting a misleading 200 OK.
     return { state: 'error', title: s.title, startedAt: s.startedAt }
-  })
+  }, { okWhen: () => spanAttrs.reason !== 'no_playback_time_advance' })
 }
