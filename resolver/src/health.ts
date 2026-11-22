@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify'
 import { getBrowserStatus } from './browser.js'
 import { getLastKnownVpnReadiness } from './vpn.js'
 import { getSessionInfo } from './auth.js'
@@ -47,4 +48,10 @@ export async function getServiceHealth(): Promise<ServiceHealth> {
     },
     session,
   }
+}
+
+/** Registers `GET /health`: always 200 while the process is alive; degraded
+ *  VPN/browser state rides in the payload, never the status code. */
+export function registerHealthRoute(app: FastifyInstance): void {
+  app.get('/health', async () => getServiceHealth())
 }

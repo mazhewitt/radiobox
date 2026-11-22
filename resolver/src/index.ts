@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import { runWithTurnId } from './span.js'
 import { launchBrowser, getPage, getBrowserStatus } from './browser.js'
 import { loginWithEnvCredentials, initAuthState, getSessionInfo } from './auth.js'
-import { getServiceHealth } from './health.js'
+import { registerHealthRoute } from './health.js'
 import { getState } from './playback.js'
 import { reroutePlaybackBody } from './spawnPlayback.js'
 import { registerResolveRoute } from './resolveRoute.js'
@@ -97,9 +97,7 @@ app.post('/login', async (_req, reply) => {
 
 // ── /health ───────────────────────────────────────────────────────────────────
 
-app.get('/health', async () => {
-  return getServiceHealth()
-})
+registerHealthRoute(app)
 
 // ── /status ───────────────────────────────────────────────────────────────────
 

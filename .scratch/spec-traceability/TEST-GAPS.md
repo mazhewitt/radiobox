@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 872 gaps, 130 major.
+Total: 870 gaps, 128 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -413,23 +413,13 @@ Total: 872 gaps, 130 major.
   - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
   - Why it is a gap, not an out-trade: Selector defaults to body. (run `run4-keepalive-and-infra-a`)
 
-## container-self-healing (8 gaps, 3 major, of which 3 have no test at all)
+## container-self-healing (6 gaps, 1 major, of which 1 have no test at all)
 
-- **major** `container-self-healing/a-hung-health-handler-does-not-freeze-the-probe`
-  - Unproven: the whole scenario (no test found). The uniform HealthCmd/Interval/Retries/StartPeriod/OnFailure stanza in orchestrator, resolver and piper templates.
-  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:84`
-  - Test goes in: deploy/_lib/tests/ (new quadlet-template healthcheck test beside test_gluetun_restart_backoff.py)
-  - Why it is a gap, not an out-trade: All three first-party templates carry curl --connect-timeout 3 --max-time 10 with 15s interval, but no test asserts the stanza; losing --max-time would leave a hung unit falsely healthy. (run `run4-keepalive-and-infra-a`)
 - **major** `container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun`
   - Unproven: the whole scenario (no test found). The ExecStartPost line naming all six dependents and the absence of Upholds=.
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:107`
   - Test goes in: deploy/_lib/tests/test_gluetun_restart_backoff.py (add ExecStartPost unit-list and no-Upholds assertions)
   - Why it is a gap, not an out-trade: ExecStartPost starts exactly the six listed units with systemctl start --no-block and the template does not use Upholds=; no test asserts the unit list, so dropping one would leave the resolver or BBC tier down after a self-heal. (run `run4-keepalive-and-infra-a`)
-- **major** `container-self-healing/vpn-degraded-resolver-is-not-restarted`
-  - Unproven: the whole scenario (no test found). HealthCmd path being /health and /health status 200 in degraded state.
-  - Implemented at: `resolver/src/index.ts:97`
-  - Test goes in: resolver/tests (health route returns 200 when vpn/browser down) plus a template assertion that HealthCmd targets /health
-  - Why it is a gap, not an out-trade: /health always returns getServiceHealth() payload (200) and the resolver HealthCmd probes /health, not /status; no test asserts either half. (run `run4-keepalive-and-infra-a`)
 - **minor** `container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up`
   - Unproven: the whole scenario (no test found). The gluetun health stanza values.
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:58`

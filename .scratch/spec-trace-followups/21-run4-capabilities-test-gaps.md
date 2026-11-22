@@ -1,6 +1,6 @@
 # Run 4 capabilities: write the missing tests (160 gaps across 10 keep-alive and infrastructure capabilities)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: unit U04 landed 2026-11-22; ready-for-agent, remaining units per TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 5 major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4)
@@ -73,3 +73,12 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic): unit U04, container-self-healing
+
+Linked and promoted as mutation-tested:
+- container-self-healing/a-hung-health-handler-does-not-freeze-the-probe: two tests in deploy/_lib/tests/test_quadlet_healthcheck_stanza.py. `test_template_curl_aborts_with_failure_against_a_hung_handler` runs each template's own HealthCmd curl (orchestrator, resolver, piper) against a local socket that accepts and never replies, and asserts curl exits 28 before HealthInterval. Mutation: removing `--max-time 10` from radiobox-resolver.container.j2 turned it red ("probe still blocked after HealthInterval=15s"). `test_probe_is_time_bounded_within_interval_and_kills_on_failure` is the text check. Limit: "health timer continues to fire" is proven as "probe ends before next interval", not via a real Podman timer.
+- container-self-healing/vpn-degraded-resolver-is-not-restarted: resolver/tests/unit/healthDegradedStays200.test.ts (real /health via Fastify inject, VPN down + browser crashed, asserts 200, HealthCmd probes /health not /status, HealthOnFailure=kill).
+
+Test seam (no behaviour change): GET /health moved from resolver/src/index.ts into exported registerHealthRoute(app) in resolver/src/health.ts.
+Critic finding (hung-handler linked on text-only test) fixed with the socket test. Traceability applied, baseline updated, TEST-GAPS.md regenerated; scan --gate and make test-local exit 0. Nothing deferred.

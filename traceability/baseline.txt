@@ -127,7 +127,6 @@ browser-control/vpn-status-check-is-cached-with-timestamp
 container-self-healing/a-genuinely-unrecoverable-unit-settles-to-failed
 container-self-healing/a-healthy-container-reports-success
 container-self-healing/a-healthy-gluetun-reports-success
-container-self-healing/a-hung-health-handler-does-not-freeze-the-probe
 container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up
 container-self-healing/a-wedged-gluetun-is-recreated-not-merely-process-restarted
 container-self-healing/an-unresponsive-container-is-killed-and-restarted
@@ -138,7 +137,6 @@ container-self-healing/gluetun-does-not-enter-its-internal-7s-restart-loop
 container-self-healing/misplaced-guard-fails-the-deploy
 container-self-healing/restart-storm-settles-to-a-failed-state
 container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun
-container-self-healing/vpn-degraded-resolver-is-not-restarted
 content-aware-eq/a-successful-apply-resets-the-signal
 content-aware-eq/applying-a-profile-enables-eq-then-loads-the-preset
 content-aware-eq/configured-presets-are-used-verbatim
