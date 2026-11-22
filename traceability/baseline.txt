@@ -39,7 +39,6 @@ audio-duck-on-wake/no-unpause-after-explicit-stop-command
 audio-duck-on-wake/no-unpause-after-new-play-command-replaces-content
 audio-duck-on-wake/no-unpause-after-user-stopped-then-asked-a-question
 audio-duck-on-wake/no-unpause-after-user-stopped-then-misroute-or-transient-error
-audio-duck-on-wake/pause-preserves-podcast-playback-position
 audio-duck-on-wake/restore-volume-failure-does-not-change-chime-outcome
 audio-duck-on-wake/resume-failure-does-not-change-listen-response
 audio-duck-on-wake/serverstate-exposes-a-single-listen-window-handle

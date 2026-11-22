@@ -1,6 +1,6 @@
 # Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
 
-Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (unit audio-duck-on-wake/pause-preserves-podcast-playback-position landed 2026-11-22; remaining: the rest of the 188 gaps in TEST-GAPS.md) — was: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 3)
@@ -82,6 +82,16 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: audio-duck-on-wake/pause-preserves-podcast-playback-position
+
+Linked. The test "mpv pauses at the current position and the unpause resumes the same mpv from it" is in `resolver/tests/unit/playback-behaviour/pause-keeps-podcast-position.test.ts` (spec tag at line 53). It starts a Tier 1 RSS podcast against the fake mpv, ticks time-pos to 754 s, then calls pausePlayback and unpausePlayback. It asserts the pause property is true then false, time-pos stays 754, the same single mpv child runs throughout (no respawn, no signals), and no seek, loadfile, stop, playlist-play-index or set_property time-pos command is sent.
+
+Mutation: injecting `seek 0 absolute` before the unpause went red; injecting `set_property time-pos 0` before the pause went red; pauseResume.ts restored byte-for-byte (cmp) and green again. 0 mutations inside the diff survived.
+
+Traceability: apply, promote --method mutation, scan --update-baseline and gen_test_gaps.py were run; `scan --gate` exits 0. No production code, visibility or test seam changed. No scenario set aside. Gate: make test-local exit 0.
+
+Limit: the fake mpv does not advance time-pos itself, so the test proves position is kept by showing nothing moves it and mpv is not respawned.
 
 ### 2026-11-22 — escalated by scratch-loop after two failed attempts
 

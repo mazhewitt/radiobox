@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 873 gaps, 131 major.
+Total: 872 gaps, 130 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -92,18 +92,13 @@ Total: 873 gaps, 131 major.
   - Test goes in: crates/radiobox-asr-server/src/lib.rs tests: assert dur_ms and model_id on the gRPC response
   - Why it is a gap, not an out-trade: transcribe_wav lowercases, measures dur_ms and the response carries model_id; transcript content is asserted by the env-gated live-model tests. (run `run5-infra-b`)
 
-## audio-duck-on-wake (29 gaps, 3 major, of which 3 have no test at all)
+## audio-duck-on-wake (28 gaps, 2 major, of which 2 have no test at all)
 
 - **major** `audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes`
   - Unproven: the whole scenario (no test found). No test counts restore/unpause calls when a follow-up closes by reply, expiry or superseding wake; playback returning to level is unasserted.
   - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:842`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:57`
   - Test goes in: crates/radiobox-orchestrator/src/http/listen/follow_up_signal_tests.rs or conversation_tests.rs
   - Why it is a gap, not an out-trade: Every close path (reply, expiry, supersede) ends through end_listen_inner whose token CAS claims the window once, so the restore fires once. (run `run3-remaining-user-facing`)
-- **major** `audio-duck-on-wake/pause-preserves-podcast-playback-position`
-  - Unproven: the whole scenario (no test found). No test observes that pause/unpause keep mpv position; only mpv's pause property is toggled.
-  - Implemented at: `resolver/src/pauseResume.ts:84`, `resolver/src/pauseResume.ts:129`
-  - Test goes in: resolver/tests (pause then unpause against a mock mpv IPC for a podcast session)
-  - Why it is a gap, not an out-trade: pausePlaybackBody sends the mpv pause command and unpausePlaybackBody unpauses in place, so the position is kept by mpv. (run `run3-remaining-user-facing`)
 - **major** `audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend`
   - Unproven: the whole scenario (no test found). No test asserts {paused:false, chime_ducked:true} or that attenuate_chime stops sd and replays the PCM scaled by 20 dB.
   - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:37`, `satellite/src/chime_control.py:129`
