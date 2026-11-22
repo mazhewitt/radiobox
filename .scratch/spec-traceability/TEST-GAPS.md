@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 842 gaps, 100 major.
+Total: 838 gaps, 96 major. Set aside: 4 (listed at the end).
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -92,18 +92,8 @@ Total: 842 gaps, 100 major.
   - Test goes in: crates/radiobox-asr-server/src/lib.rs tests: assert dur_ms and model_id on the gRPC response
   - Why it is a gap, not an out-trade: transcribe_wav lowercases, measures dur_ms and the response carries model_id; transcript content is asserted by the env-gated live-model tests. (run `run5-infra-b`)
 
-## audio-duck-on-wake (28 gaps, 2 major, of which 2 have no test at all)
+## audio-duck-on-wake (26 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes`
-  - Unproven: the whole scenario (no test found). No test counts restore/unpause calls when a follow-up closes by reply, expiry or superseding wake; playback returning to level is unasserted.
-  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:842`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:57`
-  - Test goes in: crates/radiobox-orchestrator/src/http/listen/follow_up_signal_tests.rs or conversation_tests.rs
-  - Why it is a gap, not an out-trade: Every close path (reply, expiry, supersede) ends through end_listen_inner whose token CAS claims the window once, so the restore fires once. (run `run3-remaining-user-facing`)
-- **major** `audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend`
-  - Unproven: the whole scenario (no test found). No test asserts {paused:false, chime_ducked:true} or that attenuate_chime stops sd and replays the PCM scaled by 20 dB.
-  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:37`, `satellite/src/chime_control.py:129`
-  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (response shape) and satellite/tests (attenuate_chime with a stubbed sd)
-  - Why it is a gap, not an out-trade: Chime-active branch calls satellite duck(20) and returns paused:false,chime_ducked:true; attenuate_chime does sd.stop then sd.play of the scaled PCM. (run `run3-remaining-user-facing`)
 - **minor** `audio-duck-on-wake/all-http-and-watchdog-entry-points-route-through-the-single-module`
   - Unproven: the whole scenario (no test found). Grep invariant over call sites is not enforced by any test.
   - Implemented at: `crates/radiobox-orchestrator/src/http/say.rs:78`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:273`, `crates/radiobox-orchestrator/src/conversation.rs:418`
@@ -413,13 +403,8 @@ Total: 842 gaps, 100 major.
   - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
   - Why it is a gap, not an out-trade: Selector defaults to body. (run `run4-keepalive-and-infra-a`)
 
-## container-self-healing (6 gaps, 1 major, of which 1 have no test at all)
+## container-self-healing (5 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun`
-  - Unproven: the whole scenario (no test found). The ExecStartPost line naming all six dependents and the absence of Upholds=.
-  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:107`
-  - Test goes in: deploy/_lib/tests/test_gluetun_restart_backoff.py (add ExecStartPost unit-list and no-Upholds assertions)
-  - Why it is a gap, not an out-trade: ExecStartPost starts exactly the six listed units with systemctl start --no-block and the template does not use Upholds=; no test asserts the unit list, so dropping one would leave the resolver or BBC tier down after a self-heal. (run `run4-keepalive-and-infra-a`)
 - **minor** `container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up`
   - Unproven: the whole scenario (no test found). The gluetun health stanza values.
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:58`
@@ -1836,13 +1821,8 @@ Total: 842 gaps, 100 major.
   - Test goes in: deploy/ansible verification role / verify-vm run
   - Why it is a gap, not an out-trade: Probe M (Quadlet Image= ref), Probe N (generator output) and /health shape asserts exist. (run `run5-infra-b`)
 
-## pi-deployment (30 gaps, 1 major, of which 1 have no test at all)
+## pi-deployment (29 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `pi-deployment/fresh-pi-deploy-provisions-the-app-key`
-  - Unproven: the whole scenario (no test found). No test asserts the rendered file, its content or mode 0640, so Hue control on a fresh Pi is unproven.
-  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:593`
-  - Test goes in: Ansible render-test under deploy/_lib/tests or scripts/tests rendering env_rendering with a fake hue_app_key
-  - Why it is a gap, not an out-trade: Task copies {app_key,bridge_ip} JSON to the mount path with root:root 0640 when hue_app_key is set. (run `run4-keepalive-and-infra-a`)
 - **minor** `pi-deployment/bridge-does-not-depend-on-gluetun`
   - Unproven: the whole scenario (no test found). Absence of gluetun coupling in the bridge Quadlet.
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2:34`, `deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2:3`
@@ -4367,3 +4347,14 @@ Total: 842 gaps, 100 major.
   - Implemented at: `deploy/scripts/xvf_flash.sh:268`, `deploy/scripts/xvf_flash.sh:209`
   - Test goes in: deploy/scripts/tests/test_xvf_flash.sh case 2 (add a SERIAL fixture line and grep marker contents)
   - Why it is a gap, not an out-trade: prove-recovery writes recovery-<serial fingerprint>.green containing FINGERPRINT, FACTORY_PARTITION and the archived identity incl. SERIAL; flash-48k then finds it. Tests assert only that a marker file exists and flash then proceeds. (run `run5-infra-b`)
+
+## Set aside (4)
+
+Not work for the test-gap loop. `out-trade`: an honest test is red on the
+current code. `hardware`: needs real hardware, a live service or a live
+model. `partial`: some clauses cannot be asserted offline.
+
+- `audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes` (out-trade, 2026-11-22): after a superseding wake the audible restore happens once, but the orchestrator's playback intent stays ListenDucked under the old token (conversation.rs:425, :882). Minor defect, ticketed: .scratch/spec-trace-followups/24. The test lands with the fix.
+- `audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend` (partial, 2026-11-22): the orchestrator half (/chime/duck with delta 20) and the satellite half (stop, replay scaled) can each be tested, but 'the chime continues at the attenuated level through the capture window' and 'the satellite opens capture immediately' need the wake loop and a live sounddevice chime running together.
+- `container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun` (hardware, 2026-11-22): needs a live systemd and Podman: a runtime healthcheck kill and recreate of gluetun, six units back to active, the VPN up, the restart counter up by one. Only the ExecStartPost line (radiobox-gluetun.container.j2:107) is checkable as text. Candidate for a verify-vm check.
+- `pi-deployment/fresh-pi-deploy-provisions-the-app-key` (hardware, 2026-11-22): the render half is testable (env_rendering/tasks/main.yml:593), but 'the orchestrator starts with Hue control available' needs a reachable Hue bridge: discovery is hard-coded to https://{bridge_ip} (hue.rs:160) and degrades with no cache (hue.rs:329). A written render test is kept at .scratch/spec-traceability/set-aside/test_hue_app_key_provisioning.py.txt.

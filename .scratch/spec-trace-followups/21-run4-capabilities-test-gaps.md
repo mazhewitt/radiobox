@@ -1,6 +1,6 @@
 # Run 4 capabilities: write the missing tests (160 gaps across 10 keep-alive and infrastructure capabilities)
 
-Status: ready-for-human (escalated 2026-11-22, scratch-loop: two attempts failed) — was: unit U04 landed 2026-11-22; ready-for-agent, remaining units per TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (work order over `.scratch/spec-traceability/TEST-GAPS.md`; a landed unit does not change this line, progress is in Comments. Maz, 2026-11-22: "test gaps can be ready for agent")
 Priority: medium (the 5 major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4)

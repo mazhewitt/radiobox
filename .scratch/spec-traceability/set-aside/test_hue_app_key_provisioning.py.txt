@@ -1,0 +1,72 @@
+"""Run from repo root: python3 -m unittest deploy._lib.tests.test_hue_app_key_provisioning
+
+Guards pi-deployment "Fresh Pi deploy provisions the app_key": the
+env_rendering role must write the {app_key, bridge_ip} JSON from the SOPS
+inventory values to the configured mount path with mode 0640, gated on both
+values being set. Dependency-free text assertions on the task block, matching
+the other deploy tests (never runs a playbook).
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TASKS = REPO_ROOT / "deploy/ansible/roles/env_rendering/tasks/main.yml"
+TASK_NAME = "- name: Provision Hue app_key from SOPS (when configured)"
+
+
+def hue_task() -> str:
+    text = TASKS.read_text()
+    start = text.index(TASK_NAME)
+    m = re.search(r"\n(?=\s*(?:#|- name:))", text[start + len(TASK_NAME):])
+    end = start + len(TASK_NAME) + m.start() if m else len(text)
+    return text[start:end]
+
+
+class HueAppKeyProvisioningTests(unittest.TestCase):
+    def setUp(self):
+        self.task = hue_task()
+
+    # spec: pi-deployment/fresh-pi-deploy-provisions-the-app-key
+    def test_app_key_json_rendered_to_mount_path_with_mode_0640(self):
+        t = self.task
+        self.assertIn("ansible.builtin.copy:", t)
+        # content is the app_key JSON built from the SOPS-inventory values
+        self.assertRegex(
+            t,
+            r"content:.*'app_key':\s*hue_app_key.*'bridge_ip':\s*hue_bridge_ip.*\|\s*to_json",
+        )
+        # dest is the configured mount path (default under the hue state dir)
+        self.assertRegex(
+            t,
+            r"dest:\s*\"\{\{\s*radiobox_hue_app_key_path\s*\|\s*default\("
+            r"radiobox_lib_dir \+ '/hue/hue-app-key\.json'\)\s*\}\}\"",
+        )
+        self.assertRegex(t, r'(?m)^\s+mode:\s*"0640"\s*$')
+        # rendered whenever the inventory carries the values, no manual copy
+        for var in ("hue_app_key", "hue_bridge_ip"):
+            self.assertIn(f"- {var} is defined", t)
+            self.assertIn(f"- {var} | length > 0", t)
+        # the orchestrator reads the same path, from a bind-mounted directory
+        env = (REPO_ROOT / "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2").read_text()
+        self.assertIn(
+            "RADIOBOX_HUE_APP_KEY_PATH={{ radiobox_hue_app_key_path | default('/var/lib/radiobox/hue/hue-app-key.json') }}",
+            env,
+        )
+        quadlet = (REPO_ROOT / "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2").read_text()
+        self.assertIn("Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue", quadlet)
+        # the secret must not leak into deploy logs
+        self.assertRegex(t, r"(?m)^\s+no_log:\s*true\s*$")
+
+    def test_state_dir_exists_before_provisioning(self):
+        text = TASKS.read_text()
+        d = text.index("- name: Ensure Hue state directory exists")
+        self.assertLess(d, text.index(TASK_NAME))
+        self.assertIn('path: "{{ radiobox_lib_dir }}/hue"', text[d:text.index(TASK_NAME)])
+
+
+if __name__ == "__main__":
+    unittest.main()

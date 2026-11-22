@@ -1,6 +1,6 @@
 # speech-understanding: write the missing tests (80 gaps, 43 major, of which 7 have no test at all)
 
-Status: unit 18 landed 2026-11-22; remaining: later units in TEST-GAPS.md speech-understanding section — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: ready-for-agent (work order over `.scratch/spec-traceability/TEST-GAPS.md`; a landed unit does not change this line, progress is in Comments. Maz, 2026-11-22: "test gaps can be ready for agent")
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1)

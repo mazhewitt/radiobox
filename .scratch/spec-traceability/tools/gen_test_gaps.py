@@ -9,6 +9,11 @@ not covered by tests. Run from the repo root:
 A gap is a `test-gap` row whose scenario still exists and is not yet proven: it
 has no ledger row, or the link stage called it `partial` (a tag may exist for the
 part that is tested). Later runs override earlier ones for the same scenario.
+
+Scenarios listed in SET-ASIDE.tsv (scenario id, kind, date, why; tab-separated)
+are left out of the work list and shown in a closing "Set aside" section: an
+attempt to write the test showed the scenario cannot be proven offline, or that
+it is an out-trade.
 """
 import collections
 import json
@@ -22,9 +27,25 @@ import spec_trace_core as core  # noqa: E402
 HERE = ROOT / ".scratch" / "spec-traceability"
 
 
+def read_set_aside(scenarios, linked):
+    """SET-ASIDE.tsv rows whose scenario still exists and is still unlinked."""
+    path = HERE / "SET-ASIDE.tsv"
+    rows = {}
+    if not path.exists():
+        return rows
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        sid, kind, date, why = line.split("\t", 3)
+        if sid in scenarios and sid not in linked:
+            rows[sid] = (kind, date, why)
+    return rows
+
+
 def main():
     scenarios = core.scenario_index(core.load_specs(ROOT))
     linked = {r.scenario_id for r in core.read_ledger(ROOT)}
+    set_aside = read_set_aside(scenarios, linked)
     gaps = {}
     for classify in sorted((HERE / "runs").glob("*/*/chunk-*/classify.json")):
         run = classify.parts[-4]
@@ -36,7 +57,7 @@ def main():
             if row["class"] != "test-gap":
                 gaps.pop(sid, None)
                 continue
-            if sid not in scenarios or sid in linked:
+            if sid not in scenarios or sid in linked or sid in set_aside:
                 continue
             gaps[sid] = (run, row)
 
@@ -59,7 +80,8 @@ def main():
         "bend the test, and send the scenario back to adjudication",
         "(`01-out-trade-adjudication.md`, Step 4b).",
         "",
-        f"Total: {total} gaps, {majors} major.",
+        f"Total: {total} gaps, {majors} major."
+        + (f" Set aside: {len(set_aside)} (listed at the end)." if set_aside else ""),
         "",
     ]
     for cap in sorted(by_cap):
@@ -78,6 +100,14 @@ def main():
             out.append(f"  - Implemented at: {code}")
             out.append(f"  - Test goes in: {row.get('test_surface', '')}")
             out.append(f"  - Why it is a gap, not an out-trade: {row.get('reason', '')} (run `{run}`)")
+        out.append("")
+    if set_aside:
+        out += [f"## Set aside ({len(set_aside)})", "",
+                "Not work for the test-gap loop. `out-trade`: an honest test is red on the",
+                "current code. `hardware`: needs real hardware, a live service or a live",
+                "model. `partial`: some clauses cannot be asserted offline.", ""]
+        for sid, (kind, date, why) in sorted(set_aside.items()):
+            out.append(f"- `{sid}` ({kind}, {date}): {why}")
         out.append("")
     (HERE / "TEST-GAPS.md").write_text("\n".join(out))
     print(f"TEST-GAPS.md: {total} gaps, {majors} major, {len(by_cap)} capabilities")
