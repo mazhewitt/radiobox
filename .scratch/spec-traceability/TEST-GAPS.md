@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 861 gaps, 119 major.
+Total: 859 gaps, 117 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2668,23 +2668,13 @@ Total: 861 gaps, 119 major.
   - Test goes in: resolver/tests/unit/zoneRoute.test.ts
   - Why it is a gap, not an out-trade: Route returns 400 with {error:{kind:'validation',message}} and does not call setZone; status and no-call are tested, the envelope body is not. (run `run3-remaining-user-facing`)
 
-## speech-understanding (79 gaps, 42 major, of which 6 have no test at all)
+## speech-understanding (77 gaps, 40 major, of which 4 have no test at all)
 
-- **major** `speech-understanding/cli-stop-audio-resolves-to-playback-control`
-  - Unproven: the whole scenario (no test found). stop via /listen source=cli returning playback_control/stop/heard_text
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:301`, `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:413`
-  - Test goes in: crates/radiobox-orchestrator/tests/ (http_listen_* family): post stop.wav source=cli with ASR stub returning 'stop' and assert tool, action, heard_text
-  - Why it is a gap, not an out-trade: A transcript of 'stop' reaches dispatch_playback, which returns tool playback_control with result.action 'stop' and result.heard_text; no /listen test posts stop audio with source cli end to end. (run `run1-core-voice`)
 - **major** `speech-understanding/listen-always-invokes-asr-on-a-wake-captured-wav`
   - Unproven: the whole scenario (no test found). ASR called before any LLM call; stripped transcript is the only text reaching LLM/router.
   - Implemented at: `crates/radiobox-orchestrator/src/http/listen/mod.rs:255`, `crates/radiobox-orchestrator/src/http/listen/asr.rs:139`
   - Test goes in: crates/radiobox-orchestrator/tests/http_listen.rs: stub ASR returns text, assert the skill router/LLM stub receives only that stripped text and ASR was hit first
   - Why it is a gap, not an out-trade: try_asr_fast_path runs before any routing, and only the stripped transcript becomes the Utterance. (run `run1-core-voice`)
-- **major** `speech-understanding/minor-transcription-variants-tolerated`
-  - Unproven: the whole scenario (no test found). No test asserts the misspelling resolves to the canonical programme.
-  - Implemented at: `resolver/src/mergedSearch.ts:101`, `resolver/src/mergedSearch.ts:378`
-  - Test goes in: resolver/tests (merged search vitest: 'Desert Island Disks' resolves to the Desert Island Discs programme)
-  - Why it is a gap, not an out-trade: The resolver's merged search applies a Double Metaphone phonetic assist (Levenshtein over the codes) so 'Disks' and 'Discs' collide. (run `run1-core-voice`)
 - **major** `speech-understanding/next-utterance-produces-playback-control-action-next`
   - Unproven: the whole scenario (no test found). no test for next decode or dispatch
   - Implemented at: `crates/radiobox-common/src/skill_prompts.rs:145`, `crates/radiobox-voice/src/tools.rs:286`, `crates/radiobox-orchestrator/src/skills/playback_control/skip.rs:23`

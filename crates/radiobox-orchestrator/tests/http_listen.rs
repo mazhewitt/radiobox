@@ -937,6 +937,86 @@ async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript()
     }
 }
 
+/// Spec (`speech-understanding`, "CLI stop audio resolves to playback
+/// control"): `stop.wav` posted with source `cli` while resolver playback is
+/// `playing` reports tool `playback_control`, action `stop` and `heard_text`.
+/// The resolver stub is stateful: `/stop` is only accepted (and `/state`
+/// flips to stopped) if the stub was `playing`, so the stop really lands.
+// spec: speech-understanding/cli-stop-audio-resolves-to-playback-control
+#[tokio::test]
+async fn listen_cli_stop_audio_resolves_to_playback_control_stop() {
+    use axum::routing::get;
+    use radiobox_orchestrator::resolve::contracts::contract;
+
+    let _guard = env_guard();
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    // Unreachable LLM: only the deterministic stop claim can succeed.
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let playing = Arc::new(Mutex::new(true));
+    let stop_calls = Arc::new(Mutex::new(0u32));
+    let (p1, p2, c2) = (playing.clone(), playing.clone(), stop_calls.clone());
+    let router_stub = Router::new()
+        .route(
+            "/state",
+            get(move || {
+                let playing = p1.clone();
+                async move {
+                    if *playing.lock().unwrap() {
+                        Json(contract("state/playing-live"))
+                    } else {
+                        Json(contract("state/stopped"))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/stop",
+            post(move || {
+                let (playing, calls) = (p2.clone(), c2.clone());
+                async move {
+                    assert!(*playing.lock().unwrap(), "stop while not playing");
+                    *playing.lock().unwrap() = false;
+                    *calls.lock().unwrap() += 1;
+                    Json(contract("state/stopped"))
+                }
+            }),
+        );
+    let resolver = spawn_server(router_stub).await;
+
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.asr_url = spawn_asr_stub("stop").await;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-cli-stop-1",
+            "RIFFfakeWAVE",
+            Some("cli"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["tool"], Value::String("playback_control".into()), "{json}");
+    assert_eq!(json["result"]["action"], Value::String("stop".into()));
+    assert_eq!(json["result"]["heard_text"], Value::String("stop".into()));
+    assert_eq!(*stop_calls.lock().unwrap(), 1, "resolver /stop hit once");
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
 /// Stateful resolver stub for the voice zone switch: `GET /output/zone`
 /// reports whichever zone the last `POST /output/zone` chose (kitchen to start
 /// with), and every call is logged in order. `/pause` and `/unpause` answer

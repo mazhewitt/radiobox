@@ -380,6 +380,29 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     expect(result.candidates.some(c => c.programme_id === 'p02nrss1')).toBe(true)
   })
 
+  // spec: speech-understanding/minor-transcription-variants-tolerated
+  it('"Desert Island Disks" (mis-spelling) still resolves to the canonical Desert Island Discs programme ID', async () => {
+    setCatalogCache(new Map([
+      ['b006qnmr', makeEntry('b006qnmr', 'Desert Island Discs', '2026-07-01T09:00:00+0100')],
+      ['b006qykl', makeEntry('b006qykl', 'In Our Time', '2026-07-02T09:00:00+0100')],
+    ]))
+
+    const result = await mergedAudioSearch(mockPage, 'Desert Island Disks')
+
+    expect(result.candidates[0]?.programme_id).toBe('b006qnmr')
+    expect(result.candidates[0]?.title).toBe('Desert Island Discs')
+    expect(result.candidates.some(c => c.programme_id === 'b006qykl')).toBe(false)
+    // The variant shares 3 of 4 words with the canonical title, so it resolves
+    // as a genuine token match (not a sound-alike guess): `phonetic: false`
+    // and the uncapped token score. The phonetic assist would find the same
+    // programme but is deduped behind the token candidate, so it is not what
+    // resolves this variant.
+    expect(result.candidates[0]?.phonetic).toBe(false)
+    expect(result.candidates[0]?.source).toBe('tier1')
+    expect(result.candidates[0]?.score).toBe(scoreTitle('Desert Island Disks', 'Desert Island Discs'))
+    expect(result.candidates).toHaveLength(1)
+  })
+
   // spec: podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting
   it('4.3: a phonetic-only match never short-circuits Tier 3', async () => {
     setCatalogCache(new Map([

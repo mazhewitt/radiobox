@@ -787,7 +787,6 @@ speech-understanding/bare-stop-via-asr-first-dispatch
 speech-understanding/cancel-timer-dispatch-path
 speech-understanding/cancel-timer-with-no-running-timer
 speech-understanding/captured-wake-phrase-only-wav-short-circuits-to-late-boop
-speech-understanding/cli-stop-audio-resolves-to-playback-control
 speech-understanding/cold-start-latency-is-reported-not-silently-tolerated
 speech-understanding/confident-wakeword-miss-speaks-an-apology
 speech-understanding/conversational-wrapping-is-ignored
@@ -815,7 +814,6 @@ speech-understanding/listen-with-no-asr-url-fails-fast-at-boot
 speech-understanding/louder-utterance-produces-playback-control-action-volume-up
 speech-understanding/low-confidence-wakeword-miss-stays-silent
 speech-understanding/maths-prompt-fragment-is-present-in-the-default-aggregate-prompt
-speech-understanding/minor-transcription-variants-tolerated
 speech-understanding/next-utterance-produces-playback-control-action-next
 speech-understanding/no-table-entry-strips-a-legitimate-play-jarvis-name-command
 speech-understanding/no-tool-matches-the-utterance
