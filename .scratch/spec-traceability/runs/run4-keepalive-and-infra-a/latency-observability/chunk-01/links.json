@@ -1,0 +1,351 @@
+{
+ "capability": "latency-observability",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "latency-observability/satellite-generates-and-forwards-turn-id",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_dispatch_sets_turn_id_header_and_emits_span",
+     "line": 158
+    }
+   ],
+   "reason": "Asserts dispatch POSTs /listen with X-Radiobox-Turn equal to the passed turn_id and that wake.dispatch spans carry it.",
+   "unproven": "That the turn_id is a freshly generated UUID v4 at wake detect (the test supplies new_turn_id() itself), and that the capture spans also carry it."
+  },
+  {
+   "scenario_id": "latency-observability/orchestrator-inherits-turn-id-and-forwards-downstream",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "on_demand_resolver_calls_carry_the_inbound_turn_id",
+     "line": 683
+    }
+   ],
+   "reason": "Resolver /play, /resolve/candidates and /play/chosen receive the inbound header and every captured span carries the inbound turn_id.",
+   "unproven": "Header on resolver /stop and /resolve and on Piper TTS calls is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/resolver-inherits-turn-id-from-orchestrator",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "emits tier1/tier2/tier3/mpv spans and propagates turn_id for audio kind",
+     "line": 170
+    },
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "emits tier1/tier2/tier3/mpv spans and propagates turn_id for live_radio kind",
+     "line": 207
+    }
+   ],
+   "reason": "/play with x-radiobox-turn makes every emitted span carry that turn_id.",
+   "unproven": "/stop and /resolve handlers are not exercised."
+  },
+  {
+   "scenario_id": "latency-observability/missing-header-is-tolerated-not-rejected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "missing_turn_id_header_is_generated_and_tagged",
+     "line": 385
+    },
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "generates a self turn_id and still emits spans when header is absent",
+     "line": 241
+    }
+   ],
+   "reason": "Orchestrator generates a valid UUID and tags turn_id_origin=self on orch.recv; resolver /play accepts and uses one consistent UUID v4.",
+   "unproven": "turn_id_origin=self on every span (only orch.recv checked; resolver not checked at all), request acceptance for the satellite and other resolver routes."
+  },
+  {
+   "scenario_id": "latency-observability/span-line-is-parseable-json",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "test_name": "span_roundtrip_has_required_fields",
+     "line": 283
+    },
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_span_emits_valid_json_to_stderr",
+     "line": 93
+    }
+   ],
+   "reason": "Rust and Python spans parse as JSON with schema radiobox.span/v1 and required fields/types asserted.",
+   "unproven": "Resolver (Node) span required fields and types are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/span-line-starts-with-the-json-object-unprefixed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "test_name": "span_line_is_bare_json_no_tracing_prefix",
+     "line": 394
+    }
+   ],
+   "reason": "Rust span_line asserts the line starts with '{' and is compact JSON.",
+   "unproven": "Python and Node emitters' raw line shape and ANSI absence are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/attrs-contains-only-bounded-scalars",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "test_name": "span_attrs_are_flat_scalars",
+     "line": 312
+    }
+   ],
+   "reason": "Rust asserts attr values are string/number/bool.",
+   "unproven": "No test asserts that attrs never contain audio, base64 or the transcript; other components not checked."
+  },
+  {
+   "scenario_id": "latency-observability/dur-ms-uses-monotonic-clock",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Implementations use Instant/time.monotonic/performance.now but no test asserts clock source (searched span.rs, satellite and resolver span tests)."
+  },
+  {
+   "scenario_id": "latency-observability/capture-span-emitted-on-every-wake",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_verifier_hook.py",
+     "test_name": "test_high_score_runs_the_normal_turn_with_verifier_score_on_wake_capture",
+     "line": 201
+    }
+   ],
+   "reason": "Asserts exactly one wake.capture span with wake_confidence on a real wake.",
+   "unproven": "ok=true and wake_model attr are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/wake-to-command-gap-recorded-when-speech-is-captured",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_vad_capture_first_speech_ns_stamped_at_first_crossing_and_gap_matches",
+     "line": 233
+    },
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_run_loop_emits_gap_on_capture_after_boop",
+     "line": 333
+    }
+   ],
+   "reason": "Gap formula yields the exact known offset, and wake.capture_after_boop carries an int gap >= 0.",
+   "unproven": "Exact value on the emitted span and the plain wake.capture span variant are not asserted end to end."
+  },
+  {
+   "scenario_id": "latency-observability/gap-attribute-absent-when-no-speech-is-captured",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_vad.py",
+     "test_name": "test_run_loop_omits_gap_attr_on_no_speech",
+     "line": 276
+    }
+   ],
+   "reason": "Runs the loop with silence and asserts wake.capture is emitted without wake_to_command_gap_ms."
+  },
+  {
+   "scenario_id": "latency-observability/dispatch-span-captures-network-round-trip",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_success_carries_turn_id_ok_and_status",
+     "line": 307
+    },
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_http_error_marks_span_not_ok_with_status",
+     "line": 320
+    },
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_redirect_status_marks_span_not_ok",
+     "line": 332
+    }
+   ],
+   "reason": "Exactly one wake.dispatch span; ok true on 200, false on 500 and 302.",
+   "unproven": "dur_ms reflecting the POST-to-response wall-clock is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/outer-recv-span-wraps-every-listen-request",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    }
+   ],
+   "reason": "orch.recv span is emitted for /listen.",
+   "unproven": "dur_ms equal to total handler time and the intent-kind attribute are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/asr-span-emitted-on-every-listen",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test captures or asserts a voice.asr span, transcript_len, or the absence of transcript text (grep of tests for voice.asr/transcript_len found only source)."
+  },
+  {
+   "scenario_id": "latency-observability/regex-match-span-emitted-after-a-successful-asr-call",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test references a voice.regex_match span; only asr.rs source emits it."
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-is-suppressed-on-the-regex-fast-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_weather.rs",
+     "test_name": "non_weather_utterance_does_not_route_to_weather",
+     "line": 176
+    }
+   ],
+   "reason": "Asserts the BBC regex fast path pre-empts the LLM (zero Ollama tool-selection calls).",
+   "unproven": "Absence of a voice.intent span is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-emitted-on-scoped-skill-llm-call",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/voice_intent_spans.rs",
+     "test_name": "scoped_path_voice_intent_span_carries_scope_and_skill",
+     "line": 80
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/scoped_extract.rs",
+     "test_name": "emits_voice_intent_span_with_scope_skill_and_model",
+     "line": 181
+    }
+   ],
+   "reason": "voice.intent span has scope=scoped, skill=bbc and a model string.",
+   "unproven": "dur_ms reflecting the Ollama round-trip is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-emitted-on-aggregator-llm-call",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/voice_intent_spans.rs",
+     "test_name": "aggregator_path_voice_intent_span_carries_scope_aggregator",
+     "line": 31
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "test_name": "aggregator_voice_intent_span_attrs",
+     "line": 326
+    }
+   ],
+   "reason": "voice.intent span has scope=aggregator and a model string on the fallthrough path.",
+   "unproven": "dur_ms reflecting the Ollama round-trip is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/optimistic-confirm-tts-span-emitted-on-play-flow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    }
+   ],
+   "reason": "Asserts orch.tts.confirm is emitted on a live-radio optimistic play.",
+   "unproven": "Ordering before orch.resolve and dur_ms reflecting the Piper round-trip are not asserted (only presence of stages)."
+  },
+  {
+   "scenario_id": "latency-observability/resolve-span-emitted-on-every-resolver-call",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "stop_failure_emits_no_tts_error_span",
+     "line": 269
+    }
+   ],
+   "reason": "orch.resolve span is asserted present for play and stop calls.",
+   "unproven": "attrs.endpoint set to the called path is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/error-tts-span-emitted-on-failure-paths-only",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the negative case (no orch.tts.error on stop failure) is tested; no test asserts the span is emitted on a failure that speaks an error."
+  },
+  {
+   "scenario_id": "latency-observability/stop-failure-path-emits-no-error-tts-span",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "stop_failure_emits_no_tts_error_span",
+     "line": 269
+    }
+   ],
+   "reason": "Resolver /stop 500 produces no orch.tts.error span.",
+   "unproven": "orch.recv.attrs.outcome recording the failure kind is not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/asr-failure-marked-but-does-not-stop-the-turn",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "asr_failure_with_error_fallback_returns_serve_error",
+     "line": 242
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "test_name": "asr_failure_with_gemma_text_emits_placeholder_text",
+     "line": 227
+    }
+   ],
+   "reason": "Fallback mapping is asserted: error returns 5xx, gemma_text falls through to text.",
+   "unproven": "voice.asr ok=false span, error_kind values (timeout folding), attrs.error, subsequent voice.intent span and absence of further voice.* spans are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/a-probed-play-turn-emits-the-catalog-probe-span",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/catalog_probe_span_source.rs",
+     "test_name": "a_programmes_index_hit_records_its_source_on_the_probe_span",
+     "line": 20
+    }
+   ],
+   "reason": "Asserts one orch.catalog_probe span with outcome=routed on a play utterance.",
+   "unproven": "below_threshold and miss_or_error outcomes, attrs.score, and waterfall visibility are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/a-turn-that-issues-no-probe-emits-no-probe-span",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts absence of orch.catalog_probe for claimed or non-play utterances (grepped tests for catalog_probe)."
+  }
+ ]
+}

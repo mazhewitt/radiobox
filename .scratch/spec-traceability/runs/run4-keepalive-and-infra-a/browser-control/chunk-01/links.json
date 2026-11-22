@@ -1,0 +1,193 @@
+{
+ "capability": "browser-control",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "browser-control/navigate-to-a-valid-bbc-sounds-url",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/integration/bbc-sounds.integration.test.ts",
+     "test_name": "loads BBC Sounds live radio page behind VPN",
+     "line": 83
+    }
+   ],
+   "reason": "Live-gated integration test asserts 200, url containing bbc.co.uk and a title for a live-radio URL.",
+   "unproven": "Exact URL from the scenario, final URL after redirects, and non-live (default) runs are not asserted."
+  },
+  {
+   "scenario_id": "browser-control/navigate-to-an-invalid-url",
+   "verdict": "none",
+   "tests": [],
+   "reason": "routes.test.ts builds an inline copy of the routes, not src handlers, so it cannot fail if the real handler changes; no other test found. Searched for navigate error tests."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-a-specific-region-by-selector",
+   "verdict": "none",
+   "tests": [],
+   "reason": "debugRoutes.test only asserts /snapshot with selector main is not 404 against a mock; content and compactness unasserted; routes.test.ts uses an inline route copy."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-the-full-page",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/integration/bbc-sounds.integration.test.ts",
+     "test_name": "returns a11y tree snapshot containing expected BBC Sounds ARIA roles",
+     "line": 93
+    }
+   ],
+   "reason": "Live-gated test posts selector body and asserts a snapshot with ARIA roles.",
+   "unproven": "The no-selector form defaulting to body is not asserted; test is live-only."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-with-invalid-selector",
+   "verdict": "none",
+   "tests": [],
+   "reason": "routes.test.ts builds an inline copy of the routes, not src handlers, so it cannot fail if the real handler changes; no other test found."
+  },
+  {
+   "scenario_id": "browser-control/click-a-button-by-role-and-name",
+   "verdict": "none",
+   "tests": [],
+   "reason": "routes.test.ts builds an inline copy of the routes, not src handlers, so it cannot fail if the real handler changes; no other test found."
+  },
+  {
+   "scenario_id": "browser-control/action-with-partial-name-match",
+   "verdict": "none",
+   "tests": [],
+   "reason": "routes.test.ts builds an inline copy of the routes, not src handlers, so it cannot fail if the real handler changes; no other test found. No test asserts regex name handling in the real /action."
+  },
+  {
+   "scenario_id": "browser-control/action-targeting-a-non-existent-element",
+   "verdict": "none",
+   "tests": [],
+   "reason": "routes.test.ts builds an inline copy of the routes, not src handlers, so it cannot fail if the real handler changes; no other test found."
+  },
+  {
+   "scenario_id": "browser-control/search-by-query-string",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/integration/bbc-sounds.integration.test.ts",
+     "test_name": "returns search results for a known programme",
+     "line": 115
+    }
+   ],
+   "reason": "Live-gated test asserts the search snapshot contains the query programme.",
+   "unproven": "Navigation to the search page URL, waiting for results, and results-region choice are not asserted against real code."
+  },
+  {
+   "scenario_id": "browser-control/service-is-healthy-with-vpn-connected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns all-up health shape",
+     "line": 21
+    }
+   ],
+   "reason": "Real getServiceHealth is asserted to report vpn.connected and browser.running true.",
+   "unproven": "detected_country GB, last_check value, and the HTTP 200 of the /health route are not asserted on real code."
+  },
+  {
+   "scenario_id": "browser-control/service-is-healthy-but-vpn-is-disconnected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns vpn-down state while keeping HTTP payload complete",
+     "line": 32
+    }
+   ],
+   "reason": "Real getServiceHealth asserts vpn.connected false with browser.running true.",
+   "unproven": "detected_country null, last_check, and HTTP 200 of the route are not asserted on real code."
+  },
+  {
+   "scenario_id": "browser-control/service-is-unhealthy-with-browser-crashed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns browser-down state with reason",
+     "line": 49
+    }
+   ],
+   "reason": "Real getServiceHealth asserts browser.running false with a reason containing the error.",
+   "unproven": "HTTP 200 via the route and the vpn block alongside are not asserted."
+  },
+  {
+   "scenario_id": "browser-control/vpn-status-check-is-cached-with-timestamp",
+   "verdict": "none",
+   "tests": [],
+   "reason": "healthNonBlocking.test.ts covers last-known readiness being served without blocking, but no test asserts last_check reflects the verification time or the 10 s cache age."
+  },
+  {
+   "scenario_id": "browser-control/status-with-authenticated-session-and-active-playback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the inline route copy in routes.test.ts asserts this shape; the real /status in index.ts has no test; integration only checks playback.state is in the canonical set."
+  },
+  {
+   "scenario_id": "browser-control/status-with-unauthenticated-session",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the inline route copy in routes.test.ts covers it; real /status untested."
+  },
+  {
+   "scenario_id": "browser-control/status-when-no-page-is-loaded",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test found for null url/title with idle playback; real /status does not implement null page fields."
+  },
+  {
+   "scenario_id": "browser-control/status-during-playback-transition",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts a loading state from /status on the real handler."
+  },
+  {
+   "scenario_id": "browser-control/status-with-playback-error",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts an error playback state with code/message from /status."
+  },
+  {
+   "scenario_id": "browser-control/status-when-paused",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the paused playback shape from /status."
+  },
+  {
+   "scenario_id": "browser-control/status-when-browser-is-unavailable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the inline route copy in routes.test.ts asserts the 503 with error; real /status in index.ts is untested."
+  },
+  {
+   "scenario_id": "browser-control/status-when-playback-probe-fails",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test found where the playback probe throws; real /status does not catch it."
+  },
+  {
+   "scenario_id": "browser-control/execute-a-script-that-returns-a-value",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/debugRoutes.test.ts",
+     "test_name": "registers /snapshot and /evaluate when debugRoutes is on",
+     "line": 27
+    }
+   ],
+   "reason": "Real registerBrowserRoutes: POST /evaluate returns 200 with {result: 42} from page.evaluate, proving evaluation result returned as JSON."
+  },
+  {
+   "scenario_id": "browser-control/execute-a-script-that-throws",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives /evaluate with a throwing script."
+  }
+ ]
+}

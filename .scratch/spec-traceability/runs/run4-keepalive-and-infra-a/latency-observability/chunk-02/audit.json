@@ -1,0 +1,7 @@
+{"capability":"latency-observability","chunk":2,"rows":[
+{"scenario_id":"latency-observability/tier-spans-emitted-with-outcome","confirmed":true,"reason":"/play test asserts tier1/2/3 spans present and exactly one outcome=win; characterisation tests assert win/miss/skip outcomes per tier span."},
+{"scenario_id":"latency-observability/repeat-stall-span-surfaces-as-error-rather-than-respawn","confirmed":true,"reason":"Asserts state error after 10 minutes, give-up span reason playback_stalled_repeatedly with attempts and consecutive=attempts+1, and no further mpv children."},
+{"scenario_id":"latency-observability/collector-parses-mixed-log-streams","confirmed":true,"reason":"Fixture contains a non-JSON line and a non-span JSON line; spans still extracted (>=14) and main returns 0."},
+{"scenario_id":"latency-observability/satellite-test-asserts-outbound-header-present","confirmed":true,"reason":"Asserts POST to /listen carries X-Radiobox-Turn and a wake.dispatch span is emitted on stderr."},
+{"scenario_id":"latency-observability/resolver-test-asserts-inbound-header-is-honoured","confirmed":true,"reason":"POST /play with fixed x-radiobox-turn; every emitted span turn_id equals it."}
+]}

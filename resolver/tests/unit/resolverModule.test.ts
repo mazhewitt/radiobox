@@ -201,6 +201,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // GB'. That test encoded the behaviour this change deliberately reverses: a
   // non-UK exit used to fail the whole turn (skip -> tier_exhausted -> 422).
   // Per .scratch/bbc-vpn-uk-exit-blocked/03 it now degrades to BBC's WW feed.
+  // spec: content-resolution-service/gluetun-is-not-connected-but-live-radio-still-plays
   // spec: content-resolution/vpn-is-not-available-live-radio-degrades-to-the-international-feed
   // spec: live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing
   it('degrades live radio to the WW feed when VPN is not GB, instead of failing', async () => {
@@ -252,6 +253,7 @@ describe('Resolver.resolveContent — live_radio', () => {
   // recent good GB answer is not a geo-block. The raw readiness stays
   // connected:false (that is vpn.ts's job, pinned in liveFeedDecision.test.ts);
   // live radio follows the separate feed decision and stays on UK.
+  // spec: content-resolution-service/a-readiness-timeout-shortly-after-a-good-uk-answer-does-not-degrade-live-radio
   // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override', async () => {
@@ -758,6 +760,7 @@ describe('Resolver.resolveContent — audio_candidate (tier3 → tier2)', () => 
     expect(result.programme_id).toBe('b006qskw')
   })
 
+  // spec: content-resolution-service/browser-is-unavailable-and-tier-3-is-blocked
   it('returns browser_unavailable when getBrowserStatus is not ready', async () => {
     const { resolver } = await buildResolver({ browserState: 'recovering' })
 
@@ -875,6 +878,7 @@ describe('Resolver.resolveContent — audio_search', () => {
     }
   })
 
+  // spec: content-resolution-service/a-readiness-timeout-shortly-after-a-good-uk-answer-does-not-degrade-live-radio
   // spec: content-resolution/a-transient-probe-timeout-after-a-recent-good-uk-answer-keeps-live-radio-on-the-uk-feed
   it('emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected', async () => {
     const { resolver } = await buildResolver({ vpnConnected: false })

@@ -167,6 +167,8 @@ async function makeApp(_logLines: string[], stream: Writable): Promise<TestServe
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('span propagation — /play with X-Radiobox-Turn header (task 4.6)', () => {
+  // spec: latency-observability/tier-spans-emitted-with-outcome
+  // spec: latency-observability/resolver-test-asserts-inbound-header-is-honoured
   it('emits tier1/tier2/tier3/mpv spans and propagates turn_id for audio kind', async () => {
     const { lines, stream } = makeLogCapture()
     const server = await makeApp(lines, stream)

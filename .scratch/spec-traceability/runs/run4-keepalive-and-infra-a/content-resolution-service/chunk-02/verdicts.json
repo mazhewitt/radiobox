@@ -1,0 +1,74 @@
+{
+  "capability": "content-resolution-service",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "content-resolution-service/dev-vm-uses-ao-null-when-configured",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/spawnPlayback.ts:314",
+          "note": "When the effective audio-out is 'null', spawnContent sets the null-audio flag, writes state 'playing' directly and returns. No mpv is spawned, so no '--ao=null' argument and no idle-active property ever exist."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "2026-04-28 'Post Slice 6' archived resolver-owns-playback and wrote this scenario (spawn mpv --ao=null, idle-active=false)."
+        },
+        {
+          "kind": "history",
+          "ref": "6f8fbb85",
+          "note": "2026-04-29 'finished slice 9', one day later, deliberately added the short-circuit with the comment 'vz/CI guests validate the voice pipeline without an audio device or sink', plus matching null paths in pause/unpause/stop. The code moved last, and the spec was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "docs/adr/0001-resolver-playback-lifecycle-scopes.md:67",
+          "note": "ADR 0001, accepted 2026-09-29, records the no-process null path as intended: 'A NullSpawn stands in for RADIOBOX_AUDIO_OUT=null'. The placement scout in .scratch/architecture-debt-survey/07-resolver-playback-distributed-god-object.md:227 says the NullSpawn 'must preserve what the null path does today ... the state goes straight to playing'."
+        }
+      ],
+      "reasoning": "The scenario predates a deliberate change made the next day: in null mode the resolver now fakes the spawn instead of running mpv with --ao=null. A later accepted ADR names that no-process behaviour as the design to keep (NullSpawn). The code is therefore the intended behaviour, and the scenario's 'spawns mpv --ao=null' and 'mpv reports idle-active=false' steps are stale. The requirement prose ('--ao=<value> to every spawned mpv') still holds, because in null mode no mpv is spawned. The grade stays minor: this affects only dev and CI guests.",
+      "proposed_spec_text": "#### Scenario: Dev VM uses --ao=null when configured\n\n- **WHEN** `RADIOBOX_AUDIO_OUT=null` is set in the resolver's environment (a dev or CI guest with no audio device)\n- **AND** the orchestrator sends `POST /play`\n- **THEN** the resolver spawns no mpv process and moves straight to `playing`\n- **AND** `GET /state` reports `state: \"playing\"` with the content's title and source\n- **AND** `/pause`, `/unpause` and `/stop` act on that state without an mpv process\n- **AND** no audio is produced",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: openspec/specs/resolver-packaging/spec.md:246 still says 'mpv operates correctly with RADIOBOX_AUDIO_OUT=null' and :250 'pass it through to mpv via --ao=<value>', and the null short-circuit means a null guest never exercises mpv against the stream URL, so it loses real coverage; one could argue the spec (spawn mpv --ao=null) was the intended design and the 6f8fbb85 shortcut an expedient hack. It fails: 6f8fbb85 ('finished slice 9', the day after the scenario was written) added the short-circuit deliberately with matching null paths in pause/unpause/stop and an explanatory comment; it survived the 903b9e2c spawnPlayback extraction; resolver/tests/unit/playback-behaviour/core.test.ts:475 pins it on purpose ('goes straight to playing with no mpv child', expect(fakeMpv.children).toEqual([])), as does zone.test.ts:353; and ADR 0001 (docs/adr/0001-resolver-playback-lifecycle-scopes.md:67) carries it forward as NullSpawn. The resolver-packaging prose is the same slice-era staleness (it still names Lima qemu/vz), not an independent later decision for mpv --ao=null. No evidence found that anyone wanted mpv spawned under null after 2026-04-29. spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "content-resolution-service/unexpected-mpv-exit-transitions-state-to-error",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/spawnPlayback.ts:239",
+          "note": "handleMpvExit calls transitionTo('error', {reason: 'playback_exited', message: `mpv exited unexpectedly with code ${code}`, code})."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:155",
+          "note": "transitionTo accepts errorInfo.reason but drops it. /state carries only error: {code, message}. So /state reports {state: 'error', error: {code: n, message: 'mpv exited unexpectedly with code n'}}, with no top-level reason or message. The mismatch is wider than the wording."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "The spec scenario and the code (the 'unexpectedly' wording, the error: {code, message} envelope, and a playRoute test pinning error: {code: -1, message: 'mpv exited unexpectedly'}) landed in the same commit. The scenario was never true."
+        },
+        {
+          "kind": "history",
+          "ref": "551f347a",
+          "note": "Characterisation tests (stall.test.ts:581,677) pin 'mpv exited unexpectedly with code 2'. They pin current behaviour, not intent."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-11-15-resolver-playback-pause-and-respawn-fixes/proposal.md:37",
+          "note": "A later change quotes the shipped message as observed /state output, and its rollout watches playback_exited in Loki, not in /state. It neither endorses nor corrects the /state shape."
+        }
+      ],
+      "reasoning": "The cited code does differ from the scenario. Besides the wording, /state has no 'reason' field and nests the message under 'error'. The spec and the code landed together in a2aeaecd, so neither side moved later, and no recorded decision chooses either shape. The wording and the nested envelope look deliberate, since a test was written for them in the same commit. But transitionTo takes a 'reason' argument and silently discards it, which could equally be an unfinished attempt to expose the typed reason the spec promises. That rules out spec-wrong under the strict bar, and nothing shows the spec's shape is wanted either. The grade stays minor: no consumer of /state reads reason or message.",
+      "question": "Should /state expose the typed error reason? Reading A, spec-wrong: the shipped {state: 'error', error: {code: n, message: 'mpv exited unexpectedly with code n'}} is the intended wire shape (written with a test in a2aeaecd, reason kept for logs only), so rewrite the scenario (and its sibling 'mpv that never starts playing is killed') to that shape. Reading B, defect: transitionTo drops errorInfo.reason (playback.ts:155), so /state should carry reason: 'playback_exited' as specified. I lean A, because no consumer reads it. A triggers a spec edit to both scenarios; B triggers a small resolver fix plus a /state error contract case."
+    }
+  ]
+}

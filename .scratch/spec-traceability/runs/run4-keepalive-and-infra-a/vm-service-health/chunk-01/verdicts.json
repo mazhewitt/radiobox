@@ -1,0 +1,182 @@
+{
+  "capability": "vm-service-health",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "vm-service-health/orchestrator-proceeds-when-vpn-and-browser-are-both-ready",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125",
+          "note": "D11 'Tier-3 health gate moves from orchestrator pre-flights vm-service /health to resolver returns typed errors': the per-resolve /health round-trip is removed; the resolver checks vpn/browser internally and returns 503 vpn_unavailable / browser_unavailable; /health stays for operator diagnostics only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/proposal.md:37",
+          "note": "VPN pre-flight becomes a resolver-internal concern; orchestrator Tier code (resolve.rs, tier3_browser.rs) that did the /health gating is deleted. This change shipped no vm-service-health delta, so this requirement was never updated."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "vm-health-status-split (2026-04-19) wrote the requirement when the orchestrator owned the tiers (resolve.rs check_vm_health); resolver-consolidation landed 9 days later. Spec's only later edits (4f77d57e, 6672ab0e) touched other scenarios, never this requirement."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/health.rs:70",
+          "note": "The orchestrator's only GET of resolver /health is probe_resolver, called solely from its own /health handler (http/status.rs:59). No dispatch path reads it."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:107",
+          "note": "resolveAudioBySearch runs ensureVpnReady + ensureBrowserReady before any tier; resolveViaTier3 (cascade.ts:252/269) gates tier3 on VPN and the browser extractor on browser readiness; tier1 candidates bypass the gate."
+        }
+      ],
+      "reasoning": "The classifier is right: the orchestrator never calls resolver /health before delegating (its one call feeds the orchestrator's own /health block). Code moved last and deliberately: resolver-consolidation D11 recorded the decision to drop the orchestrator pre-flight and move readiness gating inside the resolver as typed 503 errors. That change had no vm-service-health delta, so this requirement (written 9 days earlier for the pre-consolidation orchestrator) was never updated. The whole requirement header ('Orchestrator gates Tier 2 and Tier 3 on /health') and its SHALL body are also stale and should be rewritten alongside. Grade kept at minor: the user-visible behaviour is specified correctly in content-resolution-service.",
+      "proposed_spec_text": "#### Scenario: Orchestrator proceeds when VPN and browser are both ready\n- **WHEN** the orchestrator receives a request that needs Tier 2 or Tier 3 resolution\n- **THEN** the orchestrator delegates it to the resolver (`POST /resolve`, `/resolve/chosen`, `/resolve/candidates` or `/play`) without first calling the resolver's `/health`\n- **AND** the resolver checks VPN and browser readiness internally and, when the exit is UK-eligible and the browser is ready, performs the operation",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the requirement's SHALL still says the orchestrator calls /health before delegating, and commit 4f77d57e ('Slice 5 complete', 2026-04-28, the resolver-consolidation landing) edited openspec/specs/vm-service-health/spec.md (renamed the H1 to 'resolver-health') yet left this requirement intact, which could be read as the author re-affirming the pre-flight. It fails: that edit was a mechanical rename, and the same change's design.md D11 (openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125) explicitly removes the orchestrator /health pre-flight as duplicate work and keeps /health for operator diagnostics only. No later change reintroduces it: git log -S on the requirement header finds only b88dbc81, and a grep of crates/radiobox-orchestrator/src shows resolver /health read only by probe_resolver (health.rs:70) and the status command (main.rs:417), with dispatch relying on typed 503s (resolve/errors.rs:66, http/errors.rs:504 vpn_unavailable->GeoBlocked). The code side moved last, deliberately."
+      }
+    },
+    {
+      "scenario_id": "vm-service-health/orchestrator-falls-back-when-vpn-is-unavailable",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125",
+          "note": "D11 'Tier-3 health gate moves from orchestrator pre-flights vm-service /health to resolver returns typed errors': the per-resolve /health round-trip is removed; the resolver checks vpn/browser internally and returns 503 vpn_unavailable / browser_unavailable; /health stays for operator diagnostics only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/proposal.md:37",
+          "note": "VPN pre-flight becomes a resolver-internal concern; orchestrator Tier code (resolve.rs, tier3_browser.rs) that did the /health gating is deleted. This change shipped no vm-service-health delta, so this requirement was never updated."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "vm-health-status-split (2026-04-19) wrote the requirement when the orchestrator owned the tiers (resolve.rs check_vm_health); resolver-consolidation landed 9 days later. Spec's only later edits (4f77d57e, 6672ab0e) touched other scenarios, never this requirement."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/health.rs:70",
+          "note": "The orchestrator's only GET of resolver /health is probe_resolver, called solely from its own /health handler (http/status.rs:59). No dispatch path reads it."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:107",
+          "note": "resolveAudioBySearch runs ensureVpnReady + ensureBrowserReady before any tier; resolveViaTier3 (cascade.ts:252/269) gates tier3 on VPN and the browser extractor on browser readiness; tier1 candidates bypass the gate."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/errors.rs:66",
+          "note": "Orchestrator maps the resolver's typed 503 vpn_unavailable / browser_unavailable bodies, and transport failures to ResolverUnreachable."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/content-resolution-service/spec.md:43",
+          "note": "The current resolver contract already specifies the replacement behaviour: on-demand 503 vpn_unavailable, live radio degrades to WW, Tier 1 still served, browser_unavailable 503."
+        }
+      ],
+      "reasoning": "The classifier is right: the orchestrator never calls resolver /health before delegating (its one call feeds the orchestrator's own /health block). Code moved last and deliberately: resolver-consolidation D11 recorded the decision to drop the orchestrator pre-flight and move readiness gating inside the resolver as typed 503 errors. That change had no vm-service-health delta, so this requirement (written 9 days earlier for the pre-consolidation orchestrator) was never updated. The whole requirement header ('Orchestrator gates Tier 2 and Tier 3 on /health') and its SHALL body are also stale and should be rewritten alongside. Grade kept at minor: the user-visible behaviour is specified correctly in content-resolution-service. The name is false (the orchestrator does no fallback; the resolver refuses and Tier 1 stays servable because it is never gated), so the name is changed.",
+      "proposed_spec_text": "#### Scenario: Resolver refuses on-demand Tier 2 and Tier 3 when VPN is unavailable\n- **WHEN** the resolver receives an on-demand request needing Tier 2 or Tier 3\n- **AND** its in-netns readiness check reports the exit is not UK-eligible\n- **THEN** the resolver does NOT attempt Tier 2 or Tier 3 and returns HTTP 503 with `error.kind: \"vpn_unavailable\"`, which the orchestrator maps to its envelope error\n- **AND** Tier 1 (RSS) candidates are still resolved, since they are not VPN-gated\n- **AND** the orchestrator does not consult `/health` to make this decision",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the requirement's SHALL still says the orchestrator calls /health before delegating, and commit 4f77d57e ('Slice 5 complete', 2026-04-28, the resolver-consolidation landing) edited openspec/specs/vm-service-health/spec.md (renamed the H1 to 'resolver-health') yet left this requirement intact, which could be read as the author re-affirming the pre-flight. It fails: that edit was a mechanical rename, and the same change's design.md D11 (openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125) explicitly removes the orchestrator /health pre-flight as duplicate work and keeps /health for operator diagnostics only. No later change reintroduces it: git log -S on the requirement header finds only b88dbc81, and a grep of crates/radiobox-orchestrator/src shows resolver /health read only by probe_resolver (health.rs:70) and the status command (main.rs:417), with dispatch relying on typed 503s (resolve/errors.rs:66, http/errors.rs:504 vpn_unavailable->GeoBlocked). The code side moved last, deliberately. On the 'falls back to Tier 1' clause: Tier 1 is still served because the resolver never VPN-gates RSS, so user-visible outcome survives; only the actor and mechanism are wrong."
+      }
+    },
+    {
+      "scenario_id": "vm-service-health/orchestrator-falls-back-when-browser-is-down",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125",
+          "note": "D11 'Tier-3 health gate moves from orchestrator pre-flights vm-service /health to resolver returns typed errors': the per-resolve /health round-trip is removed; the resolver checks vpn/browser internally and returns 503 vpn_unavailable / browser_unavailable; /health stays for operator diagnostics only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/proposal.md:37",
+          "note": "VPN pre-flight becomes a resolver-internal concern; orchestrator Tier code (resolve.rs, tier3_browser.rs) that did the /health gating is deleted. This change shipped no vm-service-health delta, so this requirement was never updated."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "vm-health-status-split (2026-04-19) wrote the requirement when the orchestrator owned the tiers (resolve.rs check_vm_health); resolver-consolidation landed 9 days later. Spec's only later edits (4f77d57e, 6672ab0e) touched other scenarios, never this requirement."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/health.rs:70",
+          "note": "The orchestrator's only GET of resolver /health is probe_resolver, called solely from its own /health handler (http/status.rs:59). No dispatch path reads it."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:107",
+          "note": "resolveAudioBySearch runs ensureVpnReady + ensureBrowserReady before any tier; resolveViaTier3 (cascade.ts:252/269) gates tier3 on VPN and the browser extractor on browser readiness; tier1 candidates bypass the gate."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/errors.rs:66",
+          "note": "Orchestrator maps the resolver's typed 503 vpn_unavailable / browser_unavailable bodies, and transport failures to ResolverUnreachable."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/content-resolution-service/spec.md:43",
+          "note": "The current resolver contract already specifies the replacement behaviour: on-demand 503 vpn_unavailable, live radio degrades to WW, Tier 1 still served, browser_unavailable 503."
+        }
+      ],
+      "reasoning": "The classifier is right: the orchestrator never calls resolver /health before delegating (its one call feeds the orchestrator's own /health block). Code moved last and deliberately: resolver-consolidation D11 recorded the decision to drop the orchestrator pre-flight and move readiness gating inside the resolver as typed 503 errors. That change had no vm-service-health delta, so this requirement (written 9 days earlier for the pre-consolidation orchestrator) was never updated. The whole requirement header ('Orchestrator gates Tier 2 and Tier 3 on /health') and its SHALL body are also stale and should be rewritten alongside. Grade kept at minor: the user-visible behaviour is specified correctly in content-resolution-service. The name is false (the resolver, not the orchestrator, skips Tier 3), so the name is changed.",
+      "proposed_spec_text": "#### Scenario: Resolver refuses browser-driven Tier 3 when the browser is down\n- **WHEN** the resolver receives a request that needs the browser for Tier 3\n- **AND** the browser is not ready\n- **THEN** the resolver does NOT attempt the browser operation and returns HTTP 503 with `error.kind: \"browser_unavailable\"`, which the orchestrator maps to its envelope error\n- **AND** requests that do not need the browser (Tier 1 RSS, live radio, brand candidates resolved via the Programmes JSON lookup) are still served\n- **AND** the orchestrator does not consult `/health` to make this decision",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the requirement's SHALL still says the orchestrator calls /health before delegating, and commit 4f77d57e ('Slice 5 complete', 2026-04-28, the resolver-consolidation landing) edited openspec/specs/vm-service-health/spec.md (renamed the H1 to 'resolver-health') yet left this requirement intact, which could be read as the author re-affirming the pre-flight. It fails: that edit was a mechanical rename, and the same change's design.md D11 (openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125) explicitly removes the orchestrator /health pre-flight as duplicate work and keeps /health for operator diagnostics only. No later change reintroduces it: git log -S on the requirement header finds only b88dbc81, and a grep of crates/radiobox-orchestrator/src shows resolver /health read only by probe_resolver (health.rs:70) and the status command (main.rs:417), with dispatch relying on typed 503s (resolve/errors.rs:66, http/errors.rs:504 vpn_unavailable->GeoBlocked). The code side moved last, deliberately. On the 'skips Tier 3' clause: the resolver, not the orchestrator, skips it (browser_unavailable 503), matching D11."
+      }
+    },
+    {
+      "scenario_id": "vm-service-health/orchestrator-falls-back-when-health-is-unreachable",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125",
+          "note": "D11 'Tier-3 health gate moves from orchestrator pre-flights vm-service /health to resolver returns typed errors': the per-resolve /health round-trip is removed; the resolver checks vpn/browser internally and returns 503 vpn_unavailable / browser_unavailable; /health stays for operator diagnostics only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation/proposal.md:37",
+          "note": "VPN pre-flight becomes a resolver-internal concern; orchestrator Tier code (resolve.rs, tier3_browser.rs) that did the /health gating is deleted. This change shipped no vm-service-health delta, so this requirement was never updated."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "vm-health-status-split (2026-04-19) wrote the requirement when the orchestrator owned the tiers (resolve.rs check_vm_health); resolver-consolidation landed 9 days later. Spec's only later edits (4f77d57e, 6672ab0e) touched other scenarios, never this requirement."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/health.rs:70",
+          "note": "The orchestrator's only GET of resolver /health is probe_resolver, called solely from its own /health handler (http/status.rs:59). No dispatch path reads it."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/errors.rs:66",
+          "note": "Orchestrator maps the resolver's typed 503 vpn_unavailable / browser_unavailable bodies, and transport failures to ResolverUnreachable."
+        }
+      ],
+      "reasoning": "The classifier is right: the orchestrator never calls resolver /health before delegating (its one call feeds the orchestrator's own /health block). Code moved last and deliberately: resolver-consolidation D11 recorded the decision to drop the orchestrator pre-flight and move readiness gating inside the resolver as typed 503 errors. That change had no vm-service-health delta, so this requirement (written 9 days earlier for the pre-consolidation orchestrator) was never updated. The whole requirement header ('Orchestrator gates Tier 2 and Tier 3 on /health') and its SHALL body are also stale and should be rewritten alongside. Grade kept at minor: the user-visible behaviour is specified correctly in content-resolution-service. Since no dispatch reads resolver /health, an unreachable /health only marks the resolver unreachable on the orchestrator's own /health; the name is changed to say so.",
+      "proposed_spec_text": "#### Scenario: Unreachable resolver /health does not gate delegation\n- **WHEN** the resolver's `/health` returns a non-2xx status or a network error\n- **THEN** the orchestrator's own `/health` reports the `resolver` dependency as `reachable: false` with a `reason`\n- **AND** the orchestrator does not use that result to skip or reroute content requests; a request that cannot reach the resolver fails with `resolver_unreachable`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the requirement's SHALL still says the orchestrator calls /health before delegating, and commit 4f77d57e ('Slice 5 complete', 2026-04-28, the resolver-consolidation landing) edited openspec/specs/vm-service-health/spec.md (renamed the H1 to 'resolver-health') yet left this requirement intact, which could be read as the author re-affirming the pre-flight. It fails: that edit was a mechanical rename, and the same change's design.md D11 (openspec/changes/archive/2026-04-28-resolver-consolidation/design.md:125) explicitly removes the orchestrator /health pre-flight as duplicate work and keeps /health for operator diagnostics only. No later change reintroduces it: git log -S on the requirement header finds only b88dbc81, and a grep of crates/radiobox-orchestrator/src shows resolver /health read only by probe_resolver (health.rs:70) and the status command (main.rs:417), with dispatch relying on typed 503s (resolve/errors.rs:66, http/errors.rs:504 vpn_unavailable->GeoBlocked). The code side moved last, deliberately. On 'treats both as unavailable': with no dispatch-time /health call there is nothing to treat as unavailable; a dead resolver surfaces as ResolverUnreachable on the actual request, which is what D11 implies."
+      }
+    }
+  ]
+}

@@ -1,0 +1,346 @@
+{
+ "capability": "browser-control",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "browser-control/initial-login-with-valid-credentials",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 65
+    },
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 115
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 86
+    }
+   ],
+   "reason": "login() navigates to BBC ID, fills via locators, saveStorageState writes to disk; /login returns ok.",
+   "test_surface": "resolver/tests/unit/auth.test.ts (loginWithEnvCredentials with env vars and fake context asserting storageState path)",
+   "unproven": "env-var credentials flow and storage state saved to disk"
+  },
+  {
+   "scenario_id": "browser-control/restore-session-from-saved-storage-state",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 135
+    },
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 150
+    }
+   ],
+   "reason": "createBrowserHandle passes STORAGE_STATE_PATH to newContext when the file exists; initAuthState marks authenticated.",
+   "test_surface": "resolver/tests/unit/browser.test.ts",
+   "unproven": "storageState option passed to newContext when file exists"
+  },
+  {
+   "scenario_id": "browser-control/session-expired-automatic-re-authentication",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 128
+    }
+   ],
+   "reason": "handleLoginRedirect detects login page, logs in, saves state, re-navigates to the original URL.",
+   "test_surface": "resolver/tests/unit/auth.test.ts",
+   "unproven": "redirect detection, re-login, save, and retry sequence"
+  },
+  {
+   "scenario_id": "browser-control/login-with-invalid-credentials",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 100
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 90
+    }
+   ],
+   "reason": "login() throws when still on sign-in (waitForURL timeout) before saveStorageState; /login returns 400 with error.",
+   "test_surface": "resolver/tests/unit/routes.test.ts / auth.test.ts",
+   "unproven": "400 error response and storage state not saved"
+  },
+  {
+   "scenario_id": "browser-control/credentials-not-configured",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 150
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 120
+    }
+   ],
+   "reason": "initAuthState sets unauthenticated when no state file; /status reports session; startup does not require creds.",
+   "test_surface": "resolver/tests/unit/auth.test.ts",
+   "unproven": "initAuthState derivation without state file or creds"
+  },
+  {
+   "scenario_id": "browser-control/chromium-container-is-joined-to-gluetun-s-netns",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 17
+    }
+   ],
+   "reason": "Quadlet declares Network=container:radiobox-gluetun; podman inspect is a deployed-host check covered by verify probe G and bootstrap convergence."
+  },
+  {
+   "scenario_id": "browser-control/chromium-and-resolver-share-the-bbc-namespace-inode",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 500
+    }
+   ],
+   "reason": "Deployed netns inode comparison; verify.yml Probe G checks Chromium vs Gluetun inode."
+  },
+  {
+   "scenario_id": "browser-control/resolver-http-listener-is-reachable-on-root-loopback-at-port-3000",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 36
+    }
+   ],
+   "reason": "PublishPort=127.0.0.1:3000:3000 on Gluetun; reachability confirmed only on a deployed guest (verify health probes)."
+  },
+  {
+   "scenario_id": "browser-control/chromium-has-no-lan-reachability",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 35
+    }
+   ],
+   "reason": "Network isolation is a runtime property of the Gluetun netns and firewall; only checkable on a deployed guest."
+  },
+  {
+   "scenario_id": "browser-control/resolver-connects-to-a-pre-existing-chromium-at-startup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 56
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 132
+    }
+   ],
+   "reason": "launchBrowser connects via connectOverCDP at CDP_URL and never spawns a Chromium child.",
+   "test_surface": "resolver/tests/unit/browser.test.ts",
+   "unproven": "no Chromium child process launched"
+  },
+  {
+   "scenario_id": "browser-control/resolver-retries-cdp-connection-while-chromium-is-still-booting",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 11
+    }
+   ],
+   "reason": "Retry delays default 500+1000+2000+4000+8000+16000 = 31.5 s of back-off.",
+   "spec_says": "Retries with bounded back-off totalling at most 30 seconds.",
+   "code_does": "Default CDP_RETRY_DELAYS_MS sums to 31.5 seconds."
+  },
+  {
+   "scenario_id": "browser-control/cdp-disconnect-causes-the-resolver-to-recover-in-process",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 158
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 203
+    }
+   ],
+   "reason": "disconnected handler runs scheduleBrowserRecovery which reconnects in a loop without exiting.",
+   "test_surface": "resolver/tests/unit/browser.test.ts",
+   "unproven": "process does not exit; later calls succeed"
+  },
+  {
+   "scenario_id": "browser-control/resolver-restart-leaves-chromium-running",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 131
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 136
+    }
+   ],
+   "reason": "On resolver start it connects over CDP but creates a brand-new context via browser.newContext rather than reusing an existing one.",
+   "spec_says": "The new resolver instance reconnects to the existing Chromium browser context.",
+   "code_does": "createBrowserHandle always calls browser.newContext (loading storage state from disk) instead of reusing the existing context."
+  },
+  {
+   "scenario_id": "browser-control/resolver-egress-is-uk-routed",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 19
+    }
+   ],
+   "reason": "Resolver joins Gluetun netns; UK geolocation of egress is only observable on a live host (verify vpn/geo probes)."
+  },
+  {
+   "scenario_id": "browser-control/gluetun-is-down-resolver-requests-fail-closed",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 8
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 96
+    }
+   ],
+   "reason": "BindsTo/PartOf cascade is in the Quadlet and resolver_unreachable is mapped, but the cascade and no-leak are systemd/runtime behaviour on a live host."
+  },
+  {
+   "scenario_id": "browser-control/orchestrator-s-tier-3-entry-is-post-resolve",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/playback.rs",
+     "line": 29
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/catalog_probe.rs",
+     "line": 108
+    }
+   ],
+   "reason": "Orchestrator also calls /state, /pause, /unpause, /stop, /seek, /catalog/match, /resolve/candidates, /play/chosen, /volume/* and /output/zone on the resolver.",
+   "spec_says": "The orchestrator's only call against the resolver is POST /resolve.",
+   "code_does": "It calls many other resolver endpoints (/pause, /stop, /seek, /resolve/candidates, /play/chosen, etc.), though none of the named /navigate, /action, /snapshot, /playback/*, /resolve/on-demand."
+  },
+  {
+   "scenario_id": "browser-control/resolver-internal-use-of-the-a11y-tree-primitives-is-preserved",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/vpidExtraction.ts",
+     "line": 206
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 35
+    }
+   ],
+   "reason": "Tier 3 code calls in-process helpers (gotoDomContentLoaded, handleLoginRedirect) directly; the primitive routes remain registered.",
+   "test_surface": "resolver/tests/unit/routes.test.ts",
+   "unproven": "primitive handlers still behave per prior specs; no self-HTTP"
+  },
+  {
+   "scenario_id": "browser-control/quadlet-source-is-present-and-references-gluetun-by-container-name",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 17
+    }
+   ],
+   "reason": "Template renders Network=container:radiobox-gluetun to the Quadlet dir; file presence on a converged guest is checked by verify.yml (radiobox-bbc-chromium unit checks)."
+  },
+  {
+   "scenario_id": "browser-control/generated-unit-preserves-the-slice-3-lifecycle-semantics",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 8
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 24
+    }
+   ],
+   "reason": "Template carries BindsTo/PartOf/After, Restart=on-failure and ExecStartPre podman rm -f; generated unit inspection needs a deployed guest."
+  },
+  {
+   "scenario_id": "browser-control/hand-written-legacy-radiobox-bbc-chromium-service-is-removed",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 241
+    }
+   ],
+   "reason": "no implementation found; searched quadlet_install, service_lifecycle, update.yml and deploy/ansible for a task removing /etc/systemd/system/radiobox-bbc-chromium.service",
+   "spec_says": "Deployment automation removes the legacy hand-written /etc/systemd/system/radiobox-bbc-chromium.service.",
+   "code_does": "no implementation found; searched deploy/ansible roles and update.yml for removal of that path"
+  },
+  {
+   "scenario_id": "browser-control/diagnose-codec-support-in-the-deployed-runtime",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 137
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 80
+    }
+   ],
+   "reason": "/evaluate exists only with RADIOBOX_RESOLVER_DEBUG_ROUTES=1; evidence gathering from the deployed browser is a manual developer step."
+  },
+  {
+   "scenario_id": "browser-control/diagnose-bbc-live-playback-behavior",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 137
+    }
+   ],
+   "reason": "Manual developer diagnosis via /navigate and /evaluate against the live BBC page on a deployed VM."
+  }
+ ]
+}

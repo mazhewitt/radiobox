@@ -30,6 +30,7 @@ describe('getServiceHealth does not block on a slow readiness probe', () => {
     clearVpnCache()
   })
 
+  // spec: content-resolution-service/a-slow-readiness-probe-does-not-stall-health
   it('returns the last known vpn block immediately while the refresh hangs, then reflects the refresh', async () => {
     let release: ((v: unknown) => void) | null = null
     const fetchMock = vi.fn()

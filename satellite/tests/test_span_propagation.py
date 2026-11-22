@@ -155,6 +155,7 @@ class TestSpanHelper(unittest.TestCase):
 class TestWakewordDispatch(unittest.TestCase):
     """Task 3.5 — dispatch sets X-Radiobox-Turn and emits wake.dispatch span."""
 
+    # spec: latency-observability/satellite-test-asserts-outbound-header-present
     def test_dispatch_sets_turn_id_header_and_emits_span(self):
         import wave
         from pathlib import Path

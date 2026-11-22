@@ -189,6 +189,7 @@ afterEach(async () => {
 // ── /play → loading → playing, and /state ────────────────────────────────────
 
 describe('/play → loading → playing, and the /state fields', () => {
+  // spec: content-resolution-service/get-state-reflects-mpv-state-via-json-ipc-observers
   it('on-demand: /state is loading with the item identity, then playing with position and duration', async () => {
     useFakeClock()
     const { result, child } = await servePlay(
@@ -236,6 +237,8 @@ describe('/play → loading → playing, and the /state fields', () => {
     expect(typeof now.mediaTime).toBe('number')
   })
 
+  // spec: content-resolution-service/post-play-resolves-and-starts-playback-for-a-live-radio-request
+  // spec: content-resolution-service/get-state-reflects-mpv-state-via-json-ipc-observers
   it('live: /state carries the station id and no on-demand identity; unavailable duration is null', async () => {
     useFakeClock()
     resolved = LIVE_RESOLVED
@@ -271,6 +274,7 @@ describe('/play → loading → playing, and the /state fields', () => {
     })
   })
 
+  // spec: content-resolution-service/get-state-reflects-mpv-state-via-json-ipc-observers
   it('media-title: a URL-derived title is ignored, stream metadata replaces the title', async () => {
     const child = await playing()
     child.emitProperty('media-title', 'more-or-less-ep.mp3')

@@ -1,0 +1,414 @@
+{
+ "capability": "latency-observability",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "latency-observability/satellite-generates-and-forwards-turn-id",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 83
+    },
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 119
+    }
+   ],
+   "reason": "wake_turn calls new_turn_id() (uuid4), set_turn_id, and dispatch sends X-Radiobox-Turn.",
+   "test_surface": "satellite/tests/test_span_propagation.py",
+   "unproven": "uuid v4 minted at wake and carried by capture spans"
+  },
+  {
+   "scenario_id": "latency-observability/orchestrator-inherits-turn-id-and-forwards-downstream",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/mod.rs",
+     "line": 55
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 276
+    }
+   ],
+   "reason": "All resolver calls go through resolver_request (structurally guarded) and Piper call adds TURN_ID_HEADER.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "header on /stop, /resolve and Piper calls"
+  },
+  {
+   "scenario_id": "latency-observability/resolver-inherits-turn-id-from-orchestrator",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 36
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 60
+    }
+   ],
+   "reason": "onRequest hook applies to every route; withSpan reads ALS turn id.",
+   "test_surface": "resolver/tests/span_propagation.test.ts",
+   "unproven": "/stop and /resolve handlers"
+  },
+  {
+   "scenario_id": "latency-observability/missing-header-is-tolerated-not-rejected",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 38
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 60
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 148
+    }
+   ],
+   "reason": "Resolver and non-recv orchestrator spans lack the tag.",
+   "spec_says": "Every component adds attrs.turn_id_origin=\"self\" to every span when the header is absent.",
+   "code_does": "Orchestrator tags only orch.recv with turn_id_origin=self; the resolver computes origin but withSpan never writes it into attrs, so no resolver span carries it."
+  },
+  {
+   "scenario_id": "latency-observability/span-line-is-parseable-json",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "line": 150
+    },
+    {
+     "file": "satellite/src/span.py",
+     "line": 88
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 60
+    }
+   ],
+   "reason": "All three emitters build the full v1 record with documented fields.",
+   "test_surface": "resolver/tests/span_propagation.test.ts",
+   "unproven": "Node span required fields and types"
+  },
+  {
+   "scenario_id": "latency-observability/span-line-starts-with-the-json-object-unprefixed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "line": 275
+    },
+    {
+     "file": "satellite/src/span.py",
+     "line": 91
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 60
+    }
+   ],
+   "reason": "Rust eprintln and Python print emit bare JSON; pino line begins with `{`.",
+   "test_surface": "satellite/tests/test_span_propagation.py and resolver/tests/span_propagation.test.ts",
+   "unproven": "raw line shape and no ANSI for Python and Node"
+  },
+  {
+   "scenario_id": "latency-observability/attrs-contains-only-bounded-scalars",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "line": 25
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 156
+    }
+   ],
+   "reason": "Rust AttrValue is scalar-only; transcript is recorded only as a length; Python/Node attrs observed to be scalars.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "no attrs carry audio/transcript"
+  },
+  {
+   "scenario_id": "latency-observability/dur-ms-uses-monotonic-clock",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/span.rs",
+     "line": 110
+    },
+    {
+     "file": "satellite/src/span.py",
+     "line": 53
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 42
+    }
+   ],
+   "reason": "Instant, time.monotonic and performance.now used for dur_ms.",
+   "test_surface": "crates/radiobox-common/src/span.rs unit tests",
+   "unproven": "monotonic-derived duration"
+  },
+  {
+   "scenario_id": "latency-observability/capture-span-emitted-on-every-wake",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 193
+    }
+   ],
+   "reason": "wake.capture span opened per wake with wake_confidence and wake_model; ok defaults true.",
+   "test_surface": "satellite/tests/test_span_propagation.py",
+   "unproven": "ok=true and wake_model attr"
+  },
+  {
+   "scenario_id": "latency-observability/wake-to-command-gap-recorded-when-speech-is-captured",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 226
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 200
+    }
+   ],
+   "reason": "Both wake.capture and wake.capture_after_boop set the gap from first_speech_ns - wake_detect_ns.",
+   "test_surface": "satellite/tests/test_span_propagation.py",
+   "unproven": "exact value on span and plain capture variant"
+  },
+  {
+   "scenario_id": "latency-observability/dispatch-span-captures-network-round-trip",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/dispatch.py",
+     "line": 121
+    }
+   ],
+   "reason": "wake.dispatch wraps requests.post; ok false on non-2xx or exception.",
+   "test_surface": "satellite/tests/test_span_propagation.py",
+   "unproven": "dur_ms covers POST round trip"
+  },
+  {
+   "scenario_id": "latency-observability/outer-recv-span-wraps-every-listen-request",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 590
+    }
+   ],
+   "reason": "No intent kind attr is set on recv span.",
+   "spec_says": "orch.recv attrs include the resolved intent kind (live_radio, programme, stop) when known.",
+   "code_does": "orch.recv attrs record skill, via and route_path, not an intent-kind attribute."
+  },
+  {
+   "scenario_id": "latency-observability/asr-span-emitted-on-every-listen",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 156
+    }
+   ],
+   "reason": "Byte vs character count.",
+   "spec_says": "attrs.transcript_len is an integer character count.",
+   "code_does": "transcript_len is r.transcript.len(), a UTF-8 byte count (differs for non-ASCII)."
+  },
+  {
+   "scenario_id": "latency-observability/regex-match-span-emitted-after-a-successful-asr-call",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 134
+    }
+   ],
+   "reason": "No voice.regex_match span is emitted anywhere.",
+   "spec_says": "A voice.regex_match span with attrs.matched and attrs.tool follows a successful voice.asr.",
+   "code_does": "no implementation found; searched crates, satellite, resolver for voice.regex_match (only a doc comment mentions it)"
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-is-suppressed-on-the-regex-fast-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/scoped_extract.rs",
+     "line": 105
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 177
+    }
+   ],
+   "reason": "voice.intent starts only at the two ollama::chat call sites; regex-only dispatch never reaches them.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "absence of voice.intent on a pure-regex turn"
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-emitted-on-scoped-skill-llm-call",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/scoped_extract.rs",
+     "line": 105
+    }
+   ],
+   "reason": "Span with scope=scoped, skill, model wraps ollama::chat.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "dur_ms reflects Ollama round trip"
+  },
+  {
+   "scenario_id": "latency-observability/voice-intent-span-emitted-on-aggregator-llm-call",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs",
+     "line": 177
+    }
+   ],
+   "reason": "Span with scope=aggregator and model wraps ollama::chat.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "dur_ms reflects Ollama round trip"
+  },
+  {
+   "scenario_id": "latency-observability/optimistic-confirm-tts-span-emitted-on-play-flow",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 662
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 812
+    }
+   ],
+   "reason": "Ordering is not confirm-before-resolve.",
+   "spec_says": "orch.tts.confirm is emitted before orch.resolve.",
+   "code_does": "Live radio runs confirmation and resolve concurrently via tokio::join!; on-demand play resolves first and dispatches the confirmation after, so the confirm span follows orch.resolve."
+  },
+  {
+   "scenario_id": "latency-observability/resolve-span-emitted-on-every-resolver-call",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/play.rs",
+     "line": 47
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/playback.rs",
+     "line": 96
+    }
+   ],
+   "reason": "Span exists for two endpoints only.",
+   "spec_says": "Every orchestrator call to the resolver emits orch.resolve with attrs.endpoint.",
+   "code_does": "orch.resolve is emitted only for /play and /stop; candidates, episodes, catalog, volume, zone, schedule, state calls emit none."
+  },
+  {
+   "scenario_id": "latency-observability/error-tts-span-emitted-on-failure-paths-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 199
+    }
+   ],
+   "reason": "speak_error wraps the Piper call in orch.tts.error and is called only from failure paths.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "orch.tts.error on resolver failure and unknown-entity paths"
+  },
+  {
+   "scenario_id": "latency-observability/stop-failure-path-emits-no-error-tts-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 159
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 813
+    }
+   ],
+   "reason": "Stop sets speak_error_on_failure=false; recv outcome set to error kind.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "orch.recv outcome records failure kind"
+  },
+  {
+   "scenario_id": "latency-observability/asr-failure-marked-but-does-not-stop-the-turn",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 161
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 202
+    }
+   ],
+   "reason": "Failed ASR span has ok=false, error_kind (Cancelled folded to timeout), error; fallback per config.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/listen/asr.rs tests / tests/span_propagation.rs",
+   "unproven": "ok=false span, error_kind values, fallback span behavior"
+  },
+  {
+   "scenario_id": "latency-observability/a-probed-play-turn-emits-the-catalog-probe-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 421
+    }
+   ],
+   "reason": "Span emitted with outcome routed/below_threshold/miss_or_error and score.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "below_threshold/miss outcomes and score"
+  },
+  {
+   "scenario_id": "latency-observability/a-turn-that-issues-no-probe-emits-no-probe-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 412
+    }
+   ],
+   "reason": "Probe and span are inside the extract_play_subject branch only.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "no span on claimed or non-play turns"
+  }
+ ]
+}

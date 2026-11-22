@@ -1,0 +1,214 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/chime-plays-on-the-kitchen-sink-not-hdmi",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_pipewire_playback.py",
+     "test_name": "test_pwplay_command_tags_notification_role",
+     "line": 35
+    }
+   ],
+   "reason": "Asserts pw-play is invoked with media-role=Notification.",
+   "unproven": "Audibility on kitchen sink not HDMI and no device-fallback warnings; only live verification."
+  },
+  {
+   "scenario_id": "pi-deployment/chime-stays-in-the-kitchen-while-content-is-on-the-living-room",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of the WirePlumber voice-feedback pin or zone independence; searched satellite/deploy tests for wireplumber."
+  },
+  {
+   "scenario_id": "pi-deployment/chime-wav-is-present-in-the-satellite-container",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only a podman exec check on the running container (verify); no test asserts WAV presence or RADIOBOX_CHIME_FILE path."
+  },
+  {
+   "scenario_id": "pi-deployment/first-deploy-after-the-change-drains-the-backlog",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Tarball prune handlers not tested; test_prune_images covers loaded-image pruning only, not /var/cache tarballs."
+  },
+  {
+   "scenario_id": "pi-deployment/idempotent-deploy-does-not-prune",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of changed=0 / handler non-firing across two deploys; needs a live Ansible run."
+  },
+  {
+   "scenario_id": "pi-deployment/load-failure-preserves-rollback-tarballs",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of handler failure semantics for tarball prune."
+  },
+  {
+   "scenario_id": "pi-deployment/recovery-after-a-transient-load-failure",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of tarball count settling after recovery."
+  },
+  {
+   "scenario_id": "pi-deployment/retention-bound-is-configurable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of radiobox_image_cache_keep for tarball retention."
+  },
+  {
+   "scenario_id": "pi-deployment/retention-is-host-agnostic",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserting absence of host-specific branching in the retention step."
+  },
+  {
+   "scenario_id": "pi-deployment/superseded-builds-are-reclaimed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_keeps_the_newest_n_per_repository",
+     "line": 55
+    },
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_prune_runs_after_the_restart_handlers",
+     "line": 173
+    }
+   ],
+   "reason": "Selection keeps newest N per repo and prune is ordered after restarts.",
+   "unproven": "The deploy log reporting how many images were removed."
+  },
+  {
+   "scenario_id": "pi-deployment/a-running-service-s-image-is-never-reclaimed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_never_proposes_third_party_images",
+     "line": 73
+    },
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_refused_removals_are_reported_separately_from_none_attempted",
+     "line": 166
+    }
+   ],
+   "reason": "Third-party images are never selected; refused removals are mentioned in the script.",
+   "unproven": "That an image backing a running container is not removed whatever its age (relies on podman rmi refusal; no test)."
+  },
+  {
+   "scenario_id": "pi-deployment/a-multi-tagged-image-counts-once-against-the-retention-budget",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_a_multi_tagged_image_consumes_one_keep_slot_not_one_per_tag",
+     "line": 93
+    }
+   ],
+   "reason": "Three repeated entries of one image take one slot and the distinct oldest build is still selected for removal."
+  },
+  {
+   "scenario_id": "pi-deployment/the-pruner-itself-is-refreshed-by-a-deploy-that-changes-it",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_prune_images.py",
+     "test_name": "test_the_pruner_is_installed_by_a_task_not_a_handler",
+     "line": 149
+    }
+   ],
+   "reason": "Asserts the script is installed by a task and not gated in a handler, so a deploy with no image load still refreshes it."
+  },
+  {
+   "scenario_id": "pi-deployment/a-single-service-commit-rebuilds-only-that-service",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Per-service last-touch resolution is tested in test_source_rev, but the built/reused summary and changed=true only for orchestrator are not asserted."
+  },
+  {
+   "scenario_id": "pi-deployment/an-idempotent-deploy-reuses-every-tarball",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of reused summary, changed=0 or load handlers not firing."
+  },
+  {
+   "scenario_id": "pi-deployment/per-service-dirty-isolates-the-dirty-suffix",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_source_rev.py",
+     "test_name": "test_dirty_worktree_flags_only_the_touched_service",
+     "line": 204
+    }
+   ],
+   "reason": "Only the touched service is flagged dirty and others are not.",
+   "unproven": "Resolution of the <commit>-dirty-<epoch> tag string and epoch changing between deploys."
+  },
+  {
+   "scenario_id": "pi-deployment/cached-ansible-date-time-epoch-does-not-stale-the-dirty-tag",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test that the epoch comes from lookup pipe date rather than cached facts."
+  },
+  {
+   "scenario_id": "pi-deployment/first-commit-on-a-new-service-path-falls-back-to-head",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_source_rev.py",
+     "test_name": "test_untouched_service_reports_empty_commit_for_head_fallback",
+     "line": 198
+    }
+   ],
+   "reason": "Helper reports an empty commit for a service with no history.",
+   "unproven": "The role actually falling back to git rev-parse --short HEAD and producing a well-formed tag/tarball name."
+  },
+  {
+   "scenario_id": "pi-deployment/end-of-deploy-summary-lists-each-service-s-action",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of the summary line format."
+  },
+  {
+   "scenario_id": "pi-deployment/committing-a-whatsapp-local-patch-always-rebuilds-the-whatsapp-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of whatsapp tag composition or rebuild; needs a live deploy."
+  },
+  {
+   "scenario_id": "pi-deployment/bumping-the-upstream-whatsapp-bridge-pin-changes-the-tag",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of whatsapp_image_tag derivation from upstream.yml."
+  },
+  {
+   "scenario_id": "pi-deployment/dirty-whatsapp-working-tree-still-busts-the-cache-each-deploy",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of whatsapp dirty tag epochs or rebuild."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-boots-with-picker-enabled-in-hybrid-mode",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Pi host_vars values and container env are only checked live; no test asserts them (searched deploy tests for skill_picker)."
+  },
+  {
+   "scenario_id": "pi-deployment/unclaimed-free-form-utterance-is-routed-via-the-picker-on-the-pi",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserting activations route_path=picker and picker_kind values for this utterance class; corpus_routing_matrix is a measurement harness."
+  },
+  {
+   "scenario_id": "pi-deployment/free-form-utterance-via-say-emits-a-scoped-voice-intent-span",
+   "verdict": "none",
+   "tests": [],
+   "reason": "voice_intent_spans.rs scoped test uses a keyword-claimed BBC phrase, not a picker route, and asserts no dur_ms; say_picker_routed test asserts no voice.intent span."
+  }
+ ]
+}

@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 610 gaps, 125 major.
+Total: 778 gaps, 130 major.
 
 ## audio-duck-on-wake (29 gaps, 3 major, of which 3 have no test at all)
 
@@ -158,6 +158,227 @@ Total: 610 gaps, 125 major.
   - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:483`, `crates/radiobox-orchestrator/src/conversation.rs:842`
   - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (watchdog with Spotify provider, tracing capture in its own binary)
   - Why it is a gap, not an out-trade: Watchdog Fire verdict logs listen_watchdog_fired at WARN and calls end_listen_inner. (run `run3-remaining-user-facing`)
+
+## browser-control (35 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `browser-control/action-is-used-for-non-playback-clicks`
+  - Unproven: the whole scenario (no test found). /action is exercised only with a Play button on a test-local route; a non-playback click through the real handler is not asserted.
+  - Implemented at: `resolver/src/browserRoutes.ts:64`
+  - Test goes in: resolver/tests/unit/routes.test.ts: add a non-playback click case (e.g. link role) against the real /action handler
+  - Why it is a gap, not an out-trade: POST /action takes role and name, resolves via getByRole and clicks the first match, as the referenced requirement describes. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/action-targeting-a-non-existent-element`
+  - Unproven: the whole scenario (no test found). 404 body and no click.
+  - Implemented at: `resolver/src/browserRoutes.ts:85`, `resolver/src/browserRoutes.ts:86`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)
+  - Why it is a gap, not an out-trade: Zero count returns 404 error before any click. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/action-with-partial-name-match`
+  - Unproven: the whole scenario (no test found). Regex conversion of the name.
+  - Implemented at: `resolver/src/browserRoutes.ts:80`, `resolver/src/browserRoutes.ts:83`, `resolver/src/browserRoutes.ts:87`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)
+  - Why it is a gap, not an out-trade: Names with regex metacharacters become RegExp; first match clicked. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/chromium-container-restart-after-a-clean-stop`
+  - Unproven: the whole scenario (no test found). ExecStartPre and relay port
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2:26`
+  - Test goes in: deploy/_lib/tests static quadlet render check
+  - Why it is a gap, not an out-trade: ExecStartPre=-podman rm -f, PodmanArgs=--replace and entrypoint socat on 9222 match the scenario; Gluetun is not restarted. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/click-a-button-by-role-and-name`
+  - Unproven: the whole scenario (no test found). Click called and ok confirmation.
+  - Implemented at: `resolver/src/browserRoutes.ts:84`, `resolver/src/browserRoutes.ts:87`, `resolver/src/browserRoutes.ts:88`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)
+  - Why it is a gap, not an out-trade: getByRole(role,{name}).first().click() then returns {ok:true}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/codec-probe-on-connect-logs-a-warning-if-aac-support-regresses`
+  - Unproven: the whole scenario (no test found). warning log and continue-on-regression
+  - Implemented at: `resolver/src/browser.ts:78`
+  - Test goes in: resolver/tests/unit/browser.test.ts with a stubbed chromium.connectOverCDP
+  - Why it is a gap, not an out-trade: warnIfCodecSupportRegressed evaluates canPlayType in a fresh context, console.warns with the result when not probably, and never throws. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/container-fails-to-start-on-missing-image`
+  - Unproven: the whole scenario (no test found). missing-image failure and no port-3000 bind
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2:17`
+  - Test goes in: resolver/tests/unit/browser.test.ts (connect-failure rejects) plus start() ordering
+  - Why it is a gap, not an out-trade: Pull=never makes podman fail on a missing tag; resolver start() awaits launchBrowser (retry delays then throw) before app.listen and exits 1 on failure. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/deploy-script-never-starts-the-service-outside-systemd`
+  - Unproven: the whole scenario (no test found). absence of nohup fallback
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:416`
+  - Test goes in: a static grep test in deploy/_lib/tests
+  - Why it is a gap, not an out-trade: Deploy ships images and restarts Quadlet units; grep finds no nohup or node index.js in deploy/. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/execute-a-script-that-throws`
+  - Unproven: the whole scenario (no test found). Exception message in error response.
+  - Implemented at: `resolver/src/browserRoutes.ts:145`, `resolver/src/errorMapping.ts:51`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
+  - Why it is a gap, not an out-trade: Thrown evaluate error maps to 502 {error: message}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/fastify-restart-after-a-clean-stop`
+  - Unproven: the whole scenario (no test found). restart semantics
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:93`
+  - Test goes in: deploy/_lib/tests static quadlet render check
+  - Why it is a gap, not an out-trade: Resolver is a Quadlet container with ExecStartPre podman rm -f and Restart=on-failure; a container restart ends all children and Chromium is a separate unit. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/image-build-does-not-invoke-playwright-install-chromium`
+  - Unproven: the whole scenario (no test found). absence of playwright install
+  - Implemented at: `resolver/chromium/Containerfile:3`
+  - Test goes in: a static grep test over resolver/chromium/ under resolver/tests/unit
+  - Why it is a gap, not an out-trade: Containerfile and entrypoint only apt-install chromium; no playwright install anywhere in the image. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/image-is-built-and-loaded-on-the-guest`
+  - Unproven: the whole scenario (no test found). tag pinning and save/load path
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:192`
+  - Test goes in: deploy/_lib/tests (static render check of the quadlet and image_delivery tag)
+  - Why it is a gap, not an out-trade: Ansible builds localhost/radiobox-bbc-chromium:{{chromium_image_tag}}, podman saves, copies and loads it; the Quadlet pins the same tag with Pull=never. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/navigate-to-an-invalid-url`
+  - Unproven: the whole scenario (no test found). Error body and that no further page interaction occurs.
+  - Implemented at: `resolver/src/browserRoutes.ts:33`, `resolver/src/errorMapping.ts:48`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)
+  - Why it is a gap, not an out-trade: goto throws; browser errorHandler returns 502 {error: message}; page is not changed since no later step runs. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/resolver-internal-use-of-the-a11y-tree-primitives-is-preserved`
+  - Unproven: the whole scenario (no test found). primitive handlers still behave per prior specs; no self-HTTP
+  - Implemented at: `resolver/src/resolver/vpidExtraction.ts:206`, `resolver/src/browserRoutes.ts:35`
+  - Test goes in: resolver/tests/unit/routes.test.ts
+  - Why it is a gap, not an out-trade: Tier 3 code calls in-process helpers (gotoDomContentLoaded, handleLoginRedirect) directly; the primitive routes remain registered. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/restore-session-from-saved-storage-state`
+  - Unproven: the whole scenario (no test found). storageState option passed to newContext when file exists
+  - Implemented at: `resolver/src/browser.ts:135`, `resolver/src/auth.ts:150`
+  - Test goes in: resolver/tests/unit/browser.test.ts
+  - Why it is a gap, not an out-trade: createBrowserHandle passes STORAGE_STATE_PATH to newContext when the file exists; initAuthState marks authenticated. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/session-expired-automatic-re-authentication`
+  - Unproven: the whole scenario (no test found). redirect detection, re-login, save, and retry sequence
+  - Implemented at: `resolver/src/auth.ts:128`
+  - Test goes in: resolver/tests/unit/auth.test.ts
+  - Why it is a gap, not an out-trade: handleLoginRedirect detects login page, logs in, saves state, re-navigates to the original URL. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/snapshot-a-specific-region-by-selector`
+  - Unproven: the whole scenario (no test found). Snapshot content for the selector.
+  - Implemented at: `resolver/src/browserRoutes.ts:43`, `resolver/src/browserRoutes.ts:57`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
+  - Why it is a gap, not an out-trade: Debug-flag route returns ariaSnapshot of the first matching locator. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/snapshot-with-invalid-selector`
+  - Unproven: the whole scenario (no test found). 404 not-found response.
+  - Implemented at: `resolver/src/browserRoutes.ts:55`, `resolver/src/browserRoutes.ts:56`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
+  - Why it is a gap, not an out-trade: Zero-count locator returns 404 {error: No element matches selector}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-during-playback-transition`
+  - Unproven: the whole scenario (no test found). loading state with mediaTime/duration/source through /status.
+  - Implemented at: `resolver/src/playback.ts:152`, `resolver/src/index.ts:108`
+  - Test goes in: resolver/tests/unit/ new /status test with transitionTo(loading)
+  - Why it is a gap, not an out-trade: State machine has a loading state surfaced via getState() copy. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-when-browser-is-unavailable`
+  - Unproven: the whole scenario (no test found). 503 and error field.
+  - Implemented at: `resolver/src/index.ts:104`, `resolver/src/index.ts:107`, `resolver/src/browser.ts:207`
+  - Test goes in: resolver/tests/unit/ new /status test with getPage mocked to throw
+  - Why it is a gap, not an out-trade: getPage throws when uninitialised/crashed/relaunching; route returns 503 {error}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-when-no-media-is-present`
+  - Unproven: the whole scenario (no test found). playback.state idle in /status
+  - Implemented at: `resolver/src/index.ts:111`
+  - Test goes in: resolver/tests/unit status route test (inject /status with no playback)
+  - Why it is a gap, not an out-trade: /status always includes playback from getState(), whose initial state is idle. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-when-paused`
+  - Unproven: the whole scenario (no test found). paused state fields through /status.
+  - Implemented at: `resolver/src/playback.ts:273`, `resolver/src/mpvEvents.ts:148`
+  - Test goes in: resolver/tests/unit/ new /status test
+  - Why it is a gap, not an out-trade: Paused state plus mediaTime/duration/source from mpv events returned by /status. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-with-playback-error`
+  - Unproven: the whole scenario (no test found). error object shape through /status.
+  - Implemented at: `resolver/src/playback.ts:157`, `resolver/src/index.ts:108`
+  - Test goes in: resolver/tests/unit/ new /status test
+  - Why it is a gap, not an out-trade: transitionTo(error) sets error {code,message}; /status returns it with 200. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-with-unauthenticated-session`
+  - Unproven: the whole scenario (no test found). Session block and 200 on the real route.
+  - Implemented at: `resolver/src/index.ts:103`, `resolver/src/auth.ts:18`
+  - Test goes in: resolver/tests/unit/ new test of the real /status route
+  - Why it is a gap, not an out-trade: getSessionInfo returns {authenticated:false,email:null} when not authenticated; route returns 200. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/vpn-status-check-is-cached-with-timestamp`
+  - Unproven: the whole scenario (no test found). Cached last_check persistence within TTL.
+  - Implemented at: `resolver/src/vpn.ts:11`, `resolver/src/vpn.ts:132`, `resolver/src/vpn.ts:63`
+  - Test goes in: resolver/tests/unit/vpn tests with injected nowMs
+  - Why it is a gap, not an out-trade: 10s cache TTL; last_check is the probe time; stale reads return cached value and refresh in background. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/cdp-disconnect-causes-the-resolver-to-recover-in-process`
+  - Unproven: process does not exit; later calls succeed
+  - Implemented at: `resolver/src/browser.ts:158`, `resolver/src/browser.ts:203`
+  - Test goes in: resolver/tests/unit/browser.test.ts
+  - Why it is a gap, not an out-trade: disconnected handler runs scheduleBrowserRecovery which reconnects in a loop without exiting. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/credentials-not-configured`
+  - Unproven: initAuthState derivation without state file or creds
+  - Implemented at: `resolver/src/auth.ts:150`, `resolver/src/index.ts:120`
+  - Test goes in: resolver/tests/unit/auth.test.ts
+  - Why it is a gap, not an out-trade: initAuthState sets unauthenticated when no state file; /status reports session; startup does not require creds. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/execute-a-script-that-returns-a-value`
+  - Unproven: Posted script is what is evaluated.
+  - Implemented at: `resolver/src/browserRoutes.ts:145`, `resolver/src/browserRoutes.ts:146`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true and an evaluating stub
+  - Why it is a gap, not an out-trade: page.evaluate(script) result wrapped as {result}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/initial-login-with-valid-credentials`
+  - Unproven: env-var credentials flow and storage state saved to disk
+  - Implemented at: `resolver/src/auth.ts:65`, `resolver/src/auth.ts:115`, `resolver/src/index.ts:86`
+  - Test goes in: resolver/tests/unit/auth.test.ts (loginWithEnvCredentials with env vars and fake context asserting storageState path)
+  - Why it is a gap, not an out-trade: login() navigates to BBC ID, fills via locators, saveStorageState writes to disk; /login returns ok. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/login-with-invalid-credentials`
+  - Unproven: 400 error response and storage state not saved
+  - Implemented at: `resolver/src/auth.ts:100`, `resolver/src/index.ts:90`
+  - Test goes in: resolver/tests/unit/routes.test.ts / auth.test.ts
+  - Why it is a gap, not an out-trade: login() throws when still on sign-in (waitForURL timeout) before saveStorageState; /login returns 400 with error. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/navigate-to-a-valid-bbc-sounds-url`
+  - Unproven: Returned final URL/title from the real handler.
+  - Implemented at: `resolver/src/browserRoutes.ts:24`, `resolver/src/browserRoutes.ts:37`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)
+  - Why it is a gap, not an out-trade: Handler navigates and returns {url: page.url(), title, status}. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/resolver-connects-to-a-pre-existing-chromium-at-startup`
+  - Unproven: no Chromium child process launched
+  - Implemented at: `resolver/src/browser.ts:56`, `resolver/src/browser.ts:132`
+  - Test goes in: resolver/tests/unit/browser.test.ts
+  - Why it is a gap, not an out-trade: launchBrowser connects via connectOverCDP at CDP_URL and never spawns a Chromium child. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/service-is-healthy-with-vpn-connected`
+  - Unproven: vpn.detected_country GB, last_check and 200 through the real route.
+  - Implemented at: `resolver/src/health.ts:26`, `resolver/src/vpn.ts:70`, `resolver/src/index.ts:97`
+  - Test goes in: resolver/tests/unit/health tests calling the real /health route
+  - Why it is a gap, not an out-trade: getServiceHealth maps vpn readiness (GB from BBC userinfo) and browser.running; route returns it with 200. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/service-is-unhealthy-with-browser-crashed`
+  - Unproven: Route-level 200 and vpn block alongside.
+  - Implemented at: `resolver/src/health.ts:44`, `resolver/src/browser.ts:223`
+  - Test goes in: resolver/tests/unit/health tests
+  - Why it is a gap, not an out-trade: browser.running false when state is not ready, reason from lastError, still 200. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/snapshot-the-full-page`
+  - Unproven: Default-to-body behaviour.
+  - Implemented at: `resolver/src/browserRoutes.ts:52`
+  - Test goes in: resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true
+  - Why it is a gap, not an out-trade: Selector defaults to body. (run `run4-keepalive-and-infra-a`)
+
+## container-self-healing (8 gaps, 3 major, of which 3 have no test at all)
+
+- **major** `container-self-healing/a-hung-health-handler-does-not-freeze-the-probe`
+  - Unproven: the whole scenario (no test found). The uniform HealthCmd/Interval/Retries/StartPeriod/OnFailure stanza in orchestrator, resolver and piper templates.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:84`
+  - Test goes in: deploy/_lib/tests/ (new quadlet-template healthcheck test beside test_gluetun_restart_backoff.py)
+  - Why it is a gap, not an out-trade: All three first-party templates carry curl --connect-timeout 3 --max-time 10 with 15s interval, but no test asserts the stanza; losing --max-time would leave a hung unit falsely healthy. (run `run4-keepalive-and-infra-a`)
+- **major** `container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun`
+  - Unproven: the whole scenario (no test found). The ExecStartPost line naming all six dependents and the absence of Upholds=.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:107`
+  - Test goes in: deploy/_lib/tests/test_gluetun_restart_backoff.py (add ExecStartPost unit-list and no-Upholds assertions)
+  - Why it is a gap, not an out-trade: ExecStartPost starts exactly the six listed units with systemctl start --no-block and the template does not use Upholds=; no test asserts the unit list, so dropping one would leave the resolver or BBC tier down after a self-heal. (run `run4-keepalive-and-infra-a`)
+- **major** `container-self-healing/vpn-degraded-resolver-is-not-restarted`
+  - Unproven: the whole scenario (no test found). HealthCmd path being /health and /health status 200 in degraded state.
+  - Implemented at: `resolver/src/index.ts:97`
+  - Test goes in: resolver/tests (health route returns 200 when vpn/browser down) plus a template assertion that HealthCmd targets /health
+  - Why it is a gap, not an out-trade: /health always returns getServiceHealth() payload (200) and the resolver HealthCmd probes /health, not /status; no test asserts either half. (run `run4-keepalive-and-infra-a`)
+- **minor** `container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up`
+  - Unproven: the whole scenario (no test found). The gluetun health stanza values.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:58`
+  - Test goes in: deploy/_lib/tests/test_gluetun_restart_backoff.py (extend with healthcheck stanza assertions)
+  - Why it is a gap, not an out-trade: HealthStartPeriod=120s, HealthInterval=30s, HealthRetries=3 are set; no test asserts them. (run `run4-keepalive-and-infra-a`)
+- **minor** `container-self-healing/gluetun-does-not-enter-its-internal-7s-restart-loop`
+  - Unproven: the whole scenario (no test found). HEALTH_RESTART_VPN=off in the rendered env.
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/gluetun.env.j2:13`
+  - Test goes in: deploy/_lib/tests (render gluetun.env.j2 and assert HEALTH_RESTART_VPN=off)
+  - Why it is a gap, not an out-trade: gluetun.env.j2 renders HEALTH_RESTART_VPN=off and the verification role greps for it at deploy time (verification/tasks/main.yml:916); no offline test. (run `run4-keepalive-and-infra-a`)
+- **minor** `container-self-healing/misplaced-guard-fails-the-deploy`
+  - Unproven: the whole scenario (no test found). The failed_when accepting only 300s values and naming the unit in the failure.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:821`
+  - Test goes in: deploy/_lib/tests/test_verify_manifest.py
+  - Why it is a gap, not an out-trade: Verification task fails when StartLimitIntervalUSec is not 300000000/5min, looping per guarded unit so the item names the unit; test_verify_manifest.py:284 checks the loop only. (run `run4-keepalive-and-infra-a`)
+- **minor** `container-self-healing/restart-storm-settles-to-a-failed-state`
+  - Unproven: the whole scenario (no test found). Values 300s/10 in each first-party template and failed-state surfacing in device-health.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:11`
+  - Test goes in: deploy/_lib/tests/test_verify_manifest.py or a new template test
+  - Why it is a gap, not an out-trade: Templates declare StartLimitIntervalSec=300s and StartLimitBurst=10 in [Unit]; deploy verification asserts effective values; health-check.sh reports an inactive unit as failed (deploy/satellite/health-check.sh:128). (run `run4-keepalive-and-infra-a`)
+- **minor** `container-self-healing/effective-interval-matches-the-intended-value`
+  - Unproven: The literal 300s and 10 per guarded template.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2:12`
+  - Test goes in: deploy/_lib/tests/test_verify_manifest.py or a new template test
+  - Why it is a gap, not an out-trade: All guarded templates set 300s and burst 10 in [Unit] and verification asserts effective systemctl values; only the placement is tested offline. (run `run4-keepalive-and-infra-a`)
 
 ## content-resolution (36 gaps, 0 major, of which 0 have no test at all)
 
@@ -342,6 +563,119 @@ Total: 610 gaps, 125 major.
   - Test goes in: crates/radiobox-orchestrator/src/http/errors.rs tests and resolver cascade tests
   - Why it is a gap, not an out-trade: 503 vpn_unavailable, GeoBlocked mapping and phrase naming live radio and podcasts all exist; catalog tier1 hits return before the gate. (run `run2-content-and-skills`)
 
+## content-resolution-service (22 gaps, 1 major, of which 0 have no test at all)
+
+- **major** `content-resolution-service/gluetun-is-not-connected-and-on-demand-is-blocked`
+  - Unproven: Tier 1 (RSS) requests are still served while the VPN is down.
+  - Implemented at: `resolver/src/vpnGate.ts:5`, `resolver/src/resolver/cascade.ts:107`, `resolver/src/resolver/cascade.ts:252`
+  - Test goes in: resolver/tests/unit/resolverModule.test.ts (tier1 path with getVpnReadiness disconnected)
+  - Why it is a gap, not an out-trade: On-demand tiers throw vpn_unavailable 503; Tier 1 paths never call ensureVpnReady, so they are served, but no test proves a podcast plays with the VPN down. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/only-one-mpv-process-exists-at-any-moment`
+  - Unproven: the whole scenario (no test found). At most one mpv child alive across replacement paths.
+  - Implemented at: `resolver/src/spawnPlayback.ts:297`, `resolver/src/mpvProcess.ts:46`
+  - Test goes in: resolver/tests/unit/playback-behaviour/ (replacement-ordering tests)
+  - Why it is a gap, not an out-trade: Single mpvProcess handle killed before each spawn guarantees at most one child; no test counts live processes. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/orchestrator-does-not-call-resolve-on-the-playback-path`
+  - Unproven: the whole scenario (no test found). No test fails if a production caller of POST /resolve is added.
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/mod.rs:111`
+  - Test goes in: crates/radiobox-orchestrator/src/resolve/mod.rs source-scan test (already scans src/resolve) extended to forbid "/resolve"
+  - Why it is a gap, not an out-trade: grep of orchestrator src shows /resolve only in test mounts (level4, mcp_contract); no production caller. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/orchestrator-has-no-mediaselector-rss-or-cdp-code`
+  - Unproven: the whole scenario (no test found). No test guards the grep or the absence of XML/RSS crates.
+  - Implemented at: `crates/radiobox-orchestrator/Cargo.toml:1`
+  - Test goes in: a source-grep guard under scripts/tests or crates/radiobox-orchestrator/tests
+  - Why it is a gap, not an out-trade: The spec's git grep returns nothing and Cargo.toml has no XML/RSS crate; no guard test. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/orchestrator-never-posts-a-content-ref-to-resolve`
+  - Unproven: the whole scenario (no test found). No test guards against a /resolve content_ref POST.
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/candidates.rs:31`
+  - Test goes in: a source-grep guard under scripts/tests or crates/radiobox-orchestrator/tests
+  - Why it is a gap, not an out-trade: No production POST to /resolve exists in the orchestrator; only /resolve/candidates and chosen paths; no guard test. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/spec-text-reflects-the-slice-7-fulfilment`
+  - Unproven: the whole scenario (no test found). No test reads spec prose.
+  - Implemented at: `openspec/specs/content-resolution-service/spec.md:256`
+  - Test goes in: none needed; documentation
+  - Why it is a gap, not an out-trade: Spec describes /play etc. as canonical and /resolve as debug-only side door (lines 165, 256-258); documentation scenario. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/unknown-entity-on-the-candidate-path-does-not-fall-back`
+  - Unproven: the whole scenario (no test found). 200 with empty candidates and no further fallback.
+  - Implemented at: `resolver/src/resolveRoute.ts:35`, `resolver/src/resolver/index.ts:60`
+  - Test goes in: resolver/tests/unit/resolve.test.ts
+  - Why it is a gap, not an out-trade: searchAudio only runs the merged search (tier2 skipped as search_only) and the route returns candidates as-is, so empty yields 200 with []. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/a-repeated-query-parameter-is-rejected-not-crashed-on`
+  - Unproven: Envelope shape for the repeated-q case.
+  - Implemented at: `resolver/src/catalogMatchRoute.ts:20`
+  - Test goes in: resolver catalog match route tests
+  - Why it is a gap, not an out-trade: Non-string q returns 400 with {error:{kind:'validation',message}}. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/chosen-candidate-resolves-to-a-stream-url`
+  - Unproven: Tier3 stream_url at the route level.
+  - Implemented at: `resolver/src/resolveRoute.ts:39`
+  - Test goes in: resolver/tests/unit/resolve.test.ts or contract tests
+  - Why it is a gap, not an out-trade: Route returns all required fields; tier1/tier3 branches in chosenCandidate.ts. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/gluetun-is-connected-and-tier-2-3-proceeds`
+  - Unproven: No test asserts the resolver makes no orchestrator health call or the ~10s probe cache.
+  - Implemented at: `resolver/src/vpnGate.ts:5`, `resolver/src/resolver/cascade.ts:107`
+  - Test goes in: resolver/tests/unit/resolverModule.test.ts and resolver/tests/unit/vpnReadinessLog.test.ts
+  - Why it is a gap, not an out-trade: ensureVpnReady passes on GB and the cascade proceeds without any orchestrator call; only the no-callback and ~10s cache parts lack assertions. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/mpv-that-never-starts-playing-is-killed`
+  - Unproven: Kill in the no-episode case and reason value in /state.
+  - Implemented at: `resolver/src/spawnPlayback.ts:88`
+  - Test goes in: resolver/tests/unit/watchdog.test.ts
+  - Why it is a gap, not an out-trade: runSpawnTimeoutTeardown kills mpv with SIGTERM and transitions to error reason playback_failed_to_start. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/orchestrator-mcp-envelope-shape-is-unchanged-for-callers`
+  - Unproven: Exact posted body {kind,name} and full {ok,tool,result,error} mapping are not asserted together.
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/play.rs:37`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs
+  - Why it is a gap, not an out-trade: play_live_radio posts kind live_radio and the station to the resolver; the envelope mapping is tested only partially. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/pi-uses-ao-alsa-for-real-audio-output`
+  - Unproven: Audible output through the ALSA device (hardware, covered by verify-pi).
+  - Implemented at: `resolver/src/spawnPlayback.ts:303`
+  - Test goes in: resolver/tests/unit/playback-behaviour/core.test.ts
+  - Why it is a gap, not an out-trade: effectiveAudioOut is passed into buildMpvArgs as --ao=alsa; the audio-through-device clause is hardware. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/play-pause-stop-state-do-not-return-stream-urls`
+  - Unproven: No test asserts that no INFO-or-above log line contains a stream URL.
+  - Implemented at: `resolver/src/playRoute.ts:86`, `resolver/src/mpvProcess.ts:108`
+  - Test goes in: resolver/tests/unit/playRoute.test.ts
+  - Why it is a gap, not an out-trade: An onSend hook strips stream_url from all four endpoints; the log half is unasserted (mpv output lines are forwarded at INFO/WARN unredacted). (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope`
+  - Unproven: stream_url at any nesting level across all MCP tools.
+  - Implemented at: `resolver/src/playRoute.ts:84`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_common (per-tool envelope check)
+  - Why it is a gap, not an out-trade: Resolver strips stream_url from playback responses and orchestrator envelopes are built from non-URL fields. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/resolve-still-returns-a-url-when-called-directly`
+  - Unproven: title field and byte parity with slice 6.
+  - Implemented at: `resolver/src/resolveRoute.ts:58`
+  - Test goes in: resolver/tests/unit/resolve.test.ts (assert title in body)
+  - Why it is a gap, not an out-trade: POST /resolve returns tier, title, stream_url, programme_id, vpid, expires_at. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/resolver-health-reports-the-cumulative-tier-readiness`
+  - Unproven: Compatibility of the resolver body with the orchestrator aggregation.
+  - Implemented at: `resolver/src/health.ts:28`, `crates/radiobox-orchestrator/src/health.rs:71`
+  - Test goes in: crates/radiobox-orchestrator tests on /health aggregation with a resolver /health contract
+  - Why it is a gap, not an out-trade: Resolver /health returns the vpn/browser/session blocks; the orchestrator only checks the HTTP status, so byte-compatibility is trivial but unasserted. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/switching-from-radio4-to-radio6music-kills-the-prior-mpv`
+  - Unproven: The composed radio4 to radio6music switch through loading to playing.
+  - Implemented at: `resolver/src/spawnPlayback.ts:297`, `resolver/src/mpvProcess.ts:11`
+  - Test goes in: resolver/tests/unit/playback-behaviour/transport.test.ts
+  - Why it is a gap, not an out-trade: A fresh play kills the prior mpv with SIGTERM then SIGKILL after 2 s and spawns loading; the end-to-end switch is not tested as one. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/the-orchestrator-s-stubs-replay-the-resolver-s-own-bodies`
+  - Unproven: Enforcement that no stub types a resolver body inline.
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/contracts.rs:24`
+  - Test goes in: crates/radiobox-orchestrator/src/resolve/mod.rs source-scan test
+  - Why it is a gap, not an out-trade: Contract loader exists and tests use it; rule against inline bodies is convention. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/the-probe-never-blocks-on-i-o`
+  - Unproven: No browser page started.
+  - Implemented at: `resolver/src/catalogMatchRoute.ts:24`
+  - Test goes in: resolver catalog match route tests
+  - Why it is a gap, not an out-trade: Handler calls in-memory catalogMatch only, no browser or fetch. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/unknown-audio-out-value-fails-fast-at-startup`
+  - Unproven: Non-zero exit before listen and the 'pulse' value specifically.
+  - Implemented at: `resolver/src/playback.ts:119`, `resolver/src/playRoute.ts:79`
+  - Test goes in: resolver/tests/unit/playback.test.ts
+  - Why it is a gap, not an out-trade: registerPlayRoute calls initAudioOut before app.listen, so an invalid value throws at startup; message lists valid values (alsa, pipewire, null; pipewire added since). (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/upstream-bad-data-returns-http-502`
+  - Unproven: Malformed-body and empty-media-list cases and the message naming the upstream are not each asserted.
+  - Implemented at: `resolver/src/tiers/tier2MediaSelector.ts:252`, `resolver/src/tiers/tier2MediaSelector.ts:262`, `resolver/src/tiers/tier2MediaSelector.ts:294`, `resolver/src/tiers/tier1Rss.ts:74`
+  - Test goes in: resolver/tests/tiers/tier2MediaSelector.test.ts
+  - Why it is a gap, not an out-trade: MediaSelector 5xx, malformed JSON and empty media and RSS failures all throw upstream_bad 502 naming the upstream. (run `run4-keepalive-and-infra-a`)
+
 ## continued-conversation (14 gaps, 1 major, of which 0 have no test at all)
 
 - **major** `continued-conversation/a-second-consecutive-failure-does-not-re-prompt`
@@ -414,6 +748,59 @@ Total: 610 gaps, 125 major.
   - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:50`, `crates/radiobox-orchestrator/src/conversation.rs:182`
   - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (expired-deadline test around line 704: assert no TTS/chime)
   - Why it is a gap, not an out-trade: On expiry the window closes via close_follow_up and complete (or the watchdog/satellite cancel) with no speech or chime call on any expiry path. (run `run3-remaining-user-facing`)
+
+## device-health (10 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `device-health/default-output-is-a-terse-human-summary`
+  - Unproven: the whole scenario (no test found). Default output content never run or asserted.
+  - Implemented at: `deploy/satellite/health-check.sh:525`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: print_human_summary prints per-service status lines plus counts and overall status without JSON. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/health-check-remains-side-effect-free`
+  - Unproven: the whole scenario (no test found). No test asserts absence of mutating commands in the remote-command set.
+  - Implemented at: `deploy/satellite/health-check.sh:119`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: Checks use systemctl is-active, curl on loopback health URLs, podman exec wget and podman healthcheck run only; no restarts or mutating calls. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/healthy-vm-target-passes-the-runtime-check`
+  - Unproven: the whole scenario (no test found). Whole-script healthy path ending overall healthy and exit 0 is never executed.
+  - Implemented at: `deploy/satellite/health-check.sh:570`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: main runs all checks, print_*_output returns 0 when no failed/degraded counts; implemented. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/inactive-unit-reports-failed`
+  - Unproven: the whole scenario (no test found). Failed result and the absence of an HTTP probe for an inactive unit are not asserted.
+  - Implemented at: `deploy/satellite/health-check.sh:119`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: Every check_* returns failed immediately on inactive/unknown from systemctl_is_active before any curl. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/laptop-driven-vm-check-uses-the-configured-target-abstraction`
+  - Unproven: the whole scenario (no test found). Target resolution and the target object are not tested.
+  - Implemented at: `deploy/satellite/health-check.sh:114`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: load_vm_target calls load_vm_target_from_env (deploy/lib/remote.sh); JSON target carries VM_PROVIDER and VM_HOST. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/optional-service-is-intentionally-not-required`
+  - Unproven: the whole scenario (no test found). required=false in the record and skipped not affecting overall are not asserted.
+  - Implemented at: `deploy/satellite/health-check.sh:429`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: check_pipewire/check_airplay set skipped, PIPEWIRE_REQUIRED/AIRPLAY_REQUIRED default false; skipped is not counted toward degraded/failed. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/required-service-is-unavailable`
+  - Unproven: the whole scenario (no test found). Only the wakeword check is run functionally; overall failed and exit 2 are not asserted.
+  - Implemented at: `deploy/satellite/health-check.sh:128`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: Each check_* sets failed on inactive unit, unreachable or malformed endpoint; any failed gives overall failed and exit 2. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/resolver-tier-2-and-tier-3-readiness-is-degraded`
+  - Unproven: the whole scenario (no test found). No test feeds vpn.connected=false or browser.running=false and checks degraded and exit 1.
+  - Implemented at: `deploy/satellite/health-check.sh:250`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: check_resolver sets degraded when vpn.connected or browser.running is false; overall degraded and return 1 follow. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/wakeword-orchestrator-reachability-is-checked`
+  - Unproven: the whole scenario (no test found). Degradation on orchestrator.reachable=false and the detail field are not asserted.
+  - Implemented at: `deploy/satellite/health-check.sh:337`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: check_wakeword reads orchestrator.reachable, degrades when false, and puts orchestrator_reachable in detail. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/json-output-is-available-explicitly`
+  - Unproven: --json output is never executed and its keys never parsed.
+  - Implemented at: `deploy/satellite/health-check.sh:570`
+  - Test goes in: deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)
+  - Why it is a gap, not an out-trade: print_json_output emits overall, checked_at, target{provider,host}, checks via json.dumps. (run `run4-keepalive-and-infra-a`)
 
 ## episode-navigation (23 gaps, 1 major, of which 0 have no test at all)
 
@@ -532,6 +919,172 @@ Total: 610 gaps, 125 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/episode_step.rs:140`
   - Test goes in: crates/radiobox-orchestrator/src/skills/episode_step.rs tests
   - Why it is a gap, not an out-trade: select_for delegates to select_episode, which picks nearest on or before the parsed date for any relative token incl. yesterday. (run `run2-content-and-skills`)
+
+## inference-warmth (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `inference-warmth/asr-warmup-transcribes-and-discards`
+  - Unproven: Submission to Transcribe and discarded transcript not asserted offline; warm-first-transcription is prod behaviour.
+  - Implemented at: `crates/radiobox-asr-client/src/lib.rs:109`
+  - Test goes in: crates/radiobox-asr-client/src/lib.rs tests with a stub gRPC server
+  - Why it is a gap, not an out-trade: AsrClient::warmup builds the embedded 0.5s silent WAV, calls transcribe and maps result to () discarding the transcript. (run `run4-keepalive-and-infra-a`)
+- **minor** `inference-warmth/unreachable-service-does-not-crash-the-warm-loop`
+  - Unproven: Warn-level log, unreachable Ollama case and user-request isolation are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:958`
+  - Test goes in: crates/radiobox-orchestrator/tests/voice_model_warmup.rs
+  - Why it is a gap, not an out-trade: warm_once logs tracing::warn on Ollama and ASR failures and never propagates; loop continues on the next tick; spawned fire-and-forget. (run `run4-keepalive-and-infra-a`)
+- **minor** `inference-warmth/warm-recurs-so-a-late-started-service-recovers`
+  - Unproven: No test starts a service unreachable then reachable; recurrence itself is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:941`
+  - Test goes in: crates/radiobox-orchestrator/tests/voice_model_warmup.rs
+  - Why it is a gap, not an out-trade: warm_inference_services loops on tokio interval calling warm_once each tick, so a later tick warms a service that became reachable. (run `run4-keepalive-and-infra-a`)
+- **minor** `inference-warmth/warm-runs-at-startup`
+  - Unproven: ASR warm at startup and non-blocking listener are not asserted; gemma warm is.
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:843`
+  - Test goes in: crates/radiobox-orchestrator/tests/warm_inference_boot_wiring.rs
+  - Why it is a gap, not an out-trade: run_server spawns warm_inference_services (gemma + ASR, first tick immediate) via tokio::spawn before binding the listener, so the listener is not blocked. (run `run4-keepalive-and-infra-a`)
+
+## latency-observability (28 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `latency-observability/a-turn-that-issues-no-probe-emits-no-probe-span`
+  - Unproven: the whole scenario (no test found). no span on claimed or non-play turns
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mod.rs:412`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Probe and span are inside the extract_play_subject branch only. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/dur-ms-uses-monotonic-clock`
+  - Unproven: the whole scenario (no test found). monotonic-derived duration
+  - Implemented at: `crates/radiobox-common/src/span.rs:110`, `satellite/src/span.py:53`, `resolver/src/span.ts:42`
+  - Test goes in: crates/radiobox-common/src/span.rs unit tests
+  - Why it is a gap, not an out-trade: Instant, time.monotonic and performance.now used for dur_ms. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/error-tts-span-emitted-on-failure-paths-only`
+  - Unproven: the whole scenario (no test found). orch.tts.error on resolver failure and unknown-entity paths
+  - Implemented at: `crates/radiobox-orchestrator/src/confirmation.rs:199`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: speak_error wraps the Piper call in orch.tts.error and is called only from failure paths. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/schema-fields-cover-prometheus-exporter-needs`
+  - Unproven: the whole scenario (no test found). a schema-field assertion for component/stage/ok/dur_ms
+  - Implemented at: `resolver/src/span.ts:64`
+  - Test goes in: resolver/tests/span_propagation.test.ts
+  - Why it is a gap, not an out-trade: Span lines carry component, stage, dur_ms, ok. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/turn-id-maps-cleanly-to-otel-trace-id`
+  - Unproven: the whole scenario (no test found). turn_id parses as UUID and converts to 128-bit trace id
+  - Implemented at: `crates/radiobox-orchestrator/src/http/mod.rs:100`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: turn_id is a UUID, minted when header absent; design-review claim. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/a-courtesy-turn-stamps-outcome-courtesy-on-a-successful-recv-span`
+  - Unproven: recv ok=true and no orch.tts.error span
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:266`
+  - Test goes in: crates/radiobox-orchestrator/tests/courtesy_turn.rs
+  - Why it is a gap, not an out-trade: Courtesy plan sets outcome attr on an ok recv span. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/a-probed-play-turn-emits-the-catalog-probe-span`
+  - Unproven: below_threshold/miss outcomes and score
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mod.rs:421`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Span emitted with outcome routed/below_threshold/miss_or_error and score. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/an-ordinary-successful-turn-carries-no-outcome`
+  - Unproven: voice /listen skill turn recv ok=true with no outcome attribute
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/mod.rs:604`
+  - Test goes in: crates/radiobox-orchestrator/tests/courtesy_turn.rs
+  - Why it is a gap, not an out-trade: outcome set only when the plan has outcome_attr. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/asr-failure-marked-but-does-not-stop-the-turn`
+  - Unproven: ok=false span, error_kind values, fallback span behavior
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/asr.rs:161`, `crates/radiobox-orchestrator/src/http/listen/asr.rs:202`
+  - Test goes in: crates/radiobox-orchestrator/src/http/listen/asr.rs tests / tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Failed ASR span has ok=false, error_kind (Cancelled folded to timeout), error; fallback per config. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/attrs-contains-only-bounded-scalars`
+  - Unproven: no attrs carry audio/transcript
+  - Implemented at: `crates/radiobox-common/src/span.rs:25`, `crates/radiobox-orchestrator/src/http/listen/asr.rs:156`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Rust AttrValue is scalar-only; transcript is recorded only as a length; Python/Node attrs observed to be scalars. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/backoff-respawns-each-emit-a-span`
+  - Unproven: each non-stall reason value and stall_ms anchoring on the span
+  - Implemented at: `resolver/src/watchdogRespawn.ts:166`
+  - Test goes in: resolver/tests/unit/playback-behaviour/stall.test.ts
+  - Why it is a gap, not an out-trade: Backoff respawns and exited/ended/failed_to_start/respawn_failed reasons emit spans. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/capture-span-emitted-on-every-wake`
+  - Unproven: ok=true and wake_model attr
+  - Implemented at: `satellite/src/wake_turn.py:193`
+  - Test goes in: satellite/tests/test_span_propagation.py
+  - Why it is a gap, not an out-trade: wake.capture span opened per wake with wake_confidence and wake_model; ok defaults true. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/collector-renders-per-turn-waterfall`
+  - Unproven: each stage name present in the waterfall rows
+  - Implemented at: `scripts/latency-waterfall.py:169`
+  - Test goes in: scripts/tests/test_latency_waterfall.py
+  - Why it is a gap, not an out-trade: render_waterfall prints turn_id, each stage row, and headline numbers. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/collector-reports-per-stage-percentiles`
+  - Unproven: count, p50, p95 and success columns values per stage
+  - Implemented at: `scripts/latency-waterfall.py:244`
+  - Test goes in: scripts/tests/test_latency_waterfall.py
+  - Why it is a gap, not an out-trade: render_summary prints count, p50, p95, success per stage. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/dispatch-span-captures-network-round-trip`
+  - Unproven: dur_ms covers POST round trip
+  - Implemented at: `satellite/src/dispatch.py:121`
+  - Test goes in: satellite/tests/test_span_propagation.py
+  - Why it is a gap, not an out-trade: wake.dispatch wraps requests.post; ok false on non-2xx or exception. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/orchestrator-inherits-turn-id-and-forwards-downstream`
+  - Unproven: header on /stop, /resolve and Piper calls
+  - Implemented at: `crates/radiobox-orchestrator/src/resolve/mod.rs:55`, `crates/radiobox-orchestrator/src/tts.rs:276`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: All resolver calls go through resolver_request (structurally guarded) and Piper call adds TURN_ID_HEADER. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/orchestrator-test-asserts-header-inheritance-and-forwarding`
+  - Unproven: stub TTS receives X-Radiobox-Turn
+  - Implemented at: `crates/radiobox-orchestrator/src/tts.rs:276`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: TTS client forwards TURN_ID_HEADER; resolver forwarding is tested. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/resolver-inherits-turn-id-from-orchestrator`
+  - Unproven: /stop and /resolve handlers
+  - Implemented at: `resolver/src/index.ts:36`, `resolver/src/span.ts:60`
+  - Test goes in: resolver/tests/span_propagation.test.ts
+  - Why it is a gap, not an out-trade: onRequest hook applies to every route; withSpan reads ALS turn id. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/respawn-span-captures-watchdog-recovery`
+  - Unproven: stall_ms value and consecutive reset on pause/stop/seek/fresh play and not on own stream swap
+  - Implemented at: `resolver/src/watchdogRespawn.ts:73`
+  - Test goes in: resolver/tests/unit/playback-behaviour/stall.test.ts
+  - Why it is a gap, not an out-trade: Respawn span emitted with reason, stall_ms, consecutive. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/satellite-generates-and-forwards-turn-id`
+  - Unproven: uuid v4 minted at wake and carried by capture spans
+  - Implemented at: `satellite/src/wake_turn.py:83`, `satellite/src/dispatch.py:119`
+  - Test goes in: satellite/tests/test_span_propagation.py
+  - Why it is a gap, not an out-trade: wake_turn calls new_turn_id() (uuid4), set_turn_id, and dispatch sends X-Radiobox-Turn. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/span-line-is-parseable-json`
+  - Unproven: Node span required fields and types
+  - Implemented at: `crates/radiobox-common/src/span.rs:150`, `satellite/src/span.py:88`, `resolver/src/span.ts:60`
+  - Test goes in: resolver/tests/span_propagation.test.ts
+  - Why it is a gap, not an out-trade: All three emitters build the full v1 record with documented fields. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/span-line-starts-with-the-json-object-unprefixed`
+  - Unproven: raw line shape and no ANSI for Python and Node
+  - Implemented at: `crates/radiobox-common/src/span.rs:275`, `satellite/src/span.py:91`, `resolver/src/span.ts:60`
+  - Test goes in: satellite/tests/test_span_propagation.py and resolver/tests/span_propagation.test.ts
+  - Why it is a gap, not an out-trade: Rust eprintln and Python print emit bare JSON; pino line begins with `{`. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/stop-failure-path-emits-no-error-tts-span`
+  - Unproven: orch.recv outcome records failure kind
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:159`, `crates/radiobox-orchestrator/src/http/listen/mod.rs:813`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Stop sets speak_error_on_failure=false; recv outcome set to error kind. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/tier-1-miss-names-its-cause`
+  - Unproven: span outcome=win with no miss_reason after a transient failure retried successfully, end to end
+  - Implemented at: `resolver/src/resolver/cascade.ts:173`
+  - Test goes in: resolver/tests/unit/cascadeSpanCharacterisation.test.ts
+  - Why it is a gap, not an out-trade: Tier1 miss sets miss_reason from ResolverError.reason, win otherwise; retry covered in tier1Rss tests. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/voice-intent-span-emitted-on-aggregator-llm-call`
+  - Unproven: dur_ms reflects Ollama round trip
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:177`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Span with scope=aggregator and model wraps ollama::chat. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/voice-intent-span-emitted-on-scoped-skill-llm-call`
+  - Unproven: dur_ms reflects Ollama round trip
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/scoped_extract.rs:105`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: Span with scope=scoped, skill, model wraps ollama::chat. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/voice-intent-span-is-suppressed-on-the-regex-fast-path`
+  - Unproven: absence of voice.intent on a pure-regex turn
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/scoped_extract.rs:105`, `crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:177`
+  - Test goes in: crates/radiobox-orchestrator/tests/span_propagation.rs
+  - Why it is a gap, not an out-trade: voice.intent starts only at the two ollama::chat call sites; regex-only dispatch never reaches them. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/wake-to-command-gap-recorded-when-speech-is-captured`
+  - Unproven: exact value on span and plain capture variant
+  - Implemented at: `satellite/src/wake_turn.py:226`, `satellite/src/windows.py:200`
+  - Test goes in: satellite/tests/test_span_propagation.py
+  - Why it is a gap, not an out-trade: Both wake.capture and wake.capture_after_boop set the gap from first_speech_ns - wake_detect_ns. (run `run4-keepalive-and-infra-a`)
 
 ## light-control (34 gaps, 6 major, of which 4 have no test at all)
 
@@ -907,6 +1460,217 @@ Total: 610 gaps, 125 major.
   - Test goes in: skill.rs tests or tests/http_listen_maths_activation_buffer.rs
   - Why it is a gap, not an out-trade: dispatch_convert's catch-all Err arm yields state unsupported_unit and speaks "I can't convert cup to g."; units layer refusal is tested. (run `run3-remaining-user-facing`)
 
+## network-isolation (11 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `network-isolation/a-vpn-exit-bbc-has-flagged-fails-the-probe`
+  - Unproven: the whole scenario (no test found). failure messages naming field values and non-zero exit
+  - Implemented at: `deploy/satellite/verify.sh:188`, `deploy/satellite/verify.sh:191`, `deploy/satellite/verify.sh:776`
+  - Test goes in: deploy/_lib/tests/ verify.sh stub test
+  - Why it is a gap, not an out-trade: Probe A fails naming X-Country/X-Ip_is_uk_combined values, or 'userinfo unreachable'; failures>0 makes verify die non-zero. Untested. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/bbc-judges-the-bbc-egress-uk-eligible`
+  - Unproven: the whole scenario (no test found). pass condition and X-Country in message
+  - Implemented at: `deploy/satellite/verify.sh:50`, `deploy/satellite/verify.sh:186`
+  - Test goes in: deploy/_lib/tests/test_verify_state_behaviour_split.py style test with stubbed run_remote_root
+  - Why it is a gap, not an out-trade: verify.sh Probe A curls bbc.co.uk/userinfo in the bbc netns, requires X-Ip_is_uk_combined == yes and prints X-Country in the pass; logic is stub-testable but untested. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/behavioural-semantics-remain-unchanged-after-migration`
+  - Unproven: the whole scenario (no test found). No test asserts these directives in the rendered Quadlets.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:59`, `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:23`
+  - Test goes in: deploy/_lib/tests (static render test of the Quadlet templates)
+  - Why it is a gap, not an out-trade: Gluetun has AddCapability=NET_ADMIN, AddDevice=/dev/net/tun, EnvironmentFile; chromium/resolver use Network=container:radiobox-gluetun with BindsTo/PartOf/After. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/gluetun-reports-connected-and-kill-switch-is-on`
+  - Unproven: the whole scenario (no test found). Only the live verify run exercises the probe; the probe reads gluetun.env rather than podman inspect, and no offline test asserts it.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:346`, `deploy/ansible/roles/verification/tasks/main.yml:358`
+  - Test goes in: deploy/_lib/tests (static assertion over verification/tasks/main.yml)
+  - Why it is a gap, not an out-trade: Verification role probes gluetun health port :9999 and requires GLUETUN_FIREWALL=on and FIREWALL=on in gluetun.env. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/persistently-degraded-gluetun-does-not-abort-an-otherwise-good-deploy`
+  - Unproven: the whole scenario (no test found). failed_when false on every gluetun gate task and warning-not-failure outcome
+  - Implemented at: `deploy/ansible/roles/service_lifecycle/tasks/main.yml:127`, `deploy/ansible/roles/service_lifecycle/tasks/main.yml:138`
+  - Test goes in: deploy/_lib/tests/ structural test of service_lifecycle/tasks/main.yml
+  - Why it is a gap, not an out-trade: All gluetun wait/recreate tasks use failed_when: false and a debug WARNING when gluetun_healthy is false; later tasks are not gated on it. Untested. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/quadlet-sources-exist-for-all-three-services`
+  - Unproven: the whole scenario (no test found). No offline test asserts the three templates are installed.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:1`, `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:1`
+  - Test goes in: deploy/_lib/tests (template presence / quadlet_install install list)
+  - Why it is a gap, not an out-trade: All three .container templates are rendered into /etc/containers/systemd (quadlet_dest_dir) and the units are generator output. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/resolver-loses-lan-ip-exposure-when-running-in-bbc`
+  - Unproven: the whole scenario (no test found). No test asserts the 3000 publish stays on 127.0.0.1.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:38`
+  - Test goes in: deploy/_lib/tests (static assertion on the gluetun Quadlet render)
+  - Why it is a gap, not an out-trade: PublishPort=127.0.0.1:3000:3000 binds loopback only. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/transient-gluetun-wedge-during-deploy-is-recovered-automatically`
+  - Unproven: the whole scenario (no test found). recreate-once-then-rewait sequence and that deploy continues
+  - Implemented at: `deploy/ansible/roles/service_lifecycle/tasks/main.yml:106`, `deploy/ansible/roles/service_lifecycle/tasks/main.yml:115`
+  - Test goes in: new structural test in deploy/_lib/tests/ (like test_gluetun_restart_backoff.py) parsing service_lifecycle/tasks/main.yml
+  - Why it is a gap, not an out-trade: Ansible gates a failed first wait with reset-failed + systemctl restart radiobox-gluetun and a second 60x2s wait; no test asserts this task structure. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/verifier-flags-a-missing-or-disabled-kill-switch-as-a-failure`
+  - Unproven: the whole scenario (no test found). No test shows the verifier fails when the kill-switch is off.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:358`
+  - Test goes in: deploy/_lib/tests (static assertion over verification/tasks/main.yml)
+  - Why it is a gap, not an out-trade: The grep task fails the play when either key is not 'on'; the task name identifies the kill-switch. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/verify-script-checks-source-and-generated-unit-presence`
+  - Unproven: the whole scenario (no test found). No test covers that the checks cover all three units and report the failing source vs service.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:447`, `deploy/ansible/roles/verification/tasks/main.yml:460`
+  - Test goes in: deploy/_lib/tests (static assertion over verification/tasks/main.yml)
+  - Why it is a gap, not an out-trade: Image= refs, Quadlet-generator output and active state are all asserted; failures show the failed grep/unit task rather than a purpose-written diagnostic. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/verify-script-fails-loudly-when-the-bbc-namespace-is-missing`
+  - Unproven: the whole scenario (no test found). No test asserts the namespace check precedes the behaviour probes.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:469`, `deploy/ansible/roles/verification/tasks/main.yml:769`
+  - Test goes in: deploy/_lib/tests (static ordering assertion over verification/tasks/main.yml)
+  - Why it is a gap, not an out-trade: The role's netns check (task at 469) runs before the verify.sh bridge (769) and fails the play non-zero. (run `run4-keepalive-and-infra-a`)
+
+## pi-deployment (30 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `pi-deployment/fresh-pi-deploy-provisions-the-app-key`
+  - Unproven: the whole scenario (no test found). No test asserts the rendered file, its content or mode 0640, so Hue control on a fresh Pi is unproven.
+  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:593`
+  - Test goes in: Ansible render-test under deploy/_lib/tests or scripts/tests rendering env_rendering with a fake hue_app_key
+  - Why it is a gap, not an out-trade: Task copies {app_key,bridge_ip} JSON to the mount path with root:root 0640 when hue_app_key is set. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/bridge-does-not-depend-on-gluetun`
+  - Unproven: the whole scenario (no test found). Absence of gluetun coupling in the bridge Quadlet.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2:34`, `deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2:3`
+  - Test goes in: deploy/_lib/tests (new test over radiobox-whatsapp.container.j2)
+  - Why it is a gap, not an out-trade: Quadlet uses Network=host with no gluetun After/Requires or Network=container directive; no test asserts it. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/bumping-the-upstream-whatsapp-bridge-pin-changes-the-tag`
+  - Unproven: the whole scenario (no test found). Tag recomputation after a pin bump and creates-guard miss.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:13`, `deploy/ansible/roles/image_delivery/tasks/main.yml:135`
+  - Test goes in: deploy/_lib/tests/test_source_rev.py
+  - Why it is a gap, not an out-trade: Pin loaded from deploy/whatsapp/upstream.yml (inside the whatsapp path map) feeds the tag, so a bump changes both segments. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/cached-ansible-date-time-epoch-does-not-stale-the-dirty-tag`
+  - Unproven: the whole scenario (no test found). Fresh epoch per deploy despite fact cache.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:94`
+  - Test goes in: deploy/_lib/tests: assert tasks file does not reference ansible_date_time.epoch for the dirty suffix
+  - Why it is a gap, not an out-trade: Deploy epoch uses lookup('pipe','date +%s'), not ansible_date_time. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/chime-wav-is-present-in-the-satellite-container`
+  - Unproven: the whole scenario (no test found). Configured RADIOBOX_CHIME_FILE default names a shipped WAV and the image copy path.
+  - Implemented at: `satellite/Containerfile:30`, `satellite/Containerfile:35`, `deploy/ansible/inventory/group_vars/all.yml:190`
+  - Test goes in: deploy/_lib/tests/test_satellite_defaults.py: assert sounds/chimes/<wake_chime_file default>.wav exists and Containerfile COPYs the dir
+  - Why it is a gap, not an out-trade: Containerfile COPYs sounds/chimes/ to /usr/share/radiobox/chimes/ and fails the build if timer-fire.wav is missing; wake_chime_file defaults to timer-fire.wav which is shipped. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/committing-a-whatsapp-local-patch-always-rebuilds-the-whatsapp-image`
+  - Unproven: the whole scenario (no test found). Tag changes on a patch-only commit; in-binary symbol check is live only.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:135`, `deploy/ansible/roles/image_delivery/tasks/main.yml:154`, `deploy/ansible/roles/image_delivery/vars/main.yml:44`
+  - Test goes in: deploy/_lib/tests/test_source_rev.py plus a static tag-template test
+  - Why it is a gap, not an out-trade: whatsapp tag is v0.2.0-<bridge7>-<local commit>[-dirty], paths cover deploy/whatsapp/, tarball name follows the tag, and an assert enforces the shape. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/deploy-without-a-configured-app-key-does-not-fail`
+  - Unproven: the whole scenario (no test found). No test asserts the skip path leaves an existing key file untouched.
+  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:593`
+  - Test goes in: Same Ansible render-test with hue_app_key unset
+  - Why it is a gap, not an out-trade: Task is guarded by when: hue_app_key defined and non-empty, so it is skipped and never removes an existing file. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/dirty-whatsapp-working-tree-still-busts-the-cache-each-deploy`
+  - Unproven: the whole scenario (no test found). Distinct epochs across consecutive deploys and rebuild.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:121`, `deploy/ansible/roles/image_delivery/tasks/main.yml:135`
+  - Test goes in: deploy/_lib/tests/test_source_rev.py
+  - Why it is a gap, not an out-trade: Dirty whatsapp tree adds -dirty-<epoch> with a fresh epoch each deploy, so the creates guard misses. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/end-of-deploy-summary-lists-each-service-s-action`
+  - Unproven: the whole scenario (no test found). Summary line shape.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:521`
+  - Test goes in: deploy/_lib/tests: static assertion on the summary task text
+  - Why it is a gap, not an out-trade: A debug task prints one 'service tag=... action=built|reused' line per service (pipewire/airplay may print skipped). (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/first-deploy-after-the-change-drains-the-backlog`
+  - Unproven: the whole scenario (no test found). Handler wiring and cache bound end to end; only checked by deploy.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:95`, `deploy/ansible/roles/image_delivery/handlers/main.yml:108`, `deploy/ansible/inventory/group_vars/all.yml:259`
+  - Test goes in: deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py
+  - Why it is a gap, not an out-trade: Load handlers notify prune handlers that keep top radiobox_image_cache_keep by mtime, log kept/removed and delete the rest, once per service. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/free-form-utterance-via-say-emits-a-scoped-voice-intent-span`
+  - Unproven: the whole scenario (no test found). Scope/skill attrs on a /say turn through the picker.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/say.rs:54`, `crates/radiobox-orchestrator/src/skills/scoped_extract.rs:105`
+  - Test goes in: crates/radiobox-orchestrator tests for /say routing a free-form utterance via the picker with a span-capture
+  - Why it is a gap, not an out-trade: /say routes through skill_router and scoped extraction emits voice.intent with scope=scoped and skill; the ~1000 ms latency is prod-only. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/hosts-without-the-xvf-are-unaffected`
+  - Unproven: the whole scenario (no test found). No test asserts the dev VM gets no masks; dev-VM behaviour.
+  - Implemented at: `deploy/ansible/roles/xvf3800_init/tasks/main.yml:21`, `deploy/ansible/roles/xvf3800_init/tasks/main.yml:55`
+  - Test goes in: Ansible check-mode run against the dev VM (test-vm leg)
+  - Why it is a gap, not an out-trade: Mask tasks are gated on _xvf3800_present (lsusb and enabled), not host name. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/idempotent-deploy-does-not-prune`
+  - Unproven: the whole scenario (no test found). Second-run changed=0 and no prune handler firing.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:19`, `deploy/ansible/roles/image_delivery/tasks/main.yml:513`
+  - Test goes in: static handler-wiring test in deploy/_lib/tests
+  - Why it is a gap, not an out-trade: Prune handlers are notified only by load handlers, which are notified only by changed Copy tasks, so an unchanged tree fires nothing; the pruner install is a copy that is unchanged after the first deploy. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/operator-rotates-the-hue-key-after-a-bridge-reset`
+  - Unproven: the whole scenario (no test found). No test drives the script (confirm/abort, sops set calls); operator tooling, not household audio.
+  - Implemented at: `deploy/scripts/rotate-hue.sh:28`, `Makefile:101`
+  - Test goes in: deploy/scripts/tests with stubbed sops/jq/cargo
+  - Why it is a gap, not an out-trade: Script runs radiobox-hue-pair, prompts for confirmation, then sops set hue_app_key/hue_bridge_ip; next deploy renders it. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/orchestrator-config-points-at-mac-studio-ollama`
+  - Unproven: the whole scenario (no test found). That the Pi host_var resolves to the Mac Studio address in the rendered env.
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2:2`, `deploy/ansible/inventory/host_vars/radiobox-pi.yml:11`
+  - Test goes in: deploy/_lib/tests/test_group_vars_layering.py
+  - Why it is a gap, not an out-trade: OLLAMA_BASE_URL is rendered from the Pi host_var 192.168.1.117:11434; the live curl 200 is not testable offline. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/per-host-jid-values-are-rendered-into-the-orchestrator-env-file`
+  - Unproven: the whole scenario (no test found). Per-host JID rendering and no cross-host leakage.
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2:28`, `deploy/ansible/inventory/host_vars/radiobox-pi.yml:137`, `deploy/ansible/inventory/host_vars/radiobox-vm.yml:59`
+  - Test goes in: deploy/_lib/tests (new jinja render test of orchestrator.env.j2 per host_vars)
+  - Why it is a gap, not an out-trade: Template renders RADIOBOX_SHOPPING_LIST_GROUP_JID from per-host vars with no hostname branch; no test renders it. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/pi-boots-with-picker-enabled-in-hybrid-mode`
+  - Unproven: the whole scenario (no test found). Host_vars values on the Pi and env rendering.
+  - Implemented at: `deploy/ansible/inventory/host_vars/radiobox-pi.yml:156`, `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2:54`, `crates/radiobox-orchestrator/src/config.rs:574`
+  - Test goes in: deploy/_lib/tests/test_satellite_defaults.py or test_group_vars_layering.py: assert radiobox-pi host_vars values
+  - Why it is a gap, not an out-trade: Pi host_vars set picker=1, kind=hybrid, threshold 0.6, rendered into orchestrator.env, and config.rs logs the startup line. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/pipewire-container-conditional-out-on-the-utm-vm-by-default`
+  - Unproven: the whole scenario (no test found). That a pipewire_enabled=false host stops, resets and removes the pipewire/airplay units; also note make deploy-utm no longer exists (deploy-vm) and laptop_vms now defaults pipewire_enabled true.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/tasks/main.yml:477`, `deploy/ansible/roles/quadlet_install/tasks/main.yml:500`
+  - Test goes in: deploy/_lib/tests (new test over quadlet_install tasks, like test_zone_state_volume.py)
+  - Why it is a gap, not an out-trade: With pipewire_enabled false the Quadlet files are removed and units stopped, giving not-found; no test renders or asserts this. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/re-running-the-deploy-is-a-no-op-for-the-masking`
+  - Unproven: the whole scenario (no test found). No test asserts changed=0 on a second run; a detail of provisioning.
+  - Implemented at: `deploy/ansible/roles/xvf3800_init/tasks/main.yml:272`
+  - Test goes in: Ansible idempotence check on the VM or a molecule-style run of xvf3800_init
+  - Why it is a gap, not an out-trade: file state=link with force on identical symlinks reports ok; follow-up stop task is gated on mask changed. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/recovery-after-a-transient-load-failure`
+  - Unproven: the whole scenario (no test found). Handler wiring and cache bound end to end; only checked by deploy.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:95`, `deploy/ansible/roles/image_delivery/handlers/main.yml:108`, `deploy/ansible/inventory/group_vars/all.yml:259`
+  - Test goes in: deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py
+  - Why it is a gap, not an out-trade: On a later successful load the notify fires the prune handler which settles the count to radiobox_image_cache_keep; nothing else persists inflation. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/recovery-recipe-is-documented`
+  - Unproven: the whole scenario (no test found). No test asserts runbook content; documentation only.
+  - Implemented at: `docs/runbooks/hue-rekey.md:22`
+  - Test goes in: A docs content test (grep for the three steps) alongside scripts/tests
+  - Why it is a gap, not an out-trade: Runbook has rotate, manual fallback (pair, sops set, redeploy) and recovery sections. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/resolver-reaches-the-sidecar-across-the-netns`
+  - Unproven: the whole scenario (no test found). That the rendered sidecar URL is non-loopback and consistent with airplay_sidecar_host.
+  - Implemented at: `deploy/ansible/inventory/group_vars/all.yml:315`, `deploy/ansible/roles/env_rendering/templates/resolver.env.j2:23`
+  - Test goes in: deploy/_lib/tests (new test asserting resolver.env.j2 URL host differs from loopback and matches sidecar bind)
+  - Why it is a gap, not an out-trade: Resolver env gets airplay_sidecar_url on the podman bridge gateway and the sidecar binds 0.0.0.0; actual reachability needs the live Onkyo and netns. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/resolver-runs-in-pipewire-mode-when-enabled`
+  - Unproven: the whole scenario (no test found). The rendered resolver.env value pipewire vs alsa/null by pipewire_enabled.
+  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:123`, `resolver/src/zoneRoutes.ts:30`
+  - Test goes in: deploy/_lib/tests (new render test of env_rendering _radiobox_audio_out, like test_env_file.py)
+  - Why it is a gap, not an out-trade: env_rendering sets RADIOBOX_AUDIO_OUT=pipewire when pipewire_enabled; no test renders it. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/retention-bound-is-configurable`
+  - Unproven: the whole scenario (no test found). Handler wiring and cache bound end to end; only checked by deploy.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:95`, `deploy/ansible/roles/image_delivery/handlers/main.yml:108`, `deploy/ansible/inventory/group_vars/all.yml:259`
+  - Test goes in: deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py
+  - Why it is a gap, not an out-trade: radiobox_image_cache_keep is defined in group_vars/all.yml and consumed by every prune handler and the image pruner. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/retention-is-host-agnostic`
+  - Unproven: the whole scenario (no test found). Absence of host branching and same bound on the dev VM.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:95`, `deploy/ansible/roles/image_delivery/tasks/main.yml:1`
+  - Test goes in: deploy/_lib/tests: assert role files contain no inventory_hostname conditional
+  - Why it is a gap, not an out-trade: No inventory_hostname branching exists in the image_delivery role; retention uses radiobox_image_cache_keep for every target (the dev VM is now Fusion, not UTM). (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/a-running-service-s-image-is-never-reclaimed`
+  - Unproven: The in-use refusal backstop (needs real podman) and third-party skip in the shell wrapper path.
+  - Implemented at: `deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh:75`, `deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh:42`
+  - Test goes in: deploy/_lib/tests/test_prune_images.py
+  - Why it is a gap, not an out-trade: Third-party images are skipped by the selector; in-use protection relies on podman rmi refusing, with the per-repo keep count as primary guard. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/first-commit-on-a-new-service-path-falls-back-to-head`
+  - Unproven: Fallback to HEAD short sha when a path has no prior commit.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:113`, `deploy/_lib/source_rev.py:1`
+  - Test goes in: deploy/_lib/tests/test_source_rev.py
+  - Why it is a gap, not an out-trade: Empty commit result falls back to _head_short_sha via 'or'. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/per-service-dirty-isolates-the-dirty-suffix`
+  - Unproven: Cross-service isolation of dirty suffix and epoch changing between deploys.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:113`, `deploy/_lib/source_rev.py:1`
+  - Test goes in: deploy/_lib/tests/test_source_rev.py
+  - Why it is a gap, not an out-trade: Each service rev takes its own last commit and adds -dirty-<epoch> only when that service's paths are dirty; epoch comes from lookup('pipe','date +%s'). (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/superseded-builds-are-reclaimed`
+  - Unproven: Handler ordering after restart and that the deploy log reports the removed count.
+  - Implemented at: `deploy/ansible/roles/image_delivery/handlers/main.yml:386`, `deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh:85`
+  - Test goes in: deploy/_lib/tests/test_prune_images.py (selection is tested; add handler order / log assertion)
+  - Why it is a gap, not an out-trade: Image prune handler runs after restarts, keeps newest KEEP images per radiobox repo, and logs 'removed N superseded image(s)'. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/the-pruner-itself-is-refreshed-by-a-deploy-that-changes-it`
+  - Unproven: Unconditional install on a deploy that loads no image.
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:513`
+  - Test goes in: deploy/_lib/tests/test_prune_images.py: assert the install task is a top-level task not guarded by a load notify
+  - Why it is a gap, not an out-trade: Pruner install is an unconditional copy task (not a handler), so a script-only change is installed; the next handler run uses it. (run `run4-keepalive-and-infra-a`)
+
 ## playback (54 gaps, 11 major, of which 2 have no test at all)
 
 - **major** `playback/stop-does-not-switch-the-provider`
@@ -1265,6 +2029,49 @@ Total: 610 gaps, 125 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/play.rs:138`
   - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs or a play_spotify dispatch test
   - Why it is a gap, not an out-trade: play.rs records LastSpotify{uri,kind,name,position_ms} after a successful dispatch; memory storage and resume-from-memory are tested separately. (run `run3-remaining-user-facing`)
+
+## resolver-packaging (8 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `resolver-packaging/image-build-verifies-mpv-is-on-path`
+  - Unproven: the whole scenario (no test found). No offline test asserts the Containerfile runs mpv --version in the runtime stage.
+  - Implemented at: `resolver/Containerfile:57`, `deploy/ansible/roles/verification/tasks/main.yml:549`
+  - Test goes in: deploy/_lib/tests (new static Containerfile assertion)
+  - Why it is a gap, not an out-trade: Runtime-stage RUN does mpv --version (build fails on non-zero) and verify probe S7 runs command -v mpv. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/resolver-container-starts-even-when-host-has-no-dev-snd`
+  - Unproven: the whole scenario (no test found). that the container actually starts on a host without /dev/snd
+  - Implemented at: `deploy/ansible/roles/image_delivery/tasks/main.yml:171`
+  - Test goes in: resolver/tests/ playback null-audio tests and deploy/ansible test_ansible_sops_setup (template-string asserts)
+  - Why it is a gap, not an out-trade: Provisioner conditionalises the directive on /dev/snd/controlC0, one of the two outcomes the scenario allows; mpv null output is exercised by playback tests. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/catalog-snapshot-survives-a-restart-with-the-directory-unreachable`
+  - Unproven: The 'catalog loaded: N entries (source: snapshot)' log line from warm(); the host mount itself is deployment-time.
+  - Implemented at: `resolver/src/catalog/refresher.ts:44`, `deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:40`
+  - Test goes in: resolver/tests/unit/catalogRefresher.test.ts
+  - Why it is a gap, not an out-trade: warm() logs 'catalog loaded: N entries (source: snapshot)' and the snapshot is mounted; loadCatalog snapshot fallback is tested. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/clean-tree-passes`
+  - Unproven: the no-meaningful-time-cost clause
+  - Implemented at: `scripts/check_no_session_artifacts.sh:68`
+  - Test goes in: scripts/tests/test_check_no_session_artifacts.sh
+  - Why it is a gap, not an out-trade: Guard exits 0 when no tracked path matches the patterns and is wired into deploy/test-all.sh:203. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/operator-can-override-the-audio-out-knob`
+  - Unproven: that flipping the env value changes the --ao arg on the next POST /play
+  - Implemented at: `resolver/src/playRoute.ts:79`
+  - Test goes in: resolver/tests playRoute/mpvArgs tests
+  - Why it is a gap, not an out-trade: Resolver reads RADIOBOX_AUDIO_OUT on each play and passes it to mpv via --ao (mpvArgs.ts:113), validated against alsa/pipewire/null. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/programmes-index-survives-a-restart-with-the-crawl-unavailable`
+  - Unproven: that restart with bbc.co.uk unreachable keeps the full count and no blocking cold crawl precedes serving
+  - Implemented at: `resolver/src/catalog/programmesCrawler.ts:404`
+  - Test goes in: resolver/tests/catalog programmesCrawler tests
+  - Why it is a gap, not an out-trade: warm() is snapshot-only, loads entries and logs 'programmes index loaded: N entries (source: snapshot)'; the crawl runs in background via start(), not on the startup path. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/virgin-host-reports-an-honest-empty-catalog`
+  - Unproven: The startup log line 'catalog loaded: 0 entries (source: empty)'.
+  - Implemented at: `resolver/src/catalog/refresher.ts:44`, `deploy/ansible/roles/env_rendering/tasks/main.yml:343`
+  - Test goes in: resolver/tests/unit/catalogRefresher.test.ts
+  - Why it is a gap, not an out-trade: Seed is an empty file and warm() logs source empty; source 'empty' is tested. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/virgin-host-reports-an-honest-empty-index-and-re-crawls-in-the-background`
+  - Unproven: that start() schedules the background crawl after an empty warm
+  - Implemented at: `resolver/src/catalog/programmesCrawler.ts:417`
+  - Test goes in: resolver/tests/catalog programmesCrawler tests
+  - Why it is a gap, not an out-trade: Missing/empty snapshot gives source 'empty' with a warn; start() launches the background crawl. (run `run4-keepalive-and-infra-a`)
 
 ## shopping-list-write (8 gaps, 0 major, of which 0 have no test at all)
 
@@ -2401,6 +3208,50 @@ Total: 610 gaps, 125 major.
   - Test goes in: crates/radiobox-orchestrator/tests/reclaim_voice_command.rs
   - Why it is a gap, not an out-trade: On no device, dispatch speaks SPOTIFY_SPEAKER_OFFLINE via speak_error and returns a silent reclaim_speaker_offline failure. (run `run3-remaining-user-facing`)
 
+## turn-audit (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `turn-audit/launchdaemon-plist-shape`
+  - Unproven: the whole scenario (no test found). RunAtLoad false, calendar interval, UserName, transcripts-cache flag and log paths are not asserted; deploy-config shape, not a spoken command
+  - Implemented at: `deploy/ansible/roles/macstudio_turn_audit/templates/co.radiobox.turn-audit.plist.j2:47`
+  - Test goes in: extend deploy/_lib/tests/test_turn_audit_plist_path.py to render the plist and assert the keys
+  - Why it is a gap, not an out-trade: Template sets RunAtLoad false, StartCalendarInterval hour/minute, UserName, --transcripts-cache and log paths from log_dir. (run `run5-infra-b`)
+- **minor** `turn-audit/role-is-idempotent`
+  - Unproven: the whole scenario (no test found). no test that a no-change second run skips bootout/bootstrap; internal tooling
+  - Implemented at: `deploy/ansible/roles/macstudio_turn_audit/tasks/reload_service.yml:6`
+  - Test goes in: a deploy/_lib test asserting the end_play guard conditions in reload_service.yml
+  - Why it is a gap, not an out-trade: reload_service ends play when neither package nor plist changed, skipping bootout/bootstrap; template task is idempotent. (run `run5-infra-b`)
+
+## vm-service-health (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `vm-service-health/service-is-healthy-with-vpn-connected`
+  - Unproven: vpn.last_check is never asserted; route test mocks getServiceHealth.
+  - Implemented at: `resolver/src/health.ts:26`, `resolver/src/vpn.ts:56`
+  - Test goes in: resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts
+  - Why it is a gap, not an out-trade: getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path. (run `run4-keepalive-and-infra-a`)
+- **minor** `vm-service-health/service-is-reachable-but-vpn-is-disconnected`
+  - Unproven: detected_country null, last_check, and the no-reason disconnected case are not asserted.
+  - Implemented at: `resolver/src/health.ts:26`, `resolver/src/vpn.ts:56`
+  - Test goes in: resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts
+  - Why it is a gap, not an out-trade: getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path. (run `run4-keepalive-and-infra-a`)
+- **minor** `vm-service-health/vpn-status-check-times-out`
+  - Unproven: detected_country null and last_check in a real timeout response; timeout-to-HTTP path only covered via mocks.
+  - Implemented at: `resolver/src/health.ts:26`, `resolver/src/vpn.ts:70`
+  - Test goes in: resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts
+  - Why it is a gap, not an out-trade: getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path. (run `run4-keepalive-and-infra-a`)
+- **minor** `vm-service-health/vpn-status-is-cached-with-timestamp`
+  - Unproven: ISO-8601 last_check format and the age bound are not asserted.
+  - Implemented at: `resolver/src/health.ts:30`, `resolver/src/vpn.ts:128`
+  - Test goes in: resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts
+  - Why it is a gap, not an out-trade: getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path. (run `run4-keepalive-and-infra-a`)
+
+## vm-service-packaging (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `vm-service-packaging/reader-follows-the-superseded-capability-to-its-replacement`
+  - Unproven: the whole scenario (no test found). No test asserts the stub spec's redirect text; docs-only, no runtime effect.
+  - Implemented at: `openspec/specs/vm-service-packaging/spec.md:8`
+  - Test goes in: scripts/tests (spec-lint style check) asserting the stub spec names resolver-packaging as the home for new packaging requirements
+  - Why it is a gap, not an out-trade: The spec file itself is the implementation: the requirement text says the capability is a historical stub and that new packaging requirements go under resolver-packaging, not here. The word 'superseded' is not used, but the redirect is stated. Documentation-only. (run `run5-infra-b`)
+
 ## voice-help (1 gaps, 0 major, of which 0 have no test at all)
 
 - **minor** `voice-help/topic-subtopic-question-gets-the-authored-subtopic-answer`
@@ -2790,6 +3641,19 @@ Total: 610 gaps, 125 major.
   - Test goes in: satellite/tests/test_wakeword_health.py (assert bind address) 
   - Why it is a gap, not an out-trade: The server binds 127.0.0.1 only, so the LAN cannot reach it. (run `run1-core-voice`)
 
+## wakeword-packaging (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `wakeword-packaging/alsa-config-is-present-in-the-built-image`
+  - Unproven: the whole scenario (no test found). asound.conf default PCM resolves to hw: and is copied into the image
+  - Implemented at: `satellite/Containerfile:19`, `satellite/etc/asound.conf:27`
+  - Test goes in: new satellite/tests test parsing satellite/etc/asound.conf for pcm.!default -> hw: and the Containerfile COPY line
+  - Why it is a gap, not an out-trade: Containerfile COPYs asound.conf to /etc and pcm.!default is a plug over hw:0,0; arecord -L output is only checkable in an image. (run `run5-infra-b`)
+- **minor** `wakeword-packaging/capture-device-override-always-wins-over-the-baked-default`
+  - Unproven: the whole scenario (no test found). override value used verbatim and shown in startup log
+  - Implemented at: `satellite/src/config.py:249`, `satellite/src/wakeword.py:44`
+  - Test goes in: satellite/tests config tests: set RADIOBOX_WAKE_CAPTURE_DEVICE and assert cfg.capture_device and the startup log
+  - Why it is a gap, not an out-trade: Env value is read verbatim with default 'default' and logged at startup; tests only assert the default. (run `run5-infra-b`)
+
 ## waste-collection-schedule (19 gaps, 2 major, of which 1 have no test at all)
 
 - **major** `waste-collection-schedule/mr-green-request-body-is-hardcoded`
@@ -3138,3 +4002,21 @@ Total: 610 gaps, 125 major.
   - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:298`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:322`
   - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
   - Why it is a gap, not an out-trade: Resolver/skill failure is spoken via voice_error_response_with_policy, cross reacted, webhook acked 200 before dispatch. (run `run3-remaining-user-facing`)
+
+## xvf-audio-profile (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `xvf-audio-profile/48k-flash-blocked-until-recovery-proven`
+  - Unproven: identity fixture unchanged (no firmware written) after the refusal
+  - Implemented at: `deploy/scripts/xvf_flash.sh:291`, `deploy/scripts/xvf_flash.sh:303`
+  - Test goes in: deploy/scripts/tests/test_xvf_flash.sh case 1
+  - Why it is a gap, not an out-trade: cmd_flash_48k die()s at the missing-marker check (message says to run prove-recovery) before dfu_flash is reached, so nothing is written; the test checks exit and message but not that the identity fixture stays unchanged. (run `run5-infra-b`)
+- **minor** `xvf-audio-profile/missing-factory-partition-blocks-the-proof`
+  - Unproven: no firmware written (identity unchanged) and the backstop-missing warning wording
+  - Implemented at: `deploy/scripts/xvf_flash.sh:241`
+  - Test goes in: deploy/scripts/tests/test_xvf_flash.sh case 5
+  - Why it is a gap, not an out-trade: prove-recovery dies with 'RECOVERY BACKSTOP MISSING' before archive/dfu_flash and writes no marker; test matches only a loose 'factory' regex and does not check nothing was flashed. (run `run5-infra-b`)
+- **minor** `xvf-audio-profile/recovery-proof-records-a-green-marker`
+  - Unproven: marker contents reference unit serial and archived identity
+  - Implemented at: `deploy/scripts/xvf_flash.sh:268`, `deploy/scripts/xvf_flash.sh:209`
+  - Test goes in: deploy/scripts/tests/test_xvf_flash.sh case 2 (add a SERIAL fixture line and grep marker contents)
+  - Why it is a gap, not an out-trade: prove-recovery writes recovery-<serial fingerprint>.green containing FINGERPRINT, FACTORY_PARTITION and the archived identity incl. SERIAL; flash-48k then finds it. Tests assert only that a marker file exists and flash then proceeds. (run `run5-infra-b`)

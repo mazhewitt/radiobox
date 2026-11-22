@@ -1,0 +1,123 @@
+{
+ "capability": "container-self-healing",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "container-self-healing/a-healthy-container-reports-success",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/an-unresponsive-container-is-killed-and-restarted",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/a-hung-health-handler-does-not-freeze-the-probe",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/restart-storm-settles-to-a-failed-state",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/vpn-degraded-resolver-is-not-restarted",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/dead-resolver-server-is-restarted",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/a-healthy-gluetun-reports-success",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/a-wedged-gluetun-is-recreated-not-merely-process-restarted",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/fast-crash-loop-settles-to-a-failed-state",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_gluetun_restart_backoff.py",
+     "test_name": "test_start_limit_stays_in_the_unit_section",
+     "line": 100
+    }
+   ],
+   "reason": "Asserts gluetun's StartLimitIntervalSec/Burst are in [Unit] and not [Service], from the template text only.",
+   "unproven": "Actual values (300s/10), systemctl-reported effective interval, other units, and the failed-state/device-health observability."
+  },
+  {
+   "scenario_id": "container-self-healing/gluetun-does-not-enter-its-internal-7s-restart-loop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/effective-interval-matches-the-intended-value",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_gluetun_restart_backoff.py",
+     "test_name": "test_start_limit_stays_in_the_unit_section",
+     "line": 100
+    }
+   ],
+   "reason": "Asserts gluetun's StartLimitIntervalSec/Burst are in [Unit] and not [Service], from the template text only.",
+   "unproven": "Actual values (300s/10), systemctl-reported effective interval, other units, and the failed-state/device-health observability."
+  },
+  {
+   "scenario_id": "container-self-healing/a-genuinely-unrecoverable-unit-settles-to-failed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/misplaced-guard-fails-the-deploy",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit test asserts this; searched deploy/_lib/tests, scripts/tests, crates and resolver tests for Health*/StartLimit/ExecStartPost/HEALTH_RESTART_VPN. Any proof is a runtime podman/systemd check or verification role (deploy/ansible/roles/verification/tasks/main.yml)."
+  },
+  {
+   "scenario_id": "container-self-healing/a-second-quadlet-source-tree-fails-the-offline-gate",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "scripts/tests/test_check_single_quadlet_source.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Script feeds tracked-file lists to the gate, asserts non-zero exit, offending path named, and message naming quadlet_install/templates/ as the only source."
+  }
+ ]
+}

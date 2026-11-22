@@ -1,0 +1,67 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/fresh-pi-deploy-provisions-the-app-key",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Ansible env_rendering role task only; no test in deploy/_lib/tests or scripts/tests asserts the rendered app_key file or mode 0640."
+  },
+  {
+   "scenario_id": "pi-deployment/deploy-without-a-configured-app-key-does-not-fail",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test covers the unset-app_key deploy path; searched deploy/_lib/tests and scripts/tests for app_key/hue."
+  },
+  {
+   "scenario_id": "pi-deployment/operator-rotates-the-hue-key-after-a-bridge-reset",
+   "verdict": "none",
+   "tests": [],
+   "reason": "deploy/scripts/rotate-hue.sh has no test in deploy/scripts/tests or deploy/_lib/tests."
+  },
+  {
+   "scenario_id": "pi-deployment/recovery-recipe-is-documented",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only docs/runbooks/hue-rekey.md exists; no test asserts its content."
+  },
+  {
+   "scenario_id": "pi-deployment/host-session-pipewire-is-masked-after-deploy-on-the-pi",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Proof is only the verify-pi check in deploy/ansible/roles/verification/tasks/main.yml (is-enabled == masked); no automated test."
+  },
+  {
+   "scenario_id": "pi-deployment/only-the-container-pipewire-holds-the-xvf-card",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Proof is only the verify-pi XVF holder check in the verification role; no test."
+  },
+  {
+   "scenario_id": "pi-deployment/re-running-the-deploy-is-a-no-op-for-the-masking",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Ansible idempotence; no test asserts changed=0 for masking tasks."
+  },
+  {
+   "scenario_id": "pi-deployment/hosts-without-the-xvf-are-unaffected",
+   "verdict": "none",
+   "tests": [],
+   "reason": "xvf3800_init role task short-circuit; no test found."
+  },
+  {
+   "scenario_id": "pi-deployment/verification-passes-when-the-container-is-the-sole-owner",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Verification role tasks only (verify-pi check); no test of its pass path."
+  },
+  {
+   "scenario_id": "pi-deployment/verification-fails-when-host-contention-reappears",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Verification role fail path; no test exercises it."
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/all-tiers-exhausted",
+   "confirmed": true,
+   "reason": "Route test asserts 422, kind tier_exhausted and tried array; cascade test asserts tried lists tier1 and tier3 with reasons."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-not-connected-but-live-radio-still-plays",
+   "confirmed": true,
+   "reason": "resolverModule test asserts non-GB live radio resolves the WW stream URL instead of throwing; decideLiveFeed tests assert WW for non-GB and check_failed."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-readiness-timeout-shortly-after-a-good-uk-answer-does-not-degrade-live-radio",
+   "confirmed": true,
+   "reason": "Raw readiness asserted connected:false/check_timeout while decision is UK; resolver serves UK URL; on-demand vpn_unavailable 503 asserted; N=3 and 10 min bounds pinned."
+  },
+  {
+   "scenario_id": "content-resolution-service/concurrent-readiness-checks-share-one-probe",
+   "confirmed": true,
+   "reason": "fetch called exactly once for two concurrent stale callers; both get the result."
+  },
+  {
+   "scenario_id": "content-resolution-service/browser-is-unavailable-and-tier-3-is-blocked",
+   "confirmed": true,
+   "reason": "Resolver test asserts 503 browser_unavailable when browser not ready; health test asserts browser.running false."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolver-health-reports-the-cumulative-tier-readiness",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Tests assert vpn.connected, browser.running, session.authenticated and 200 with a subsystem down, but nothing asserts byte-compatibility with the orchestrator /health aggregation.",
+   "unproven": "AND the response shape is byte-compatible with what the orchestrator's /health aggregation expects"
+  },
+  {
+   "scenario_id": "content-resolution-service/a-slow-readiness-probe-does-not-stall-health",
+   "confirmed": true,
+   "reason": "Real vpn module with hanging fetch: getServiceHealth returns last known vpn block immediately (race vs blocked), later call reflects landed result."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-play-resolves-and-starts-playback-for-a-live-radio-request",
+   "confirmed": true,
+   "reason": "Tests assert resolveContent called with live_radio query, startPlayback with resolved URL and cookieRequired false, 200 body state playing/source tier2/started_at, no stream_url."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv",
+   "confirmed": false,
+   "revised_verdict": "contradicts",
+   "reason": "Pause half is asserted, but the /stop test asserts response body state 'idle' while the scenario requires body state 'stopped'.",
+   "unproven": ""
+  },
+  {
+   "scenario_id": "content-resolution-service/get-state-reflects-mpv-state-via-json-ipc-observers",
+   "confirmed": true,
+   "reason": "Tests assert loading/playing state, title, mediaTime from playback-time, duration (1800 / null for live), stationId, programme_id, episode_pid, all driven by emitted mpv property observers."
+  }
+ ]
+}

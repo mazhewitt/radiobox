@@ -1,0 +1,16 @@
+{
+ "capability": "resolver-packaging",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "resolver-packaging/guard-rejects-a-tracked-browser-profile",
+   "confirmed": true,
+   "reason": "Test feeds a tracked list with resolver/.bbc-profile/Default/Cookies and Preferences, asserts non-zero exit and that both the path and the .bbc-profile/ pattern appear in output; deploy/test-all.sh runs the guard in the local gate."
+  },
+  {
+   "scenario_id": "resolver-packaging/guard-rejects-tracked-storage-state",
+   "confirmed": true,
+   "reason": "Test asserts bbc-storage-state.json at root, in resolver/ and a bbc-storage-state-vm.json variant each exit non-zero and name the path; guard is wired into deploy/test-all.sh."
+  }
+ ]
+}

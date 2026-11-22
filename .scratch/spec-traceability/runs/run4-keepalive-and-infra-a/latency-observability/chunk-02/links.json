@@ -1,0 +1,253 @@
+{
+ "capability": "latency-observability",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "latency-observability/tier-1-miss-names-its-cause",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier1 miss, plain error \u2192 miss_reason unknown",
+     "line": 251
+    },
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier1 miss with reason \u2192 tier_exhausted",
+     "line": 175
+    },
+    {
+     "file": "resolver/tests/tiers/tier1Rss.test.ts",
+     "test_name": "retries once after a transient network failure and succeeds",
+     "line": 51
+    }
+   ],
+   "reason": "Miss spans with bounded miss_reason values are asserted, and the tier1 retry succeeds at the RSS level.",
+   "unproven": "No test asserts that a retried transient failure yields a span with outcome win and no miss_reason."
+  },
+  {
+   "scenario_id": "latency-observability/tier-spans-emitted-with-outcome",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "emits tier1/tier2/tier3/mpv spans and propagates turn_id for audio kind",
+     "line": 170
+    },
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier1 hit",
+     "line": 162
+    }
+   ],
+   "reason": "/play test asserts all three tier spans and exactly one outcome=win; characterisation tests assert each tier span's outcome is win/miss/skip."
+  },
+  {
+   "scenario_id": "latency-observability/vpn-required-tier-is-skipped-without-vpn",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "VPN gate skip",
+     "line": 408
+    }
+   ],
+   "reason": "Without VPN, tier2/tier3 spans are skip but with skip_reason vpn_unavailable (and tier1 is skipped too on that path), not vpn_inactive as the spec says."
+  },
+  {
+   "scenario_id": "latency-observability/first-playing-span-captures-playback-start-latency",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "emits tier1/tier2/tier3/mpv spans and propagates turn_id for audio kind",
+     "line": 170
+    }
+   ],
+   "reason": "Only the emission of a resolver.mpv.first_playing span is asserted.",
+   "unproven": "dur_ms spawn-to-playing interval and ok=false on poll-loop timeout are not asserted on the span."
+  },
+  {
+   "scenario_id": "latency-observability/respawn-span-captures-watchdog-recovery",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "respawns live radio on the same URL, from the live edge, 6 s after playback-time stops advancing",
+     "line": 262
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "playback advancing ends the episode: the next stall respawns at once with consecutive 1",
+     "line": 338
+    }
+   ],
+   "reason": "Span reason stall and consecutive 1 are asserted, and reset on playback advancing; stall and pause/fresh-play ledger behaviour covered in rowF/rowB tests.",
+   "unproven": "attrs.stall_ms on the respawn span is never asserted; reset on seek and on pause is not asserted on span values."
+  },
+  {
+   "scenario_id": "latency-observability/repeat-stall-span-surfaces-as-error-rather-than-respawn",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "at the 10-minute ceiling the episode ends in error / playback_stalled_repeatedly, and nothing respawns after",
+     "line": 537
+    }
+   ],
+   "reason": "Asserts error state at 10 minutes, give-up span with attempts and consecutive=attempts+1, and no further mpv spawns."
+  },
+  {
+   "scenario_id": "latency-observability/backoff-respawns-each-emit-a-span",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "while the stall persists, respawns are spaced at least 5, 10, 20, 30, 30 s apart, consecutive counting up",
+     "line": 316
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "an mpv that exits after a respawn books the next one: loading meanwhile, spaced exactly 5, 10, 20, 30, 30 s",
+     "line": 422
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a respawn that itself fails books the next one instead of playback_respawn_failed",
+     "line": 490
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "a respawn that never reaches playing within 15 s books the next one instead of playback_failed_to_start",
+     "line": 516
+    }
+   ],
+   "reason": "Spans per respawn with reason stall/exited/ended/respawn_failed/failed_to_start, consecutive incrementing and backoff spacing are asserted.",
+   "unproven": "attrs.stall_ms (from entering playing, or from first stall of the episode) is not asserted on any span."
+  },
+  {
+   "scenario_id": "latency-observability/collector-parses-mixed-log-streams",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "scripts/tests/test_latency_waterfall.py",
+     "test_name": "test_malformed_line_skipped_without_abort",
+     "line": 95
+    },
+    {
+     "file": "scripts/tests/test_latency_waterfall.py",
+     "test_name": "test_malformed_line_does_not_abort",
+     "line": 188
+    }
+   ],
+   "reason": "Fixture mixes span lines with a non-JSON line and a non-span JSON line; spans are still extracted and main returns 0."
+  },
+  {
+   "scenario_id": "latency-observability/collector-renders-per-turn-waterfall",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "scripts/tests/test_latency_waterfall.py",
+     "test_name": "test_output_contains_both_turn_ids",
+     "line": 149
+    },
+    {
+     "file": "scripts/tests/test_latency_waterfall.py",
+     "test_name": "test_output_contains_headline_numbers",
+     "line": 162
+    }
+   ],
+   "reason": "Output is asserted to contain each turn id and the wake to first audio byte headline.",
+   "unproven": "Each stage name appearing in the per-turn waterfall is not asserted; headline value is only checked via headline_numbers."
+  },
+  {
+   "scenario_id": "latency-observability/collector-reports-per-stage-percentiles",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "scripts/tests/test_latency_waterfall.py",
+     "test_name": "test_output_contains_summary_table",
+     "line": 175
+    }
+   ],
+   "reason": "Summary table containing a stage row is asserted.",
+   "unproven": "count, p50, p95 and success-rate columns per stage are not asserted (percentile test covers only dispatch-path summary)."
+  },
+  {
+   "scenario_id": "latency-observability/satellite-test-asserts-outbound-header-present",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "satellite/tests/test_span_propagation.py",
+     "test_name": "test_dispatch_sets_turn_id_header_and_emits_span",
+     "line": 158
+    }
+   ],
+   "reason": "Asserts the POST to /listen carries X-Radiobox-Turn and that a wake.dispatch span is emitted on stderr with the turn id (requests mocked as the stub orchestrator)."
+  },
+  {
+   "scenario_id": "latency-observability/orchestrator-test-asserts-header-inheritance-and-forwarding",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+     "test_name": "inbound_turn_id_forwarded_to_resolver_and_spans_share_it",
+     "line": 186
+    }
+   ],
+   "reason": "Asserts the stub resolver receives the same X-Radiobox-Turn and all spans carry that turn_id.",
+   "unproven": "No assertion that the TTS stub receives the header."
+  },
+  {
+   "scenario_id": "latency-observability/resolver-test-asserts-inbound-header-is-honoured",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/span_propagation.test.ts",
+     "test_name": "emits tier1/tier2/tier3/mpv spans and propagates turn_id for audio kind",
+     "line": 170
+    }
+   ],
+   "reason": "POST /play with a fixed x-radiobox-turn header; every emitted span's turn_id equals it."
+  },
+  {
+   "scenario_id": "latency-observability/schema-fields-cover-prometheus-exporter-needs",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Design-review scenario; searched for exporter/histogram field tests and found none."
+  },
+  {
+   "scenario_id": "latency-observability/turn-id-maps-cleanly-to-otel-trace-id",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Design-review scenario; no test asserts UUID to 128-bit trace_id convertibility."
+  },
+  {
+   "scenario_id": "latency-observability/a-courtesy-turn-stamps-outcome-courtesy-on-a-successful-recv-span",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+     "test_name": "courtesy_wakeword_turn_is_silent_and_stamps_outcome_courtesy",
+     "line": 91
+    }
+   ],
+   "reason": "Asserts recv span attrs.outcome=courtesy and that TTS (Piper) was not called.",
+   "unproven": "orch.recv ok=true and absence of an orch.tts.error span are not asserted."
+  },
+  {
+   "scenario_id": "latency-observability/an-ordinary-successful-turn-carries-no-outcome",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "successful_dispatch_ends_recv_span_ok_without_outcome",
+     "line": 574
+    }
+   ],
+   "reason": "WhatsApp inbound successful dispatch asserts recv ok=true and no outcome attr.",
+   "unproven": "Not asserted for a voice /listen turn routed to a skill."
+  }
+ ]
+}

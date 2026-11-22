@@ -1,0 +1,4 @@
+{"capability":"pi-deployment","chunk":2,"rows":[
+{"scenario_id":"pi-deployment/a-multi-tagged-image-counts-once-against-the-retention-budget","confirmed":true,"reason":"select(images, keep=2) with one image repeated three times plus two distinct images returns exactly ['oldest']: the multi-tag image takes one slot and the distinct older build is still reclaimed."},
+{"scenario_id":"pi-deployment/the-pruner-itself-is-refreshed-by-a-deploy-that-changes-it","confirmed":false,"revised_verdict":"partial","reason":"Test only checks the script name appears in the tasks file and that a specific handler 'src:' string is absent; it does not assert the install actually happens unconditionally on a deploy with no image load, nor that the next prune runs the updated script.","unproven":"That a deploy changing only the script installs it on the target (assertIn is a substring match on tasks, assertNotIn a narrow string), and that the next prune runs the updated logic."}
+]}

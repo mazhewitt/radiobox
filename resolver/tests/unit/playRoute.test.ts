@@ -112,6 +112,7 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('POST /play', () => {
+  // spec: content-resolution-service/post-play-resolves-and-starts-playback-for-a-live-radio-request
   it('maps live_radio body to ContentQuery, calls resolver, formats response', async () => {
     const resolver = makeResolver({
       resolveContent: async () => ({
@@ -333,6 +334,7 @@ describe('POST /play/chosen — episode_pid', () => {
   })
 
   // Same shipped quirk as `/resolve/chosen`: Fastify strips unknown fields.
+  // spec: content-resolution-service/chosen-candidate-bodies-reject-unknown-fields
   it('silently strips an unknown extra field rather than forwarding it', async () => {
     const resolver = makeResolver({
       resolveContent: async () => ({

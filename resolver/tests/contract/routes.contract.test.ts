@@ -295,6 +295,7 @@ function tier1ByPidResolver(): Resolver {
 }
 
 describe('contract: play-chosen', () => {
+  // spec: content-resolution-service/a-resolver-shape-change-fails-the-resolver-s-tests-first
   it('tier1 by episode pid (programme_id + episode_pid)', async () => {
     // Reply beats mpv's media-title event: the composed ContentRef title.
     advanceMediaTime = true
@@ -524,6 +525,7 @@ describe('contract: unpause', () => {
 // ── POST /resolve/candidates and POST /resolve/chosen ────────────────────────
 
 describe('contract: resolve', () => {
+  // spec: content-resolution-service/candidate-listing-returns-ranked-input-candidates-without-choosing
   it('candidates', async () => {
     const app = await resolveApp(makeResolver({
       searchAudio: async () => ({

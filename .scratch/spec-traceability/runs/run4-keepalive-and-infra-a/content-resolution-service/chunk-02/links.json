@@ -1,0 +1,330 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/dev-vm-uses-ao-null-when-configured",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "startPlayback goes straight to playing with no mpv child",
+     "line": 474
+    }
+   ],
+   "reason": "With audio-out null the test asserts state playing but expects NO mpv child (fakeMpv.children is []), so the resolver does not spawn `mpv --ao=null` and idle-active is never read."
+  },
+  {
+   "scenario_id": "content-resolution-service/pi-uses-ao-alsa-for-real-audio-output",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "on-demand: /state is loading with the item identity, then playing with position and duration",
+     "line": 192
+    }
+   ],
+   "reason": "With audio out alsa the spawned mpv child has --ao=alsa (child.arg('--ao')).",
+   "unproven": "That audio actually plays through the ALSA device (hardware); /play via the orchestrator is not driven."
+  },
+  {
+   "scenario_id": "content-resolution-service/unknown-audio-out-value-fails-fast-at-startup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback.test.ts",
+     "test_name": "rejects invalid values",
+     "line": 95
+    }
+   ],
+   "reason": "validateAudioOut('invalid') throws with a message starting 'Invalid RADIOBOX_AUDIO_OUT'.",
+   "unproven": "Process exits non-zero before binding the HTTP listener; the message naming the supported values; the specific value 'pulse' (code now also accepts pipewire)."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolve-still-returns-a-url-when-called-directly",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "maps live_radio body to ContentQuery and formats the success response",
+     "line": 49
+    }
+   ],
+   "reason": "POST /resolve with kind live_radio returns 200 with tier and stream_url (stubbed resolver).",
+   "unproven": "The `title` field in the body and the byte-identical-to-slice-6 parity; real resolver not exercised."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-does-not-call-resolve-on-the-playback-path",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched orchestrator src/tests for a negative assertion on POST /resolve (grep '/resolve'); only stub mounts of /resolve in level4/mcp_contract tests, no test fails if the orchestrator starts calling it."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "level4_http_e2e_golden_wavs_match_snapshot_contract",
+     "line": 359
+    }
+   ],
+   "reason": "The golden-WAV e2e asserts result has no top-level stream_url for each fixture turn.",
+   "unproven": "Any MCP tool (only fixture turns), stream_url at any nesting level, and no string field referencing /resolve."
+  },
+  {
+   "scenario_id": "content-resolution-service/spec-text-reflects-the-slice-7-fulfilment",
+   "verdict": "none",
+   "tests": [],
+   "reason": "This is a documentation-content scenario about spec.md prose; no test reads the spec file for these statements."
+  },
+  {
+   "scenario_id": "content-resolution-service/mpv-that-never-starts-playing-is-killed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/spawnTimeoutAcrossPlays.test.ts",
+     "test_name": "the replaced spawn's timer does not kill the new one",
+     "line": 49
+    }
+   ],
+   "reason": "Under fake timers the new spawn's 15 s timer moves state loading to error; watchdog.test.ts also asserts an error state with 'did not start playback' for a spawn-timeout teardown.",
+   "unproven": "That mpv is killed in the no-episode case and that /state carries reason playback_failed_to_start (only message text / state asserted)."
+  },
+  {
+   "scenario_id": "content-resolution-service/unexpected-mpv-exit-transitions-state-to-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+     "test_name": "an mpv exit is error / playback_exited and nothing respawns",
+     "line": 574
+    }
+   ],
+   "reason": "A non-zero mpv exit (code 2) yields state error with code 2 and message 'mpv exited unexpectedly with code 2'.",
+   "unproven": "The `reason: playback_exited` field is not asserted and the asserted message text differs from the spec's 'mpv exited with code <n>'."
+  },
+  {
+   "scenario_id": "content-resolution-service/candidate-listing-returns-ranked-input-candidates-without-choosing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/contract/routes.contract.test.ts",
+     "test_name": "candidates",
+     "line": 527
+    },
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "returns the candidate list from resolver.searchAudio",
+     "line": 349
+    }
+   ],
+   "reason": "Contract test snapshots the exact 200 body (query, candidates with programme_id/title/href/source/score/phonetic, no stream_url or winner field); resolve.test asserts query echo and candidate list."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-resolves-to-a-stream-url",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/contract/routes.contract.test.ts",
+     "test_name": "chosen tier1",
+     "line": 564
+    },
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "forwards the candidate to resolveContent and formats the response",
+     "line": 152
+    },
+    {
+     "file": "resolver/tests/tiers/tier1Rss.test.ts",
+     "test_name": "returns latest enclosure URL from RSS",
+     "line": 22
+    }
+   ],
+   "reason": "Tier1: route returns 200 with the full Resolved fields (contract snapshot) and resolvePodcast yields the latest RSS enclosure URL.",
+   "unproven": "Tier3 candidate's stream_url being the MediaSelector HLS URL via the BBC ID session is only checked with stubbed tier2 and not at the route."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-with-an-episode-pid-resolves-that-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "threads episode_pid to the resolver and returns that item",
+     "line": 219
+    },
+    {
+     "file": "resolver/tests/tiers/tier1Feed.test.ts",
+     "test_name": "plays the item matching a given episode pid instead of the newest",
+     "line": 149
+    }
+   ],
+   "reason": "Route threads episode_pid into resolveContent and returns that item's URL; resolvePodcast with a pid returns the older item's enclosure (middle.mp3), not the newest."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-bodies-reject-unknown-fields",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "silently strips an unknown extra field rather than forwarding it",
+     "line": 293
+    },
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "rejects a malformed episode_pid with 400",
+     "line": 329
+    },
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "silently strips an unknown extra field rather than forwarding it",
+     "line": 336
+    }
+   ],
+   "reason": "Both /resolve/chosen and /play/chosen return 200 with the unknown field stripped, and a malformed episode_pid is 400 (playRoute.test.ts:372 covers /play/chosen too)."
+  },
+  {
+   "scenario_id": "content-resolution-service/unknown-entity-on-the-candidate-path-does-not-fall-back",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolve.test.ts, resolverModule and contract tests for POST /resolve/candidates with an empty searchAudio result; none asserts 200 with an empty candidates array or no extra fallback."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-resolver-shape-change-fails-the-resolver-s-tests-first",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/contract/routes.contract.test.ts",
+     "test_name": "tier1 by episode pid (programme_id + episode_pid)",
+     "line": 298
+    }
+   ],
+   "reason": "The test runs the real /play/chosen handler and toMatchFileSnapshot against contracts/resolver/play-chosen/tier1-by-pid.json, so dropping episode_pid fails the resolver suite."
+  },
+  {
+   "scenario_id": "content-resolution-service/the-orchestrator-s-stubs-replay-the-resolver-s-own-bodies",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/last_bbc_memory_tests.rs",
+     "test_name": "on_demand_play_records_title_and_episode_identity",
+     "line": 84
+    }
+   ],
+   "reason": "Memory is populated from the contract('play-chosen/tier1-by-pid') body: title, programme_id and episode_pid are asserted.",
+   "unproven": "The rule that stubs are loaded from the contract file and never typed inline is a convention (CLAUDE.md), not enforced by a failing test found here."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-field-one-side-does-not-know-is-a-test-failure",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/contracts.rs",
+     "test_name": "every_contract_matches_its_deny_unknown_fields_mirror",
+     "line": 418
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/contracts.rs",
+     "test_name": "every_contract_parses_with_the_production_type",
+     "line": 438
+    }
+   ],
+   "reason": "Every contract file is deserialised into deny_unknown_fields mirrors (extra or missing field fails, panicking with route/case) and into the production types."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-catalog-title-returns-a-scored-match",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatch.test.ts",
+     "test_name": "serves the real match body for a catalog title",
+     "line": 216
+    },
+    {
+     "file": "resolver/tests/unit/catalogMatch.test.ts",
+     "test_name": "returns the exact catalog title match",
+     "line": 76
+    }
+   ],
+   "reason": "Real route over a seeded catalog returns 200 with pid, title and score 1; catalogMatch test asserts pid/title and score within [0,1]."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-non-programme-query-returns-null",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatch.test.ts",
+     "test_name": "serves a null body for a query no catalog title matches",
+     "line": 227
+    },
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "returns 200 with a null body on a miss",
+     "line": 55
+    }
+   ],
+   "reason": "'billie eilish' against a real seeded catalog yields HTTP 200 with a null JSON body."
+  },
+  {
+   "scenario_id": "content-resolution-service/duplicate-titles-resolve-to-the-freshest-edition",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatch.test.ts",
+     "test_name": "breaks a duplicate-title score tie by picking the most recently published entry",
+     "line": 111
+    }
+   ],
+   "reason": "Two identical-title entries with different publish dates: the returned pid is the newer one."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-missing-or-blank-query-is-rejected-without-scanning",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "returns 400 for a missing q and does not scan the catalog",
+     "line": 66
+    },
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "returns 400 for a whitespace-only q and does not scan the catalog",
+     "line": 76
+    },
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "rejects with the resolver error envelope",
+     "line": 98
+    }
+   ],
+   "reason": "Missing and blank q return 400, catalogMatch is never called, and the body matches {error:{kind,message}}."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-repeated-query-parameter-is-rejected-not-crashed-on",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "returns 400 \u2014 not 500 \u2014 for a repeated q parameter",
+     "line": 89
+    }
+   ],
+   "reason": "?q=a&q=b returns 400 (not 500) and the catalog is not scanned.",
+   "unproven": "The error envelope shape for the repeated-q case is not asserted (only for the missing-q case)."
+  },
+  {
+   "scenario_id": "content-resolution-service/the-probe-never-blocks-on-i-o",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogMatchRoute.test.ts",
+     "test_name": "returns 200 with the match on a hit",
+     "line": 43
+    }
+   ],
+   "reason": "Route tests stub global.fetch and assert it is never called on hit, miss and 400 paths.",
+   "unproven": "That no browser page is started is not asserted; in-memory-only is shown only by the fetch stub."
+  }
+ ]
+}

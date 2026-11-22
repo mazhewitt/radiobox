@@ -1,0 +1,114 @@
+{
+ "capability": "vm-service-health",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "vm-service-health/service-is-healthy-with-vpn-connected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "returns VPN and browser readiness",
+     "line": 379
+    },
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns all-up health shape",
+     "line": 21
+    }
+   ],
+   "reason": "The route test asserts 200, vpn.connected true, detected_country GB and browser.running true.",
+   "unproven": "vpn.last_check is never asserted; route test mocks getServiceHealth."
+  },
+  {
+   "scenario_id": "vm-service-health/service-is-reachable-but-vpn-is-disconnected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns vpn-down state while keeping HTTP payload complete",
+     "line": 32
+    }
+   ],
+   "reason": "Asserts vpn.connected false with browser.running true, only for the check_timeout case.",
+   "unproven": "detected_country null, last_check, and the no-reason disconnected case at HTTP 200 are not asserted."
+  },
+  {
+   "scenario_id": "vm-service-health/vpn-status-check-times-out",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "raw readiness stays honest (connected:false check_timeout) while live radio resolves UK",
+     "line": 102
+    },
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns vpn-down state while keeping HTTP payload complete",
+     "line": 32
+    },
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "surfaces vpn.reason when the VPN check times out",
+     "line": 404
+    }
+   ],
+   "reason": "A timed-out probe yields connected:false/check_timeout, getServiceHealth passes reason through, and the route returns 200 with that body."
+  },
+  {
+   "scenario_id": "vm-service-health/browser-process-has-crashed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns browser-down state with reason",
+     "line": 49
+    },
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "surfaces browser.running=false with a diagnostic reason",
+     "line": 390
+    }
+   ],
+   "reason": "Crashed browser state gives running:false with the lastError as reason, and the route returns 200 with it."
+  },
+  {
+   "scenario_id": "vm-service-health/vpn-status-is-cached-with-timestamp",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "a stale cache returns the last known answer immediately and the refresh lands later",
+     "line": 187
+    }
+   ],
+   "reason": "Proves /health returns the last known status without waiting on a fresh check.",
+   "unproven": "ISO-8601 last_check format and the age bound are not asserted."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-proceeds-when-vpn-and-browser-are-both-ready",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched orchestrator src and tests for /health gating on vpn.connected/browser.running; client.health() only fetches. Gating is in the resolver, not the orchestrator."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-vpn-is-unavailable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No orchestrator test asserts Tier 2/3 are skipped on vpn.connected false; only the resolver's vpn_unavailable error mapping exists."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-browser-is-down",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No orchestrator test asserts Tier 3 is skipped on browser.running false."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-health-is-unreachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No orchestrator test treats a non-2xx or network error from /health as both VPN and browser unavailable."
+  }
+ ]
+}

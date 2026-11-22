@@ -1,0 +1,404 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/tier-2-transient-failure-falls-back-to-tier-3-for-live-radio",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws tier_exhausted with tried=[tier2] when T2 fails (no T3 live fallback)",
+     "line": 180
+    }
+   ],
+   "reason": "Test asserts a live-radio Tier 2 failure throws tier_exhausted (422) with tried=[tier2] and the tier3 span is skipped with live_radio_no_tier3, i.e. there is no Tier 3 fallback for live radio."
+  },
+  {
+   "scenario_id": "content-resolution-service/definitive-not-found-does-not-trigger-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws unknown_entity (404) when the station name is not in the catalog",
+     "line": 309
+    },
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "unknown station emits no spans",
+     "line": 154
+    }
+   ],
+   "reason": "An unknown live station gives unknown_entity/404 and no tier spans (no fallback attempted) at the resolver module level.",
+   "unproven": "HTTP body shape of the 404 for live_radio and the 'browser search yields no canonical page' condition (browser step no longer exists) are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/all-tiers-exhausted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "returns tier_exhausted with tried array when the resolver throws",
+     "line": 192
+    },
+    {
+     "file": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+     "test_name": "tier1 empty_feed + brand lookup miss \u2192 tier_exhausted listing tier1 and tier3, no browser",
+     "line": 232
+    }
+   ],
+   "reason": "Route test asserts HTTP 422, error.kind tier_exhausted and tried array; cascade test asserts tried enumerates each failed tier with its reason."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-connected-and-tier-2-3-proceeds",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "uses the UK feed and does not mark degraded when VPN is GB",
+     "line": 231
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(skip:tier3_candidate), tier3(win), tier2(win) for a tier3 candidate that resolves via VPID + MediaSelector",
+     "line": 467
+    }
+   ],
+   "reason": "With a GB readiness the live-radio and tier3-to-tier2 paths proceed to the requested tier.",
+   "unproven": "The ~10s probe cache and the 'does not call back to the orchestrator for any health gate' clause are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-not-connected-and-on-demand-is-blocked",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected",
+     "line": 879
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN exit is not GB",
+     "line": 898
+    },
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "maps ResolverError(vpn_unavailable) to its status (503)",
+     "line": 118
+    }
+   ],
+   "reason": "Disconnected or non-GB readiness makes on-demand resolution throw vpn_unavailable 503, and the route maps that to HTTP 503 with error.kind vpn_unavailable.",
+   "unproven": "'Tier 1 (RSS) requests are still served' is not asserted; audio_search tests even skip tier1 under a down VPN."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-not-connected-but-live-radio-still-plays",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "degrades live radio to the WW feed when VPN is not GB, instead of failing",
+     "line": 206
+    },
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "a positive non-GB answer is WW even straight after a good GB",
+     "line": 127
+    },
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "check_failed does not get the timeout override",
+     "line": 53
+    }
+   ],
+   "reason": "Live-radio resolution with a non-GB exit returns the WW manifest URL (degraded) instead of vpn_unavailable; decideLiveFeed maps non-GB, BBC-blacklisted-GB and check_failed to WW."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-readiness-timeout-shortly-after-a-good-uk-answer-does-not-degrade-live-radio",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "raw readiness stays honest (connected:false check_timeout) while live radio resolves UK",
+     "line": 102
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "resolves the UK feed, not degraded, with a feed_basis attr when the decision is the timeout override",
+     "line": 257
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1/tier2/tier3 skips with vpn_unavailable when the VPN is not connected",
+     "line": 879
+    }
+   ],
+   "reason": "Raw readiness stays connected:false/check_timeout while the live decision is UK; resolver serves the UK URL; the on-demand gate still returns vpn_unavailable on non-positive readiness. The N=3 and 10-min bounds are pinned in decideLiveFeed tests."
+  },
+  {
+   "scenario_id": "content-resolution-service/concurrent-readiness-checks-share-one-probe",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "single-flight: two concurrent stale callers share one probe",
+     "line": 133
+    }
+   ],
+   "reason": "Two concurrent callers on a stale cache result in exactly one fetch call and both receive the same result."
+  },
+  {
+   "scenario_id": "content-resolution-service/browser-is-unavailable-and-tier-3-is-blocked",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "returns browser_unavailable when getBrowserStatus is not ready",
+     "line": 761
+    },
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns browser-down state with reason",
+     "line": 49
+    }
+   ],
+   "reason": "Tier 3 path with a non-ready browser throws browser_unavailable 503, and getServiceHealth reports browser.running false."
+  },
+  {
+   "scenario_id": "content-resolution-service/validation-errors-return-http-400",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "returns 400 for missing required field",
+     "line": 105
+    },
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "returns 400 for missing name field (Fastify schema validation)",
+     "line": 176
+    }
+   ],
+   "reason": "Missing name yields HTTP 400 on /resolve and /play.",
+   "unproven": "error.kind 'validation' is not asserted on the /resolve test, and invalid JSON, unknown kind and the message naming the field are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/upstream-bad-data-returns-http-502",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/resolve.test.ts",
+     "test_name": "maps unknown errors to upstream_bad (502)",
+     "line": 135
+    },
+    {
+     "file": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+     "test_name": "maps selectionunavailable response to upstream_bad for retry handling",
+     "line": 190
+    },
+    {
+     "file": "resolver/tests/tiers/tier1Rss.test.ts",
+     "test_name": "maps upstream 5xx to upstream_bad",
+     "line": 42
+    }
+   ],
+   "reason": "Route maps errors to 502 upstream_bad; MediaSelector selectionunavailable and RSS 5xx map to upstream_bad/502.",
+   "unproven": "MediaSelector 5xx, empty media list and malformed body not tested individually, and the message naming the upstream is not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-has-no-mediaselector-rss-or-cdp-code",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched crates/radiobox-orchestrator tests, scripts/tests and Makefile for a source-grep guard on mediaselector/tier1_rss/tier3_browser or an XML-crate Cargo check; none exists."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-mcp-envelope-shape-is-unchanged-for-callers",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+     "test_name": "mcp_tool_happy_paths_return_ok_envelopes",
+     "line": 15
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "dispatch_routes_stored_resolved_live_station_to_dispatch_live_station",
+     "line": 370
+    }
+   ],
+   "reason": "MCP play_live_radio posts kind live_radio with the station name to the resolver and returns ok:true with tool name; the skill test pins POST /play.",
+   "unproven": "The tracking stub records /resolve and /play bodies alike so the path is not asserted through MCP, and result/error envelope fields are not fully asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-never-posts-a-content-ref-to-resolve",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched orchestrator src/tests for a guard on POSTs to /resolve with content_ref; no test asserts it."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolver-health-reports-the-cumulative-tier-readiness",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns all-up health shape",
+     "line": 21
+    },
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "surfaces browser.running=false with a diagnostic reason",
+     "line": 390
+    },
+    {
+     "file": "resolver/tests/health.test.ts",
+     "test_name": "returns vpn-down state while keeping HTTP payload complete",
+     "line": 32
+    }
+   ],
+   "reason": "Health shape includes vpn.connected, browser.running and session.authenticated, and /health returns 200 with a subsystem down. Byte-compatibility with the orchestrator aggregator is not separately asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-slow-readiness-probe-does-not-stall-health",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/healthNonBlocking.test.ts",
+     "test_name": "returns the last known vpn block immediately while the refresh hangs, then reflects the refresh",
+     "line": 33
+    },
+    {
+     "file": "resolver/tests/unit/liveFeedDecision.test.ts",
+     "test_name": "a stale cache returns the last known answer immediately and the refresh lands later",
+     "line": 187
+    }
+   ],
+   "reason": "With a hanging refresh, getServiceHealth returns the last known vpn block immediately and a later call reflects the landed result."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-play-resolves-and-starts-playback-for-a-live-radio-request",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "maps live_radio body to ContentQuery, calls resolver, formats response",
+     "line": 115
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "live: /state carries the station id and no on-demand identity; unavailable duration is null",
+     "line": 239
+    }
+   ],
+   "reason": "/play calls resolveContent for live_radio, spawns mpv with the resolved URL, and returns 200 {state playing, title, source tier2, started_at} with no stream_url."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback.test.ts",
+     "test_name": "passes BBC cookies to mpv for BBC URLs by default",
+     "line": 115
+    }
+   ],
+   "reason": "mpv is spawned with --http-header-fields=Cookie for BBC URLs.",
+   "unproven": "The MediaSelector call using in-process cookies, the 200/tier3 response for an exclusive and the no-cookie-across-boundary clause are not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "%s: /pause pauses then releases the device; /unpause restores it then unpauses",
+     "line": 289
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "/stop sends mpv stop, SIGTERMs the child and ends idle, keeping the item on /state",
+     "line": 331
+    }
+   ],
+   "reason": "Fake-mpv tests assert pause set_property over IPC, 200 state paused, /state paused; then stop kills mpv with 200 and /state idle. Response bodies use state idle rather than the spec's literal stopped."
+  },
+  {
+   "scenario_id": "content-resolution-service/get-state-reflects-mpv-state-via-json-ipc-observers",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "on-demand: /state is loading with the item identity, then playing with position and duration",
+     "line": 192
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "live: /state carries the station id and no on-demand identity; unavailable duration is null",
+     "line": 239
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "media-title: a URL-derived title is ignored, stream metadata replaces the title",
+     "line": 274
+    }
+   ],
+   "reason": "State values come from emitted mpv property observers, with identity fields, null live duration and stationId asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/play-pause-stop-state-do-not-return-stream-urls",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "strips stream_url from response payload (defence-in-depth)",
+     "line": 198
+    },
+    {
+     "file": "resolver/tests/unit/playRoute.test.ts",
+     "test_name": "returns 200 with current state",
+     "line": 639
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/core.test.ts",
+     "test_name": "%s: /pause pauses then releases the device; /unpause restores it then unpauses",
+     "line": 289
+    }
+   ],
+   "reason": "/play, /state, /pause and /stop response bodies are asserted without stream_url.",
+   "unproven": "The log clause (no stream URL at INFO or above) is not asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/switching-from-radio4-to-radio6music-kills-the-prior-mpv",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowD-intentional-kill-not-a-failure.test.ts",
+     "test_name": "a fresh /play over a playing stream ends in error, not the killed stream playing",
+     "line": 349
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/transport.test.ts",
+     "test_name": "SIGKILLs an mpv that ignores SIGTERM after the 2 s grace, and unlinks its socket without waiting for it to exit",
+     "line": 248
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowC-duck-across-replacement.test.ts",
+     "test_name": "a fresh /play during a duck (no /stop) starts at the default level, and the late restore changes nothing",
+     "line": 327
+    }
+   ],
+   "reason": "A fresh /play SIGTERMs the prior mpv (failure path), the SIGTERM then SIGKILL after 2 s grace is proven on the stop path, and a fresh /play spawns a new child.",
+   "unproven": "No test asserts the happy-path radio4 to radio6music replacement end to end, the 2 s grace on the /play replacement path, or the loading-then-playing state with the new title."
+  },
+  {
+   "scenario_id": "content-resolution-service/only-one-mpv-process-exists-at-any-moment",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The scenario is an operator pgrep check; searched resolver tests for a live-process count assertion and found only serial-queue and replacement-ordering tests that do not count live mpv processes."
+  }
+ ]
+}

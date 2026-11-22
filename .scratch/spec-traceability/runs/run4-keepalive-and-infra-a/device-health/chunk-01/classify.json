@@ -1,0 +1,174 @@
+{
+ "capability": "device-health",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "device-health/healthy-vm-target-passes-the-runtime-check",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 570
+    }
+   ],
+   "reason": "main runs all checks, print_*_output returns 0 when no failed/degraded counts; implemented.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Whole-script healthy path ending overall healthy and exit 0 is never executed."
+  },
+  {
+   "scenario_id": "device-health/default-output-is-a-terse-human-summary",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 525
+    }
+   ],
+   "reason": "print_human_summary prints per-service status lines plus counts and overall status without JSON.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Default output content never run or asserted."
+  },
+  {
+   "scenario_id": "device-health/json-output-is-available-explicitly",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 570
+    }
+   ],
+   "reason": "print_json_output emits overall, checked_at, target{provider,host}, checks via json.dumps.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "--json output is never executed and its keys never parsed."
+  },
+  {
+   "scenario_id": "device-health/resolver-tier-2-and-tier-3-readiness-is-degraded",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 250
+    }
+   ],
+   "reason": "check_resolver sets degraded when vpn.connected or browser.running is false; overall degraded and return 1 follow.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "No test feeds vpn.connected=false or browser.running=false and checks degraded and exit 1."
+  },
+  {
+   "scenario_id": "device-health/required-service-is-unavailable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 128
+    }
+   ],
+   "reason": "Each check_* sets failed on inactive unit, unreachable or malformed endpoint; any failed gives overall failed and exit 2.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Only the wakeword check is run functionally; overall failed and exit 2 are not asserted."
+  },
+  {
+   "scenario_id": "device-health/optional-service-is-intentionally-not-required",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 429
+    }
+   ],
+   "reason": "check_pipewire/check_airplay set skipped, PIPEWIRE_REQUIRED/AIRPLAY_REQUIRED default false; skipped is not counted toward degraded/failed.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "required=false in the record and skipped not affecting overall are not asserted."
+  },
+  {
+   "scenario_id": "device-health/health-check-remains-side-effect-free",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 119
+    }
+   ],
+   "reason": "Checks use systemctl is-active, curl on loopback health URLs, podman exec wget and podman healthcheck run only; no restarts or mutating calls.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "No test asserts absence of mutating commands in the remote-command set."
+  },
+  {
+   "scenario_id": "device-health/laptop-driven-vm-check-uses-the-configured-target-abstraction",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 114
+    }
+   ],
+   "reason": "load_vm_target calls load_vm_target_from_env (deploy/lib/remote.sh); JSON target carries VM_PROVIDER and VM_HOST.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Target resolution and the target object are not tested."
+  },
+  {
+   "scenario_id": "device-health/gluetun-is-healthy-with-tunnel-established",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 128
+    }
+   ],
+   "reason": "Readiness uses the container health endpoint and a test pins that logs are not scraped; kill-switch is reported in detail but does not gate healthy.",
+   "spec_says": "Healthy requires unit active, Gluetun container logs confirming a public IP, and kill-switch enabled in the env file.",
+   "code_does": "Healthy when the unit is active and podman exec wget of the health endpoint succeeds; no log scraping, and killswitch_on is only a detail field that does not affect status."
+  },
+  {
+   "scenario_id": "device-health/gluetun-is-active-but-tunnel-not-confirmed",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 128
+    }
+   ],
+   "reason": "Degraded is decided solely by the health endpoint probe; no log marker and no bbc egress country check exist.",
+   "spec_says": "Degraded when neither the container log marker nor the bbc egress country check confirms the tunnel.",
+   "code_does": "Degraded when the unit is active but the gluetun health endpoint probe fails; log marker and egress country are never consulted."
+  },
+  {
+   "scenario_id": "device-health/inactive-unit-reports-failed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 119
+    }
+   ],
+   "reason": "Every check_* returns failed immediately on inactive/unknown from systemctl_is_active before any curl.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Failed result and the absence of an HTTP probe for an inactive unit are not asserted."
+  },
+  {
+   "scenario_id": "device-health/wakeword-orchestrator-reachability-is-checked",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 337
+    }
+   ],
+   "reason": "check_wakeword reads orchestrator.reachable, degrades when false, and puts orchestrator_reachable in detail.",
+   "test_surface": "deploy/satellite/tests/test_health_check.py (run the script with stubbed run_remote_root / sourced functions, like TestCheckWakewordFunctional)",
+   "unproven": "Degradation on orchestrator.reachable=false and the detail field are not asserted."
+  }
+ ]
+}

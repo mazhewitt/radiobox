@@ -1,0 +1,170 @@
+{
+ "capability": "resolver-packaging",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "resolver-packaging/quadlet-source-declares-dev-snd-passthrough",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 29
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 171
+    }
+   ],
+   "reason": "Template renders AddDevice=/dev/snd when the host has /dev/snd/controlC0; the deployed unit and podman inspect Devices are only checkable on a deployed host; verify Probe S8 covers the unit file."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-container-can-list-dev-snd-entries-when-host-has-them",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 589
+    }
+   ],
+   "reason": "podman exec ls /dev/snd needs a live host with audio; verify Probe S8 checks the Quadlet directive only."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-container-starts-even-when-host-has-no-dev-snd",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 171
+    }
+   ],
+   "reason": "Provisioner conditionalises the directive on /dev/snd/controlC0, one of the two outcomes the scenario allows; mpv null output is exercised by playback tests.",
+   "test_surface": "resolver/tests/ playback null-audio tests and deploy/ansible test_ansible_sops_setup (template-string asserts)",
+   "unproven": "that the container actually starts on a host without /dev/snd"
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioner-writes-the-audio-out-env-on-the-qemu-dev-vm",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 123
+    }
+   ],
+   "reason": "Dev VM group_vars set pipewire_enabled: true, so the env is rendered as pipewire rather than alsa.",
+   "spec_says": "resolver.env contains RADIOBOX_AUDIO_OUT=alsa on the dev VM.",
+   "code_does": "Renders RADIOBOX_AUDIO_OUT=pipewire whenever pipewire_enabled (true for laptop_vms); alsa only when PipeWire is off and /dev/snd/controlC0 exists."
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 123
+    }
+   ],
+   "reason": "Null is only chosen when pipewire_enabled is false; PipeWire hosts render pipewire regardless of /dev/snd.",
+   "spec_says": "A guest with no /dev/snd/controlC* gets RADIOBOX_AUDIO_OUT=null.",
+   "code_does": "pipewire_enabled hosts get pipewire even without controlC*; null only when PipeWire is off and no controlC0."
+  },
+  {
+   "scenario_id": "resolver-packaging/operator-can-override-the-audio-out-knob",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 79
+    }
+   ],
+   "reason": "Resolver reads RADIOBOX_AUDIO_OUT on each play and passes it to mpv via --ao (mpvArgs.ts:113), validated against alsa/pipewire/null.",
+   "test_surface": "resolver/tests playRoute/mpvArgs tests",
+   "unproven": "that flipping the env value changes the --ao arg on the next POST /play"
+  },
+  {
+   "scenario_id": "resolver-packaging/playback-verifier-passes-after-a-successful-provision",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 272
+    }
+   ],
+   "reason": "Passing probes needs a live deployed VM; covered by make verify-vm-full / test-all VM leg."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-when-mpv-is-missing-from-the-image",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 549
+    }
+   ],
+   "reason": "Check runs podman exec command -v mpv in the live container; failing it requires an image built without mpv; covered by verify-vm."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-when-play-returns-a-stream-url",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 286
+    }
+   ],
+   "reason": "Probe S9 does assert no stream_url, but its python assertion output is discarded (2>/dev/null) and the failure message is generic.",
+   "spec_says": "The probe fails on the no-stream_url assertion and the failure message names the regression.",
+   "code_does": "Fails with the generic 'Probe S9: POST /play smoke failed' message and does not name stream_url."
+  },
+  {
+   "scenario_id": "resolver-packaging/programmes-index-survives-a-restart-with-the-crawl-unavailable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/programmesCrawler.ts",
+     "line": 404
+    }
+   ],
+   "reason": "warm() is snapshot-only, loads entries and logs 'programmes index loaded: N entries (source: snapshot)'; the crawl runs in background via start(), not on the startup path.",
+   "test_surface": "resolver/tests/catalog programmesCrawler tests",
+   "unproven": "that restart with bbc.co.uk unreachable keeps the full count and no blocking cold crawl precedes serving"
+  },
+  {
+   "scenario_id": "resolver-packaging/virgin-host-reports-an-honest-empty-index-and-re-crawls-in-the-background",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/programmesCrawler.ts",
+     "line": 417
+    }
+   ],
+   "reason": "Missing/empty snapshot gives source 'empty' with a warn; start() launches the background crawl.",
+   "test_surface": "resolver/tests/catalog programmesCrawler tests",
+   "unproven": "that start() schedules the background crawl after an empty warm"
+  },
+  {
+   "scenario_id": "resolver-packaging/clean-tree-passes",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "scripts/check_no_session_artifacts.sh",
+     "line": 68
+    }
+   ],
+   "reason": "Guard exits 0 when no tracked path matches the patterns and is wired into deploy/test-all.sh:203.",
+   "test_surface": "scripts/tests/test_check_no_session_artifacts.sh",
+   "unproven": "the no-meaningful-time-cost clause"
+  }
+ ]
+}

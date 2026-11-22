@@ -1,0 +1,51 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/candidate-listing-returns-ranked-input-candidates-without-choosing",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Contract test snapshots the exact 200 body (query, candidates with programme_id/title/href/source/score/phonetic, no stream_url or winner field); resolve.test asserts query echo and candidate list."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-with-an-episode-pid-resolves-that-episode",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Route threads episode_pid into resolveContent and returns that item's URL; resolvePodcast with a pid returns the older item's enclosure (middle.mp3), not the newest."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-bodies-reject-unknown-fields",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Both /resolve/chosen and /play/chosen return 200 with the unknown field stripped, and a malformed episode_pid is 400 (playRoute.test.ts:372 covers /play/chosen too)."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-resolver-shape-change-fails-the-resolver-s-tests-first",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: The test runs the real /play/chosen handler and toMatchFileSnapshot against contracts/resolver/play-chosen/tier1-by-pid.json, so dropping episode_pid fails the resolver suite."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-field-one-side-does-not-know-is-a-test-failure",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Every contract file is deserialised into deny_unknown_fields mirrors (extra or missing field fails, panicking with route/case) and into the production types."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-catalog-title-returns-a-scored-match",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Real route over a seeded catalog returns 200 with pid, title and score 1; catalogMatch test asserts pid/title and score within [0,1]."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-non-programme-query-returns-null",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: 'billie eilish' against a real seeded catalog yields HTTP 200 with a null JSON body."
+  },
+  {
+   "scenario_id": "content-resolution-service/duplicate-titles-resolve-to-the-freshest-edition",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Two identical-title entries with different publish dates: the returned pid is the newer one."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-missing-or-blank-query-is-rejected-without-scanning",
+   "confirmed": true,
+   "reason": "Assertions checked against each THEN/AND clause: Missing and blank q return 400, catalogMatch is never called, and the body matches {error:{kind,message}}."
+  }
+ ]
+}

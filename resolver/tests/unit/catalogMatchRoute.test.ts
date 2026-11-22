@@ -52,6 +52,7 @@ describe('GET /catalog/match', () => {
     expect(fetchStub).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution-service/a-non-programme-query-returns-null
   it('returns 200 with a null body on a miss', async () => {
     vi.mocked(catalogMatch).mockReturnValueOnce(null)
     const app = await buildApp()
@@ -63,6 +64,7 @@ describe('GET /catalog/match', () => {
     expect(fetchStub).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution-service/a-missing-or-blank-query-is-rejected-without-scanning
   it('returns 400 for a missing q and does not scan the catalog', async () => {
     const app = await buildApp()
 
@@ -73,6 +75,7 @@ describe('GET /catalog/match', () => {
     expect(fetchStub).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution-service/a-missing-or-blank-query-is-rejected-without-scanning
   it('returns 400 for a whitespace-only q and does not scan the catalog', async () => {
     const app = await buildApp()
 
@@ -95,6 +98,7 @@ describe('GET /catalog/match', () => {
     expect(catalogMatch).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution-service/a-missing-or-blank-query-is-rejected-without-scanning
   it('rejects with the resolver error envelope', async () => {
     const app = await buildApp()
 

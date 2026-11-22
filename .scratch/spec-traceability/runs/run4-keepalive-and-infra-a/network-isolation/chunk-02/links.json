@@ -1,0 +1,55 @@
+{
+ "capability": "network-isolation",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "network-isolation/resolver-shares-gluetun-s-netns-inode",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only verify-vm/verify-pi check (verification role Probe G inode comparison); no unit test of the four-way inode match."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-egress-is-uk-routed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only verify.sh Probe A in a live environment; no test."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-has-no-lan-reachability-from-inside-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only verify.sh Probe C live check; no unit test."
+  },
+  {
+   "scenario_id": "network-isolation/gluetun-cycle-restarts-the-resolver-and-chromium-together",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Covered only by verify probes J/K/L under invasive flag; test_verify_invasive_flag stubs the commands and does not assert the BindsTo cascade or 30s health."
+  },
+  {
+   "scenario_id": "network-isolation/transient-gluetun-wedge-during-deploy-is-recovered-automatically",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of the deploy gate's recreate-and-rewait; test_gluetun_restart_backoff covers unit restart backoff only."
+  },
+  {
+   "scenario_id": "network-isolation/persistently-degraded-gluetun-does-not-abort-an-otherwise-good-deploy",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of the warning-not-failure behaviour in the deploy gate."
+  },
+  {
+   "scenario_id": "network-isolation/bbc-judges-the-bbc-egress-uk-eligible",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Logic lives in verify.sh Probe A (fetch_bbc_uk_eligibility); grep for userinfo/Probe A in all deploy/script test dirs found no test."
+  },
+  {
+   "scenario_id": "network-isolation/a-vpn-exit-bbc-has-flagged-fails-the-probe",
+   "verdict": "none",
+   "tests": [],
+   "reason": "verify.sh Probe A fail branches are untested; no test references userinfo or Probe A."
+  }
+ ]
+}

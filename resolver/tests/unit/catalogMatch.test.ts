@@ -73,6 +73,7 @@ describe('catalogMatch', () => {
   })
 
   // 1. Exact catalog title match returns the entry with a valid score
+  // spec: content-resolution-service/a-catalog-title-returns-a-scored-match
   it('returns the exact catalog title match', () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
 
@@ -108,6 +109,7 @@ describe('catalogMatch', () => {
   })
 
   // 4. Duplicate-title tie-break picks the most recently published entry
+  // spec: content-resolution-service/duplicate-titles-resolve-to-the-freshest-edition
   it('breaks a duplicate-title score tie by picking the most recently published entry', () => {
     const oldEntry = makeEntry('b0001old', "Woman's Hour", '2020-01-01T00:00:00Z')
     const newEntry = makeEntry('b0002new', "Woman's Hour", '2024-06-01T00:00:00Z')
@@ -213,6 +215,7 @@ describe('GET /catalog/match over the real catalog', () => {
     return app
   }
 
+  // spec: content-resolution-service/a-catalog-title-returns-a-scored-match
   it('serves the real match body for a catalog title', async () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
     const app = await buildApp()
@@ -224,6 +227,7 @@ describe('GET /catalog/match over the real catalog', () => {
     expect(fetchStub).not.toHaveBeenCalled()
   })
 
+  // spec: content-resolution-service/a-non-programme-query-returns-null
   it('serves a null body for a query no catalog title matches', async () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
     const app = await buildApp()

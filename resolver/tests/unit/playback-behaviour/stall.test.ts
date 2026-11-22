@@ -533,6 +533,7 @@ describe('a fast-failing respawn feeds the backoff', () => {
     expect(getState().error).toBeUndefined()
   })
 
+  // spec: latency-observability/repeat-stall-span-surfaces-as-error-rather-than-respawn
   // spec: live-radio/a-fast-failing-respawn-feeds-the-backoff-instead-of-ending-playback
   it('at the 10-minute ceiling the episode ends in error / playback_stalled_repeatedly, and nothing respawns after', async () => {
     useFakeClock()

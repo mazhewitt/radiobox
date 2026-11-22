@@ -1,0 +1,1 @@
+{"capability":"latency-observability","chunk":1,"rows":[{"scenario_id":"latency-observability/gap-attribute-absent-when-no-speech-is-captured","confirmed":true,"reason":"Silence frames after a wake; asserts a wake.capture span exists and wake_to_command_gap_ms is not in its attrs."}]}

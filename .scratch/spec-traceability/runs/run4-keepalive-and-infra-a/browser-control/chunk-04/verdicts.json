@@ -1,0 +1,40 @@
+{
+  "capability": "browser-control",
+  "chunk": 4,
+  "rows": [
+    {
+      "scenario_id": "browser-control/playback-via-the-dedicated-verbs",
+      "verdict": "spec-wrong",
+      "grade": "major",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "Commit 'deepen resolver cascade + delete browser-playback' deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state HTTP handlers in index.ts, stating 'No production caller of /playback/* exists — the orchestrator queries GET /state'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md:16",
+          "note": "Recorded decision: 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely ... The canonical playback surface (/play, /pause, /unpause, /stop, /state ... all mpv-backed) is unchanged'. design.md D5 confirms the deletion was in scope and atomic. The change shipped no browser-control spec delta, so the spec was never updated."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/browserRoutes.ts:22",
+          "note": "registerBrowserRoutes registers only /navigate, /action, /search, /resolve/on-demand and debug-only /snapshot, /evaluate; grep for 'playback/' in resolver/src finds nothing, so POST /playback/* gets Fastify's 404."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Playback is controlled by mpv-backed POST /pause, /unpause, /stop (each returning {state, title, started_at}) and GET /state, registered alongside POST /play."
+        }
+      ],
+      "reasoning": "The code side moved last and deliberately: the archived deepen-resolver-cascade change (2026-05-20) recorded the decision to delete the /playback/* browser-playback surface as dead code, because mpv became the canonical playback path in slice 6, and commit 40c6a830 carried it out. That change had no browser-control delta, so this scenario (and its parent requirement) was left describing a removed surface. A later change (2026-10-03 retire-search-bbc-sounds) only carried forward unrelated prose that mentions /playback/*. It made no decision to restore the routes. This is a positive reason the code is intended, so the verdict is spec-wrong. Grade kept as major: the parent requirement is now false as a whole.",
+      "proposed_spec_text": "#### Scenario: Playback via the dedicated verbs\n- **WHEN** a caller needs to pause, resume, or stop BBC Sounds playback\n- **THEN** it posts to the mpv-backed `/pause`, `/unpause`, or `/stop` endpoints (playback is started with `POST /play`)\n- **AND** receives a playback-state object `{ state, title, started_at }` in the response\n- **AND** the legacy browser-playback endpoints `/playback/play`, `/playback/pause`, `/playback/stop` and `/playback/state` are not registered and answer 404",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the archived deepen-resolver-cascade proposal.md:17 still says 'No behavioural change to ... /playback/* response shapes', which could be read as the change intending /playback/* to survive; and the requirement's underlying intent (do not drive playback by clicking BBC play/pause via /action) is still arguably desirable. It fails: proposal.md:16 of the same change explicitly marks 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely', naming the four /playback/play|pause|stop|state handlers, and line 35 lists them under code deleted; line 17 is a leftover sentence, not a decision to keep them. History confirms ordering: the scenario was introduced by e7ecf4bf (2026-04-19 vm-service-playback-action-contract) and the code was deliberately removed later by 40c6a830 (2026-05-20), whose archive carries only a content-resolution delta (no browser-control delta), so the spec was simply never updated. Later commits touching the spec text (3c3affac, b01c9786 etc. via -S) are unrelated carry-forwards, not a re-decision. No current caller of /playback/* exists in resolver/src or crates. spec-wrong stands."
+      }
+    }
+  ]
+}

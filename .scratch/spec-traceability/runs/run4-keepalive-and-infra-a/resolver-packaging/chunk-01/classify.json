@@ -1,0 +1,376 @@
+{
+ "capability": "resolver-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "resolver-packaging/image-is-built-and-loaded-on-the-guest",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 51
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 216
+    }
+   ],
+   "reason": "Tag scheme differs from spec.",
+   "spec_says": "Image is tagged localhost/radiobox-resolver:debian-trixie-<YYYYMMDD>.",
+   "code_does": "Tag is debian-trixie-<resolver_source_rev>, a last-commit short SHA (plus -dirty-<epoch>), not a date."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-does-not-contain-a-chromium-binary-or-the-orchestrator",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/Containerfile",
+     "line": 36
+    }
+   ],
+   "reason": "Containerfile installs no chromium and copies only dist; absence and compressed size need podman image inspection (runtime stage also adds pipewire/alsa tools); covered by no verify check."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 227
+    }
+   ],
+   "reason": "Skip guard keys on a SHA tag and the exported tarball, with no log line.",
+   "spec_says": "Second same-day run logs that the local image with the dated tag exists and skips podman build.",
+   "code_does": "Build is skipped by a `creates:` guard on the exported .tar (SHA-based tag, not dated); no 'already exists' log is emitted, only Ansible's generic skip message."
+  },
+  {
+   "scenario_id": "resolver-packaging/quadlet-source-is-present-and-unit-is-generated",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 49
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 460
+    }
+   ],
+   "reason": "Quadlet is installed to /etc/containers/systemd and verify probes check generator output and active state; needs a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioning-is-idempotent-for-the-resolver-quadlet",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 49
+    }
+   ],
+   "reason": "Template task notifies restart only on change; container identity needs a live guest to confirm."
+  },
+  {
+   "scenario_id": "resolver-packaging/legacy-vm-service-quadlet-and-image-are-removed",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 49
+    }
+   ],
+   "reason": "no implementation found; searched deploy/ and resolver/ for 'vm-service' (zero hits)",
+   "spec_says": "Automation removes radiobox-vm-service.container, its unit and localhost/radiobox-vm-service images.",
+   "code_does": "no implementation found; searched deploy/ansible roles, update.yml and deploy/ for 'vm-service'"
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-shares-the-bbc-namespace-inode",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 486
+    }
+   ],
+   "reason": "Resolver has Network=container:radiobox-gluetun; verify probes check NetworkMode and chromium inode, but the four-way inode comparison needs a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-port-is-reachable-on-root-loopback-at-127-0-0-1-3000",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 364
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 36
+    }
+   ],
+   "reason": "Gluetun publishes 127.0.0.1:3000 and verification probes /health from root; live-guest check."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-has-no-lan-reachability-beyond-gluetun-s-port-map",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 36
+    }
+   ],
+   "reason": "Port map binds only 127.0.0.1; LAN refusal and default-route probe need a live guest/network."
+  },
+  {
+   "scenario_id": "resolver-packaging/env-changes-apply-on-restart-without-rebuilding-the-image",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 24
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 169
+    }
+   ],
+   "reason": "EnvironmentFile=/etc/radiobox/resolver.env, rendered with a restart handler; needs a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-does-not-contain-bbc-credentials",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 169
+    },
+    {
+     "file": "resolver/Containerfile",
+     "line": 42
+    }
+   ],
+   "reason": "Env file is root 0640 and Containerfile copies only dist/node_modules; image layer inspection needs the built image."
+  },
+  {
+   "scenario_id": "resolver-packaging/storage-state-survives-a-container-restart",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 35
+    }
+   ],
+   "reason": "bbc-storage-state.json is bind-mounted from /var/lib/radiobox; needs an authenticated session on a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/storage-state-survives-an-image-upgrade",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 35
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 331
+    }
+   ],
+   "reason": "Host file is only created if absent and mode-fixed (mtime preserved); needs a live upgrade."
+  },
+  {
+   "scenario_id": "resolver-packaging/catalog-snapshot-survives-a-restart-with-the-directory-unreachable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/refresher.ts",
+     "line": 44
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 40
+    }
+   ],
+   "reason": "warm() logs 'catalog loaded: N entries (source: snapshot)' and the snapshot is mounted; loadCatalog snapshot fallback is tested.",
+   "test_surface": "resolver/tests/unit/catalogRefresher.test.ts",
+   "unproven": "The 'catalog loaded: N entries (source: snapshot)' log line from warm(); the host mount itself is deployment-time."
+  },
+  {
+   "scenario_id": "resolver-packaging/virgin-host-reports-an-honest-empty-catalog",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/refresher.ts",
+     "line": 44
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 343
+    }
+   ],
+   "reason": "Seed is an empty file and warm() logs source empty; source 'empty' is tested.",
+   "test_surface": "resolver/tests/unit/catalogRefresher.test.ts",
+   "unproven": "The startup log line 'catalog loaded: 0 entries (source: empty)'."
+  },
+  {
+   "scenario_id": "resolver-packaging/gluetun-cycle-restarts-the-resolver",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 9
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 10
+    }
+   ],
+   "reason": "BindsTo/PartOf=radiobox-gluetun are present; the 30 s recovery needs a live gluetun restart."
+  },
+  {
+   "scenario_id": "resolver-packaging/ten-consecutive-gluetun-cycles-do-not-exhaust-resources",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 41
+    }
+   ],
+   "reason": "PodmanArgs --replace and ExecStartPre rm -f avoid leaked containers; ten live cycles needed."
+  },
+  {
+   "scenario_id": "resolver-packaging/upgrade-path-is-image-build-image-load-restart",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 36
+    }
+   ],
+   "reason": "/health version is never set to a build identifier.",
+   "spec_says": "Post-restart /health reports the new build's identifier (commit SHA or build timestamp).",
+   "code_does": "/health reports RADIOBOX_RESOLVER_VERSION ?? npm_package_version ?? 'unknown'; nothing in deploy/ or the Containerfile sets RADIOBOX_RESOLVER_VERSION and npm_package_version is unset under `node dist/index.js`, so it reports 'unknown'."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-picks-up-the-new-image",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 25
+    }
+   ],
+   "reason": "Load handler notifies restart resolver and the Quadlet pins the new tag; digest check needs a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-after-a-clean-stop",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 41
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 78
+    }
+   ],
+   "reason": "ExecStartPre=-podman rm -f and --replace; container count and port bind need a live guest."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-with-a-pre-existing-orphan-listener-inside-bbc",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 78
+    }
+   ],
+   "reason": "Only podman rm -f of the named container; an orphan outside it would make the bind fail, visible in journalctl; needs live fault injection."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-passes-after-a-successful-provision",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 364
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 133
+    }
+   ],
+   "reason": "Probes (a)-(c) in the verification role and (d) as Probe R2 in verify.sh; needs a deployed dev VM."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-loudly-when-the-resolver-is-missing-or-unreachable",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 36
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 19
+    }
+   ],
+   "reason": "Only verify.sh probes carry the log hint.",
+   "spec_says": "Verifier reports the failing probe and points at journalctl -u radiobox-resolver.service -n 50 and podman logs radiobox-resolver for any failing resolver probe.",
+   "code_does": "The Ansible state probes (unit active, /health, generator check) fail with no journalctl/podman logs hint; only verify.sh's RESOLVER_LOG_HINT probes (R2/S9/S11) include it."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-build-verifies-mpv-is-on-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/Containerfile",
+     "line": 57
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 549
+    }
+   ],
+   "reason": "Runtime-stage RUN does mpv --version (build fails on non-zero) and verify probe S7 runs command -v mpv.",
+   "test_surface": "deploy/_lib/tests (new static Containerfile assertion)",
+   "unproven": "No offline test asserts the Containerfile runs mpv --version in the runtime stage."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-size-delta-from-mpv-is-documented",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/Containerfile",
+     "line": 2
+    }
+   ],
+   "reason": "Containerfile header records the mpv version only.",
+   "spec_says": "Containerfile's leading comment block records the compressed-size delta from mpv (~30-60MB).",
+   "code_does": "Header says only 'Bundled: mpv 0.40.x (Debian trixie, apt)'; no size delta is documented."
+  }
+ ]
+}

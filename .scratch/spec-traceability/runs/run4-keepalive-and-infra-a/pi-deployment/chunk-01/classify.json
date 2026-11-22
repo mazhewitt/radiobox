@@ -1,0 +1,411 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/pipewire-container-active-on-the-pi",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2",
+     "line": 1
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 664
+    }
+   ],
+   "reason": "Unit activity and sink exposure on the live Pi cannot be read from the repo; verify-pi checks radiobox-pipewire active and the graph healthcheck."
+  },
+  {
+   "scenario_id": "pi-deployment/audio-tee-container-is-gone",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/base_packages/tasks/main.yml",
+     "line": 76
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 395
+    }
+   ],
+   "reason": "One clause is contradicted: the module is not unloaded.",
+   "spec_says": "No snd-aloop module is loaded for audio routing after deploy (the unit is also not-found).",
+   "code_does": "Deploy removes the audio-tee Quadlet and the snd-aloop modprobe/modules-load drop-ins but explicitly leaves an already-loaded module loaded until reboot."
+  },
+  {
+   "scenario_id": "pi-deployment/core-seven-containers-active-on-the-pi",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 18
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 250
+    }
+   ],
+   "reason": "Live unit activity on the Pi; verify-pi asserts each unit active (wakeword only when RADIOBOX_WAKE_ENABLED=true)."
+  },
+  {
+   "scenario_id": "pi-deployment/pipewire-container-conditional-out-on-the-utm-vm-by-default",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 477
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 500
+    }
+   ],
+   "reason": "With pipewire_enabled false the Quadlet files are removed and units stopped, giving not-found; no test renders or asserts this.",
+   "test_surface": "deploy/_lib/tests (new test over quadlet_install tasks, like test_zone_state_volume.py)",
+   "unproven": "That a pipewire_enabled=false host stops, resets and removes the pipewire/airplay units; also note make deploy-utm no longer exists (deploy-vm) and laptop_vms now defaults pipewire_enabled true."
+  },
+  {
+   "scenario_id": "pi-deployment/living-room-airplay-path-runs-on-any-host-sharing-the-onkyo-s-subnet",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-airplay.container.j2",
+     "line": 1
+    }
+   ],
+   "reason": "mDNS discovery of the Onkyo and audibility need the real LAN and receiver; verify checks only sidecar active and /status JSON."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-reuses-unchanged-ansible-roles",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/bootstrap.yml",
+     "line": 24
+    },
+    {
+     "file": "deploy/ansible/update.yml",
+     "line": 24
+    }
+   ],
+   "reason": "The role chain differs from the one listed.",
+   "spec_says": "The chain is base_packages, podman_systemd, gluetun_netns, image_delivery, env_rendering, quadlet_install, service_lifecycle.",
+   "code_does": "bootstrap.yml runs base_packages, podman_systemd, nm_podman_unmanaged, gluetun_netns, image_delivery, env_rendering, quadlet_install, service_lifecycle (extra nm_podman_unmanaged; update.yml reorders and adds xvf3800_init). Chain is the same for Pi and VM and no inventory_hostname=='radiobox-pi' branch exists."
+  },
+  {
+   "scenario_id": "pi-deployment/pipewire-container-owns-the-card-with-rt-scheduling",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2",
+     "line": 32
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2",
+     "line": 61
+    }
+   ],
+   "reason": "Quadlet carries AddDevice=/dev/snd and SYS_NICE plus rtprio ulimit, but wpctl showing the XVF3800 opened needs the hardware."
+  },
+  {
+   "scenario_id": "pi-deployment/producers-have-no-direct-dev-snd",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 29
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 22
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 34
+    }
+   ],
+   "reason": "Resolver and wakeword keep /dev/snd under pipewire_enabled; piper and librespot do not.",
+   "spec_says": "Resolver, librespot, piper and wakeword have no AddDevice=/dev/snd when pipewire_enabled.",
+   "code_does": "resolver and wakeword templates emit AddDevice=/dev/snd whenever the host has /dev/snd regardless of pipewire_enabled (verify probe S8 asserts this for the resolver); only piper and librespot drop it under PipeWire."
+  },
+  {
+   "scenario_id": "pi-deployment/all-producers-reach-the-graph-through-the-shared-socket",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 46
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 20
+    }
+   ],
+   "reason": "wpctl listing sinks and audibility on the active zone is operator-verified on live hardware."
+  },
+  {
+   "scenario_id": "pi-deployment/wakeword-capture-runs-through-pipewire-without-breaking-detection",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2",
+     "line": 47
+    }
+   ],
+   "reason": "Detection over music with XVF hardware AEC needs the real device and audio."
+  },
+  {
+   "scenario_id": "pi-deployment/resolver-runs-in-pipewire-mode-when-enabled",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 123
+    },
+    {
+     "file": "resolver/src/zoneRoutes.ts",
+     "line": 30
+    }
+   ],
+   "reason": "env_rendering sets RADIOBOX_AUDIO_OUT=pipewire when pipewire_enabled; no test renders it.",
+   "test_surface": "deploy/_lib/tests (new render test of env_rendering _radiobox_audio_out, like test_env_file.py)",
+   "unproven": "The rendered resolver.env value pipewire vs alsa/null by pipewire_enabled."
+  },
+  {
+   "scenario_id": "pi-deployment/resolver-reaches-the-sidecar-across-the-netns",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 315
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/resolver.env.j2",
+     "line": 23
+    }
+   ],
+   "reason": "Resolver env gets airplay_sidecar_url on the podman bridge gateway and the sidecar binds 0.0.0.0; actual reachability needs the live Onkyo and netns.",
+   "test_surface": "deploy/_lib/tests (new test asserting resolver.env.j2 URL host differs from loopback and matches sidecar bind)",
+   "unproven": "That the rendered sidecar URL is non-loopback and consistent with airplay_sidecar_host."
+  },
+  {
+   "scenario_id": "pi-deployment/orchestrator-config-points-at-mac-studio-ollama",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2",
+     "line": 2
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-pi.yml",
+     "line": 11
+    }
+   ],
+   "reason": "OLLAMA_BASE_URL is rendered from the Pi host_var 192.168.1.117:11434; the live curl 200 is not testable offline.",
+   "test_surface": "deploy/_lib/tests/test_group_vars_layering.py",
+   "unproven": "That the Pi host_var resolves to the Mac Studio address in the rendered env."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-has-no-dependency-on-the-utm-vm-at-runtime",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/health-check.sh",
+     "line": 1
+    }
+   ],
+   "reason": "Requires shutting down a VM and running the health check against the live Pi."
+  },
+  {
+   "scenario_id": "pi-deployment/deploy-pi-is-idempotent",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/update.yml",
+     "line": 1
+    }
+   ],
+   "reason": "Needs two real deploys against the Pi and PLAY RECAP."
+  },
+  {
+   "scenario_id": "pi-deployment/test-pi-connection-succeeds-without-sudo",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "Makefile",
+     "line": 53
+    }
+   ],
+   "reason": "Target is ansible pi -m ping --timeout 10 with ansible_become=false; success within 10s needs the reachable Pi."
+  },
+  {
+   "scenario_id": "pi-deployment/verify-pi-covers-the-audio-loop-end-to-end",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 639
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 931
+    },
+    {
+     "file": "deploy/lib/pipewire_stall.sh",
+     "line": 64
+    }
+   ],
+   "reason": "Code makes a silent bounded pw-play probe (PW0) in a bare run; the open change rewrites this scenario to add that.",
+   "change": "pipewire-engine-stall-preprobe"
+  },
+  {
+   "scenario_id": "pi-deployment/verify-pi-full-proves-recovery-end-to-end",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 496
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 622
+    }
+   ],
+   "reason": "One clause is not implemented as stated.",
+   "spec_says": "The wake-detection fixture is exercised and the orchestrator records a span entry through to voice.intent.",
+   "code_does": "ZW6 only asserts the resolver reaches state playing/tier2 after the fixture round-trip; nothing greps for a voice.intent span (the verification role only checks any radiobox.span/v1 line exists)."
+  },
+  {
+   "scenario_id": "pi-deployment/containers-come-back-healthy-after-pi-reboot",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-pipewire.container.j2",
+     "line": 70
+    }
+   ],
+   "reason": "Needs a real Pi reboot and 90 s timing; units are WantedBy=multi-user.target."
+  },
+  {
+   "scenario_id": "pi-deployment/session-survives-a-container-restart",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 44
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 58
+    }
+   ],
+   "reason": "Persistent named volume and Restart=always exist, but resuming a real WhatsApp session in 30 s needs a paired live bridge."
+  },
+  {
+   "scenario_id": "pi-deployment/session-survives-an-image-update",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 44
+    }
+   ],
+   "reason": "Volume mount is stable across image tags, but session resume after a real deploy needs a paired bridge."
+  },
+  {
+   "scenario_id": "pi-deployment/volume-removal-forces-re-pair",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 76
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-whatsapp-paired-check.sh",
+     "line": 125
+    }
+   ],
+   "reason": "With the volume removed the ExecCondition gate declines the start.",
+   "spec_says": "After volume removal and a service restart the bridge starts, logs a fresh QR code and waits for pairing.",
+   "code_does": "paired-check.sh finds 0 devices and exits 1, so the unit stays inactive with no QR logged until the operator runs the pair script (which sets a pairing flag)."
+  },
+  {
+   "scenario_id": "pi-deployment/per-host-jid-values-are-rendered-into-the-orchestrator-env-file",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2",
+     "line": 28
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-pi.yml",
+     "line": 137
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-vm.yml",
+     "line": 59
+    }
+   ],
+   "reason": "Template renders RADIOBOX_SHOPPING_LIST_GROUP_JID from per-host vars with no hostname branch; no test renders it.",
+   "test_surface": "deploy/_lib/tests (new jinja render test of orchestrator.env.j2 per host_vars)",
+   "unproven": "Per-host JID rendering and no cross-host leakage."
+  },
+  {
+   "scenario_id": "pi-deployment/missing-jid-host-var-is-detected-at-deploy-time",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2",
+     "line": 28
+    }
+   ],
+   "reason": "No deploy-time check exists.",
+   "spec_says": "Deploy fails with a clear error in env rendering when the JID host_var is undefined, writing no env file and restarting nothing.",
+   "code_does": "Template uses default('') so a missing host_var silently renders an empty RADIOBOX_SHOPPING_LIST_GROUP_JID; no assert exists in env_rendering."
+  },
+  {
+   "scenario_id": "pi-deployment/bridge-does-not-depend-on-gluetun",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 34
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-whatsapp.container.j2",
+     "line": 3
+    }
+   ],
+   "reason": "Quadlet uses Network=host with no gluetun After/Requires or Network=container directive; no test asserts it.",
+   "test_surface": "deploy/_lib/tests (new test over radiobox-whatsapp.container.j2)",
+   "unproven": "Absence of gluetun coupling in the bridge Quadlet."
+  }
+ ]
+}

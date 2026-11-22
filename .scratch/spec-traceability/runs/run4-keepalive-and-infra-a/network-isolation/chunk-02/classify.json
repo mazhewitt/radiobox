@@ -1,0 +1,146 @@
+{
+ "capability": "network-isolation",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "network-isolation/resolver-shares-gluetun-s-netns-inode",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 487
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 501
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 65
+    }
+   ],
+   "reason": "Quadlet Network=container:radiobox-gluetun is the mechanism; runtime inode equality is checked on a live host by Probes F+Q (NetworkMode), G (chromium vs gluetun inode) and the invasive bbc-vs-gluetun bind check; no single four-way compare, and only a live podman host can confirm."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-egress-is-uk-routed",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 183
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 23
+    }
+   ],
+   "reason": "Needs live VPN tunnel and real BBC; covered by verify-pi/verify-vm Probe A and R2/R3 (resolver smoke), not by repo reading."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-has-no-lan-reachability-from-inside-bbc",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 202
+    }
+   ],
+   "reason": "Needs a live bbc netns; verify Probe C checks that bbc cannot reach the gateway LAN address (curl from netns, not from the resolver process itself)."
+  },
+  {
+   "scenario_id": "network-isolation/gluetun-cycle-restarts-the-resolver-and-chromium-together",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 13
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 346
+    }
+   ],
+   "reason": "BindsTo/PartOf are in both quadlets; the restart cascade and 30 s recovery are proved only on a live host by invasive Probes J/K/L (RADIOBOX_VERIFY_INVASIVE=1)."
+  },
+  {
+   "scenario_id": "network-isolation/transient-gluetun-wedge-during-deploy-is-recovered-automatically",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/service_lifecycle/tasks/main.yml",
+     "line": 106
+    },
+    {
+     "file": "deploy/ansible/roles/service_lifecycle/tasks/main.yml",
+     "line": 115
+    }
+   ],
+   "reason": "Ansible gates a failed first wait with reset-failed + systemctl restart radiobox-gluetun and a second 60x2s wait; no test asserts this task structure.",
+   "test_surface": "new structural test in deploy/_lib/tests/ (like test_gluetun_restart_backoff.py) parsing service_lifecycle/tasks/main.yml",
+   "unproven": "recreate-once-then-rewait sequence and that deploy continues"
+  },
+  {
+   "scenario_id": "network-isolation/persistently-degraded-gluetun-does-not-abort-an-otherwise-good-deploy",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/service_lifecycle/tasks/main.yml",
+     "line": 127
+    },
+    {
+     "file": "deploy/ansible/roles/service_lifecycle/tasks/main.yml",
+     "line": 138
+    }
+   ],
+   "reason": "All gluetun wait/recreate tasks use failed_when: false and a debug WARNING when gluetun_healthy is false; later tasks are not gated on it. Untested.",
+   "test_surface": "deploy/_lib/tests/ structural test of service_lifecycle/tasks/main.yml",
+   "unproven": "failed_when false on every gluetun gate task and warning-not-failure outcome"
+  },
+  {
+   "scenario_id": "network-isolation/bbc-judges-the-bbc-egress-uk-eligible",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 50
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 186
+    }
+   ],
+   "reason": "verify.sh Probe A curls bbc.co.uk/userinfo in the bbc netns, requires X-Ip_is_uk_combined == yes and prints X-Country in the pass; logic is stub-testable but untested.",
+   "test_surface": "deploy/_lib/tests/test_verify_state_behaviour_split.py style test with stubbed run_remote_root",
+   "unproven": "pass condition and X-Country in message"
+  },
+  {
+   "scenario_id": "network-isolation/a-vpn-exit-bbc-has-flagged-fails-the-probe",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 188
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 191
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 776
+    }
+   ],
+   "reason": "Probe A fails naming X-Country/X-Ip_is_uk_combined values, or 'userinfo unreachable'; failures>0 makes verify die non-zero. Untested.",
+   "test_surface": "deploy/_lib/tests/ verify.sh stub test",
+   "unproven": "failure messages naming field values and non-zero exit"
+  }
+ ]
+}

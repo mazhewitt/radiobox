@@ -1,0 +1,145 @@
+{
+ "capability": "resolver-packaging",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "resolver-packaging/quadlet-source-declares-dev-snd-passthrough",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts AddDevice=/dev/snd in the template or the podman inspect Devices; template only has a conditional _audio_device_directive; verify-vm Quadlet /dev/snd check is a verify check."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-container-can-list-dev-snd-entries-when-host-has-them",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only a podman exec ls on a live host would prove it; no test; verify-vm check territory."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-container-starts-even-when-host-has-no-dev-snd",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test starts the container on a no-snd host; test_ansible_sops_setup only greps template strings for audio-out detection."
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioner-writes-the-audio-out-env-on-the-qemu-dev-vm",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_ansible_sops_setup.py",
+     "test_name": "test_env_rendering_uses_detected_audio_backend_for_service_envs",
+     "line": 199
+    }
+   ],
+   "reason": "Asserts resolver.env.j2 renders RADIOBOX_AUDIO_OUT={{ _radiobox_audio_out }} and detection via /dev/snd/controlC0 as text.",
+   "unproven": "Actual rendered value alsa on a qemu dev VM and restart picking it up without rebuild."
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_ansible_sops_setup.py",
+     "test_name": "test_env_rendering_uses_detected_audio_backend_for_service_envs",
+     "line": 199
+    }
+   ],
+   "reason": "Asserts the template is driven by detected backend from /dev/snd/controlC0 presence, as string checks.",
+   "unproven": "The null fallback value itself and the container still starting."
+  },
+  {
+   "scenario_id": "resolver-packaging/operator-can-override-the-audio-out-knob",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback.test.ts",
+     "test_name": "rejects invalid values",
+     "line": 95
+    }
+   ],
+   "reason": "Only validateAudioOut rejects invalid values; null-audio behaviour tests exist in playback-behaviour.",
+   "unproven": "That editing env and restarting makes mpv use the requested output on next POST /play."
+  },
+  {
+   "scenario_id": "resolver-packaging/playback-verifier-passes-after-a-successful-provision",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Proof is only the live make verify-vm-full run against the VM (verify.sh probes / test-all.sh); no offline test."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-when-mpv-is-missing-from-the-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test simulates an image without mpv; only the verify-vm mpv check exists."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-when-play-returns-a-stream-url",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test injects a stream_url regression into the verifier; the check lives in deploy/satellite/verify.sh and runs live."
+  },
+  {
+   "scenario_id": "resolver-packaging/programmes-index-survives-a-restart-with-the-crawl-unavailable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesCrawler.test.ts",
+     "test_name": "warm() reads the snapshot and never touches the network",
+     "line": 423
+    }
+   ],
+   "reason": "Asserts warm() loads entries from the snapshot with source snapshot and no network calls.",
+   "unproven": "Startup log reporting full prior entry count, the host mount, and no cold crawl re-triggered before serving."
+  },
+  {
+   "scenario_id": "resolver-packaging/virgin-host-reports-an-honest-empty-index-and-re-crawls-in-the-background",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/programmesCrawler.test.ts",
+     "test_name": "warm() with no snapshot yields an empty index and does not throw",
+     "line": 442
+    }
+   ],
+   "reason": "Asserts missing snapshot yields source empty with one warn log.",
+   "unproven": "Seeded-empty-file case and that a background crawl is scheduled."
+  },
+  {
+   "scenario_id": "resolver-packaging/guard-rejects-a-tracked-browser-profile",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "scripts/tests/test_check_no_session_artifacts.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Test script feeds tracked lists with resolver/.bbc-profile/Default/Cookies and asserts non-zero exit with the path and matched pattern named; test-all.sh wires the guard into the local gate."
+  },
+  {
+   "scenario_id": "resolver-packaging/guard-rejects-tracked-storage-state",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "scripts/tests/test_check_no_session_artifacts.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Test script asserts tracked bbc-storage-state*.json paths fail the gate and are named."
+  },
+  {
+   "scenario_id": "resolver-packaging/clean-tree-passes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "scripts/tests/test_check_no_session_artifacts.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Asserts a clean list and the real working tree pass (exit 0).",
+   "unproven": "The 'adds no meaningful time to make test-local' claim."
+  }
+ ]
+}

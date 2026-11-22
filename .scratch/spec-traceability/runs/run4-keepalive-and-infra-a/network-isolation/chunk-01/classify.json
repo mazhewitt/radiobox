@@ -1,0 +1,360 @@
+{
+ "capability": "network-isolation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "network-isolation/fresh-dev-vm-is-provisioned-end-to-end",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/gluetun_netns/tasks/main.yml",
+     "line": 1
+    }
+   ],
+   "reason": "Spec names a Lima-managed guest; the dev VM is a VMware Fusion guest.",
+   "spec_says": "Provisioning runs against a fresh Lima-managed Debian arm64 guest.",
+   "code_does": "The dev guest is a VMware Fusion VM (deploy-vm); no Lima handling exists in deploy/."
+  },
+  {
+   "scenario_id": "network-isolation/bind-mount-survives-a-gluetun-container-restart",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 98
+    },
+    {
+     "file": "deploy/ansible/roles/gluetun_netns/tasks/main.yml",
+     "line": 138
+    }
+   ],
+   "reason": "The rebind is started asynchronously, not before the gluetun unit reports active.",
+   "spec_says": "/var/run/netns/bbc is re-bound by the time the gluetun unit reports active.",
+   "code_does": "ExecStartPost runs `systemctl start --no-block radiobox-bbc-netns.service`, so the bind-bbc-netns helper runs after gluetun is already active."
+  },
+  {
+   "scenario_id": "network-isolation/nordvpn-credentials-missing-or-invalid-aborts-early",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/gluetun.env.j2",
+     "line": 4
+    }
+   ],
+   "reason": "No credential precheck exists.",
+   "spec_says": "Deploy exits non-zero before bind-mounting any netns or stopping nordlynxd, naming the expected env keys and deploy/satellite/README.md.",
+   "code_does": "no implementation found; searched deploy/ansible roles, group_vars and satellite for assert/fail on nordvpn_openvpn_user/password; gluetun.env.j2 just interpolates them, so missing creds only surface later as gluetun AUTH_FAILED."
+  },
+  {
+   "scenario_id": "network-isolation/root-netns-egress-is-direct-lan-after-provisioning",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/gluetun_netns/tasks/main.yml",
+     "line": 1
+    }
+   ],
+   "reason": "No nordlynxd handling in provisioning.",
+   "spec_says": "nordlynxd is stopped and disabled in the root netns.",
+   "code_does": "no implementation found; searched deploy/ for nordlynxd (only migrate_legacy_env.py mentions nordlynx); nothing stops or disables the service."
+  },
+  {
+   "scenario_id": "network-isolation/lan-address-is-unreachable-from-bbc",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 197
+    }
+   ],
+   "reason": "Covered by verify.sh Probe C (bbc curl to the default gateway must fail) under make verify-vm / verify-pi; needs a live bbc netns."
+  },
+  {
+   "scenario_id": "network-isolation/gluetun-reports-connected-and-kill-switch-is-on",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 346
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 358
+    }
+   ],
+   "reason": "Verification role probes gluetun health port :9999 and requires GLUETUN_FIREWALL=on and FIREWALL=on in gluetun.env.",
+   "test_surface": "deploy/_lib/tests (static assertion over verification/tasks/main.yml)",
+   "unproven": "Only the live verify run exercises the probe; the probe reads gluetun.env rather than podman inspect, and no offline test asserts it."
+  },
+  {
+   "scenario_id": "network-isolation/verifier-flags-a-missing-or-disabled-kill-switch-as-a-failure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 358
+    }
+   ],
+   "reason": "The grep task fails the play when either key is not 'on'; the task name identifies the kill-switch.",
+   "test_surface": "deploy/_lib/tests (static assertion over verification/tasks/main.yml)",
+   "unproven": "No test shows the verifier fails when the kill-switch is off."
+  },
+  {
+   "scenario_id": "network-isolation/cdp-is-reachable-from-root-after-provisioning",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 536
+    }
+   ],
+   "reason": "Verification role GETs 127.0.0.1:9222/json/version (via socat relay) and checks Browser/webSocketDebuggerUrl; needs live Chromium (verify-vm / verify-pi)."
+  },
+  {
+   "scenario_id": "network-isolation/cdp-port-is-not-exposed-beyond-the-host-s-loopback",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 215
+    }
+   ],
+   "reason": "verify.sh Probe I checks CDP is not reachable at the guest LAN address; relay binds 127.0.0.1 (gluetun_netns tasks line 208-ish). Needs a live host."
+  },
+  {
+   "scenario_id": "network-isolation/bridge-re-establishes-after-a-gluetun-restart",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 346
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 98
+    }
+   ],
+   "reason": "verify.sh Probes J/K/L restart gluetun and check recovery; only with RADIOBOX_VERIFY_INVASIVE=1 on a live host."
+  },
+  {
+   "scenario_id": "network-isolation/single-gluetun-cycle-returns-cdp-to-reachable",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 5
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 346
+    }
+   ],
+   "reason": "Chromium has BindsTo=radiobox-gluetun and gluetun ExecStartPost restarts it; recovery is proven only by invasive verify probes on a live host."
+  },
+  {
+   "scenario_id": "network-isolation/ten-consecutive-gluetun-cycles-do-not-exhaust-resources",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 98
+    }
+   ],
+   "reason": "No code loops ten cycles; container leak/port binding behaviour needs a live host (podman --replace and rm -f are in place). No verify probe covers ten cycles."
+  },
+  {
+   "scenario_id": "network-isolation/second-run-on-an-already-provisioned-host-is-a-no-op",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/gluetun_netns/tasks/main.yml",
+     "line": 1
+    }
+   ],
+   "reason": "Idempotence of update.yml on a live host (same container identity, inode) is a deploy-time property; test-all deploys twice only on the VM."
+  },
+  {
+   "scenario_id": "network-isolation/partial-prior-state-is-detected-and-completed",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/gluetun_netns/tasks/main.yml",
+     "line": 1
+    }
+   ],
+   "reason": "Convergence from a partial state is a deploy-time property verified by deploy-vm / test-from-scratch-deployment, not by reading the repo."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-passes-on-a-correctly-provisioned-host",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 469
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 178
+    }
+   ],
+   "reason": "Full verify playbook pass needs a live provisioned host (make verify-vm / verify-pi)."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-fails-loudly-when-the-bbc-namespace-is-missing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 469
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 769
+    }
+   ],
+   "reason": "The role's netns check (task at 469) runs before the verify.sh bridge (769) and fails the play non-zero.",
+   "test_surface": "deploy/_lib/tests (static ordering assertion over verification/tasks/main.yml)",
+   "unproven": "No test asserts the namespace check precedes the behaviour probes."
+  },
+  {
+   "scenario_id": "network-isolation/quadlet-sources-exist-for-all-three-services",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 1
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 1
+    }
+   ],
+   "reason": "All three .container templates are rendered into /etc/containers/systemd (quadlet_dest_dir) and the units are generator output.",
+   "test_surface": "deploy/_lib/tests (template presence / quadlet_install install list)",
+   "unproven": "No offline test asserts the three templates are installed."
+  },
+  {
+   "scenario_id": "network-isolation/legacy-hand-authored-units-and-the-legacy-vm-service-quadlet-are-removed",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 241
+    }
+   ],
+   "reason": "No removal of the legacy paths exists.",
+   "spec_says": "Setup removes /etc/systemd/system/radiobox-gluetun.service, radiobox-bbc-chromium.service and /etc/containers/systemd/radiobox-vm-service.container.",
+   "code_does": "no implementation found; searched deploy/ for vm-service and for absent-state tasks on those paths; quadlet_install only removes librespot units."
+  },
+  {
+   "scenario_id": "network-isolation/behavioural-semantics-remain-unchanged-after-migration",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 59
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 23
+    }
+   ],
+   "reason": "Gluetun has AddCapability=NET_ADMIN, AddDevice=/dev/net/tun, EnvironmentFile; chromium/resolver use Network=container:radiobox-gluetun with BindsTo/PartOf/After.",
+   "test_surface": "deploy/_lib/tests (static render test of the Quadlet templates)",
+   "unproven": "No test asserts these directives in the rendered Quadlets."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-checks-source-and-generated-unit-presence",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 447
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 460
+    }
+   ],
+   "reason": "Image= refs, Quadlet-generator output and active state are all asserted; failures show the failed grep/unit task rather than a purpose-written diagnostic.",
+   "test_surface": "deploy/_lib/tests (static assertion over verification/tasks/main.yml)",
+   "unproven": "No test covers that the checks cover all three units and report the failing source vs service."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-still-validates-isolation-guarantees",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 197
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 469
+    }
+   ],
+   "reason": "Isolation probes (C, I, netns, kill-switch) exist and fail the playbook; confirming they still pass needs a live verify run."
+  },
+  {
+   "scenario_id": "network-isolation/both-port-maps-are-declared-in-the-quadlet-source",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 38
+    }
+   ],
+   "reason": "Only the 3000 PublishPort is declared; CDP is bridged by a root-netns socat relay.",
+   "spec_says": "The gluetun Quadlet contains PublishPort=127.0.0.1:9222:9222 and PublishPort=127.0.0.1:3000:3000.",
+   "code_does": "Quadlet has only PublishPort=127.0.0.1:3000:3000; FIREWALL_INPUT_PORTS=9222,3000 is present; 9222 is served by radiobox-bbc-cdp-relay.service."
+  },
+  {
+   "scenario_id": "network-isolation/loopback-3000-binding-hosts-the-resolver-listener",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 38
+    }
+   ],
+   "reason": "ss -lntp holder of :3000 and orchestrator reaching the resolver need a live host; verify.sh probes POST 127.0.0.1:3000/resolve."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-loses-lan-ip-exposure-when-running-in-bbc",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 38
+    }
+   ],
+   "reason": "PublishPort=127.0.0.1:3000:3000 binds loopback only.",
+   "test_surface": "deploy/_lib/tests (static assertion on the gluetun Quadlet render)",
+   "unproven": "No test asserts the 3000 publish stays on 127.0.0.1."
+  }
+ ]
+}

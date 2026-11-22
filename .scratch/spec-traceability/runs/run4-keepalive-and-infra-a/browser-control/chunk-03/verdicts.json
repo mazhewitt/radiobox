@@ -1,0 +1,546 @@
+{
+  "capability": "browser-control",
+  "chunk": 3,
+  "rows": [
+    {
+      "scenario_id": "browser-control/restart-with-pre-existing-orphan-fastify-process",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-27-fastify-container-quadlets",
+          "note": "Containerised Fastify as a Quadlet .container and moved the orphan requirement to the packaging spec as 'Restart with a pre-existing orphan listener on port 3000 ... either terminates the orphan or fails fast with a clear error'; the bare host `node index.js` unit was retired."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/resolver-packaging/spec.md:165",
+          "note": "Current requirement 'Restarts leave no orphan processes or containers' for radiobox-resolver.service: force-remove the prior container; orphan inside bbc is either terminated or fails fast. No host-process termination is required."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:93",
+          "note": "ExecStartPre=-/usr/bin/podman rm -f radiobox-resolver is the only pre-start cleanup; there is no orphan-port kill and no host node process exists to kill."
+        },
+        {
+          "kind": "history",
+          "ref": "b1b8247d",
+          "note": "The browser-control scenario text dates from slice 3 (2026-04-26), when Fastify was still a bare host process; it was not revisited when fastify-container-quadlets (2026-04-27) and resolver-consolidation (2026-04-28) moved the resolver into a container."
+        }
+      ],
+      "reasoning": "The scenario describes the pre-container architecture (a bare host `node index.js` under a hand-written `resolver` unit with an orphan-port-kill ExecStartPre). fastify-container-quadlets deliberately replaced that with a Quadlet container and restated the orphan rule in the packaging spec, which now lives in resolver-packaging. The shipped Quadlet does exactly what that later requirement asks (force-remove the prior container). The spec is stale. Grade kept minor (packaging detail).",
+      "proposed_spec_text": "#### Scenario: Restart with pre-existing orphan Fastify process\n- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`\n- **AND** a prior `radiobox-resolver` container from an earlier instance still exists\n- **THEN** the Quadlet unit's `ExecStartPre=-/usr/bin/podman rm -f radiobox-resolver` removes it before the new container starts\n- **AND** the new container binds port 3000 inside `bbc` cleanly\n- **AND** the unit does no host-side orphan-port termination: the resolver runs only as the Quadlet container, so there is no host `node index.js` process to clean up (orphan listeners inside `bbc` are covered by resolver-packaging \"Restart with a pre-existing orphan listener inside bbc\")",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: 538dbfcd (2026-05-04, 'Ansible deployment') edited a sibling scenario in this same requirement ('Deploy script never starts the service outside systemd') to Quadlet wording yet left this one, which could read as the owner reaffirming it; and resolver-packaging still requires that an orphan 'either terminates ... or fails fast'. Why it fails: 538dbfcd was a mechanical replace of deploy-tool names (setup.sh/deploy_vm.py -> Ansible) across browser-control and never touched scenarios without a tool reference; it is not a decision about orphan handling. The orphan rule was deliberately restated for the container world in fastify-container-quadlets (vm-service-packaging delta line 132) and resolver-consolidation (resolver-packaging delta line 155, now openspec/specs/resolver-packaging/spec.md:165+) with an explicit 'terminate OR fail fast' allowance; the `resolver` unit and host `node index.js` this scenario names no longer exist (Quadlet radiobox-resolver.container.j2 with podman rm -f ExecStartPre). Never implementable as written in the current architecture; spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/browser-binary-metadata-is-reported",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/index.ts:103",
+          "note": "/status returns only {session, page, playback}; no browser.binary field."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/health.ts:44",
+          "note": "/health exposes browser.running and reason only. The classifier's claim that binary sits on /health is wrong: getBrowserStatus().binary (browser.ts:226, version from Playwright browser.version()) is collected but exposed on no HTTP endpoint."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-19-vm-health-status-split/design.md:39",
+          "note": "'Decision: no browser.binary field ... Nothing consumes those fields'; tasks 6.3 dropped it from /health and /status. Supports spec-wrong."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-26-browser-into-bbc-netns/design.md:71",
+          "note": "A LATER design says Node 'keeps a connect-time probe that surfaces browser.binary.path / version ... so the existing /status contract is preserved', and resolver-consolidation (2026-04-28) re-states the requirement as 'contract unchanged'. Supports defect, though both assume a contract the code had already dropped on 04-19."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "Last commit touching binary in any status/health handler; it removed the field. No later commit re-added it."
+        }
+      ],
+      "reasoning": "The code exposes no binary metadata anywhere. A deliberate, reasoned decision (vm-health-status-split, 2026-04-19) dropped the field, which points to spec-wrong. But two later changes (browser-into-bbc-netns 04-26, resolver-consolidation 04-28) explicitly re-assert that /status carries it, which is the later recorded intent and points to defect. The later statements look like copy-forward from a main spec that had not been cleaned up after 04-19, but that is inference, so the strict spec-wrong bar is not met.",
+      "question": "Is browser.binary {path, version} on /status still wanted? Reading A (spec-wrong): vm-health-status-split (04-19) deliberately dropped it as unconsumed, and the 04-26/04-28 deltas copied a stale requirement while believing it still shipped. That would trigger a spec rewrite saying /status carries session/page/playback only. Reading B (defect): the 04-26 design explicitly planned to keep surfacing it on /status. That would trigger a minor defect to expose getBrowserStatus().binary on /status. I lean A."
+    },
+    {
+      "scenario_id": "browser-control/play-on-a-loaded-bbc-sounds-play-page",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Play on a loaded BBC Sounds play page\n- **WHEN** a BBC Sounds play page is loaded in the browser (live or on-demand)\n- **AND** a POST request is made to `/playback/play`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** audio is started only through the mpv-backed `POST /play`, which resolves the content and spawns mpv without clicking the page's play control",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/pause-while-playing",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Pause while playing\n- **WHEN** mpv playback state is `playing`\n- **AND** a POST request is made to `/playback/pause`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/pause` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** pausing is done only through the mpv-backed `POST /pause`, which pauses mpv over its JSON IPC and responds with `state: \"paused\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/stop-on-on-demand-content",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Stop on on-demand content\n- **WHEN** on-demand content is playing or paused\n- **AND** a POST request is made to `/playback/stop`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** stopping is done only through the mpv-backed `POST /stop`, which stops and terminates mpv and responds with `state: \"idle\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/stop-on-a-live-stream",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Stop on a live stream\n- **WHEN** live radio is playing\n- **AND** a POST request is made to `/playback/stop`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** stopping is done only through the mpv-backed `POST /stop`, which stops and terminates mpv and responds with `state: \"idle\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/stop-when-already-paused",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Stop when already paused\n- **WHEN** playback is `paused` or already stopped\n- **AND** a POST request is made to `/playback/stop`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** stopping is done only through the mpv-backed `POST /stop`, which responds with HTTP 200 and `state: \"idle\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/play-on-a-page-with-no-playback-surface",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Play on a page with no playback surface\n- **WHEN** the browser is on any page, including a blank page or one with no BBC media player\n- **AND** a POST request is made to `/playback/play`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/pause-or-stop-when-no-media-element-is-present",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Pause or stop when no media element is present\n- **WHEN** the browser is on any page, with or without an `<audio>` or `<video>` element\n- **AND** a POST request is made to `/playback/pause` or `/playback/stop`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/pause` or `/playback/stop` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/playback-control-not-found-on-a-page-expected-to-have-one",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:179",
+          "note": "Current playback verbs are mpv-backed POST /pause, /unpause, /stop and GET /state; no /playback/* route is registered anywhere in resolver/src and no code clicks a Play/Pause accessible-name control."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Playback control not found on a page expected to have one\n- **WHEN** a BBC Sounds page is loaded in the browser\n- **AND** a POST request is made to `/playback/play`\n- **THEN** the resolver responds with HTTP 404 because no `/playback/play` route is registered (the browser-playback surface was removed by `deepen-resolver-cascade`)\n- **AND** no page interaction occurs: no control is located or clicked in the accessibility tree and no media element is read or seeked\n- **AND** no `playback control not found` error or media-region snapshot is produced, because the resolver never looks for a play/pause control",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/query-playback-state-while-playing",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:21",
+          "note": "PlaybackState is an mpv-backed state machine (idle|loading|playing|paused|stopped|error) with title, mediaTime, duration, source (tier1|tier2|tier3), error, startedAt, stationId; updated from mpv IPC property changes (mpvEvents.ts, mpvIpc.ts:211)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:197",
+          "note": "GET /state returns getState() (on-demand identity renamed to snake_case programme_id/episode_pid); /status (index.ts:111) embeds getState() as `playback`."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario queries (/playback/state, derived from the browser media element) was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*.",
+      "proposed_spec_text": "#### Scenario: Query playback state while playing\n- **WHEN** a GET request is made to `/state`\n- **AND** mpv is playing content started through `POST /play`\n- **THEN** the response includes `state: \"playing\"` plus `mediaTime` (seconds), `duration` (seconds, or null/absent for live) and `source` (the tier that resolved the content: `tier1`, `tier2` or `tier3`)\n- **AND** a GET request to `/playback/state` responds with HTTP 404 because that route no longer exists",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/state-shape-enumerates-six-values",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:21",
+          "note": "PlaybackState is an mpv-backed state machine (idle|loading|playing|paused|stopped|error) with title, mediaTime, duration, source (tier1|tier2|tier3), error, startedAt, stationId; updated from mpv IPC property changes (mpvEvents.ts, mpvIpc.ts:211)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:197",
+          "note": "GET /state returns getState() (on-demand identity renamed to snake_case programme_id/episode_pid); /status (index.ts:111) embeds getState() as `playback`."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. The six state values survive unchanged in the mpv state machine; only the endpoint and the media-element derivation rules are stale.",
+      "proposed_spec_text": "#### Scenario: State shape enumerates six values\n- **WHEN** a GET request is made to `/state` under any condition\n- **THEN** the `state` field is always one of: `playing`, `paused`, `stopped`, `loading`, `error`, `idle`\n- **AND** `idle` is reported when no mpv playback session is running (including after `POST /stop`)\n- **AND** `loading` is reported after mpv is spawned and before mpv reports that playback has started\n- **AND** `error` is reported when playback fails, together with error detail\n- **AND** `stopped` is reported when mpv reaches the end of the content\n- **AND** the state is tracked from mpv IPC events, not derived from a browser media element",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/state-derivation-uses-the-shadow-dom-media-element",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:21",
+          "note": "PlaybackState is an mpv-backed state machine (idle|loading|playing|paused|stopped|error) with title, mediaTime, duration, source (tier1|tier2|tier3), error, startedAt, stationId; updated from mpv IPC property changes (mpvEvents.ts, mpvIpc.ts:211)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:197",
+          "note": "GET /state returns getState() (on-demand identity renamed to snake_case programme_id/episode_pid); /status (index.ts:111) embeds getState() as `playback`."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. The scenario NAME is itself false now (nothing reads a shadow-DOM media element), so the proposed text renames it; this changes the scenario ID and any tags on it.",
+      "proposed_spec_text": "#### Scenario: State derivation uses mpv IPC events\n- **WHEN** the service tracks playback state\n- **THEN** it updates the canonical state from mpv JSON IPC property changes (`pause`, `idle-active`, `playback-time`, `duration`, `eof-reached`, `media-title`) on the resolver's mpv child process\n- **AND** it does not walk the browser page's shadow roots or read any `<audio>`/`<video>` element",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/derivation-is-the-only-place-that-reads-media-element-dom-state",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:21",
+          "note": "PlaybackState is an mpv-backed state machine (idle|loading|playing|paused|stopped|error) with title, mediaTime, duration, source (tier1|tier2|tier3), error, startedAt, stationId; updated from mpv IPC property changes (mpvEvents.ts, mpvIpc.ts:211)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:197",
+          "note": "GET /state returns getState() (on-demand identity renamed to snake_case programme_id/episode_pid); /status (index.ts:111) embeds getState() as `playback`."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. The intent (one canonical source of playback state, no custom /evaluate scripts) still holds; the /playback/state path and the media-element reading do not. The NAME is false (nothing reads media-element DOM state), so the proposed text renames it; this changes the scenario ID.",
+      "proposed_spec_text": "#### Scenario: Playback state has one canonical source\n- **WHEN** a developer or caller needs playback state\n- **THEN** they obtain it via `GET /state` or the `playback` field on `/status`, both of which report the resolver's mpv-backed state\n- **AND** do not need to write custom `/evaluate` scripts to inspect a browser media element",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands. The `playback` field on /status survives, so half the THEN clause holds, but it is mpv-derived, not media-element-derived; the scenario's premise (a media-element derivation) no longer exists by design."
+      }
+    },
+    {
+      "scenario_id": "browser-control/status-with-active-playback",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "'deepen resolver cascade + delete browser-playback': deliberately deleted resolver/src/browserPlayback.ts and the /playback/play|pause|stop|state handlers in index.ts, rewired /status to mpv getState(); 'No production caller of /playback/* exists — the orchestrator queries GET /state.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade",
+          "note": "proposal.md 'BREAKING (internal): delete the legacy browser-playback HTTP surface entirely'; design.md D5 'Browser-playback deletion is in-scope and atomic'. Its only spec delta is content-resolution, so browser-control was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Playback moved to an mpv child of the resolver with POST /play, /pause, /stop and GET /state; the browser media element stopped being the playback path."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:21",
+          "note": "PlaybackState is an mpv-backed state machine (idle|loading|playing|paused|stopped|error) with title, mediaTime, duration, source (tier1|tier2|tier3), error, startedAt, stationId; updated from mpv IPC property changes (mpvEvents.ts, mpvIpc.ts:211)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:197",
+          "note": "GET /state returns getState() (on-demand identity renamed to snake_case programme_id/episode_pid); /status (index.ts:111) embeds getState() as `playback`."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-19-vm-health-status-split/design.md:39",
+          "note": "Decision: /status carries application state (session, page, playback) and no browser.binary field."
+        }
+      ],
+      "reasoning": "The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. On the second clause, 'browser binary metadata' on /status is the subject of the separate unsure row browser-binary-metadata-is-reported; the proposed text avoids asserting either way by naming the fields /status does carry. Note /status embeds getState() raw (camelCase programmeId/episodePid) while /state renames them to snake_case, so 'equal to' is not literally true; the proposed text says 'same state'.",
+      "proposed_spec_text": "#### Scenario: Status with active playback\n- **WHEN** a GET request is made to `/status`\n- **AND** mpv is playing content started through `POST /play`\n- **THEN** the response includes a `playback` field carrying the same mpv-backed playback state (`state`, `mediaTime`, `duration`, `source`, `title`) that `GET /state` reports\n- **AND** the existing `/status` fields `session` and `page` are unchanged",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing (defect) case tried: the spec was touched AFTER the 2026-05-20 deletion (40c6a830) and still names the browser-playback surface. (1) retire-search-bbc-sounds (archived 2026-10-03, fb951f88) re-stated 'Orchestrator delegates all Tier 3 work...' whose prose says '/playback/*' handlers 'remain available on the resolver for resolver-internal use, debug tooling, and tests' (openspec/specs/browser-control/spec.md:258,267); (2) live-radio deltas archived 2026-09-21 and 2026-09-28 carried a scenario 'calls the resolver POST /playback/play endpoint'; (3) deepen-resolver-cascade design.md:27 itself lists '/playback/*' among contracts kept 'byte-identical'. Why it fails: fb951f88's diff to browser-control only edits the search_bbc_sounds wording; the /playback/* prose is carry-forward of a MODIFIED requirement, not a re-decision. The live-radio /playback/play line was already judged stale and corrected by the spec-trace pilot (46402ad4, 2026-11-22). design.md:27 is contradicted by the same doc's D5 ('Browser-playback deletion is in-scope and atomic', with a pre-deletion grep proving no caller), and the commit implements D5. Current code registers no /playback/* route (resolver/src/playRoute.ts:179-197 are mpv /pause,/unpause,/stop,/state; browserRoutes.ts has /navigate,/snapshot,/action,/search,/resolve/on-demand,/evaluate only) and there is no residual browserPlayback/PlaybackControlNotFound symbol in resolver/src or crates/. No later change re-introduces media-element control. Spec-wrong stands. For this scenario specifically, /status does still carry a `playback` field (index.ts:103-111), so a partial-defect reading is possible, but its contract 'equal to what /playback/state would return' references the deleted endpoint and 40c6a830 deliberately rewired /status to mpv getState(); the 'browser binary metadata unchanged' clause also conflicts with vm-health-status-split's dropped binary field."
+      }
+    }
+  ]
+}

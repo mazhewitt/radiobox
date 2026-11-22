@@ -189,6 +189,7 @@ describe('POST /resolve/chosen', () => {
     await server.close()
   })
 
+  // spec: content-resolution-service/all-tiers-exhausted
   it('returns tier_exhausted with tried array when the resolver throws', async () => {
     const tried = [{ tier: 'tier1' as const, reason: 'rss failed' }]
     const resolver = makeResolver({
@@ -216,6 +217,7 @@ describe('POST /resolve/chosen', () => {
 })
 
 describe('POST /resolve/chosen — episode_pid', () => {
+  // spec: content-resolution-service/chosen-candidate-with-an-episode-pid-resolves-that-episode
   it('threads episode_pid to the resolver and returns that item', async () => {
     const resolver = makeResolver({
       resolveContent: async () => ({
@@ -290,6 +292,7 @@ describe('POST /resolve/chosen — episode_pid', () => {
   // the fold must not change it. (See the report: the spec scenario
   // "Chosen-candidate bodies reject unknown fields" describes a 400 that the
   // service has never returned.)
+  // spec: content-resolution-service/chosen-candidate-bodies-reject-unknown-fields
   it('silently strips an unknown extra field rather than forwarding it', async () => {
     const resolver = makeResolver({
       resolveContent: async () => ({
@@ -326,6 +329,7 @@ describe('POST /resolve/chosen — episode_pid', () => {
     await server.close()
   })
 
+  // spec: content-resolution-service/chosen-candidate-bodies-reject-unknown-fields
   it('rejects a malformed episode_pid with 400', async () => {
     const server = await makeServer(makeResolver())
     const response = await fetch(`${server.baseUrl}/resolve/chosen`, {
@@ -346,6 +350,7 @@ describe('POST /resolve/chosen — episode_pid', () => {
 })
 
 describe('POST /resolve/candidates', () => {
+  // spec: content-resolution-service/candidate-listing-returns-ranked-input-candidates-without-choosing
   it('returns the candidate list from resolver.searchAudio', async () => {
     const resolver = makeResolver({
       searchAudio: async () => ({

@@ -1,0 +1,272 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/tier-2-transient-failure-falls-back-to-tier-3-for-live-radio",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 80
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 91
+    }
+   ],
+   "reason": "Live radio has no Tier 3 step; a Tier 2 failure ends the cascade.",
+   "spec_says": "A Tier 2 failure for live radio falls back to a browser-driven Tier 3 attempt and can return tier3.",
+   "code_does": "Tier 3 is always skipped with live_radio_no_tier3, so a Tier 2 failure throws tier_exhausted 422 with tried=[tier2] (only /play's WW retry follows)."
+  },
+  {
+   "scenario_id": "content-resolution-service/definitive-not-found-does-not-trigger-fallback",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 34
+    }
+   ],
+   "reason": "Unknown station is a 404 straight from the station-list lookup; no browser search happens.",
+   "spec_says": "An unknown station is 404 unknown_entity only after the browser search finds no canonical station page.",
+   "code_does": "resolveStationId miss throws unknown_entity 404 immediately with no browser search step."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-connected-and-tier-2-3-proceeds",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    }
+   ],
+   "reason": "ensureVpnReady passes on GB and the cascade proceeds without any orchestrator call; only the no-callback and ~10s cache parts lack assertions.",
+   "test_surface": "resolver/tests/unit/resolverModule.test.ts and resolver/tests/unit/vpnReadinessLog.test.ts",
+   "unproven": "No test asserts the resolver makes no orchestrator health call or the ~10s probe cache."
+  },
+  {
+   "scenario_id": "content-resolution-service/gluetun-is-not-connected-and-on-demand-is-blocked",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 252
+    }
+   ],
+   "reason": "On-demand tiers throw vpn_unavailable 503; Tier 1 paths never call ensureVpnReady, so they are served, but no test proves a podcast plays with the VPN down.",
+   "test_surface": "resolver/tests/unit/resolverModule.test.ts (tier1 path with getVpnReadiness disconnected)",
+   "unproven": "Tier 1 (RSS) requests are still served while the VPN is down."
+  },
+  {
+   "scenario_id": "content-resolution-service/validation-errors-return-http-400",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/errorMapping.ts",
+     "line": 97
+    },
+    {
+     "file": "resolver/src/resolveRoute.ts",
+     "line": 74
+    }
+   ],
+   "reason": "Schema and JSON-parse failures bypass the resolver envelope and use Fastify's default body.",
+   "spec_says": "Invalid JSON, a missing kind or name, or an unknown kind give 400 with error.kind \"validation\" and a message naming the field.",
+   "code_does": "Fastify schema/parse errors are rethrown to the default handler (400 with error as the string 'Bad Request', message 'body must have required property ...'); the kind:'validation' body is only reachable for a blank name."
+  },
+  {
+   "scenario_id": "content-resolution-service/upstream-bad-data-returns-http-502",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 252
+    },
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 262
+    },
+    {
+     "file": "resolver/src/tiers/tier2MediaSelector.ts",
+     "line": 294
+    },
+    {
+     "file": "resolver/src/tiers/tier1Rss.ts",
+     "line": 74
+    }
+   ],
+   "reason": "MediaSelector 5xx, malformed JSON and empty media and RSS failures all throw upstream_bad 502 naming the upstream.",
+   "test_surface": "resolver/tests/tiers/tier2MediaSelector.test.ts",
+   "unproven": "Malformed-body and empty-media-list cases and the message naming the upstream are not each asserted."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-has-no-mediaselector-rss-or-cdp-code",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/Cargo.toml",
+     "line": 1
+    }
+   ],
+   "reason": "The spec's git grep returns nothing and Cargo.toml has no XML/RSS crate; no guard test.",
+   "test_surface": "a source-grep guard under scripts/tests or crates/radiobox-orchestrator/tests",
+   "unproven": "No test guards the grep or the absence of XML/RSS crates."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-mcp-envelope-shape-is-unchanged-for-callers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/play.rs",
+     "line": 37
+    }
+   ],
+   "reason": "play_live_radio posts kind live_radio and the station to the resolver; the envelope mapping is tested only partially.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+   "unproven": "Exact posted body {kind,name} and full {ok,tool,result,error} mapping are not asserted together."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-never-posts-a-content-ref-to-resolve",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/candidates.rs",
+     "line": 31
+    }
+   ],
+   "reason": "No production POST to /resolve exists in the orchestrator; only /resolve/candidates and chosen paths; no guard test.",
+   "test_surface": "a source-grep guard under scripts/tests or crates/radiobox-orchestrator/tests",
+   "unproven": "No test guards against a /resolve content_ref POST."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolver-health-reports-the-cumulative-tier-readiness",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 28
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/health.rs",
+     "line": 71
+    }
+   ],
+   "reason": "Resolver /health returns the vpn/browser/session blocks; the orchestrator only checks the HTTP status, so byte-compatibility is trivial but unasserted.",
+   "test_surface": "crates/radiobox-orchestrator tests on /health aggregation with a resolver /health contract",
+   "unproven": "Compatibility of the resolver body with the orchestrator aggregation."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 29
+    },
+    {
+     "file": "resolver/src/mpvArgs.ts",
+     "line": 36
+    }
+   ],
+   "reason": "/play builds its ContentRef with cookieRequired:false, which suppresses the Cookie header.",
+   "spec_says": "mpv is spawned with --http-header-fields=Cookie: <jar> for an exclusive played via /play.",
+   "code_does": "resolvedToContentRef sets cookieRequired:false and shouldAttachCookieHeader then returns false, so no Cookie header is passed to mpv on /play or /play/chosen."
+  },
+  {
+   "scenario_id": "content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 193
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 269
+    }
+   ],
+   "reason": "/stop returns the idle state, not stopped.",
+   "spec_says": "POST /stop returns body state \"stopped\".",
+   "code_does": "stopPlayback transitions to idle and the route returns state \"idle\"."
+  },
+  {
+   "scenario_id": "content-resolution-service/play-pause-stop-state-do-not-return-stream-urls",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 86
+    },
+    {
+     "file": "resolver/src/mpvProcess.ts",
+     "line": 108
+    }
+   ],
+   "reason": "An onSend hook strips stream_url from all four endpoints; the log half is unasserted (mpv output lines are forwarded at INFO/WARN unredacted).",
+   "test_surface": "resolver/tests/unit/playRoute.test.ts",
+   "unproven": "No test asserts that no INFO-or-above log line contains a stream URL."
+  },
+  {
+   "scenario_id": "content-resolution-service/switching-from-radio4-to-radio6music-kills-the-prior-mpv",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 297
+    },
+    {
+     "file": "resolver/src/mpvProcess.ts",
+     "line": 11
+    }
+   ],
+   "reason": "A fresh play kills the prior mpv with SIGTERM then SIGKILL after 2 s and spawns loading; the end-to-end switch is not tested as one.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/transport.test.ts",
+   "unproven": "The composed radio4 to radio6music switch through loading to playing."
+  },
+  {
+   "scenario_id": "content-resolution-service/only-one-mpv-process-exists-at-any-moment",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 297
+    },
+    {
+     "file": "resolver/src/mpvProcess.ts",
+     "line": 46
+    }
+   ],
+   "reason": "Single mpvProcess handle killed before each spawn guarantees at most one child; no test counts live processes.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/ (replacement-ordering tests)",
+   "unproven": "At most one mpv child alive across replacement paths."
+  }
+ ]
+}

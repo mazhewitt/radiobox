@@ -1,0 +1,45 @@
+{
+  "capability": "container-self-healing",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "container-self-healing/fast-crash-loop-settles-to-a-failed-state",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:82",
+          "note": "[Service] carries RestartSec=5, RestartSteps=6, RestartMaxDelaySec=1h; systemd's geometric delays are ~5s, 15s, 45s, 134s, 401s..., so even a zero-lifetime crash gets at most ~5 starts in any 300s window and StartLimitBurst=10 can never be reached: the unit never settles to failed."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:78",
+          "note": "Comment: 'Deliberately backoff rather than a hard cap into `failed` ... the unit always self-heals once the fault clears - no operator systemctl reset-failed needed.'"
+        },
+        {
+          "kind": "history",
+          "ref": "0f2fe28f",
+          "note": "2026-07-31 fix(gluetun): back off a permanently-failing tunnel instead of retrying forever. Records the live lapsed-NordVPN incident (NRestarts=77, never settled), says the 'revoked credentials settles in failed' guarantee 'was never met, and could not be', and chooses 'Backoff rather than a hard cap into failed' as a decision."
+        },
+        {
+          "kind": "history",
+          "ref": "6477b1e9",
+          "note": "2026-06-05 introduced this scenario (git log -S 'Fast-crash loop settles' finds only this commit); the scenario text has not changed since, so the code moved last."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/_lib/tests/test_gluetun_restart_backoff.py:1",
+          "note": "Test docstring pins the backoff policy and repeats the decision: 'unlike a hard cap the unit always self-heals with no manual systemctl reset-failed'."
+        }
+      ],
+      "reasoning": "The scenario dates from 6477b1e9 (2026-06-05) and has not been touched since. Commit 0f2fe28f (2026-07-31) deliberately added geometric restart backoff after a live incident and states that it chose backoff over a hard cap into `failed`, so the unit always self-heals. With that backoff the restart rate can never reach 10 starts in 300s, so the scenario's THEN clause and its device-health clause, which depends on a failed state, no longer describe the intended behaviour. Its example ('e.g. revoked credentials') is also refuted by the same commit: bad credentials are a health-kill loop, not a fast crash. The [Unit]-placement clause and the 'degraded tunnel is not capped' clause still hold and are kept. The scenario name claims settling to failed, which is now false, so the proposed text renames it. Grade stays minor: the stated behaviour is a safety cap that was replaced on purpose by a gentler throttle, not a user-visible regression. Note for the owner: the requirement prose ('restart-storm guard ... defeating the guard') and the gluetun [Unit] comment at template line 9 ('Restart-storm guard for a genuinely FAST-crashing gluetun') still imply the cap can fire for gluetun and may want a matching edit.",
+      "proposed_spec_text": "#### Scenario: Fast-crash loop backs off instead of thrashing\n\n- **WHEN** gluetun is genuinely unrecoverable, either because the container exits shortly after start or because it keeps failing its healthcheck (e.g. lapsed or revoked credentials), so systemd restarts it repeatedly\n- **THEN** systemd's restart backoff (`RestartSec=5`, `RestartSteps=6`, `RestartMaxDelaySec=1h`) grows the delay between restarts geometrically from 5s to a 1h ceiling instead of thrashing the shared `bbc` netns\n- **AND** the first retry is still 5s, so an ordinary transient wedge recovers as fast as it would without backoff\n- **AND** the unit is NOT capped into `failed`: it keeps retrying at the backed-off cadence and self-heals once the fault clears, with no operator `systemctl reset-failed`\n- **AND** `systemctl show radiobox-gluetun -p StartLimitIntervalUSec` reports `5min` (300s), confirming the `[Unit]`-section guard is honoured (not the silently-ignored `[Service]` placement that falls back to 10s)\n- **AND** a *running-but-degraded* tunnel (container up, health failing, e.g. a sustained upstream outage) is recreated on the health-driven cadence, throttled by the same backoff, and is intentionally NOT capped by the storm guard, because the tunnel may recover at any time",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case tried: the same commit 0f2fe28f kept the [Unit] comment (radiobox-gluetun.container.j2:9-14) presenting StartLimit* as a 'Restart-storm guard for a genuinely FAST-crashing gluetun (one that dies before its healthcheck ever comes up)' that should stop the unit 'loop[ing] forever instead of settling', and c51fb687 (2026-08-31, after the backoff) restated a generic 'A genuinely unrecoverable unit settles to failed' scenario for every guarded unit, with gluetun still in radiobox_guarded_units (verification/tasks/main.yml:819). Read that way, the backoff unintentionally made the fast-crash cap unreachable and the spec states the still-intended guard. It fails: c51fb687 is an architecture-debt quadlet source-of-truth triage that copied the existing generic guard prose and does not mention gluetun or its backoff, so it is not a decision about this unit. 0f2fe28f, by contrast, is a deliberate decision about this exact unit, made after a live incident, and its commit message, the [Container] comment (lines ~88-92) and the test docstring (test_gluetun_restart_backoff.py:24-25) all say 'backoff rather than a hard cap into failed ... always self-heals ... no operator reset-failed'. The arithmetic confirms the cap cannot fire: geometric delays 5s, ~15s, ~45s, ~134s give at most about 5 starts in 300s, well short of burst 10. The surviving [Unit] comment is stale residue (the verdict already flags it for the owner), not evidence of intent. The scenario's own example ('revoked credentials') is also directly refuted by the commit. spec-wrong holds."
+      }
+    }
+  ]
+}

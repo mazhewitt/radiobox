@@ -414,6 +414,7 @@ mod tests {
     /// the orchestrator's model of that route — in both directions: an extra
     /// field on the wire and a missing required one both fail, naming route,
     /// case and field.
+    // spec: content-resolution-service/a-field-one-side-does-not-know-is-a-test-failure
     #[test]
     fn every_contract_matches_its_deny_unknown_fields_mirror() {
         for (name, raw) in CONTRACTS {
@@ -434,6 +435,7 @@ mod tests {
 
     /// The same files parse with the REAL production types, so the conformance
     /// mirrors above cannot drift into describing a wire production rejects.
+    // spec: content-resolution-service/a-field-one-side-does-not-know-is-a-test-failure
     #[test]
     fn every_contract_parses_with_the_production_type() {
         use super::super::envelopes::{PlaybackEnvelope, ResolveResponse};

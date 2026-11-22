@@ -1,0 +1,113 @@
+{
+  "capability": "resolver-packaging",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "resolver-packaging/provisioner-writes-the-audio-out-env-on-the-qemu-dev-vm",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/env_rendering/tasks/main.yml:121",
+          "note": "'Set rendered audio output mode' emits 'pipewire' when pipewire_enabled, else alsa/null by /dev/snd/controlC0; the comment above it cites pipewire-airplay-zones §3.1 and says the resolver MUST render as pipewire, not fall through to alsa/null detection."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/inventory/group_vars/laptop_vms.yml:78",
+          "note": "The dev VM group sets pipewire_enabled: true, so the dev VM gets RADIOBOX_AUDIO_OUT=pipewire."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+          "note": "Design Decision 11.1 and task 3.1 deliberately change env_rendering to emit pipewire when pipewire_enabled (validated on the VM: resolver.env carries RADIOBOX_AUDIO_OUT=pipewire). The change had no resolver-packaging delta, so this requirement was never updated."
+        },
+        {
+          "kind": "history",
+          "ref": "6f521b9a",
+          "note": "feat(pipewire-airplay-zones): migrate producers onto PipeWire (§3), 2026-06-09: deliberate commit that made producers PipeWire clients, gated on pipewire_enabled."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider",
+          "note": "The Lima provider was deleted ('Lima is dead: delete all of it'); the dev VM is VMware Fusion, so a 'qemu Lima dev VM' no longer exists."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "The scenario text dates from 2026-04-28 (slice 6/7). It predates both the PipeWire cutover and the Lima removal."
+        }
+      ],
+      "reasoning": "The scenario dates from the April Lima/qemu dev VM, before PipeWire. The later pipewire-airplay-zones change deliberately made the provisioner render RADIOBOX_AUDIO_OUT=pipewire on pipewire_enabled hosts, the dev VM included, because alsa would leave the zone controller unbuilt. remove-lima-provider then deleted the qemu Lima VM the scenario names. The code reflects a newer recorded decision and the spec was never updated, so the spec is wrong. The scenario name is renamed because it names a VM that no longer exists. Grade kept at minor (dev-VM provisioning detail).",
+      "proposed_spec_text": "#### Scenario: Provisioner writes the audio-out env on the dev VM\n\n- **WHEN** the canonical deployment automation runs against the Fusion dev VM (`laptop_vms`, `pipewire_enabled: true`)\n- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=pipewire`\n- **AND** restarting the resolver picks up the value without a rebuild",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: `defect`, i.e. the dev VM should still render `alsa` (or detect /dev/snd) and `pipewire_enabled: true` in group_vars/laptop_vms.yml:78 is the bug. It fails: a second main spec, openspec/specs/pi-deployment/spec.md:88, states as a SHALL that env_rendering sets RADIOBOX_AUDIO_OUT=pipewire when pipewire_enabled and that the /dev/snd alsa/null detection applies only when pipewire_enabled is false, with a scenario at :96 requiring `pipewire` (not `alsa`). That is the recorded later decision (pipewire-airplay-zones task 3.1, commit 9594293, validated on the VM), and the code matches it exactly (env_rendering/tasks/main.yml:114-124). The resolver-packaging text was never touched by that change (its specs/ dir has no resolver-packaging delta). The 2026-09-30 remove-lima-provider delta did edit resolver-packaging, but it only REMOVED the qemu audio-group requirement and did not reconsider this one, so the stale qemu/alsa text survived by omission, not by a fresh decision (git show 8b26a83c). The two main specs contradict each other, and the newer, more specific one agrees with the code. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/env_rendering/tasks/main.yml:121",
+          "note": "null is rendered only when pipewire_enabled is false and /dev/snd/controlC0 is absent. A pipewire_enabled host renders pipewire whatever /dev/snd holds. The comment calls the alsa/null detection the legacy direct-ALSA path that applies only when PipeWire is off."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+          "note": "Task 3.1 / design Decision 11.1: emit pipewire when pipewire_enabled, else the existing /dev/snd alsa/null detection. This deliberately keeps null as the PipeWire-off fallback only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider",
+          "note": "The vz Lima guests the scenario cites as examples were deleted. The remaining no-PipeWire guests are ci_vms (all.yml default pipewire_enabled: false)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:74",
+          "note": "The resolver still accepts 'null' (VALID_AUDIO_OUT = alsa, pipewire, null), so the fallback still exists and still works."
+        }
+      ],
+      "reasoning": "The null fallback still exists. Since the deliberate pipewire-airplay-zones change, though, it applies only on hosts with PipeWire disabled, and the code checks controlC0 rather than any controlC*. The scenario's examples (vz Lima, legacy SSH target) were removed by remove-lima-provider. The code follows a newer recorded decision, so the spec is stale. The name is still true for the guests it now covers, so it is kept. Grade kept at minor.",
+      "proposed_spec_text": "#### Scenario: Provisioner falls back to `null` on guests without ALSA\n\n- **WHEN** the canonical deployment automation runs against a guest with PipeWire disabled (`pipewire_enabled: false`, e.g. a CI VM) and no `/dev/snd/controlC0`\n- **THEN** `/etc/radiobox/resolver.env` contains `RADIOBOX_AUDIO_OUT=null`\n- **AND** the resolver container still starts successfully",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: `defect`, because the scenario says any guest with no /dev/snd/controlC* gets `null`, while the code (env_rendering/tasks/main.yml:110 and :121-124) stats only controlC0 and renders `pipewire` on pipewire_enabled hosts whatever /dev/snd holds. So a PipeWire host without ALSA, or a non-PipeWire host whose only card is controlC1, would not get `null`. The PipeWire half fails because openspec/specs/pi-deployment/spec.md:88 says the alsa/null detection applies only when pipewire_enabled is false. That is a deliberate later decision (pipewire-airplay-zones 3.1, commit 9594293), and the code implements it. The controlC0-vs-controlC* gap argues only from plausibility: no recorded decision says controlC1-only hosts must be detected, and the original 538dbfcd provisioner checked controlC0 too, so the wildcard was never what the code did. The examples (vz Lima, legacy SSH target) were deleted by remove-lima-provider. The proposed text, which narrows the scenario to pipewire_enabled: false plus no controlC0, matches both the code and the pi-deployment requirement. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "resolver-packaging/verifier-fails-when-play-returns-a-stream-url",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/verify.sh:286",
+          "note": "S9 asserts 'stream_url' not in d, but the python step runs with 2>/dev/null, so the assertion text is discarded. On failure the probe prints only the generic 'Probe S9: POST /play smoke failed — check: $RESOLVER_LOG_HINT', the same message as for a curl error, a missing state or a bad state."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "The probe and the scenario were added in the same commit (2026-04-28); the failure message has been generic from the start, so the clause never held."
+        },
+        {
+          "kind": "history",
+          "ref": "8b26a83c",
+          "note": "On 2026-09-30 (verify-state-behaviour-split archive) the owner edited this exact scenario (make verify-vm -> make verify-vm-full) and kept 'the failure message names the regression'. That is a recent reaffirmation of the intended behaviour."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split",
+          "note": "The delta restates the scenario with the 'names the regression' clause. No recorded decision accepts a generic failure message."
+        }
+      ],
+      "reasoning": "The code path is concrete: S9 checks for stream_url, but the assertion message is discarded with 2>/dev/null, and the fail line does not distinguish a stream_url leak from any other /play failure. So the scenario's second THEN has never held. The spec side was actively re-edited and kept on 2026-09-30, after the generic message already existed, and nothing records a decision to drop the diagnostic. Spec right, code wrong. Grade kept at minor: the probe still fails, so only the diagnosis is worse.",
+      "defect_summary": "deploy/satellite/verify.sh Probe S9 discards the python assertion output (2>/dev/null) and fails with the generic 'POST /play smoke failed' message. When /play leaks stream_url, an operator running make verify-vm-full sees a failure but is not told that stream_url is the cause."
+    }
+  ]
+}

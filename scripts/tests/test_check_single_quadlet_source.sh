@@ -10,6 +10,7 @@
 
 # NOTE: deliberately no `-e` — several cases assert NON-zero exit codes and
 # capture `rc` manually; `set -e` would abort at the first expected failure.
+# spec: container-self-healing/a-second-quadlet-source-tree-fails-the-offline-gate
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,0 +1,154 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/fresh-pi-deploy-provisions-the-app-key",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 593
+    }
+   ],
+   "reason": "Task copies {app_key,bridge_ip} JSON to the mount path with root:root 0640 when hue_app_key is set.",
+   "test_surface": "Ansible render-test under deploy/_lib/tests or scripts/tests rendering env_rendering with a fake hue_app_key",
+   "unproven": "No test asserts the rendered file, its content or mode 0640, so Hue control on a fresh Pi is unproven."
+  },
+  {
+   "scenario_id": "pi-deployment/deploy-without-a-configured-app-key-does-not-fail",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 593
+    }
+   ],
+   "reason": "Task is guarded by when: hue_app_key defined and non-empty, so it is skipped and never removes an existing file.",
+   "test_surface": "Same Ansible render-test with hue_app_key unset",
+   "unproven": "No test asserts the skip path leaves an existing key file untouched."
+  },
+  {
+   "scenario_id": "pi-deployment/operator-rotates-the-hue-key-after-a-bridge-reset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/scripts/rotate-hue.sh",
+     "line": 28
+    },
+    {
+     "file": "Makefile",
+     "line": 101
+    }
+   ],
+   "reason": "Script runs radiobox-hue-pair, prompts for confirmation, then sops set hue_app_key/hue_bridge_ip; next deploy renders it.",
+   "test_surface": "deploy/scripts/tests with stubbed sops/jq/cargo",
+   "unproven": "No test drives the script (confirm/abort, sops set calls); operator tooling, not household audio."
+  },
+  {
+   "scenario_id": "pi-deployment/recovery-recipe-is-documented",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "docs/runbooks/hue-rekey.md",
+     "line": 22
+    }
+   ],
+   "reason": "Runbook has rotate, manual fallback (pair, sops set, redeploy) and recovery sections.",
+   "test_surface": "A docs content test (grep for the three steps) alongside scripts/tests",
+   "unproven": "No test asserts runbook content; documentation only."
+  },
+  {
+   "scenario_id": "pi-deployment/host-session-pipewire-is-masked-after-deploy-on-the-pi",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/xvf3800_init/tasks/main.yml",
+     "line": 272
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 981
+    }
+   ],
+   "reason": "Masks are user-unit symlinks to /dev/null in xvf3800_init; is-enabled==masked is asserted at deploy time by the verification role (verify-pi). Needs a real Pi."
+  },
+  {
+   "scenario_id": "pi-deployment/only-the-container-pipewire-holds-the-xvf-card",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 1000
+    }
+   ],
+   "reason": "Holder check walks /proc fds for the Array card and fails if a service-user UID holds it; runtime-only, covered by verify-pi."
+  },
+  {
+   "scenario_id": "pi-deployment/re-running-the-deploy-is-a-no-op-for-the-masking",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/xvf3800_init/tasks/main.yml",
+     "line": 272
+    }
+   ],
+   "reason": "file state=link with force on identical symlinks reports ok; follow-up stop task is gated on mask changed.",
+   "test_surface": "Ansible idempotence check on the VM or a molecule-style run of xvf3800_init",
+   "unproven": "No test asserts changed=0 on a second run; a detail of provisioning."
+  },
+  {
+   "scenario_id": "pi-deployment/hosts-without-the-xvf-are-unaffected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/xvf3800_init/tasks/main.yml",
+     "line": 21
+    },
+    {
+     "file": "deploy/ansible/roles/xvf3800_init/tasks/main.yml",
+     "line": 55
+    }
+   ],
+   "reason": "Mask tasks are gated on _xvf3800_present (lsusb and enabled), not host name.",
+   "test_surface": "Ansible check-mode run against the dev VM (test-vm leg)",
+   "unproven": "No test asserts the dev VM gets no masks; dev-VM behaviour."
+  },
+  {
+   "scenario_id": "pi-deployment/verification-passes-when-the-container-is-the-sole-owner",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 981
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 1000
+    }
+   ],
+   "reason": "Pass path is the verify-pi tasks in the verification role; only provable against a correctly provisioned Pi."
+  },
+  {
+   "scenario_id": "pi-deployment/verification-fails-when-host-contention-reappears",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 1000
+    }
+   ],
+   "reason": "Fail path exits 1 and prints PID(comm\u2192device) of service-user holders; only exercisable on a Pi with the XVF (invasive undo-mask)."
+  }
+ ]
+}

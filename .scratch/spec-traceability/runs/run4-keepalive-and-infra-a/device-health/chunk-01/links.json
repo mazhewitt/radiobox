@@ -1,0 +1,98 @@
+{
+ "capability": "device-health",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "device-health/healthy-vm-target-passes-the-runtime-check",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy/satellite/tests/test_health_check*.py: tests only grep script text for 'healthy'/'return 0', never run the whole check. Only source-text greps of health-check.sh exist (no execution of the script with stubbed state); verify-pi/VM checks are out of scope."
+  },
+  {
+   "scenario_id": "device-health/default-output-is-a-terse-human-summary",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_human_output_format only greps for header strings in the script source; no run of the default output and no assertion of terseness."
+  },
+  {
+   "scenario_id": "device-health/json-output-is-available-explicitly",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/satellite/tests/test_health_check.py",
+     "test_name": "test_json_output_format",
+     "line": 72
+    }
+   ],
+   "reason": "Asserts the script source mentions overall, checked_at, checks, target and json.dumps; does not run --json.",
+   "unproven": "Actual --json invocation emitting a JSON object with those keys is never executed."
+  },
+  {
+   "scenario_id": "device-health/resolver-tier-2-and-tier-3-readiness-is-degraded",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_tier2_degradation_detection only greps for 'vpn'/'browser' in source; no test feeds vpn.connected=false and checks degraded/exit 1."
+  },
+  {
+   "scenario_id": "device-health/required-service-is-unavailable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_handles_unit_inactive/endpoint_unreachable/malformed_response are string greps; only the wakeword check is run functionally (TestCheckWakewordFunctional), not overall failed/exit 2."
+  },
+  {
+   "scenario_id": "device-health/optional-service-is-intentionally-not-required",
+   "verdict": "none",
+   "tests": [],
+   "reason": "TestCheckConditionalAudioServices runs pipewire/airplay skipped, but does not assert required=false in the record nor that skipped does not affect overall; not stretched."
+  },
+  {
+   "scenario_id": "device-health/health-check-remains-side-effect-free",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts absence of restarts, playback, capture or VPN mutation."
+  },
+  {
+   "scenario_id": "device-health/laptop-driven-vm-check-uses-the-configured-target-abstraction",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_health_check_script_uses_remote_execution greps for systemctl/curl only; no test of target resolution or the target object."
+  },
+  {
+   "scenario_id": "device-health/gluetun-is-healthy-with-tunnel-established",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "deploy/satellite/tests/test_health_check.py",
+     "test_name": "test_gluetun_uses_health_endpoint_not_logs",
+     "line": 114
+    }
+   ],
+   "reason": "Test asserts Gluetun readiness uses the health endpoint and must NOT scrape container logs for the public-IP marker, while the scenario says logs confirm the public IP."
+  },
+  {
+   "scenario_id": "device-health/gluetun-is-active-but-tunnel-not-confirmed",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "deploy/satellite/tests/test_health_check.py",
+     "test_name": "test_gluetun_uses_health_endpoint_not_logs",
+     "line": 114
+    }
+   ],
+   "reason": "Scenario degrades on missing log marker / bbc egress country check; test pins health-endpoint-only detection with no log marker."
+  },
+  {
+   "scenario_id": "device-health/inactive-unit-reports-failed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_handles_unit_inactive only greps 'STATUS=\"failed\"' and 'not active' in source; does not assert failed result or that no HTTP probe is attempted."
+  },
+  {
+   "scenario_id": "device-health/wakeword-orchestrator-reachability-is-checked",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test_wakeword_classification greps for \".get('orchestrator'\"; TestCheckWakewordFunctional uses reachable:true only for health/stall cases and does not assert degradation or orchestrator_reachable detail."
+  }
+ ]
+}

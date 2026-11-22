@@ -1,0 +1,190 @@
+{
+  "capability": "resolver-packaging",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "resolver-packaging/image-is-built-and-loaded-on-the-guest",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "e92a258e",
+          "note": "Deliberate commit 'Per-service image tags so unchanged services don't re-ship' sets resolver_image_tag to debian-trixie-{{ resolver_source_rev }} (last-touch short SHA, -dirty-<epoch> when modified); the dated scheme was already gone before it (monorepo SHA since 538dbfcd)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-pi-deploy-per-service-tags",
+          "note": "Archived change replacing the tag scheme for all six services incl. resolver; synced into openspec/specs/pi-deployment/spec.md:340 'Image tags are per-service and content-stable' (layout <service-prefix>-<rev>, e.g. debian-trixie-a1b2c3d)."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:218",
+          "note": "Build on control machine (--platform=linux/arm64), podman save to .cache tarball (:232), copy to /var/cache/radiobox/images (:426), podman load in handler (handlers/main.yml:25); no `podman save | ssh podman load` pipe."
+        }
+      ],
+      "reasoning": "The code's SHA-based tag is the result of a recorded, archived decision (2026-05-12-pi-deploy-per-service-tags) whose requirement now lives in the pi-deployment spec and explicitly covers the resolver. The dated tag and the ssh pipe describe the pre-Ansible push-resolver.sh flow, which 538dbfcd retired. The resolver-packaging scenario was never updated, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: Image is built and loaded on the guest\n\n- **WHEN** the canonical deployment automation runs the resolver image-delivery tasks\n- **THEN** an image tagged `localhost/radiobox-resolver:debian-trixie-<rev>` is built on the control machine for `linux/arm64`, where `<rev>` is the short SHA of the last commit touching the resolver's build inputs (`resolver/` excluding `resolver/chromium/`), suffixed `-dirty-<epoch>` when those paths are locally modified\n- **AND** the image is exported with `podman save` to a tarball, copied to the guest's image cache, and loaded there with `podman load`\n- **AND** `podman image exists localhost/radiobox-resolver:<tag>` returns 0 on the guest",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): 538dbfcd ('Ansible deployment') deliberately rewrote this scenario's WHEN to 'canonical deployment automation' while keeping the dated tag, and at 538dbfcd the Ansible code matched it (git show 538dbfcd:deploy/ansible/inventory/group_vars/all.yml:13 resolver_image_tag: \"debian-trixie-{{ ansible_date_time.date | replace('-', '') }}\"). So the dated scheme was an Ansible-era intent, not only push-resolver.sh, and the verdict's note that the dated scheme was 'already gone before' e92a258e via monorepo SHA since 538dbfcd is factually off. This does not change the outcome, though: the later archived change 2026-05-12-pi-deploy-per-service-tags (proposal.md:24, tasks.md:26) explicitly replaced resolver_image_tag with debian-trixie-{{ resolver_source_rev }}, and its requirement synced into openspec/specs/pi-deployment/spec.md ('Image tags are per-service and content-stable') covers the resolver. That change only carried a pi-deployment delta, which is why this resolver-packaging scenario was left stale. The save, copy to cache and load flow (no ssh pipe) is the same pattern. The newer recorded decision wins, so spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "resolver-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "e92a258e",
+          "note": "Deliberate commit moved to per-service SHA tags with `creates:` guards on the exported tarball and added an end-of-deploy summary reporting built/reused per service."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-pi-deploy-per-service-tags",
+          "note": "Design D7 + pi-deployment spec (openspec/specs/pi-deployment/spec.md:354) define the skip signal as the `creates:` guard plus the summary line `<service> tag=<tag> action=<built|reused>`, not a per-image 'already exists' log."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:227",
+          "note": "Resolver build and export skipped by creates: .cache/radiobox/images/radiobox-resolver-<tag>.tar; summary at :526 prints resolver tag=... action=reused."
+        }
+      ],
+      "reasoning": "Skipping is keyed on the cached tarball for a content-stable SHA tag, and the operator-visible signal is the end-of-deploy summary. Both come from the archived per-service-tags decision, which is newer than this scenario. 'Dated tag' and 'same day' describe a retired scheme, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: Image build is skipped if the tagged image archive already exists locally\n\n- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no resolver source changes since the previous run\n- **THEN** the resolver tag resolves to the same `debian-trixie-<rev>` and the control-machine build and export steps are skipped by their `creates:` guard on `.cache/radiobox/images/radiobox-resolver-<tag>.tar`\n- **AND** `podman build` is not invoked for the resolver\n- **AND** the end-of-deploy image delivery summary reports `resolver tag=<tag> action=reused` when the guest already holds that archive\n- **AND** the guest still ends up with the image (idempotent push)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): the 'logs that the local image with the dated tag already exists' clause was re-affirmed for Ansible in 538dbfcd (the WHEN was rewritten to update.yml), and the code emits no such per-image log, only Ansible's generic skip from the creates: guard. But the skip signal was later specified deliberately: 2026-05-12-pi-deploy-per-service-tags design.md:69 and openspec/specs/pi-deployment/spec.md define the operator signal as the end-of-deploy summary '<service> tag=<tag> action=<built|reused>', and the 'An idempotent deploy reuses every tarball' scenario there covers exactly this re-run. 'Dated tag' and 'same day' cannot hold under the content-stable SHA tag that change introduced. No evidence was found that the owner wanted a separate 'already exists' log after that change, so spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "resolver-packaging/legacy-vm-service-quadlet-and-image-are-removed",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "538dbfcd",
+          "note": "Ansible migration deleted deploy/satellite/setup.sh, the only home of the LEGACY_RADIOBOX_RESOLVER_* cleanup, but rewrote this scenario's WHEN to 'canonical deployment automation' without porting the cleanup."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split",
+          "note": "proposal.md:11 deliberately deletes 'the one-time legacy-migration guards (... radiobox-vm-service)'; :25 'The legacy radiobox-vm-service absence check is removed'. This records that the migration is finished."
+        },
+        {
+          "kind": "history",
+          "ref": "8e70a51f",
+          "note": "Implementing commit removed legacy_radiobox_resolver_absent from verify.sh."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/tasks/main.yml:49",
+          "note": "No vm-service reference anywhere under deploy/ or resolver/: the automation neither installs nor cleans it."
+        }
+      ],
+      "reasoning": "The vm-service cleanup was a one-time migration step for the April 2026 rename. It lived in setup.sh and was retired with it. The 2026-09-30 change then removed the matching verification guard as a 'one-time legacy-migration guard', which is a positive decision that the cleanup no longer belongs to the automation. The scenario's name and THEN describe that retired step, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: No legacy vm-service Quadlet or image is deployed\n\n- **WHEN** the canonical deployment automation has run on a guest\n- **THEN** it installs no `radiobox-vm-service.container` Quadlet source and loads no `localhost/radiobox-vm-service` image (the one-time cleanup from the vm-service rename ran under the retired `deploy/satellite/setup.sh` and is not part of the automation)\n- **AND** the running container set on the guest contains exactly one resolver container",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): in 538dbfcd the owner explicitly rewrote this scenario's WHEN from 'deploy/satellite/setup.sh has run' to 'the canonical deployment automation has run', which on its face assigns the cleanup to Ansible. The same commit deleted setup.sh without porting the cleanup, which looks like an omission. Also, the 2026-09-30-verify-state-behaviour-split change carried a resolver-packaging delta but did not touch this scenario (no 'vm-service' hit in its specs/*/spec.md), so it was not explicitly retired there. This fails because the same change's proposal.md classifies the radiobox-vm-service check as a 'one-time legacy-migration guard' and deletes it (proposal.md lines 11 and 25), and the vm-service to resolver rename finished in April 2026. A recorded decision that the migration is finished is a positive reason the automation no longer needs the cleanup. Whether any live guest still holds vm-service residue would need a prod check, but that bears on the state of the hosts, not on intent."
+      }
+    },
+    {
+      "scenario_id": "resolver-packaging/upgrade-path-is-image-build-image-load-restart",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/health.ts:36",
+          "note": "version = RADIOBOX_RESOLVER_VERSION ?? npm_package_version ?? 'unknown'."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/Containerfile",
+          "note": "ENTRYPOINT [\"node\", \"dist/index.js\"], so npm_package_version is unset. No ENV/ARG sets RADIOBOX_RESOLVER_VERSION, and nothing under deploy/ (resolver.env.j2, radiobox-resolver.container.j2) sets it either: grep finds the name only in health.ts."
+        },
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "Introduced the RADIOBOX_RESOLVER_VERSION hook (with a unit test setting it) but never wired a setter; the pre-Ansible push-resolver.sh did not set it either."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-consolidation",
+          "note": "tasks.md 10.4 (ticked) and the spec delta require the restarted resolver to surface the build identifier in /health; no later change drops that."
+        }
+      ],
+      "reasoning": "Every deployed resolver reports resolver.version 'unknown', so the post-restart /health cannot show the new build's identifier. The env-var hook in health.ts shows the author meant an external setter to supply it, and no later decision drops the requirement, so the spec is the intended behaviour. Clause (a) 'dated resolver image' is stale wording covered by the tag-scheme corrections. It does not change the verdict on the identifier.",
+      "defect_summary": "resolver /health always reports resolver.version='unknown': health.ts reads RADIOBOX_RESOLVER_VERSION, but neither the Containerfile, the Quadlet nor resolver.env sets it, and npm_package_version is absent under `node dist/index.js`. After an upgrade an operator cannot confirm from /health which resolver build is running."
+    },
+    {
+      "scenario_id": "resolver-packaging/verifier-fails-loudly-when-the-resolver-is-missing-or-unreachable",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/verification/tasks/main.yml:36",
+          "note": "'Check resolver service is active' fails with a bare failed_when and no log pointer. The /health probe (:364) and the Quadlet Image=/generator probes (:447, :458) fail the same way. All run before verify.sh (:769), so the play stops with no journalctl/podman logs hint."
+        },
+        {
+          "kind": "history",
+          "ref": "8e70a51f",
+          "note": "Before the split, verify.sh Probe P2 (unit inactive) failed with '— check: $RESOLVER_LOG_HINT' (8e70a51f^:deploy/satellite/verify.sh:520). The split moved the state probe into the role and dropped the hint."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/specs/resolver-packaging/spec.md",
+          "note": "The same change MODIFIED this requirement and restated the scenario verbatim, including the journalctl/podman logs pointer. The proposal lists every deliberate deletion and does not mention log hints."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/verify.sh:223",
+          "note": "The /resolve non-2xx branch (Probe R2) still carries RESOLVER_LOG_HINT, so only the state branches regressed."
+        }
+      ],
+      "reasoning": "The newest recorded intent (the 2026-09-30 change) re-asserted that every failing resolver probe points at journalctl and podman logs, while the same refactor moved the unit-active, Quadlet and /health probes into the Ansible role without the hint the verify.sh versions carried. The play still exits non-zero and names the failing task, but for the 'Quadlet absent' and 'unit inactive' branches the log pointer the spec requires is missing. The /resolve branch still holds.",
+      "defect_summary": "Since the 11-C verify split, the Ansible verification role's resolver state probes (unit active, Quadlet Image=/generator, /health) fail without the journalctl -u radiobox-resolver.service / podman logs radiobox-resolver pointer that verify.sh's P2 used to print. An operator running make verify-* against a dead resolver gets a bare Ansible task failure."
+    },
+    {
+      "scenario_id": "resolver-packaging/image-size-delta-from-mpv-is-documented",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "When mpv was added (resolver-owns-playback, task 2.4), the measured delta was documented as '~+25 MB (mpv + libmpv1 + codec deps)', outside the scenario's '~30–60MB'. The THEN as written never held."
+        },
+        {
+          "kind": "history",
+          "ref": "1cd0bae3",
+          "note": "pipewire-airplay-zones cutover deliberately rebased the image onto node:22-trixie-slim and added pipewire-bin/wireplumber/pulseaudio-utils, rewriting the header to 'Bundled: mpv 0.40.x (Debian trixie, apt)' and dropping the bookworm-era slice-6 delta line."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/Containerfile:2",
+          "note": "The header records the bundled mpv version and source, which the requirement still mandates."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback",
+          "note": "Origin of the scenario. The delta was a one-off measurement against the bookworm slice-6 image."
+        }
+      ],
+      "reasoning": "The size growth against the slice-6 image cannot be attributed to mpv any more: the deliberate trixie rebase and the PipeWire client packages changed both base and package set, so a 'grown by the mpv delta' check has no stable baseline. The scenario's own range never matched the documented measurement (~25MB). What the code keeps, the bundled mpv version in the header, is what the requirement asks for. The scenario name describes a delta that is no longer recorded, so it is renamed.",
+      "proposed_spec_text": "#### Scenario: Bundled mpv version is documented\n\n- **WHEN** an operator reads the resolver Containerfile's leading comment block\n- **THEN** it records the bundled mpv version and where it comes from (e.g. `mpv 0.40.x (Debian trixie, apt)`)\n- **AND** that version matches the distribution base the runtime stage is built `FROM`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): the requirement and scenario ask for the change to be recorded in the Containerfile header, and a2aeaecd did record it ('Image-size delta vs slice-6: ~+25 MB'). 1cd0bae3 (pipewire-airplay-zones cutover) then dropped that line, and its commit message does not mention dropping it, so the removal may have been incidental to the header rewrite and not a decision. This fails for two reasons. First, the scenario's '~30-60MB' never held: the only measurement on record (a2aeaecd) is ~25 MB, so the THEN was never true as written. Second, the slice-6 baseline was a bookworm image. 1cd0bae3 deliberately rebased onto node:22-trixie-slim and added pipewire-bin/wireplumber, so an 'mpv delta vs slice-6' cannot be measured on the current image. The requirement prose itself is stale too ('apt-get install -y mpv for the bookworm-slim base'), which fits the pattern of a spec left behind by the trixie rebase. The mpv version line the requirement mandates is still present (resolver/Containerfile:2). spec-wrong holds."
+      }
+    }
+  ]
+}

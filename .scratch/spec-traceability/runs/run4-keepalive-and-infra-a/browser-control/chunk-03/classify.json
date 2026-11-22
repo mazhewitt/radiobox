@@ -1,0 +1,340 @@
+{
+ "capability": "browser-control",
+ "chunk": 3,
+ "rows": [
+  {
+   "scenario_id": "browser-control/image-is-built-and-loaded-on-the-guest",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 192
+    }
+   ],
+   "reason": "Ansible builds localhost/radiobox-bbc-chromium:{{chromium_image_tag}}, podman saves, copies and loads it; the Quadlet pins the same tag with Pull=never.",
+   "test_surface": "deploy/_lib/tests (static render check of the quadlet and image_delivery tag)",
+   "unproven": "tag pinning and save/load path"
+  },
+  {
+   "scenario_id": "browser-control/image-binary-is-a-real-usr-bin-chromium",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/chromium/Containerfile",
+     "line": 4
+    }
+   ],
+   "reason": "Needs a running container (podman exec readlink); apt-installed chromium, covered at deploy by verify-vm/verify-pi browser checks."
+  },
+  {
+   "scenario_id": "browser-control/image-build-does-not-invoke-playwright-install-chromium",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/chromium/Containerfile",
+     "line": 3
+    }
+   ],
+   "reason": "Containerfile and entrypoint only apt-install chromium; no playwright install anywhere in the image.",
+   "test_surface": "a static grep test over resolver/chromium/ under resolver/tests/unit",
+   "unproven": "absence of playwright install"
+  },
+  {
+   "scenario_id": "browser-control/container-fails-to-start-on-missing-image",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 17
+    }
+   ],
+   "reason": "Pull=never makes podman fail on a missing tag; resolver start() awaits launchBrowser (retry delays then throw) before app.listen and exits 1 on failure.",
+   "test_surface": "resolver/tests/unit/browser.test.ts (connect-failure rejects) plus start() ordering",
+   "unproven": "missing-image failure and no port-3000 bind"
+  },
+  {
+   "scenario_id": "browser-control/fastify-restart-after-a-clean-stop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 93
+    }
+   ],
+   "reason": "Resolver is a Quadlet container with ExecStartPre podman rm -f and Restart=on-failure; a container restart ends all children and Chromium is a separate unit.",
+   "test_surface": "deploy/_lib/tests static quadlet render check",
+   "unproven": "restart semantics"
+  },
+  {
+   "scenario_id": "browser-control/chromium-container-restart-after-a-clean-stop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2",
+     "line": 26
+    }
+   ],
+   "reason": "ExecStartPre=-podman rm -f, PodmanArgs=--replace and entrypoint socat on 9222 match the scenario; Gluetun is not restarted.",
+   "test_surface": "deploy/_lib/tests static quadlet render check",
+   "unproven": "ExecStartPre and relay port"
+  },
+  {
+   "scenario_id": "browser-control/restart-with-pre-existing-orphan-fastify-process",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 93
+    }
+   ],
+   "reason": "Scenario describes the pre-container host Fastify architecture.",
+   "spec_says": "ExecStartPre cleanup terminates a stale host node index.js holding port 3000.",
+   "code_does": "The resolver runs only in a container; ExecStartPre just does podman rm -f radiobox-resolver, with no orphan-port termination (no host node process exists)."
+  },
+  {
+   "scenario_id": "browser-control/deploy-script-never-starts-the-service-outside-systemd",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 416
+    }
+   ],
+   "reason": "Deploy ships images and restarts Quadlet units; grep finds no nohup or node index.js in deploy/.",
+   "test_surface": "a static grep test in deploy/_lib/tests",
+   "unproven": "absence of nohup fallback"
+  },
+  {
+   "scenario_id": "browser-control/browser-binary-metadata-is-reported",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 103
+    }
+   ],
+   "reason": "Metadata exists but on a different endpoint and source.",
+   "spec_says": "/status includes browser.binary.path and version from CDP Browser.getVersion.",
+   "code_does": "/status returns only session, page and playback; binary {path, version} is on /health via getBrowserStatus, with version from Playwright browser.version()."
+  },
+  {
+   "scenario_id": "browser-control/codec-probe-on-connect-logs-a-warning-if-aac-support-regresses",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 78
+    }
+   ],
+   "reason": "warnIfCodecSupportRegressed evaluates canPlayType in a fresh context, console.warns with the result when not probably, and never throws.",
+   "test_surface": "resolver/tests/unit/browser.test.ts with a stubbed chromium.connectOverCDP",
+   "unproven": "warning log and continue-on-regression"
+  },
+  {
+   "scenario_id": "browser-control/play-on-a-loaded-bbc-sounds-play-page",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/play clicks the a11y play control and waits up to 2000ms for playing or loading.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/pause-while-playing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/pause clicks the pause control in the a11y tree, returning state paused.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/stop-on-on-demand-content",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/stop pauses the media element and seeks currentTime to 0.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/stop-on-a-live-stream",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/stop pauses the media element on a live page.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/stop-when-already-paused",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/stop does not click a pause control and seeks currentTime to 0.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/play-on-a-page-with-no-playback-surface",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/play returns 404 playback control not found.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/pause-or-stop-when-no-media-element-is-present",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/pause or stop returns 409 when no media element exists.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/playback-control-not-found-on-a-page-expected-to-have-one",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 179
+    }
+   ],
+   "reason": "Playback moved from browser media elements to mpv; endpoints and mechanism differ.",
+   "spec_says": "POST /playback/play returns 404 and logs the page URL and media region snapshot.",
+   "code_does": "Playback verbs act on mpv via /play,/pause,/stop (playRoute.ts) and a playback state machine in playback.ts; there are no /playback/* endpoints and no a11y-tree clicks."
+  },
+  {
+   "scenario_id": "browser-control/query-playback-state-while-playing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 273
+    }
+   ],
+   "reason": "Route absent, shape is mpv state.",
+   "spec_says": "GET /playback/state returns state, mediaTime, duration and source (currentSrc).",
+   "code_does": "No /playback/state route exists; state comes from the mpv-backed getState() via /status."
+  },
+  {
+   "scenario_id": "browser-control/state-shape-enumerates-six-values",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 21
+    }
+   ],
+   "reason": "Derivation rules differ.",
+   "spec_says": "Six states derived from media element readyState, paused, currentTime, duration, error.",
+   "code_does": "State is an mpv state machine, not derived from a media element, with no /playback/state endpoint."
+  },
+  {
+   "scenario_id": "browser-control/state-derivation-uses-the-shadow-dom-media-element",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 273
+    }
+   ],
+   "reason": "No implementation of the DOM derivation; searched resolver/src for shadow-root and HTMLMediaElement.",
+   "spec_says": "Walks shadow roots to find audio/video and reads fields in one page evaluation.",
+   "code_does": "No shadow-DOM walk; state is tracked from mpv IPC events."
+  },
+  {
+   "scenario_id": "browser-control/derivation-is-the-only-place-that-reads-media-element-dom-state",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 103
+    }
+   ],
+   "reason": "Half of the access path is absent.",
+   "spec_says": "Callers obtain state via /playback/state or the playback field on /status.",
+   "code_does": "Only the /status playback field exists; no /playback/state, and the DOM media element is not read at all."
+  },
+  {
+   "scenario_id": "browser-control/status-with-active-playback",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 103
+    }
+   ],
+   "reason": "Two clauses contradicted.",
+   "spec_says": "/status playback equals /playback/state and /status keeps browser binary metadata.",
+   "code_does": "/status returns playback from getState() but no /playback/state exists to equal, and no browser binary metadata in /status."
+  },
+  {
+   "scenario_id": "browser-control/status-when-no-media-is-present",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 111
+    }
+   ],
+   "reason": "/status always includes playback from getState(), whose initial state is idle.",
+   "test_surface": "resolver/tests/unit status route test (inject /status with no playback)",
+   "unproven": "playback.state idle in /status"
+  }
+ ]
+}

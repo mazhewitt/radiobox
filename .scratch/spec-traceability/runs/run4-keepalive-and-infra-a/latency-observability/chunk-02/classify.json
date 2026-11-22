@@ -1,0 +1,182 @@
+{
+ "capability": "latency-observability",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "latency-observability/tier-1-miss-names-its-cause",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 173
+    }
+   ],
+   "reason": "Tier1 miss sets miss_reason from ResolverError.reason, win otherwise; retry covered in tier1Rss tests.",
+   "test_surface": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+   "unproven": "span outcome=win with no miss_reason after a transient failure retried successfully, end to end"
+  },
+  {
+   "scenario_id": "latency-observability/vpn-required-tier-is-skipped-without-vpn",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 110
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 8
+    }
+   ],
+   "reason": "Skip reason is the error kind vpn_unavailable and tier1 is skipped too.",
+   "spec_says": "tier2/tier3 spans skip with skip_reason vpn_inactive and tier1 may still be attempted.",
+   "code_does": "On the search path with no VPN all three tiers skip with skip_reason vpn_unavailable (the error kind), tier1 included."
+  },
+  {
+   "scenario_id": "latency-observability/first-playing-span-captures-playback-start-latency",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/firstPlaying.ts",
+     "line": 54
+    },
+    {
+     "file": "resolver/src/span.ts",
+     "line": 41
+    }
+   ],
+   "reason": "Timeout returns state error rather than throwing, so withSpan records ok=true.",
+   "spec_says": "ok is false if the playback-start poll loop times out.",
+   "code_does": "On timeout the span gets attrs.reason=no_playback_time_advance but waitForPlayingOrError returns normally, so withSpan emits ok=true."
+  },
+  {
+   "scenario_id": "latency-observability/respawn-span-captures-watchdog-recovery",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 73
+    }
+   ],
+   "reason": "Respawn span emitted with reason, stall_ms, consecutive.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+   "unproven": "stall_ms value and consecutive reset on pause/stop/seek/fresh play and not on own stream swap"
+  },
+  {
+   "scenario_id": "latency-observability/backoff-respawns-each-emit-a-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/watchdogRespawn.ts",
+     "line": 166
+    }
+   ],
+   "reason": "Backoff respawns and exited/ended/failed_to_start/respawn_failed reasons emit spans.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/stall.test.ts",
+   "unproven": "each non-stall reason value and stall_ms anchoring on the span"
+  },
+  {
+   "scenario_id": "latency-observability/collector-renders-per-turn-waterfall",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "scripts/latency-waterfall.py",
+     "line": 169
+    }
+   ],
+   "reason": "render_waterfall prints turn_id, each stage row, and headline numbers.",
+   "test_surface": "scripts/tests/test_latency_waterfall.py",
+   "unproven": "each stage name present in the waterfall rows"
+  },
+  {
+   "scenario_id": "latency-observability/collector-reports-per-stage-percentiles",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "scripts/latency-waterfall.py",
+     "line": 244
+    }
+   ],
+   "reason": "render_summary prints count, p50, p95, success per stage.",
+   "test_surface": "scripts/tests/test_latency_waterfall.py",
+   "unproven": "count, p50, p95 and success columns values per stage"
+  },
+  {
+   "scenario_id": "latency-observability/orchestrator-test-asserts-header-inheritance-and-forwarding",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 276
+    }
+   ],
+   "reason": "TTS client forwards TURN_ID_HEADER; resolver forwarding is tested.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "stub TTS receives X-Radiobox-Turn"
+  },
+  {
+   "scenario_id": "latency-observability/schema-fields-cover-prometheus-exporter-needs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/span.ts",
+     "line": 64
+    }
+   ],
+   "reason": "Span lines carry component, stage, dur_ms, ok.",
+   "test_surface": "resolver/tests/span_propagation.test.ts",
+   "unproven": "a schema-field assertion for component/stage/ok/dur_ms"
+  },
+  {
+   "scenario_id": "latency-observability/turn-id-maps-cleanly-to-otel-trace-id",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/mod.rs",
+     "line": 100
+    }
+   ],
+   "reason": "turn_id is a UUID, minted when header absent; design-review claim.",
+   "test_surface": "crates/radiobox-orchestrator/tests/span_propagation.rs",
+   "unproven": "turn_id parses as UUID and converts to 128-bit trace id"
+  },
+  {
+   "scenario_id": "latency-observability/a-courtesy-turn-stamps-outcome-courtesy-on-a-successful-recv-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 266
+    }
+   ],
+   "reason": "Courtesy plan sets outcome attr on an ok recv span.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+   "unproven": "recv ok=true and no orch.tts.error span"
+  },
+  {
+   "scenario_id": "latency-observability/an-ordinary-successful-turn-carries-no-outcome",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 604
+    }
+   ],
+   "reason": "outcome set only when the plan has outcome_attr.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+   "unproven": "voice /listen skill turn recv ok=true with no outcome attribute"
+  }
+ ]
+}

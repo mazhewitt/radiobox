@@ -1,0 +1,166 @@
+{
+ "capability": "vm-service-health",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "vm-service-health/service-is-healthy-with-vpn-connected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 26
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 56
+    }
+   ],
+   "reason": "getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path.",
+   "test_surface": "resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts",
+   "unproven": "vpn.last_check is never asserted; route test mocks getServiceHealth."
+  },
+  {
+   "scenario_id": "vm-service-health/service-is-reachable-but-vpn-is-disconnected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 26
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 56
+    }
+   ],
+   "reason": "getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path.",
+   "test_surface": "resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts",
+   "unproven": "detected_country null, last_check, and the no-reason disconnected case are not asserted."
+  },
+  {
+   "scenario_id": "vm-service-health/vpn-status-check-times-out",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 26
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 70
+    }
+   ],
+   "reason": "getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path.",
+   "test_surface": "resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts",
+   "unproven": "detected_country null and last_check in a real timeout response; timeout-to-HTTP path only covered via mocks."
+  },
+  {
+   "scenario_id": "vm-service-health/vpn-status-is-cached-with-timestamp",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 30
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 128
+    }
+   ],
+   "reason": "getServiceHealth/getLastKnownVpnReadiness implement the scenario; only a detail field is unasserted against the real (unmocked) path.",
+   "test_surface": "resolver/tests/health.test.ts (extend with unmocked vpn module) and resolver/tests/unit/routes.test.ts",
+   "unproven": "ISO-8601 last_check format and the age bound are not asserted."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-proceeds-when-vpn-and-browser-are-both-ready",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 26
+    }
+   ],
+   "reason": "Gating lives inside the resolver, not the orchestrator; no open change rewrites this requirement.",
+   "spec_says": "The orchestrator calls resolver /health first and delegates after a /health check showing vpn.connected and browser.running.",
+   "code_does": "The orchestrator never calls /health before delegating (client.health() is only used by the status command); the resolver itself checks ensureVpnReady/browser state per request and returns vpn_unavailable/browser_unavailable errors."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-vpn-is-unavailable",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 26
+    }
+   ],
+   "reason": "Gating lives inside the resolver, not the orchestrator; no open change rewrites this requirement.",
+   "spec_says": "The orchestrator calls resolver /health first and skips Tier 2/3 on vpn.connected false after reading /health.",
+   "code_does": "The orchestrator never calls /health before delegating (client.health() is only used by the status command); the resolver itself checks ensureVpnReady/browser state per request and returns vpn_unavailable/browser_unavailable errors."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-browser-is-down",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 26
+    }
+   ],
+   "reason": "Gating lives inside the resolver, not the orchestrator; no open change rewrites this requirement.",
+   "spec_says": "The orchestrator calls resolver /health first and skips Tier 3 on browser.running false after reading /health.",
+   "code_does": "The orchestrator never calls /health before delegating (client.health() is only used by the status command); the resolver itself checks ensureVpnReady/browser state per request and returns vpn_unavailable/browser_unavailable errors."
+  },
+  {
+   "scenario_id": "vm-service-health/orchestrator-falls-back-when-health-is-unreachable",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/vpnGate.ts",
+     "line": 5
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/client.rs",
+     "line": 26
+    }
+   ],
+   "reason": "Gating lives inside the resolver, not the orchestrator; no open change rewrites this requirement.",
+   "spec_says": "The orchestrator calls resolver /health first and treats a non-2xx or failed /health as both VPN and browser unavailable.",
+   "code_does": "The orchestrator never calls /health before delegating (client.health() is only used by the status command); the resolver itself checks ensureVpnReady/browser state per request and returns vpn_unavailable/browser_unavailable errors."
+  }
+ ]
+}

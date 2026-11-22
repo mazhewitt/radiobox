@@ -46,6 +46,8 @@ describe('getServiceHealth', () => {
     expect(health.browser.running).toBe(true)
   })
 
+  // spec: vm-service-health/browser-process-has-crashed
+  // spec: content-resolution-service/browser-is-unavailable-and-tier-3-is-blocked
   it('returns browser-down state with reason', async () => {
     const { getBrowserStatus } = await import('../src/browser.js')
     vi.mocked(getBrowserStatus).mockReturnValueOnce({ state: 'crashed', cdpPort: 9222, lastError: 'cdp disconnected' } as any)

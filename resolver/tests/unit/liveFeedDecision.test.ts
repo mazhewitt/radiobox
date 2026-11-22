@@ -50,6 +50,7 @@ describe('decideLiveFeed', () => {
     expect(decideLiveFeed(TIMEOUT, T0 - 1_000, LIVE_TIMEOUT_MAX_CONSECUTIVE, T0)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: content-resolution-service/gluetun-is-not-connected-but-live-radio-still-plays
   it('check_failed does not get the timeout override', () => {
     expect(decideLiveFeed(FAILED, T0 - 1_000, 0, T0)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
@@ -98,6 +99,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     clearVpnCache()
   })
 
+  // spec: content-resolution-service/a-readiness-timeout-shortly-after-a-good-uk-answer-does-not-degrade-live-radio
   // spec: live-radio/a-transient-readiness-timeout-after-a-recent-good-uk-answer-stays-on-the-uk-feed
   it('raw readiness stays honest (connected:false check_timeout) while live radio resolves UK', async () => {
     stubFetch([{ kind: 'gb' }, { kind: 'timeout' }])
@@ -123,6 +125,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     expect(await getLiveFeedDecision(T0 + 67_000)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: content-resolution-service/gluetun-is-not-connected-but-live-radio-still-plays
   // spec: live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing
   it('a positive non-GB answer is WW even straight after a good GB', async () => {
     stubFetch([{ kind: 'gb' }, { kind: 'us' }])
@@ -130,6 +133,7 @@ describe('readiness tracking behind the live-feed decision', () => {
     expect(await getLiveFeedDecision(T0 + 11_000)).toEqual({ feed: 'ww', degraded: true, basis: 'not_uk' })
   })
 
+  // spec: content-resolution-service/concurrent-readiness-checks-share-one-probe
   it('single-flight: two concurrent stale callers share one probe', async () => {
     const { fetchMock, release } = stubFetch([{ kind: 'hang' }])
     const a = getVpnReadiness(T0)
@@ -184,6 +188,7 @@ describe('getLastKnownVpnReadiness (/health)', () => {
     expect(await p).toMatchObject({ connected: true, detected_country: 'GB' })
   })
 
+  // spec: content-resolution-service/a-slow-readiness-probe-does-not-stall-health
   it('a stale cache returns the last known answer immediately and the refresh lands later', async () => {
     const { fetchMock, release } = stubFetch([{ kind: 'gb' }, { kind: 'hang' }])
     await getLastKnownVpnReadiness(T0)

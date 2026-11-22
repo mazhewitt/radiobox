@@ -90,6 +90,7 @@ class PruneSelectionTests(unittest.TestCase):
         ]
         self.assertEqual(sorted(select(images, keep=5)), ["dangling", "dangling2"])
 
+    # spec: pi-deployment/a-multi-tagged-image-counts-once-against-the-retention-budget
     def test_a_multi_tagged_image_consumes_one_keep_slot_not_one_per_tag(self):
         # `podman images --format json` emits ONE ENTRY PER TAG, repeating the
         # same Id. Observed on the Pi 2026-07-31: 33 entries for 26 distinct

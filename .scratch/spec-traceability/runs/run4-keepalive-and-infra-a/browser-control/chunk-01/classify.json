@@ -1,0 +1,428 @@
+{
+ "capability": "browser-control",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "browser-control/navigate-to-a-valid-bbc-sounds-url",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 24
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 37
+    }
+   ],
+   "reason": "Handler navigates and returns {url: page.url(), title, status}.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)",
+   "unproven": "Returned final URL/title from the real handler."
+  },
+  {
+   "scenario_id": "browser-control/navigate-to-an-invalid-url",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 33
+    },
+    {
+     "file": "resolver/src/errorMapping.ts",
+     "line": 48
+    }
+   ],
+   "reason": "goto throws; browser errorHandler returns 502 {error: message}; page is not changed since no later step runs.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)",
+   "unproven": "Error body and that no further page interaction occurs."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-a-specific-region-by-selector",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 43
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 57
+    }
+   ],
+   "reason": "Debug-flag route returns ariaSnapshot of the first matching locator.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true",
+   "unproven": "Snapshot content for the selector."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-the-full-page",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 52
+    }
+   ],
+   "reason": "Selector defaults to body.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true",
+   "unproven": "Default-to-body behaviour."
+  },
+  {
+   "scenario_id": "browser-control/snapshot-with-invalid-selector",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 55
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 56
+    }
+   ],
+   "reason": "Zero-count locator returns 404 {error: No element matches selector}.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true",
+   "unproven": "404 not-found response."
+  },
+  {
+   "scenario_id": "browser-control/click-a-button-by-role-and-name",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 84
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 87
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 88
+    }
+   ],
+   "reason": "getByRole(role,{name}).first().click() then returns {ok:true}.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)",
+   "unproven": "Click called and ok confirmation."
+  },
+  {
+   "scenario_id": "browser-control/action-with-partial-name-match",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 80
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 83
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 87
+    }
+   ],
+   "reason": "Names with regex metacharacters become RegExp; first match clicked.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)",
+   "unproven": "Regex conversion of the name."
+  },
+  {
+   "scenario_id": "browser-control/action-targeting-a-non-existent-element",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 85
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 86
+    }
+   ],
+   "reason": "Zero count returns 404 error before any click.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage)",
+   "unproven": "404 body and no click."
+  },
+  {
+   "scenario_id": "browser-control/search-by-query-string",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 102
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 106
+    }
+   ],
+   "reason": "Search navigates with domcontentloaded only and snapshots immediately; no step waits for results.",
+   "spec_says": "the service waits for results to load before snapshotting",
+   "code_does": "navigates to the search URL (domcontentloaded) then snapshots the first of search-results/list, main or body with no wait for results"
+  },
+  {
+   "scenario_id": "browser-control/service-is-healthy-with-vpn-connected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 26
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 70
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 97
+    }
+   ],
+   "reason": "getServiceHealth maps vpn readiness (GB from BBC userinfo) and browser.running; route returns it with 200.",
+   "test_surface": "resolver/tests/unit/health tests calling the real /health route",
+   "unproven": "vpn.detected_country GB, last_check and 200 through the real route."
+  },
+  {
+   "scenario_id": "browser-control/service-is-healthy-but-vpn-is-disconnected",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 65
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 70
+    }
+   ],
+   "reason": "detected_country is BBC X-Country whenever userinfo answers, so a non-UK exit reports its country, not null.",
+   "spec_says": "a disconnected VPN reports detected_country null",
+   "code_does": "detected_country is null only when the userinfo probe fails or times out; if BBC answers from a non-UK IP it reports that country with connected:false"
+  },
+  {
+   "scenario_id": "browser-control/service-is-unhealthy-with-browser-crashed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/health.ts",
+     "line": 44
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 223
+    }
+   ],
+   "reason": "browser.running false when state is not ready, reason from lastError, still 200.",
+   "test_surface": "resolver/tests/unit/health tests",
+   "unproven": "Route-level 200 and vpn block alongside."
+  },
+  {
+   "scenario_id": "browser-control/vpn-status-check-is-cached-with-timestamp",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 11
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 132
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 63
+    }
+   ],
+   "reason": "10s cache TTL; last_check is the probe time; stale reads return cached value and refresh in background.",
+   "test_surface": "resolver/tests/unit/vpn tests with injected nowMs",
+   "unproven": "Cached last_check persistence within TTL."
+  },
+  {
+   "scenario_id": "browser-control/status-with-authenticated-session-and-active-playback",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 109
+    }
+   ],
+   "reason": "playback.source is the tier label (tier1/2/3), not a media URL.",
+   "spec_says": "playback.source is \"https://...\" (a media URL)",
+   "code_does": "playback is a copy of the state machine whose source is a tier string; mediaTime comes from mpv events"
+  },
+  {
+   "scenario_id": "browser-control/status-with-unauthenticated-session",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 103
+    },
+    {
+     "file": "resolver/src/auth.ts",
+     "line": 18
+    }
+   ],
+   "reason": "getSessionInfo returns {authenticated:false,email:null} when not authenticated; route returns 200.",
+   "test_surface": "resolver/tests/unit/ new test of the real /status route",
+   "unproven": "Session block and 200 on the real route."
+  },
+  {
+   "scenario_id": "browser-control/status-when-no-page-is-loaded",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 109
+    }
+   ],
+   "reason": "page.url()/title() are returned raw, so a blank page gives about:blank and \"\" never null.",
+   "spec_says": "page {url:null,title:null} when nothing is loaded",
+   "code_does": "returns page.url() and await page.title() verbatim (about:blank / empty string); never null"
+  },
+  {
+   "scenario_id": "browser-control/status-during-playback-transition",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 152
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 108
+    }
+   ],
+   "reason": "State machine has a loading state surfaced via getState() copy.",
+   "test_surface": "resolver/tests/unit/ new /status test with transitionTo(loading)",
+   "unproven": "loading state with mediaTime/duration/source through /status."
+  },
+  {
+   "scenario_id": "browser-control/status-with-playback-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 157
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 108
+    }
+   ],
+   "reason": "transitionTo(error) sets error {code,message}; /status returns it with 200.",
+   "test_surface": "resolver/tests/unit/ new /status test",
+   "unproven": "error object shape through /status."
+  },
+  {
+   "scenario_id": "browser-control/status-when-paused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 273
+    },
+    {
+     "file": "resolver/src/mpvEvents.ts",
+     "line": 148
+    }
+   ],
+   "reason": "Paused state plus mediaTime/duration/source from mpv events returned by /status.",
+   "test_surface": "resolver/tests/unit/ new /status test",
+   "unproven": "paused state fields through /status."
+  },
+  {
+   "scenario_id": "browser-control/status-when-browser-is-unavailable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 104
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 107
+    },
+    {
+     "file": "resolver/src/browser.ts",
+     "line": 207
+    }
+   ],
+   "reason": "getPage throws when uninitialised/crashed/relaunching; route returns 503 {error}.",
+   "test_surface": "resolver/tests/unit/ new /status test with getPage mocked to throw",
+   "unproven": "503 and error field."
+  },
+  {
+   "scenario_id": "browser-control/status-when-playback-probe-fails",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 108
+    },
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 273
+    }
+   ],
+   "reason": "/status performs no playback probe; it copies cached state, so there is nothing to throw and error:<message> is never produced.",
+   "spec_says": "a throwing playback probe yields playback {state:\"error\",error:\"<message>\"} with 200",
+   "code_does": "reads in-memory getState() with no probe or try/catch around it"
+  },
+  {
+   "scenario_id": "browser-control/execute-a-script-that-returns-a-value",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 145
+    },
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 146
+    }
+   ],
+   "reason": "page.evaluate(script) result wrapped as {result}.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true and an evaluating stub",
+   "unproven": "Posted script is what is evaluated."
+  },
+  {
+   "scenario_id": "browser-control/execute-a-script-that-throws",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/browserRoutes.ts",
+     "line": 145
+    },
+    {
+     "file": "resolver/src/errorMapping.ts",
+     "line": 51
+    }
+   ],
+   "reason": "Thrown evaluate error maps to 502 {error: message}.",
+   "test_surface": "resolver/tests/unit/ (new test registering registerBrowserRoutes from src with a stub getPage) with debugRoutes:true",
+   "unproven": "Exception message in error response."
+  }
+ ]
+}

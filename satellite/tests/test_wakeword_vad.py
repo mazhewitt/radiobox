@@ -273,6 +273,7 @@ def test_vad_capture_first_speech_ns_stamped_at_first_crossing_and_gap_matches(
     assert (first_speech_ns - wake_detect_ns) // 1_000_000 == 5
 
 
+# spec: latency-observability/gap-attribute-absent-when-no-speech-is-captured
 def test_run_loop_omits_gap_attr_on_no_speech(monkeypatch, capsys):
     """The wake.capture span omits wake_to_command_gap_ms when no speech is captured."""
     cfg = build_cfg(

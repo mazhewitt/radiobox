@@ -1,0 +1,176 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/pipewire-container-active-on-the-pi",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/audio-tee-container-is-gone",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/core-seven-containers-active-on-the-pi",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/pipewire-container-conditional-out-on-the-utm-vm-by-default",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/living-room-airplay-path-runs-on-any-host-sharing-the-onkyo-s-subnet",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-reuses-unchanged-ansible-roles",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/pipewire-container-owns-the-card-with-rt-scheduling",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/producers-have-no-direct-dev-snd",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/all-producers-reach-the-graph-through-the-shared-socket",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/wakeword-capture-runs-through-pipewire-without-breaking-detection",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/resolver-runs-in-pipewire-mode-when-enabled",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/resolver-reaches-the-sidecar-across-the-netns",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/orchestrator-config-points-at-mac-studio-ollama",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-has-no-dependency-on-the-utm-vm-at-runtime",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/deploy-pi-is-idempotent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/test-pi-connection-succeeds-without-sudo",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/verify-pi-covers-the-audio-loop-end-to-end",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_flag_unset_skips_jkl_without_restarting_gluetun",
+     "line": 96
+    }
+   ],
+   "reason": "Asserts the bare run restarts nothing and reports invasive probes as PASS-skipped with the flag message.",
+   "unproven": "The wakeword capture device, audio GID, Piper /health and journal ALSA assertions, and exit-0-only-if-pass, are not tested."
+  },
+  {
+   "scenario_id": "pi-deployment/verify-pi-full-proves-recovery-end-to-end",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_flag_set_restarts_gluetun_and_runs_jkl",
+     "line": 106
+    },
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_makefile_has_full_targets_and_plain_targets_stay_read_only",
+     "line": 175
+    }
+   ],
+   "reason": "Tests the gluetun restart/netns/CDP/orphan probes run under the flag and the full targets set it.",
+   "unproven": "/play, pause/stop, /listening/start, /speak, XVF re-add and wake fixture to voice.intent outcomes are not asserted against real behaviour."
+  },
+  {
+   "scenario_id": "pi-deployment/containers-come-back-healthy-after-pi-reboot",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/session-survives-a-container-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/session-survives-an-image-update",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/volume-removal-forces-re-pair",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/per-host-jid-values-are-rendered-into-the-orchestrator-env-file",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/missing-jid-host-var-is-detected-at-deploy-time",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  },
+  {
+   "scenario_id": "pi-deployment/bridge-does-not-depend-on-gluetun",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched deploy tests for the distinctive strings; only live deploy/verify-pi/VM e2e checks or no test cover this deployed-state outcome."
+  }
+ ]
+}

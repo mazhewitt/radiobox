@@ -1,0 +1,4 @@
+{"capability":"vm-service-health","chunk":1,"rows":[
+{"scenario_id":"vm-service-health/vpn-status-check-times-out","confirmed":false,"revised_verdict":"partial","reason":"Tests assert connected:false and reason check_timeout (liveFeedDecision toMatchObject on getLastKnownVpnReadiness; health.test passes a mocked value through; routes.test returns 200 with a mocked getServiceHealth). No test asserts detected_country is null or a last_check on a real timeout result; those fields appear only in mocked inputs.","unproven":"detected_country null and last_check present in the timeout response; the real timeout-to-HTTP path is only covered via mocks at each layer."},
+{"scenario_id":"vm-service-health/browser-process-has-crashed","confirmed":true,"reason":"health.test asserts a crashed browser state gives browser.running false and reason containing lastError; routes.test asserts HTTP 200, running false and a diagnostic reason in the body."}
+]}

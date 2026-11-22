@@ -1,0 +1,161 @@
+{
+  "capability": "content-resolution-service",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "content-resolution-service/tier-2-transient-failure-falls-back-to-tier-3-for-live-radio",
+      "verdict": "spec-wrong",
+      "grade": "major",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:80",
+          "note": "Live-radio cascade entry hard-codes ['tier3', skip('live_radio_no_tier3')]; a Tier 2 failure ends in tier_exhausted 422 with tried=[tier2] (cascade.ts:82-95)."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "Slice 6 (the same day the scenario was archived from resolver-consolidation) already threw tier_exhausted where the comment said 'Fall back to tier3 (browser)'; no browser live-radio resolution path has ever existed in the resolver."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/specs/content-resolution/spec.md",
+          "note": "A newer archived change (2026-05-20) specifies that a live-radio cascade emits resolver.tier3 with outcome skip and skip_reason live_radio_no_tier3, i.e. no Tier 3 attempt is the specified behaviour."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/live-radio/spec.md:36",
+          "note": "Scenario 'Tier 2 fails, no Tier 3 browser fallback' and content-resolution/spec.md:74 both state live radio has no Tier 3 browser fallback and returns tier_exhausted with the Tier 2 failure in tried."
+        }
+      ],
+      "reasoning": "The scenario comes from the 2026-04-28 resolver-consolidation delta, which promised a browser-driven live-radio Tier 3 that the shipped code never implemented (a2aeaecd throws tier_exhausted at the would-be fallback). The later deepen-resolver-cascade change (2026-05-20) codified the skip reason live_radio_no_tier3 as required span behaviour, and the live-radio and content-resolution specs agree there is no Tier 3 for live radio. The code's behaviour is the later recorded intent; the scenario (and the requirement prose 'live radio tries Tier 2 then falls back to Tier 3') is stale. Grade stays major because the whole scenario describes a fallback that does not exist. The scenario name is itself false, so it is renamed.",
+      "proposed_spec_text": "#### Scenario: Tier 2 failure for live radio does not fall back to Tier 3\n\n- **WHEN** the resolver's Tier 2 live-radio step fails for a known station (network error, geo-block, or an unexpected MediaSelector or manifest response)\n- **THEN** the resolver does NOT attempt a browser-driven Tier 3 resolution: the `resolver.tier3` span is emitted with `outcome: \"skip\"` and `skip_reason: \"live_radio_no_tier3\"`\n- **AND** the response is HTTP 422 with `error.kind: \"tier_exhausted\"` and the Tier 2 failure reason recorded in `tried`\n- **AND** the only retry is `/play`'s one-shot fallback to the international (WW) feed after a UK play chosen on the readiness-timeout rule fails",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest objection: the live-radio/spec.md:36 and content-resolution/spec.md:74 'no Tier 3 browser fallback' text cited as intent was itself written by spec-trace runs (git log -S'no Tier 3 browser fallback' -> 46402ad4 pilot, fe4f0fcc run 2), so it is circular, not an owner decision. The objection fails because the verdict does not rest on it alone: the owner-authored deepen-resolver-cascade change (archived 5168083f) requires a resolver.tier3 span with skip_reason live_radio_no_tier3 for live radio, and its tasks.md:99 records the UTM smoke tier1:skip -> tier2:win -> tier3:skip:live_radio_no_tier3 plus a Pi deploy and voice check (9.4/9.5). The resolver-consolidation design.md has no browser live-radio path, and cascade.ts:80 plus the tier_exhausted message ('tier3 via browser ... not directly available') show the fallback was knowingly dropped. Nothing newer brings a live-radio Tier 3 back."
+      }
+    },
+    {
+      "scenario_id": "content-resolution-service/definitive-not-found-does-not-trigger-fallback",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:32",
+          "note": "resolveStationId miss throws unknown_entity 404 'Unknown station' immediately, before any tier; no browser search runs."
+        },
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "The station-list miss has thrown unknown_entity 404 straight away since the resolver was created (slice 5), the same day the scenario was written."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/specs/content-resolution/spec.md",
+          "note": "Newer archived change records that live radio has no Tier 3 (skip_reason live_radio_no_tier3), so the 'browser search yields no canonical station page' precondition can never occur."
+        }
+      ],
+      "reasoning": "The outcome the scenario asserts (404 unknown_entity, no fallback) holds; only the precondition is false, because live radio has no browser search step at all (the same recorded decision that makes the Tier 3 fallback scenario stale). A browser station search was never implemented and is contradicted by the later deepen-resolver-cascade spec, so the spec should drop that clause rather than the code gain a search. Grade kept minor: the user-visible result matches.",
+      "proposed_spec_text": "#### Scenario: Definitive \"not found\" does not trigger fallback\n\n- **WHEN** the resolver receives `{ \"kind\": \"live_radio\", \"name\": \"Station Xyzzy\" }`\n- **AND** the station is not in the resolver's station list\n- **THEN** the response is HTTP 404 with body `{ \"error\": { \"kind\": \"unknown_entity\", \"message\": \"...\" } }`\n- **AND** no tier is attempted and no browser search is made",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the scenario expects a browser station search before the 404, and the code (cascade.ts:31-34) returns unknown_entity from the station list with no search, so the code could be missing a step. It fails: the only browser station search ever described was the resolver-consolidation (2026-04-28) live-radio Tier 3, which the owner-archived deepen-resolver-cascade change (5168083f) replaced with the live_radio_no_tier3 skip. git log -S'browser search yields no canonical' finds only the original archive commits, and no later change brings it back. The outcome the scenario cares about (404 unknown_entity, no fallback) holds, so only the precondition is stale. The 'minor' grade fits."
+      }
+    },
+    {
+      "scenario_id": "content-resolution-service/validation-errors-return-http-400",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/errorMapping.ts:101",
+          "note": "errorHandlerFor rethrows Fastify schema/parse errors (isFastifyRequestError) to Fastify's default handler, which answers 400 {statusCode, error:'Bad Request', message:'body must have required property ...'} with no error.kind."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolveRoute.ts:73",
+          "note": "The handler's own check emits {error:{kind:'validation'}} for missing kind/name, but the route schema (required ['kind','name'], enum kind, additionalProperties false) rejects those bodies before the handler runs, so this branch is reachable only for a whitespace-only name."
+        },
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "Schema and the handler-level kind:'validation' check were written together in slice 5: the author wrote code intending the typed envelope, but the schema pre-empts it. d9e1e67f preserved the rethrow as a no-behaviour-change refactor, not a decision."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/errors.rs:54",
+          "note": "The orchestrator maps only the {error:{kind,message}} envelope to ResolverError::Validation; Fastify's default body (error is a string) falls through to status-based mapping."
+        }
+      ],
+      "reasoning": "The scenario has never held for invalid JSON, missing fields or an unknown kind: Fastify's default 400 body has no error.kind. The evidence that the envelope is the intended behaviour is the handler-level validation branch written in the same commit as the schema (the author meant missing kind/name to produce kind 'validation'), the uniform typed-error envelope every other resolver error uses, and the orchestrator's Validation mapping keyed on it. Nothing records a decision to expose Fastify's default body. The orchestrator always sends valid bodies, so impact is small; grade kept minor.",
+      "defect_summary": "POST /resolve (and the other schema-validated routes) return Fastify's default 400 body ({statusCode, error:'Bad Request', message}) for invalid JSON, a missing kind/name or an unknown kind, because errorHandlerFor rethrows Fastify validation errors; the typed {error:{kind:'validation'}} envelope is only produced for a blank name. A client sending a malformed body gets an untyped error the orchestrator maps by status rather than as a validation error; no end-user effect on normal turns."
+    },
+    {
+      "scenario_id": "content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "9ff758e0",
+          "note": "'working tier 3 playback' deliberately switched /play's on-demand ContentRef from cookieRequired:true to false and dropped the cookie from the MediaSelector call: 'pc/cvid signed URLs are anonymous - no cookies needed for mpv'; the test comment says the spec explicitly prohibits the cookie jar here."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-audio-mediaselector-pc-cvid-shape/specs/content-resolution/spec.md",
+          "note": "Newer archived change: MediaSelector request 'SHALL be sent without cookies' and scenario 'mpv plays the signed URL without cookies or headers' - 'the resolver's cookie jar SHALL NOT be passed to mpv (this is load-bearing ...)'. Now in openspec/specs/content-resolution/spec.md:362-369."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:29",
+          "note": "resolvedToContentRef / candidateResolvedToContentRef set cookieRequired:false; mpvArgs.ts:36 shouldAttachCookieHeader returns false, so mpv gets no Cookie header."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:282",
+          "note": "On-demand MediaSelector call resolveOnDemandTier2(vpid, title) passes no cookie header; the logged-in browser context (browser.ts:135 storageState from bbc-storage-state.json) is used only for Tier 3 VPID extraction."
+        }
+      ],
+      "reasoning": "The scenario predates the 2026-05-06 pc/cvid change, which established that on-demand MediaSelector URLs are anonymous signed URLs and made 'no cookie jar passed to mpv' a load-bearing requirement. The code was deliberately changed to match (9ff758e0). Both the 'MediaSelector call uses in-process cookies' and 'mpv spawned with Cookie header' clauses are stale. The in-process cookie jar is still what lets the browser reach an exclusive's page, so the name stays. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: POST /play for a BBC Sounds exclusive uses the in-process cookie jar\n\n- **WHEN** the resolver has a populated `bbc-storage-state.json` and the orchestrator sends `POST /play` with `{ \"kind\": \"audio\", \"name\": \"<an exclusive programme>\" }`\n- **THEN** the resolver's browser context, loaded from that storage state, is used for the Tier 3 page lookup that extracts the episode's VPID\n- **AND** the resolver's MediaSelector call for that VPID is made without cookies and returns an anonymous signed stream URL\n- **AND** mpv is spawned with no Cookie header and no other auth-bearing config\n- **AND** the response is HTTP 200 with `state: \"playing\"` and `source: \"tier3\"`\n- **AND** no cookie material crosses the orchestrator/resolver boundary",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case: the scenario text (MediaSelector with cookies, mpv given --http-header-fields=Cookie) appears again in the archived 2026-09-12-bbc-episode-navigation delta (specs/content-resolution-service/spec.md:58-64). That is newer than the 2026-05-06 pc/cvid change and could be read as the owner restating the cookie behaviour. It fails: that delta is a MODIFIED copy of the whole 'playback API' requirement (header at line 44), made to add the programme_id/episode_pid identity fields to GET /state. The cookie scenario was copied over word for word, and neither the proposal nor the design mentions cookies (grep is empty). This is the known carry-forward pattern, not a decision. Against it, 9ff758e0 deliberately set cookieRequired:false (playRoute.ts:29,41). mpvArgs.ts:36 honours that opt-out on purpose. The pc/cvid spec says the MediaSelector request 'SHALL be sent without cookies' and that the cookie jar 'SHALL NOT be passed to mpv (load-bearing)'. spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:269",
+          "note": "stopPlayback kills mpv, transitionTo('idle') and returns getState(); POST /stop (playRoute.ts:191) sends that state, so the body is state 'idle', not 'stopped'."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "/stop has returned 'idle' since slice 6, the same commit set that archived this scenario; no later commit changed it or recorded a decision."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback/design.md:60",
+          "note": "Design defines stopped = 'mpv exited cleanly' and idle = 'no mpv child'; after /stop both are true, so it does not settle which /stop should report."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/playback.rs:77",
+          "note": "The orchestrator's dry-run stop stub returns state 'stopped', suggesting the orchestrator side expected 'stopped'."
+        }
+      ],
+      "reasoning": "The code verifiably returns 'idle' from /stop, so this is a real mismatch, but neither side has a positive reason: the scenario and the code were written together and have disagreed since day one, the design's state definitions fit both values, and the orchestrator's dry-run stub says 'stopped' while the real resolver says 'idle'. No decision or later change picks one. Grade kept minor: the pause half holds and nothing consumes the stop body's state value for behaviour.",
+      "question": "Should POST /stop's response say state 'idle' (what the resolver has always returned, consistent with the following GET /state) or 'stopped' (what this scenario and the orchestrator's dry-run stub say)? No recorded decision either way; I lean 'idle' (spec-wrong: change the scenario's /stop body to idle) since it matches GET /state and nothing reads the value; 'stopped' would be a defect requiring stopPlayback to report 'stopped' before settling to idle."
+    }
+  ]
+}

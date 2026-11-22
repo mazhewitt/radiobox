@@ -1,0 +1,127 @@
+{
+  "capability": "pi-deployment",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "pi-deployment/load-failure-preserves-rollback-tarballs",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/image_delivery/handlers/main.yml:15",
+          "note": "All eight `load <service> image` handlers are declared (lines 15-93) before every `prune <service> tarballs` listener (from line 110); handlers run in declaration order at end-of-play."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/ansible.cfg:1",
+          "note": "No force_handlers; grep of deploy/ and Makefile finds no force_handlers, any_errors_fatal override, or ignore_errors on the load handlers. A failing handler marks the host failed and Ansible runs no further handlers for it, so every later load and every prune is skipped, not only the failing service's."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-pi-image-cache-retention/design.md:38",
+          "note": "Recorded decision 'Per-service isolation. A load failure for one service does not prevent prunes for the other services. This is desirable...' - the spec clause is the intended behaviour."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-12-pi-image-cache-retention/tasks.md:35",
+          "note": "Task 4.2 (synthetic load-failure regression) was never ticked, so the per-service isolation claim was never exercised."
+        }
+      ],
+      "reasoning": "The change that wrote this scenario records per-service isolation as a deliberate design goal, so the spec states the intended behaviour. The handler layout plus default Ansible failure semantics (no force_handlers, no ignore_errors) mean a failed load handler stops all remaining handlers for the host, so unrelated services' prune handlers do not fire. The first two clauses (the failing service's prune skipped, its tarballs kept) do hold; only the last clause fails. Kept grade minor: the deploy already reports failure, and the next successful deploy prunes the cache.",
+      "defect_summary": "deploy/ansible/roles/image_delivery/handlers/main.yml: when one `load <service> image` handler fails, Ansible stops running handlers for the host, so the prune (and the later load/restart) handlers for the other services do not run either. This goes against the per-service isolation the pi-image-cache-retention design chose. An operator would see the failed deploy leave every service's tarball cache unpruned (one extra tarball per changed service on /var/cache/radiobox/images/) until the next successful deploy. One fix is `ignore_errors` on each load handler (the failed load then notifies nothing) or `force_handlers`, with a load-failure regression test."
+    },
+    {
+      "scenario_id": "pi-deployment/a-single-service-commit-rebuilds-only-that-service",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:521",
+          "note": "The summary prints eight services: chromium, resolver, orchestrator, piper, wakeword, pipewire, airplay, whatsapp. pipewire/airplay print 'skipped (pipewire_enabled=false)' when the host has pipewire off."
+        },
+        {
+          "kind": "history",
+          "ref": "ac991577",
+          "note": "feat(pipewire-airplay-zones) on 2026-06-08 deliberately added the pipewire and airplay images, their build/copy/load/prune handlers and the summary lines. This came after the scenario was last written (e92a258e and 31260811, May 2026)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+          "note": "tasks 2.1/2.8 add the two images to the arm64 pipeline, gated on pipewire_enabled. Task 9.3 flips the Pi to pipewire_enabled: true (deploy/ansible/inventory/host_vars/radiobox-pi.yml:56), so the Pi ships eight per-service images. The change's pi-deployment delta did not update this scenario."
+        }
+      ],
+      "reasoning": "The per-service isolation in the scenario holds. Only the service count is stale: the archived pipewire-airplay-zones change deliberately added two more per-service images after this scenario was written, and the Pi runs with them enabled. The code is the intended behaviour and the spec never caught up.",
+      "proposed_spec_text": "#### Scenario: A single-service commit rebuilds only that service\n\n- **GIVEN** the working tree is clean and the previous deploy is on the Pi with every per-service image (`chromium`, `resolver`, `orchestrator`, `piper`, `wakeword`, `pipewire`, `airplay`, `whatsapp`) built from commit `A`\n- **WHEN** the next commit modifies only `crates/radiobox-orchestrator/src/main.rs` (giving HEAD a new short SHA `B`)\n- **AND** `make deploy-pi` runs\n- **THEN** the end-of-deploy summary shows `orchestrator tag=debian-bookworm-B action=built` and the other seven services as `action=reused` (on a host with `pipewire_enabled: false`, `pipewire` and `airplay` instead show `action=skipped (pipewire_enabled=false)`)\n- **AND** the Ansible `Copy <service> image archive to target` task is `changed=true` only for orchestrator\n- **AND** the PLAY RECAP for the `image_delivery` role shows fewer `changed=` than under the previous monorepo-wide rev scheme",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the 'six services / other five' count is the spec's intent and pipewire/airplay are an unauthorised addition, so the code over-reports. It fails: ac991577 (2026-06-08, pipewire-airplay-zones group-2) deliberately added the two images and summary lines; 598108f6 (2026-06-11) set pipewire_enabled: true on the Pi (host_vars/radiobox-pi.yml:56); the archived change's pi-deployment delta (openspec/changes/archive/2026-06-11-pipewire-airplay-zones/specs/pi-deployment/spec.md) modifies the container-stack requirement but never touches 'Image tags are per-service', so the count text from e92a258e (2026-05-12) was simply never revised. The isolation mechanism the scenario actually tests (per-service revs, copy checksum, summary built/reused at image_delivery/tasks/main.yml:521-530) holds. No later decision favours six services; spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "pi-deployment/an-idempotent-deploy-reuses-every-tarball",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:521",
+          "note": "The summary lists eight services. pipewire/airplay show 'skipped (pipewire_enabled=false)' on hosts with pipewire off, and built/reused otherwise."
+        },
+        {
+          "kind": "history",
+          "ref": "ac991577",
+          "note": "The 2026-06-08 pipewire-airplay-zones deploy foundation deliberately added the pipewire and airplay images and summary lines, after the scenario's 'six services' text (e92a258e, 2026-05-12)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+          "note": "Tasks 2.1/2.8/9.3: two new per-service images gated on pipewire_enabled, and the Pi set to pipewire_enabled: true (host_vars/radiobox-pi.yml:56). The delta never revised this scenario's count."
+        }
+      ],
+      "reasoning": "Idempotency is implemented as described (copy reports ok, so no load handler fires). Only the 'six services' count is stale, because a later archived change deliberately added pipewire and airplay as per-service images. The code is the intended state.",
+      "proposed_spec_text": "#### Scenario: An idempotent deploy reuses every tarball\n\n- **WHEN** `make deploy-pi` runs twice in succession against an unchanged working tree\n- **THEN** the second run shows all eight services (`chromium`, `resolver`, `orchestrator`, `piper`, `wakeword`, `pipewire`, `airplay`, `whatsapp`) as `action=reused` in the summary (on a host with `pipewire_enabled: false`, `pipewire` and `airplay` instead show `action=skipped (pipewire_enabled=false)`)\n- **AND** the Ansible PLAY RECAP shows `changed=0` for the `image_delivery` role\n- **AND** no `load <service> image` handler fires on the second run",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: 'all six services reused' is a defect because on a pipewire_enabled=false host two lines print 'skipped' rather than 'reused', breaking 'all reused'. It fails: the skip branch is a deliberate gate from the pipewire-airplay-zones change (ac991577; tasks 2.1/2.8), the Pi itself runs pipewire_enabled: true (598108f6) so both lines read reused there, and the scenario's count predates that change (e92a258e). The idempotency substance (copy ok -> no load handler; the pruner install is an idempotent copy task) is unchanged. Only the count is stale; spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "pi-deployment/unclaimed-free-form-utterance-is-routed-via-the-picker-on-the-pi",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/mod.rs:107",
+          "note": "RoutePath::PickerRouted serialises as `picker_routed`, and AggregatorFallthrough as `aggregator_fallthrough`. activations.rs:241 writes `event.route_path.as_str()` into the record."
+        },
+        {
+          "kind": "history",
+          "ref": "fd45e5da",
+          "note": "The `picker_routed` string was introduced 2026-05-13 (S3.5 skill-claim router), five days before the scenario was written."
+        },
+        {
+          "kind": "history",
+          "ref": "0fd22e74",
+          "note": "enable-pi-skill-picker (2026-05-18) wrote this scenario and is a host-config flip only ('No Rust touched'). The scenario's `picker`/`aggregator` labels were shorthand that was never the serialised value."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/skill-routing/spec.md:299",
+          "note": "The owning skill-routing spec names the value `picker_routed` (also line 649), so `picker_routed` is the canonical label."
+        }
+      ],
+      "reasoning": "The route_path value `picker_routed` predates this scenario. The change that added the scenario did not touch code, and the capability that owns routing names it `picker_routed`. So the scenario was never true as written, and its `picker`/`aggregator` labels are informal shorthand. picker_kind values and the scoped voice.intent span match the code.",
+      "proposed_spec_text": "#### Scenario: Unclaimed free-form utterance is routed via the picker on the Pi\n\n- **WHEN** the Pi orchestrator receives an utterance via `/listen` that no regex-claim or scoped-keyword-claim matches (e.g. *\"find me a podcast about climate\"*)\n- **THEN** the activations record's `route_path` is `picker_routed`, not `aggregator_fallthrough`\n- **AND** the activations record's `picker_kind` is one of `\"classifier\"` (classifier alone, confidence ≥ 0.6), `\"classifier_fallback_llm\"` (classifier below threshold, LLM picker fell back successfully), or `\"llm\"` (LLM-picker direct path, only when classifier weights are missing or `RADIOBOX_SKILL_PICKER_KIND=llm`)\n- **AND** the `voice.intent` span emitted on that turn carries `attrs.scope = \"scoped\"` and `attrs.skill` equal to the picker-selected skill identifier (one of `weather`, `bbc`, `timer`, `shopping_list`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the enable-pi-skill-picker change's tasks.md 2.3 records verifying route_path = \"picker\", suggesting that value was the intended/observed contract and the code drifted. It fails: the same task note says it was verified via spans only and 'Activations-row verification deferred' (/say skips activations rows), so 'picker' was never observed; `git log -S'\"picker_routed\"' -- crates` shows fd45e5da (2026-05-13) introduced picker_routed five days before 0fd22e74 (2026-05-18) wrote the scenario, and no commit ever serialised a bare \"picker\" in skills/mod.rs. skill-routing spec (lines 299, 649) names picker_routed canonically. Scenario was never true as written; spec-wrong stands. (Side note, not affecting the verdict: the proposed text's fixed four-skill list and picker_kind set may themselves be stale vs. later picker changes such as maths routing at skill-routing:299.)"
+      }
+    }
+  ]
+}

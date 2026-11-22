@@ -1,0 +1,89 @@
+{
+  "capability": "latency-observability",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "latency-observability/vpn-required-tier-is-skipped-without-vpn",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "50abb68b",
+          "note": "The commit that first implemented the tier spans (same day as the spec, 2026-05-06) emitted the VPN skip as skip_reason 'vpn_unavailable'; git log -S'vpn_inactive' finds the string only in spec/delta files, never in code, so 'vpn_inactive' was never implemented."
+        },
+        {
+          "kind": "history",
+          "ref": "08f75b61",
+          "note": "fix(resolver): search path emits tier1/tier2/tier3 {skip, skip_reason: <kind>} when the VPN or browser gate throws; deliberate choice of 'vpn_unavailable' and of skipping tier1 too, because the gates run before any tier."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/resolver-tier2-span-missing-when-browser-not-ready/02-search-path-gates-before-any-span.md",
+          "note": "Recorded decision: emit all three tier spans as skips with skip_reason 'vpn_unavailable' / 'browser_unavailable'; closing comment says the skip_reason vocabulary doc delta for the spec is still owed."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:106-114",
+          "note": "resolveAudioBySearch: on vpn_unavailable runs tier1, tier2, tier3 all as skip(error.kind) and rethrows the 503."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/resolver/cascade.ts:162-194",
+          "note": "A tier1 (RSS) candidate has no VPN gate: tier1 is attempted, tier2/tier3 skip with 'tier1_path'."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/tests/unit/resolverModule.test.ts:879-910",
+          "note": "Tests pin tier1/tier2/tier3 skip with 'vpn_unavailable' for VPN disconnected and non-GB exit."
+        }
+      ],
+      "reasoning": "The skip_reason string 'vpn_inactive' has never existed in code: the original implementation used 'vpn_unavailable' (the error kind) and later deltas copied the scenario forward unchanged. Commit 08f75b61 and its scratch issue deliberately chose 'vpn_unavailable' for all three tiers on the search path, because the VPN gate runs before tier1, and noted the spec doc update was still owed. The code is the intended behaviour, so the spec is stale. Grade kept minor (span attribute vocabulary only).",
+      "proposed_spec_text": "#### Scenario: VPN-required tier is skipped without VPN\n\n- **WHEN** the VPN is not connected to a UK exit and the resolver attempts an on-demand search request (`audio_search`)\n- **THEN** `resolver.tier1`, `resolver.tier2` and `resolver.tier3` spans are each emitted with `attrs.outcome = \"skip\"` and `attrs.skip_reason = \"vpn_unavailable\"`\n- **AND** the request fails with the same `vpn_unavailable` (503) error\n- **AND** a request for a tier1 (RSS) candidate does not need the VPN: `resolver.tier1` is attempted normally and `resolver.tier2` / `resolver.tier3` skip with `attrs.skip_reason = \"tier1_path\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the scenario's clause 'resolver.tier1 may still be attempted normally' describes reasonable behaviour, since RSS needs no VPN, so skipping tier1 on the search path could be called a regression. It fails because 08f75b61 and its issue (.scratch/archive/resolver-tier2-span-missing-when-browser-not-ready/02-search-path-gates-before-any-span.md:27) record a deliberate decision to keep the VPN/browser gates before any network call and emit all three tiers as skips. Before that change the search path emitted no spans at all, so the spec clause never held there either. The 'vpn_inactive' half also fails as a defect: git log -S'vpn_inactive' finds it only in spec/delta/scratch text, grep finds it nowhere in resolver/src or crates, and the original implementation 50abb68b (same day as the spec) already wrote skip_reason 'vpn_unavailable' (see the live tier2 else-branch in that diff). The same issue notes that content-resolution's spec already lists 'vpn_unavailable' as a skip_reason value. So the string was never implementable as written against the code's error-kind vocabulary. Minor caveat on the proposed text only: it scopes the skip to audio_search, which is correct, because since the degraded-mode change live radio without UK VPN takes tier2 with degraded:true (cascade.ts:46-59) and does not skip."
+      }
+    },
+    {
+      "scenario_id": "latency-observability/first-playing-span-captures-playback-start-latency",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/firstPlaying.ts:73-78",
+          "note": "On timeout the callback sets attrs.reason='no_playback_time_advance' and RETURNS {state:'error'} instead of throwing."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/span.ts:49-53",
+          "note": "withSpan sets ok=true whenever fn() resolves, so the timed-out span is emitted with ok:true."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-add-latency-observability-tier1",
+          "note": "Task 4.4: 'Set ok = false if the timeout elapses' (ticked [x]); the implementing commit 50abb68b returned normally, so this never held."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-09-live-radio-playback-watchdog/tasks.md:10-11",
+          "note": "Tasks 2.2/2.3 again require ok:false with reason on timeout and a test for frozen time -> ok:false (ticked); firstPlayingGate.test.ts only tests the pure decision function, not the span's ok."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/latency-observability/spec.md:223",
+          "note": "Requirement prose, re-stated by the 2026-09-28 and 2026-11-15 deltas: 'On timeout the span emits ok: false with attrs.reason: \"no_playback_time_advance\"'."
+        },
+        {
+          "kind": "history",
+          "ref": "375a3e5c",
+          "note": "Watchdog change added the reason attr and turned the timeout into an error state for /play, but left the span resolving normally; no commit or scratch note decides that ok should be true."
+        }
+      ],
+      "reasoning": "The code path is concrete: the timeout branch returns a value, and withSpan marks any resolved callback ok:true, so the scenario's 'ok is false on timeout' never holds. Intent for ok:false is stated repeatedly (two archived changes' tasks, and the requirement prose reaffirmed as late as 2026-11-15), and nothing records a decision for ok:true. Spec is right, code is wrong. Grade kept minor: observability only, the /play caller still treats the timeout as an error.",
+      "defect_summary": "resolver/src/firstPlaying.ts waitForPlayingOrError returns {state:'error'} on the 10 s timeout inside withSpan, so resolver.mpv.first_playing is emitted with ok:true (only attrs.reason='no_playback_time_advance' marks it). Anyone counting failed playback starts by ok:false in the span archive, Loki or Grafana misses every playback-start timeout."
+    }
+  ]
+}

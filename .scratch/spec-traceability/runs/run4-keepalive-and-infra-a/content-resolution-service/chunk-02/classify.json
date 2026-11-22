@@ -1,0 +1,210 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/dev-vm-uses-ao-null-when-configured",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 314
+    }
+   ],
+   "reason": "Null mode short-circuits before any mpv spawn; affects only dev/CI guests.",
+   "spec_says": "With RADIOBOX_AUDIO_OUT=null the resolver spawns `mpv --ao=null` and mpv reports idle-active=false before /state is playing.",
+   "code_does": "With audio-out null startPlaybackBody sets state playing directly and spawns no mpv at all, so idle-active is never read."
+  },
+  {
+   "scenario_id": "content-resolution-service/pi-uses-ao-alsa-for-real-audio-output",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 303
+    }
+   ],
+   "reason": "effectiveAudioOut is passed into buildMpvArgs as --ao=alsa; the audio-through-device clause is hardware.",
+   "test_surface": "resolver/tests/unit/playback-behaviour/core.test.ts",
+   "unproven": "Audible output through the ALSA device (hardware, covered by verify-pi)."
+  },
+  {
+   "scenario_id": "content-resolution-service/unknown-audio-out-value-fails-fast-at-startup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playback.ts",
+     "line": 119
+    },
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 79
+    }
+   ],
+   "reason": "registerPlayRoute calls initAudioOut before app.listen, so an invalid value throws at startup; message lists valid values (alsa, pipewire, null; pipewire added since).",
+   "test_surface": "resolver/tests/unit/playback.test.ts",
+   "unproven": "Non-zero exit before listen and the 'pulse' value specifically."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolve-still-returns-a-url-when-called-directly",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolveRoute.ts",
+     "line": 58
+    }
+   ],
+   "reason": "POST /resolve returns tier, title, stream_url, programme_id, vpid, expires_at.",
+   "test_surface": "resolver/tests/unit/resolve.test.ts (assert title in body)",
+   "unproven": "title field and byte parity with slice 6."
+  },
+  {
+   "scenario_id": "content-resolution-service/orchestrator-does-not-call-resolve-on-the-playback-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/mod.rs",
+     "line": 111
+    }
+   ],
+   "reason": "grep of orchestrator src shows /resolve only in test mounts (level4, mcp_contract); no production caller.",
+   "test_surface": "crates/radiobox-orchestrator/src/resolve/mod.rs source-scan test (already scans src/resolve) extended to forbid \"/resolve\"",
+   "unproven": "No test fails if a production caller of POST /resolve is added."
+  },
+  {
+   "scenario_id": "content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/playRoute.ts",
+     "line": 84
+    }
+   ],
+   "reason": "Resolver strips stream_url from playback responses and orchestrator envelopes are built from non-URL fields.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_contract_common (per-tool envelope check)",
+   "unproven": "stream_url at any nesting level across all MCP tools."
+  },
+  {
+   "scenario_id": "content-resolution-service/spec-text-reflects-the-slice-7-fulfilment",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "openspec/specs/content-resolution-service/spec.md",
+     "line": 256
+    }
+   ],
+   "reason": "Spec describes /play etc. as canonical and /resolve as debug-only side door (lines 165, 256-258); documentation scenario.",
+   "test_surface": "none needed; documentation",
+   "unproven": "No test reads spec prose."
+  },
+  {
+   "scenario_id": "content-resolution-service/mpv-that-never-starts-playing-is-killed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 88
+    }
+   ],
+   "reason": "runSpawnTimeoutTeardown kills mpv with SIGTERM and transitions to error reason playback_failed_to_start.",
+   "test_surface": "resolver/tests/unit/watchdog.test.ts",
+   "unproven": "Kill in the no-episode case and reason value in /state."
+  },
+  {
+   "scenario_id": "content-resolution-service/unexpected-mpv-exit-transitions-state-to-error",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/spawnPlayback.ts",
+     "line": 239
+    }
+   ],
+   "reason": "Wording only.",
+   "spec_says": "/state message is `mpv exited with code <n>`.",
+   "code_does": "Message is `mpv exited unexpectedly with code <n>` (reason playback_exited, code n)."
+  },
+  {
+   "scenario_id": "content-resolution-service/chosen-candidate-resolves-to-a-stream-url",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolveRoute.ts",
+     "line": 39
+    }
+   ],
+   "reason": "Route returns all required fields; tier1/tier3 branches in chosenCandidate.ts.",
+   "test_surface": "resolver/tests/unit/resolve.test.ts or contract tests",
+   "unproven": "Tier3 stream_url at the route level."
+  },
+  {
+   "scenario_id": "content-resolution-service/unknown-entity-on-the-candidate-path-does-not-fall-back",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolveRoute.ts",
+     "line": 35
+    },
+    {
+     "file": "resolver/src/resolver/index.ts",
+     "line": 60
+    }
+   ],
+   "reason": "searchAudio only runs the merged search (tier2 skipped as search_only) and the route returns candidates as-is, so empty yields 200 with [].",
+   "test_surface": "resolver/tests/unit/resolve.test.ts",
+   "unproven": "200 with empty candidates and no further fallback."
+  },
+  {
+   "scenario_id": "content-resolution-service/the-orchestrator-s-stubs-replay-the-resolver-s-own-bodies",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/contracts.rs",
+     "line": 24
+    }
+   ],
+   "reason": "Contract loader exists and tests use it; rule against inline bodies is convention.",
+   "test_surface": "crates/radiobox-orchestrator/src/resolve/mod.rs source-scan test",
+   "unproven": "Enforcement that no stub types a resolver body inline."
+  },
+  {
+   "scenario_id": "content-resolution-service/a-repeated-query-parameter-is-rejected-not-crashed-on",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalogMatchRoute.ts",
+     "line": 20
+    }
+   ],
+   "reason": "Non-string q returns 400 with {error:{kind:'validation',message}}.",
+   "test_surface": "resolver catalog match route tests",
+   "unproven": "Envelope shape for the repeated-q case."
+  },
+  {
+   "scenario_id": "content-resolution-service/the-probe-never-blocks-on-i-o",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalogMatchRoute.ts",
+     "line": 24
+    }
+   ],
+   "reason": "Handler calls in-memory catalogMatch only, no browser or fetch.",
+   "test_surface": "resolver catalog match route tests",
+   "unproven": "No browser page started."
+  }
+ ]
+}

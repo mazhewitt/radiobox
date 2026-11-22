@@ -1,0 +1,4 @@
+{"capability":"browser-control","chunk":4,"model":"sonnet","rows":[
+{"scenario_id":"browser-control/playback-via-the-dedicated-verbs","verdict":"none","tests":[],"reason":"No /playback/play|pause|stop route exists in resolver/src and no test posts to such paths; searched resolver/tests and crates for those strings."},
+{"scenario_id":"browser-control/action-is-used-for-non-playback-clicks","verdict":"none","tests":[],"reason":"The only /action test (resolver/tests/unit/routes.test.ts) uses a locally defined test route and a Play button, not a non-playback click like a search-result link; nothing asserts the split."}
+]}

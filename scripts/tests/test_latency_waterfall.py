@@ -92,6 +92,7 @@ class TestGrouping(unittest.TestCase):
         self.assertIn(TURN_B, groups)
         self.assertEqual(len(groups), 2)
 
+    # spec: latency-observability/collector-parses-mixed-log-streams
     def test_malformed_line_skipped_without_abort(self):
         # _iter_spans must produce spans despite the malformed line
         spans = self._spans()
@@ -185,6 +186,7 @@ class TestRendering(unittest.TestCase):
         finally:
             os.unlink(fname)
 
+    # spec: latency-observability/collector-parses-mixed-log-streams
     def test_malformed_line_does_not_abort(self):
         import tempfile, os
         with tempfile.NamedTemporaryFile(mode="w", suffix=".log", delete=False) as f:

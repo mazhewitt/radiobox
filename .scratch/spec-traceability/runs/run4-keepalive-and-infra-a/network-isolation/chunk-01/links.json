@@ -1,0 +1,151 @@
+{
+ "capability": "network-isolation",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "network-isolation/fresh-dev-vm-is-provisioned-end-to-end",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/bind-mount-survives-a-gluetun-container-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/nordvpn-credentials-missing-or-invalid-aborts-early",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/root-netns-egress-is-direct-lan-after-provisioning",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/lan-address-is-unreachable-from-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/gluetun-reports-connected-and-kill-switch-is-on",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/verifier-flags-a-missing-or-disabled-kill-switch-as-a-failure",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/cdp-is-reachable-from-root-after-provisioning",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/cdp-port-is-not-exposed-beyond-the-host-s-loopback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/bridge-re-establishes-after-a-gluetun-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/single-gluetun-cycle-returns-cdp-to-reachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/ten-consecutive-gluetun-cycles-do-not-exhaust-resources",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/second-run-on-an-already-provisioned-host-is-a-no-op",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS). deploy/satellite/tests/idempotency.sh is a VM e2e step checking only changed=0."
+  },
+  {
+   "scenario_id": "network-isolation/partial-prior-state-is-detected-and-completed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-passes-on-a-correctly-provisioned-host",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-fails-loudly-when-the-bbc-namespace-is-missing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/quadlet-sources-exist-for-all-three-services",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/legacy-hand-authored-units-and-the-legacy-vm-service-quadlet-are-removed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/behavioural-semantics-remain-unchanged-after-migration",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-checks-source-and-generated-unit-presence",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/verify-script-still-validates-isolation-guarantees",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/both-port-maps-are-declared-in-the-quadlet-source",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/loopback-3000-binding-hosts-the-resolver-listener",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  },
+  {
+   "scenario_id": "network-isolation/resolver-loses-lan-ip-exposure-when-running-in-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No unit-level test asserts this; proof would be a provisioning/verify-vm check or VM end-to-end step (searched deploy/_lib/tests, deploy/satellite/tests, scripts/tests for gluetun, netns, Quadlet, PublishPort, FIREWALL_INPUT_PORTS)."
+  }
+ ]
+}

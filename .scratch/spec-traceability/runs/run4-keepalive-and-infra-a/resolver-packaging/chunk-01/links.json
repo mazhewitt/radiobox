@@ -1,0 +1,171 @@
+{
+ "capability": "resolver-packaging",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "resolver-packaging/image-is-built-and-loaded-on-the-guest",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-does-not-contain-a-chromium-binary-or-the-orchestrator",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/quadlet-source-is-present-and-unit-is-generated",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/provisioning-is-idempotent-for-the-resolver-quadlet",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/legacy-vm-service-quadlet-and-image-are-removed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-shares-the-bbc-namespace-inode",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-port-is-reachable-on-root-loopback-at-127-0-0-1-3000",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/resolver-has-no-lan-reachability-beyond-gluetun-s-port-map",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/env-changes-apply-on-restart-without-rebuilding-the-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-does-not-contain-bbc-credentials",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/storage-state-survives-a-container-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/storage-state-survives-an-image-upgrade",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/catalog-snapshot-survives-a-restart-with-the-directory-unreachable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "falls back to the snapshot when the network fetch fails",
+     "line": 107
+    }
+   ],
+   "reason": "loadCatalog returns source 'snapshot' with the full 17 entries when fetch fails.",
+   "unproven": "The mount surviving a restart, the 'catalog loaded: N entries (source: snapshot)' log line, and search requests being served."
+  },
+  {
+   "scenario_id": "resolver-packaging/virgin-host-reports-an-honest-empty-catalog",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "treats a present-but-EMPTY snapshot file as absent (source: empty, not a fake snapshot)",
+     "line": 137
+    }
+   ],
+   "reason": "An empty seeded snapshot with fetch failing yields source 'empty' and size 0.",
+   "unproven": "The startup log line 'catalog loaded: 0 entries (source: empty)' (emitted in CatalogRefresher.warm) is not asserted."
+  },
+  {
+   "scenario_id": "resolver-packaging/gluetun-cycle-restarts-the-resolver",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/ten-consecutive-gluetun-cycles-do-not-exhaust-resources",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/upgrade-path-is-image-build-image-load-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-picks-up-the-new-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-after-a-clean-stop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/restart-with-a-pre-existing-orphan-listener-inside-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-passes-after-a-successful-provision",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/verifier-fails-loudly-when-the-resolver-is-missing-or-unreachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-build-verifies-mpv-is-on-path",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  },
+  {
+   "scenario_id": "resolver-packaging/image-size-delta-from-mpv-is-documented",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only provable by deploy/verify/VM e2e (e.g. verify-vm resolver probes in deploy/ansible/roles/verification/tasks/main.yml); no unit/offline test asserts this outcome."
+  }
+ ]
+}

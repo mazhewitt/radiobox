@@ -1,0 +1,204 @@
+{
+ "capability": "container-self-healing",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "container-self-healing/a-healthy-container-reports-success",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 68
+    }
+   ],
+   "reason": "Needs a running podman container; template declares the HealthCmd but exit status and health state are runtime. Covered by verify-pi/verify-vm service checks only indirectly."
+  },
+  {
+   "scenario_id": "container-self-healing/an-unresponsive-container-is-killed-and-restarted",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 72
+    }
+   ],
+   "reason": "Kill-and-restart on a stalled PID needs podman and systemd at runtime; templates set HealthRetries=2 and HealthOnFailure=kill but nothing offline proves the restart."
+  },
+  {
+   "scenario_id": "container-self-healing/a-hung-health-handler-does-not-freeze-the-probe",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 84
+    }
+   ],
+   "reason": "All three first-party templates carry curl --connect-timeout 3 --max-time 10 with 15s interval, but no test asserts the stanza; losing --max-time would leave a hung unit falsely healthy.",
+   "test_surface": "deploy/_lib/tests/ (new quadlet-template healthcheck test beside test_gluetun_restart_backoff.py)",
+   "unproven": "The uniform HealthCmd/Interval/Retries/StartPeriod/OnFailure stanza in orchestrator, resolver and piper templates."
+  },
+  {
+   "scenario_id": "container-self-healing/restart-storm-settles-to-a-failed-state",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 11
+    }
+   ],
+   "reason": "Templates declare StartLimitIntervalSec=300s and StartLimitBurst=10 in [Unit]; deploy verification asserts effective values; health-check.sh reports an inactive unit as failed (deploy/satellite/health-check.sh:128).",
+   "test_surface": "deploy/_lib/tests/test_verify_manifest.py or a new template test",
+   "unproven": "Values 300s/10 in each first-party template and failed-state surfacing in device-health."
+  },
+  {
+   "scenario_id": "container-self-healing/vpn-degraded-resolver-is-not-restarted",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 97
+    }
+   ],
+   "reason": "/health always returns getServiceHealth() payload (200) and the resolver HealthCmd probes /health, not /status; no test asserts either half.",
+   "test_surface": "resolver/tests (health route returns 200 when vpn/browser down) plus a template assertion that HealthCmd targets /health",
+   "unproven": "HealthCmd path being /health and /health status 200 in degraded state."
+  },
+  {
+   "scenario_id": "container-self-healing/dead-resolver-server-is-restarted",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2",
+     "line": 88
+    }
+   ],
+   "reason": "Kill-and-restart of an unresponsive server needs podman and systemd at runtime."
+  },
+  {
+   "scenario_id": "container-self-healing/a-healthy-gluetun-reports-success",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 55
+    }
+   ],
+   "reason": "Healthcheck defined in template (wget on :9999); exit 0 and healthy status need a running gluetun with a tunnel."
+  },
+  {
+   "scenario_id": "container-self-healing/a-wedged-gluetun-is-recreated-not-merely-process-restarted",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 59
+    }
+   ],
+   "reason": "Template has HealthOnFailure=kill, Restart=always and ExecStartPre netns rebuild plus podman rm -f; actual wedge recovery and vpn.connected=true with UK egress are prod-only."
+  },
+  {
+   "scenario_id": "container-self-healing/a-warming-gluetun-is-not-killed-mid-bring-up",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 58
+    }
+   ],
+   "reason": "HealthStartPeriod=120s, HealthInterval=30s, HealthRetries=3 are set; no test asserts them.",
+   "test_surface": "deploy/_lib/tests/test_gluetun_restart_backoff.py (extend with healthcheck stanza assertions)",
+   "unproven": "The gluetun health stanza values."
+  },
+  {
+   "scenario_id": "container-self-healing/fast-crash-loop-settles-to-a-failed-state",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 95
+    }
+   ],
+   "reason": "Gluetun has RestartSteps=6 and RestartMaxDelaySec=1h geometric backoff with the comment that it is deliberately backoff rather than a hard cap into failed.",
+   "spec_says": "After StartLimitBurst restarts within the 300s [Unit] interval a fast-crashing gluetun settles in the failed state.",
+   "code_does": "RestartSec grows from 5s to 1h so restarts slow below 10 per 300s and the unit keeps retrying instead of settling to failed (StartLimit values 300s/10 are still set)."
+  },
+  {
+   "scenario_id": "container-self-healing/gluetun-does-not-enter-its-internal-7s-restart-loop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/gluetun.env.j2",
+     "line": 13
+    }
+   ],
+   "reason": "gluetun.env.j2 renders HEALTH_RESTART_VPN=off and the verification role greps for it at deploy time (verification/tasks/main.yml:916); no offline test.",
+   "test_surface": "deploy/_lib/tests (render gluetun.env.j2 and assert HEALTH_RESTART_VPN=off)",
+   "unproven": "HEALTH_RESTART_VPN=off in the rendered env."
+  },
+  {
+   "scenario_id": "container-self-healing/runtime-self-heal-restores-the-whole-bbc-stack-not-just-gluetun",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2",
+     "line": 107
+    }
+   ],
+   "reason": "ExecStartPost starts exactly the six listed units with systemctl start --no-block and the template does not use Upholds=; no test asserts the unit list, so dropping one would leave the resolver or BBC tier down after a self-heal.",
+   "test_surface": "deploy/_lib/tests/test_gluetun_restart_backoff.py (add ExecStartPost unit-list and no-Upholds assertions)",
+   "unproven": "The ExecStartPost line naming all six dependents and the absence of Upholds=."
+  },
+  {
+   "scenario_id": "container-self-healing/effective-interval-matches-the-intended-value",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 12
+    }
+   ],
+   "reason": "All guarded templates set 300s and burst 10 in [Unit] and verification asserts effective systemctl values; only the placement is tested offline.",
+   "test_surface": "deploy/_lib/tests/test_verify_manifest.py or a new template test",
+   "unproven": "The literal 300s and 10 per guarded template."
+  },
+  {
+   "scenario_id": "container-self-healing/a-genuinely-unrecoverable-unit-settles-to-failed",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 12
+    }
+   ],
+   "reason": "Settling to failed under real restart pressure is systemd runtime behaviour; failed state surfaced by deploy/satellite/health-check.sh."
+  },
+  {
+   "scenario_id": "container-self-healing/misplaced-guard-fails-the-deploy",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 821
+    }
+   ],
+   "reason": "Verification task fails when StartLimitIntervalUSec is not 300000000/5min, looping per guarded unit so the item names the unit; test_verify_manifest.py:284 checks the loop only.",
+   "test_surface": "deploy/_lib/tests/test_verify_manifest.py",
+   "unproven": "The failed_when accepting only 300s values and naming the unit in the failure."
+  }
+ ]
+}

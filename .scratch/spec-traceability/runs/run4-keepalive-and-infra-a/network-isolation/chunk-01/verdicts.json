@@ -1,0 +1,190 @@
+{
+  "capability": "network-isolation",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "network-isolation/fresh-dev-vm-is-provisioned-end-to-end",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider/proposal.md:3",
+          "note": "Recorded decision (Maz, 2026-09-29, flag 9): 'Lima is dead: delete all of it'; the daily dev VM is VMware Fusion. The change's deltas covered test-harness and resolver-packaging only, so this network-isolation scenario kept the Lima wording."
+        },
+        {
+          "kind": "history",
+          "ref": "8b26a83c",
+          "note": "Archive sync of remove-lima-provider touched network-isolation only for the verify-state-behaviour-split deltas; the Lima phrase in this scenario dates from 538dbfcd/2c1ff75b and was never revisited."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/fusion/VM-REQUIREMENTS.md:21",
+          "note": "Dev guest is a Fusion-hosted Debian 13 (trixie) arm64 VM provisioned by deploy/fusion/setup-host.sh; no Lima code remains under deploy/."
+        }
+      ],
+      "reasoning": "The only divergence is the guest provider. Lima was deliberately removed by an archived change with a recorded owner decision, and the Fusion guest is the documented replacement, still Debian arm64 and still bootstrapped by deploy/ansible/bootstrap.yml. The scenario's remaining clauses are provider-independent. The spec is stale, so the verdict is spec-wrong. Grade stays minor because it is wording about the provider, not behaviour.",
+      "proposed_spec_text": "#### Scenario: Fresh dev VM is provisioned end-to-end\n- **WHEN** an operator runs `ansible-playbook deploy/ansible/bootstrap.yml --limit <host>` against a fresh VMware Fusion-hosted Debian arm64 guest (set up by `make setup-dev-host`) with valid NordVPN credentials supplied via inventory or extra vars\n- **THEN** Podman is installed on the guest\n- **AND** a Gluetun container is running, configured for NordVPN UK, with the in-container kill-switch enabled\n- **AND** `/var/run/netns/bbc` exists and is a bind-mount of the Gluetun container's network namespace\n- **AND** `ip netns list` on the guest includes `bbc`\n- **AND** the script exits with status 0",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the provider word is incidental and a code fix could restore Lima support. It fails. remove-lima-provider/proposal.md:3 records the owner's flag 9 decision ('Lima is dead: delete all of it'), and 11-deploy-duplication.md (11-D) requires `grep -rni lima deploy/ Makefile` to come back empty. That grep finds nothing today. The spec's Lima phrase goes back to 2c1ff75b ('move to lima from multipass') and 538dbfcd. Even the ansible-sops delta still said Lima, and no later change revisited it. The provider is the only divergence; the rest of the scenario is provider-independent. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "network-isolation/bind-mount-survives-a-gluetun-container-restart",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:98",
+          "note": "ExecStartPost runs `systemctl start --no-block radiobox-bbc-netns.service ...`, so gluetun reports active before the rebind helper runs."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/gluetun_netns/tasks/main.yml:133",
+          "note": "The rebind lives in a separate oneshot unit radiobox-bbc-netns.service with After=/BindsTo= radiobox-gluetun.service; a synchronous start from gluetun's ExecStartPost would deadlock against that After= ordering."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-05-gluetun-self-heal-recreate/specs/container-self-healing/spec.md:74",
+          "note": "Newer archived requirement (now openspec/specs/container-self-healing/spec.md:131) mandates an ExecStartPost that runs `systemctl start --no-block` for radiobox-bbc-netns and the other dependents once gluetun is up; Upholds= was tried and rejected (design.md 'Option A ... REJECTED')."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-04-25-bbc-netns-gluetun/tasks.md:13",
+          "note": "Even the originating change built the rebind as a sibling unit ordered After= gluetun (task 2.6), so 'by the time the unit reports active' was never the shipped mechanism."
+        }
+      ],
+      "reasoning": "The scenario wants the rebind finished before gluetun reports active. The code rebinds in a separate unit ordered after gluetun. A newer archived change (gluetun-self-heal-recreate, 2026-06-05) deliberately specifies that gluetun starts that unit with --no-block after it is up, and it records why the alternatives deadlock. The originating change also built it as a sibling unit. The intended guarantee is that the rebind completes when radiobox-bbc-netns.service reports active, and the inode check still holds then. So the spec is stale and the verdict is spec-wrong, grade minor.",
+      "proposed_spec_text": "#### Scenario: Bind-mount survives a Gluetun container restart\n- **WHEN** the Gluetun container is restarted (e.g. `systemctl restart` of its unit, or a Podman-side restart)\n- **THEN** once gluetun is up, its `ExecStartPost` starts `radiobox-bbc-netns.service` (without blocking), and `/var/run/netns/bbc` is re-bound to the new container's namespace by the time `radiobox-bbc-netns.service` reports active\n- **AND** the bind-mount inode matches `/proc/$(podman inspect -f '{{.State.Pid}}' radiobox-gluetun)/ns/net`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the scenario stood unchanged since f5bee1a7 (bbc-netns-gluetun archive) and was re-asserted in the 2026-05-04 ansible-sops delta, so 'rebind done before gluetun is active' could be intended, with the --no-block start as the defect. It fails. The gluetun template's only ExecStartPost (radiobox-gluetun.container.j2:107, not :98 as cited) is `systemctl start --no-block radiobox-bbc-netns.service ...`. ExecStartPre only creates an empty placeholder file. The rebind lives in a separate unit that is After=/BindsTo= gluetun (gluetun_netns/tasks/main.yml:133-148). The newer container-self-healing requirement (openspec/specs/container-self-healing/spec.md, 'A gluetun recreate restores the netns-dependent bbc stack unattended') mandates exactly that start-after-up --no-block mechanism and explains why the synchronous alternatives deadlock. A blocking start from ExecStartPost would deadlock against the dependents' After= ordering. The code is the deliberate later design, so spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "network-isolation/nordvpn-credentials-missing-or-invalid-aborts-early",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "archive-damage",
+          "ref": "openspec/changes/archive/2026-05-04-ansible-sops-deployment/specs/network-isolation/spec.md:19",
+          "note": "The Ansible change's own delta rewrote this scenario as 'Missing or undecryptable VPN credentials abort early', with the error naming the missing secret inputs and with no deploy/satellite/README.md pointer and no 'invalid' case. Commit 538dbfcd hand-edited the main spec instead of syncing the delta, so the main spec still has the older shell-script wording."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/env_rendering/templates/gluetun.env.j2:4",
+          "note": "nordvpn_openvpn_user/password have no defaults, so a missing credential fails the 'Render Gluetun env file' task (env_rendering) with an undefined-variable error naming the var. That role runs before service_lifecycle starts gluetun and the netns bind, in both bootstrap.yml and update.yml. An undecryptable SOPS file fails at vars load (ansible.cfg vars_plugins_enabled community.sops.sops)."
+        },
+        {
+          "kind": "intent",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:16",
+          "note": "Wrong or lapsed credentials are, by recorded design (2026-07-31 incident), a runtime AUTH_FAILED loop throttled by RestartSteps backoff. They cannot be detected at deploy time, and deploy/satellite/README.md no longer documents credential env keys."
+        }
+      ],
+      "reasoning": "The main-spec text comes from the retired shell provisioner: it checked an env file, pointed at its README and claimed to catch invalid credentials. The change that built the Ansible path recorded the intended replacement scenario, missing or undecryptable credentials aborting with the missing inputs named, but it was never synced. The code meets that version through Ansible's undefined-variable failure and the SOPS vars-plugin failure, both before any netns bind. Invalid credentials are deliberately handled at runtime. The spec is stale, so the verdict is spec-wrong. The nordlynxd clause is dropped because no current automation touches nordlynxd (see the companion unsure row).",
+      "proposed_spec_text": "#### Scenario: NordVPN credentials missing or invalid aborts early\n- **WHEN** the bootstrap or update playbook runs without decryptable NordVPN credentials (`nordvpn_openvpn_user` / `nordvpn_openvpn_password`) for the target host in inventory or extra vars\n- **THEN** the playbook exits non-zero before starting Gluetun or bind-mounting any netns\n- **AND** the error names the missing or undecryptable secret input\n- **AND** credentials that are present but rejected by NordVPN are not detected at deploy time; they surface at runtime as Gluetun AUTH_FAILED under the unit's restart backoff",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): nothing asserts on the credentials, so the abort cannot name 'expected env keys', and in bootstrap.yml the gluetun_netns role runs before env_rendering and might touch the netns first. It fails. gluetun_netns/tasks/main.yml only creates directories, pulls the image, writes helper scripts and installs units. It does not start or bind anything, so the first netns bind is still service_lifecycle, which runs after env_rendering in both playbooks (bootstrap.yml:21-28, update.yml:24-28). gluetun.env.j2:4-5 interpolates nordvpn_openvpn_user/password with no default anywhere in deploy/ansible (grep finds only the template), so a missing credential raises an undefined-variable error naming the variable. The 2026-05-04 ansible-sops delta (specs/network-isolation/spec.md, 'Missing or undecryptable VPN credentials abort early') is the intended rewrite, and the git log of the main spec shows 538dbfcd as the last edit to this text, consistent with the archive-damage reading. The 'invalid' case is a runtime AUTH_FAILED concern by design. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "network-isolation/root-netns-egress-is-direct-lan-after-provisioning",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/gluetun_netns/tasks/main.yml:1",
+          "note": "No Ansible role references nordlynxd/nordvpnd; on a host still running them, the deployment would leave them running."
+        },
+        {
+          "kind": "history",
+          "ref": "538dbfcd",
+          "note": "The pre-Ansible deploy/satellite/provision-guest.sh had disable_nord_services (snapshot to pre-slice-2-nordvpn-state.txt, then disable --now). The Ansible port deleted the script without porting it."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-04-ansible-sops-deployment/design.md:119",
+          "note": "The Ansible change named the legacy provisioner as the behavioural baseline to preserve, and its delta still asserts nordlynxd remains stopped and disabled."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/architecture-debt-survey/11-deploy-duplication.md:418",
+          "note": "Flag 9 (2026-09-29) retired the analogous one-off legacy-migration checks. No current host (Fusion dev VM, Pi) ever ran an on-device NordVPN client."
+        }
+      ],
+      "reasoning": "The divergence is real: nothing in deploy/ stops or disables nordlynxd. The evidence points both ways. The 2026-05-04 Ansible change claimed to preserve the shell provisioner's behaviour and re-asserted nordlynxd in its delta, which supports a defect. The later retirement of comparable one-time migration guards, and the absence of any host with an on-device NordVPN client, suggest the step is an obsolete migration. No recorded decision covers nordlynxd specifically, so neither bar is met.",
+      "question": "Should deploy still stop/disable nordlynxd? Reading A (defect): the 2026-05-04 Ansible port promised to preserve provision-guest.sh's disable_nord_services and dropped it. Reading B (spec-wrong): it was a one-time slice-2 migration, like the legacy guards retired under flag 9 on 2026-09-29, and no current host runs NordVPN locally. I lean B. A means porting the teardown into a role; B means dropping the nordlynxd clauses from this requirement and the idempotency scenarios."
+    },
+    {
+      "scenario_id": "network-isolation/legacy-hand-authored-units-and-the-legacy-vm-service-quadlet-are-removed",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/proposal.md:11",
+          "note": "Archived change deletes 'the one-time legacy-migration guards (handwritten units, the unprefixed Quadlet stack, radiobox-vm-service)' and removes the requirement that the verifier assert the legacy vm-service paths are absent. Owner decision: .scratch/archive/architecture-debt-survey/11-deploy-duplication.md:418 (flag 9, 2026-09-29: 'the one-off legacy migration checks O, O2, O3')."
+        },
+        {
+          "kind": "history",
+          "ref": "538dbfcd",
+          "note": "The removal lived in deploy/satellite/provision-guest.sh (LEGACY_GLUETUN_UNIT_PATH, LEGACY_RADIOBOX_RESOLVER_QUADLET_PATH, ...), which the Ansible port deleted. No Ansible role has ever removed these paths, and the owner retired the matching guards knowing that."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/tasks/main.yml:241",
+          "note": "The only state: absent tasks in quadlet_install are for librespot/reclaim units. Nothing targets radiobox-vm-service.container or /etc/systemd/system/radiobox-{gluetun,bbc-chromium}.service."
+        }
+      ],
+      "reasoning": "The scenario describes a one-time migration from the pre-Quadlet, pre-resolver layout. The owner classed it as a 'one-time legacy-migration' concern on 2026-09-29 and an archived change removed the verifier half. The provisioner half had already been absent since the Ansible port in May. No current host was provisioned with the legacy layout. That positive later decision makes the code's lack of cleanup intended, so the verdict is spec-wrong. The requirement's last sentence ('The legacy radiobox-vm-service.service and its Quadlet source SHALL be removed by the provisioner') should be dropped too. The scenario name is false under the new reading, so it is renamed.",
+      "proposed_spec_text": "#### Scenario: Only Quadlet sources define the gluetun and bbc-chromium services\n\n- **WHEN** the canonical deployment automation completes\n- **THEN** it installs `radiobox-gluetun` and `radiobox-bbc-chromium` only as Quadlet sources under `/etc/containers/systemd/`, with no hand-authored `/etc/systemd/system/radiobox-gluetun.service` or `/etc/systemd/system/radiobox-bbc-chromium.service`\n- **AND** it installs no `radiobox-vm-service` Quadlet\n- **AND** removing artefacts left by the pre-Quadlet shell provisioner is not part of the automation (that one-time migration was retired on 2026-09-29)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: verify-state-behaviour-split's network-isolation delta only MODIFIED the verifier requirement, dropping the 'legacy radiobox-vm-service paths are absent' assertion (see the 8b26a83c diff). It left the provisioner requirement's sentence ('The legacy radiobox-vm-service.service and its Quadlet source SHALL be removed by the provisioner') and this scenario untouched. On that reading the owner retired only the verify guard (flag 9: 'the one-off legacy migration checks O, O2, O3') and the provisioner duty still stands, which would make the missing cleanup a defect. The case is weak. The decision calls the whole concern a 'one-off legacy migration'. No Ansible role has removed these paths since the May port (538dbfcd deleted provision-guest.sh, and git log -S'radiobox-vm-service.container' -- deploy/ ends at 8e70a51f removing the verify guard). The owner retired the only remaining guard knowing that, and no current host carries the legacy layout. Still, the evidence that the provisioner half was dropped on purpose is indirect: the owner never removed it in a recorded edit. So I agree with spec-wrong, but not confidently."
+      }
+    },
+    {
+      "scenario_id": "network-isolation/both-port-maps-are-declared-in-the-quadlet-source",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-gluetun.container.j2:38",
+          "note": "Only PublishPort=127.0.0.1:3000:3000; FIREWALL_INPUT_PORTS=9222,3000 is present."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/gluetun_netns/tasks/main.yml:199",
+          "note": "Root 127.0.0.1:9222 is served by radiobox-bbc-cdp-relay.service (socat TCP-LISTEN in root, exec'ing `ip netns exec bbc socat` to 127.0.0.1:9222)."
+        },
+        {
+          "kind": "history",
+          "ref": "6910b203",
+          "note": "No gluetun Quadlet has ever contained PublishPort 9222; the root CDP relay arrived in the same commit that ticked task 3.1 as including it. There is no commit message or design note recording the switch."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/container-self-healing/spec.md:131",
+          "note": "Newer archived requirement (2026-06-05) lists -bbc-cdp-relay among the bbc stack units that must be restored, which ratifies the relay unit's existence."
+        },
+        {
+          "kind": "intent",
+          "ref": "design/DESIGN.md:225",
+          "note": "DESIGN.md and this capability's requirement prose still name the Gluetun loopback port-publish as the canonical CDP bridge."
+        }
+      ],
+      "reasoning": "The scenario's 9222 PublishPort has never existed in code; CDP crosses into root through a socat relay unit. Signals conflict. The 2026-06-05 container-self-healing spec treats the relay unit as part of the intended stack, which supports spec-wrong. DESIGN.md, the requirement prose and the browser-into-bbc-netns design all still describe the port-map, and no decision explains dropping it, which keeps a defect possible. User-visible behaviour (CDP at root 127.0.0.1:9222, not on the LAN) is the same either way, so this is a mechanism question only the owner can settle.",
+      "question": "Was the Gluetun PublishPort=127.0.0.1:9222 deliberately replaced by the root socat relay (radiobox-bbc-cdp-relay)? Reading B (spec-wrong): the relay has shipped since slice 4 and the 2026-06-05 self-healing spec names it as a required unit. Reading A (defect): DESIGN.md:225 and the requirement prose still say the port-map is canonical, and no decision records the switch. I lean B. B means rewriting this scenario, the CDP-bridge requirement prose and DESIGN.md to describe the relay; A means adding the PublishPort and retiring radiobox-bbc-cdp-relay."
+    }
+  ]
+}

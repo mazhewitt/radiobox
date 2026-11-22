@@ -1,0 +1,438 @@
+{
+ "capability": "pi-deployment",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/chime-plays-on-the-kitchen-sink-not-hdmi",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "satellite/src/chime_control.py",
+     "line": 23
+    },
+    {
+     "file": "pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf",
+     "line": 56
+    }
+   ],
+   "reason": "Chime is played via pw-play with media.role=Notification and WirePlumber pins that role to kitchen; actual audibility on the sink, not HDMI, and absence of fallback warnings in journalctl need the live Pi (verify-pi PipeWire/kitchen checks or by-ear)."
+  },
+  {
+   "scenario_id": "pi-deployment/chime-stays-in-the-kitchen-while-content-is-on-the-living-room",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf",
+     "line": 56
+    }
+   ],
+   "reason": "WirePlumber Notification-role pin to kitchen exists; behaviour while content is on living_room is a runtime PipeWire graph property, only confirmable on the Pi by ear or live wpctl."
+  },
+  {
+   "scenario_id": "pi-deployment/chime-wav-is-present-in-the-satellite-container",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/Containerfile",
+     "line": 30
+    },
+    {
+     "file": "satellite/Containerfile",
+     "line": 35
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 190
+    }
+   ],
+   "reason": "Containerfile COPYs sounds/chimes/ to /usr/share/radiobox/chimes/ and fails the build if timer-fire.wav is missing; wake_chime_file defaults to timer-fire.wav which is shipped.",
+   "test_surface": "deploy/_lib/tests/test_satellite_defaults.py: assert sounds/chimes/<wake_chime_file default>.wav exists and Containerfile COPYs the dir",
+   "unproven": "Configured RADIOBOX_CHIME_FILE default names a shipped WAV and the image copy path."
+  },
+  {
+   "scenario_id": "pi-deployment/first-deploy-after-the-change-drains-the-backlog",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 95
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 108
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 259
+    }
+   ],
+   "reason": "Load handlers notify prune handlers that keep top radiobox_image_cache_keep by mtime, log kept/removed and delete the rest, once per service.",
+   "test_surface": "deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py",
+   "unproven": "Handler wiring and cache bound end to end; only checked by deploy."
+  },
+  {
+   "scenario_id": "pi-deployment/retention-bound-is-configurable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 95
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 108
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 259
+    }
+   ],
+   "reason": "radiobox_image_cache_keep is defined in group_vars/all.yml and consumed by every prune handler and the image pruner.",
+   "test_surface": "deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py",
+   "unproven": "Handler wiring and cache bound end to end; only checked by deploy."
+  },
+  {
+   "scenario_id": "pi-deployment/recovery-after-a-transient-load-failure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 95
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 108
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 259
+    }
+   ],
+   "reason": "On a later successful load the notify fires the prune handler which settles the count to radiobox_image_cache_keep; nothing else persists inflation.",
+   "test_surface": "deploy/_lib/tests: add a static test over image_delivery handlers (notify/listen wiring, keep var) alongside test_prune_images.py",
+   "unproven": "Handler wiring and cache bound end to end; only checked by deploy."
+  },
+  {
+   "scenario_id": "pi-deployment/idempotent-deploy-does-not-prune",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 19
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 513
+    }
+   ],
+   "reason": "Prune handlers are notified only by load handlers, which are notified only by changed Copy tasks, so an unchanged tree fires nothing; the pruner install is a copy that is unchanged after the first deploy.",
+   "test_surface": "static handler-wiring test in deploy/_lib/tests",
+   "unproven": "Second-run changed=0 and no prune handler firing."
+  },
+  {
+   "scenario_id": "pi-deployment/load-failure-preserves-rollback-tarballs",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 19
+    },
+    {
+     "file": "deploy/ansible/ansible.cfg",
+     "line": 1
+    }
+   ],
+   "reason": "One clause is not what Ansible does here.",
+   "spec_says": "After a load handler fails the deploy continues and prune handlers for unrelated services that loaded successfully still fire.",
+   "code_does": "No force_handlers or ignore_errors is configured, so a failed load handler fails the host and the remaining handlers (all prune and restart handlers, declared after the loads) do not run; the failing service's tarballs are preserved but unrelated prunes are skipped too."
+  },
+  {
+   "scenario_id": "pi-deployment/retention-is-host-agnostic",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 95
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 1
+    }
+   ],
+   "reason": "No inventory_hostname branching exists in the image_delivery role; retention uses radiobox_image_cache_keep for every target (the dev VM is now Fusion, not UTM).",
+   "test_surface": "deploy/_lib/tests: assert role files contain no inventory_hostname conditional",
+   "unproven": "Absence of host branching and same bound on the dev VM."
+  },
+  {
+   "scenario_id": "pi-deployment/superseded-builds-are-reclaimed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 386
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh",
+     "line": 85
+    }
+   ],
+   "reason": "Image prune handler runs after restarts, keeps newest KEEP images per radiobox repo, and logs 'removed N superseded image(s)'.",
+   "test_surface": "deploy/_lib/tests/test_prune_images.py (selection is tested; add handler order / log assertion)",
+   "unproven": "Handler ordering after restart and that the deploy log reports the removed count."
+  },
+  {
+   "scenario_id": "pi-deployment/a-running-service-s-image-is-never-reclaimed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh",
+     "line": 75
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/files/radiobox-prune-images.sh",
+     "line": 42
+    }
+   ],
+   "reason": "Third-party images are skipped by the selector; in-use protection relies on podman rmi refusing, with the per-repo keep count as primary guard.",
+   "test_surface": "deploy/_lib/tests/test_prune_images.py",
+   "unproven": "The in-use refusal backstop (needs real podman) and third-party skip in the shell wrapper path."
+  },
+  {
+   "scenario_id": "pi-deployment/the-pruner-itself-is-refreshed-by-a-deploy-that-changes-it",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 513
+    }
+   ],
+   "reason": "Pruner install is an unconditional copy task (not a handler), so a script-only change is installed; the next handler run uses it.",
+   "test_surface": "deploy/_lib/tests/test_prune_images.py: assert the install task is a top-level task not guarded by a load notify",
+   "unproven": "Unconditional install on a deploy that loads no image."
+  },
+  {
+   "scenario_id": "pi-deployment/a-single-service-commit-rebuilds-only-that-service",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 521
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 113
+    }
+   ],
+   "reason": "Per-service revs and creates guards do isolate a single-service commit, but the service count is stale.",
+   "spec_says": "The other five services show action=reused (six services in total).",
+   "code_does": "The summary lists eight services (chromium, resolver, orchestrator, piper, wakeword, pipewire, airplay, whatsapp), and pipewire/airplay print 'skipped' when pipewire_enabled is false."
+  },
+  {
+   "scenario_id": "pi-deployment/an-idempotent-deploy-reuses-every-tarball",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 521
+    }
+   ],
+   "reason": "Idempotency is implemented but the summary differs from the scenario.",
+   "spec_says": "The second run shows all six services as action=reused.",
+   "code_does": "The summary has eight services and pipewire/airplay show 'skipped (pipewire_enabled=false)' rather than reused on hosts without pipewire."
+  },
+  {
+   "scenario_id": "pi-deployment/per-service-dirty-isolates-the-dirty-suffix",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 113
+    },
+    {
+     "file": "deploy/_lib/source_rev.py",
+     "line": 1
+    }
+   ],
+   "reason": "Each service rev takes its own last commit and adds -dirty-<epoch> only when that service's paths are dirty; epoch comes from lookup('pipe','date +%s').",
+   "test_surface": "deploy/_lib/tests/test_source_rev.py",
+   "unproven": "Cross-service isolation of dirty suffix and epoch changing between deploys."
+  },
+  {
+   "scenario_id": "pi-deployment/cached-ansible-date-time-epoch-does-not-stale-the-dirty-tag",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 94
+    }
+   ],
+   "reason": "Deploy epoch uses lookup('pipe','date +%s'), not ansible_date_time.",
+   "test_surface": "deploy/_lib/tests: assert tasks file does not reference ansible_date_time.epoch for the dirty suffix",
+   "unproven": "Fresh epoch per deploy despite fact cache."
+  },
+  {
+   "scenario_id": "pi-deployment/first-commit-on-a-new-service-path-falls-back-to-head",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 113
+    },
+    {
+     "file": "deploy/_lib/source_rev.py",
+     "line": 1
+    }
+   ],
+   "reason": "Empty commit result falls back to _head_short_sha via 'or'.",
+   "test_surface": "deploy/_lib/tests/test_source_rev.py",
+   "unproven": "Fallback to HEAD short sha when a path has no prior commit."
+  },
+  {
+   "scenario_id": "pi-deployment/end-of-deploy-summary-lists-each-service-s-action",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 521
+    }
+   ],
+   "reason": "A debug task prints one 'service tag=... action=built|reused' line per service (pipewire/airplay may print skipped).",
+   "test_surface": "deploy/_lib/tests: static assertion on the summary task text",
+   "unproven": "Summary line shape."
+  },
+  {
+   "scenario_id": "pi-deployment/committing-a-whatsapp-local-patch-always-rebuilds-the-whatsapp-image",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 135
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 154
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/vars/main.yml",
+     "line": 44
+    }
+   ],
+   "reason": "whatsapp tag is v0.2.0-<bridge7>-<local commit>[-dirty], paths cover deploy/whatsapp/, tarball name follows the tag, and an assert enforces the shape.",
+   "test_surface": "deploy/_lib/tests/test_source_rev.py plus a static tag-template test",
+   "unproven": "Tag changes on a patch-only commit; in-binary symbol check is live only."
+  },
+  {
+   "scenario_id": "pi-deployment/bumping-the-upstream-whatsapp-bridge-pin-changes-the-tag",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 13
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 135
+    }
+   ],
+   "reason": "Pin loaded from deploy/whatsapp/upstream.yml (inside the whatsapp path map) feeds the tag, so a bump changes both segments.",
+   "test_surface": "deploy/_lib/tests/test_source_rev.py",
+   "unproven": "Tag recomputation after a pin bump and creates-guard miss."
+  },
+  {
+   "scenario_id": "pi-deployment/dirty-whatsapp-working-tree-still-busts-the-cache-each-deploy",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 121
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 135
+    }
+   ],
+   "reason": "Dirty whatsapp tree adds -dirty-<epoch> with a fresh epoch each deploy, so the creates guard misses.",
+   "test_surface": "deploy/_lib/tests/test_source_rev.py",
+   "unproven": "Distinct epochs across consecutive deploys and rebuild."
+  },
+  {
+   "scenario_id": "pi-deployment/pi-boots-with-picker-enabled-in-hybrid-mode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-pi.yml",
+     "line": 156
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2",
+     "line": 54
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 574
+    }
+   ],
+   "reason": "Pi host_vars set picker=1, kind=hybrid, threshold 0.6, rendered into orchestrator.env, and config.rs logs the startup line.",
+   "test_surface": "deploy/_lib/tests/test_satellite_defaults.py or test_group_vars_layering.py: assert radiobox-pi host_vars values",
+   "unproven": "Host_vars values on the Pi and env rendering."
+  },
+  {
+   "scenario_id": "pi-deployment/unclaimed-free-form-utterance-is-routed-via-the-picker-on-the-pi",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mod.rs",
+     "line": 107
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 241
+    }
+   ],
+   "reason": "Picker-routed turns are recorded differently.",
+   "spec_says": "The activations record's route_path is `picker`.",
+   "code_does": "route_path is serialised as `picker_routed` (RoutePath::PickerRouted); picker_kind values and the scoped voice.intent span do match."
+  },
+  {
+   "scenario_id": "pi-deployment/free-form-utterance-via-say-emits-a-scoped-voice-intent-span",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/say.rs",
+     "line": 54
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/scoped_extract.rs",
+     "line": 105
+    }
+   ],
+   "reason": "/say routes through skill_router and scoped extraction emits voice.intent with scope=scoped and skill; the ~1000 ms latency is prod-only.",
+   "test_surface": "crates/radiobox-orchestrator tests for /say routing a free-form utterance via the picker with a span-capture",
+   "unproven": "Scope/skill attrs on a /say turn through the picker."
+  }
+ ]
+}

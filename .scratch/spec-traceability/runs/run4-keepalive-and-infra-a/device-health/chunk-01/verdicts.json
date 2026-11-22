@@ -1,0 +1,79 @@
+{
+  "capability": "device-health",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "device-health/gluetun-is-healthy-with-tunnel-established",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "d4112db6",
+          "note": "Spec scenario written 2026-05-04 15:21 alongside the first health-check.sh, which scraped `podman logs` for '[ip getter] Public IP address is'; even then killswitch_on was only reported in GLUETUN_DETAIL and never gated `healthy`."
+        },
+        {
+          "kind": "history",
+          "ref": "fa33e32a",
+          "note": "Same day, 20:26 ('UTM deployment working'): log scraping deliberately replaced by `podman exec ... wget $GLUETUN_HEALTH_URL`, and test_gluetun_uses_health_endpoint_not_logs added asserting the log marker is NOT in the script. The spec was never updated after this."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/health-check.sh:128",
+          "note": "check_gluetun: healthy when unit active and the Gluetun control-server health endpoint answers; killswitch_on (both GLUETUN_FIREWALL=on and FIREWALL=on, per 8e70a51f) is a detail field only."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/tests/test_health_check.py:114",
+          "note": "Test pins 'Gluetun readiness uses the health endpoint instead of log scraping'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/network-isolation/spec.md:221",
+          "note": "Deploy gate readiness is likewise defined by gluetun's control-server health endpoint, not log markers."
+        }
+      ],
+      "reasoning": "The code moved last and deliberately: fa33e32a replaced the log-marker check with the health endpoint and added a test forbidding log scraping, hours after the spec was written. The kill-switch AND-condition was never true in any version of the code: kill-switch state has always been reported, never gating. The scenario describes a design superseded on day one, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: Gluetun is healthy with tunnel established\n- **WHEN** `radiobox-gluetun.service` is active\n- **AND** Gluetun's container-local control-server health endpoint (`GLUETUN_HEALTH_URL`, probed via `podman exec`) answers successfully\n- **THEN** the Gluetun check status is `healthy`\n- **AND** the check detail reports `tunnel_up: true` and `killswitch_on`, which is true only when the Gluetun env file sets both `GLUETUN_FIREWALL=on` and `FIREWALL=on` (informational; it does not change the status)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the requirement header still says the check verifies 'kill-switch configuration', and a disabled kill-switch is a real safety gap, so `healthy` with killswitch_on=false (deploy/satellite/health-check.sh check_gluetun, killswitch only in GLUETUN_DETAIL) could be read as a code bug. It fails: (1) the spec file has only ever been touched by d4112db6 (git log --follow), and the code in that same commit (d4112db6:deploy/satellite/health-check.sh:139-143) already treated kill-switch as detail-only, so the AND-gate was never implemented; (2) fa33e32a (same day, later) deliberately swapped the log marker for the GLUETUN_HEALTH_URL probe with a test forbidding '[ip getter] Public IP address is'; (3) the later recorded decision openspec/changes/archive/2026-09-30-verify-state-behaviour-split/proposal.md:13,29 (commit 8e70a51f) explicitly edited health-check.sh's kill-switch definition (both keys) yet kept it informational, and puts kill-switch gating in the verification role (network-isolation spec 'Verifier flags a missing-or-disabled kill-switch as a failure'). That is a positive, recent signal the code's behaviour is intended; spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "device-health/gluetun-is-active-but-tunnel-not-confirmed",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "fa33e32a",
+          "note": "Removed both the `podman logs` marker check and the `ip netns exec bbc curl ipinfo.io/country` fallback; degraded is now set when the health endpoint probe fails, message 'health endpoint is not ready'. Test added the same commit pins no log scraping."
+        },
+        {
+          "kind": "history",
+          "ref": "d4112db6",
+          "note": "The scenario text matches the pre-fa33e32a implementation (log marker primary, bbc egress country fallback) that existed only for a few hours."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/proposal.md:13",
+          "note": "A later recorded decision also drops bbc-egress-country fallbacks; UK eligibility is now judged in network-isolation via bbc.co.uk/userinfo, not in device-health."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/health-check.sh:140",
+          "note": "degraded branch triggers solely on the health endpoint probe failing; detail {\"tunnel_up\":false}."
+        }
+      ],
+      "reasoning": "The code deliberately replaced the log marker and egress-country checks with Gluetun's own health endpoint (fa33e32a, with a pinning test), after the scenario was written, and a later change moved egress-country judgement elsewhere. The scenario describes a removed implementation, so the spec is stale.",
+      "proposed_spec_text": "#### Scenario: Gluetun is active but tunnel not confirmed\n- **WHEN** `radiobox-gluetun.service` is active\n- **AND** Gluetun's container-local control-server health endpoint (`GLUETUN_HEALTH_URL`, probed via `podman exec`) does not answer successfully\n- **THEN** the Gluetun check status is `degraded`\n- **AND** the check detail reports `tunnel_up: false`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the scenario's two-signal rule (log marker OR bbc egress=GB) is stricter about what confirms a tunnel than a bare control-server ping, so the endpoint-only code could be called a regression. It fails: fa33e32a removed both signals on purpose with tests pinning 'Should not depend on rotated logs', and the newer archived decision 2026-09-30-verify-state-behaviour-split/proposal.md:13 states 'the fallback to the bbc egress country is gone' on every surface and moves UK-eligibility judgement to network-isolation (userinfo). No later commit or .scratch decision restores either signal; the spec was never re-touched after d4112db6. spec-wrong holds."
+      }
+    }
+  ]
+}

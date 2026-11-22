@@ -1,0 +1,205 @@
+{
+  "capability": "pi-deployment",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "pi-deployment/audio-tee-container-is-gone",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/base_packages/tasks/main.yml:76",
+          "note": "Comment: 'The module is left loaded if present (a reboot clears it); we only drop the auto-load drop-ins so it does not return.' Deploy removes /etc/modprobe.d/snd-aloop.conf and /etc/modules-load.d/snd-aloop.conf and never runs modprobe -r."
+        },
+        {
+          "kind": "history",
+          "ref": "6f521b9a",
+          "note": "The leave-loaded-until-reboot behaviour was written deliberately in the implementing commit of pipewire-airplay-zones (2026-06-09), with the reason in the comment."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md",
+          "note": "Task 9.3 records the accepted Pi outcome: 'snd-aloop drop-ins gone (module unloads at the 9.6 reboot)', i.e. the module unloading on the next boot, not at deploy, was the accepted result."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/tasks/main.yml:395",
+          "note": "Unconditional stop + removal of radiobox-audio-tee.container, so the unit is not-found after deploy (first clause holds)."
+        }
+      ],
+      "reasoning": "The unit removal clause holds. The module clause holds only after the next boot on a host migrated from the audio-tee topology: the code deliberately removes the auto-load drop-ins and leaves an already-loaded module in place, as its own comment says, and the change's Pi validation (task 9.3) accepted 'module unloads at the reboot'. The spec states the post-reboot state as if it held right after deploy. The code's behaviour is the recorded intent, so the scenario should say what deploy guarantees: no auto-load configuration, hence no module after the next boot, and nothing routing audio through it.",
+      "proposed_spec_text": "#### Scenario: Audio-tee container is gone\n\n- **WHEN** `make deploy-pi` completes successfully\n- **THEN** `systemctl status radiobox-audio-tee.service` reports the unit as `not-found` (the container and its Quadlet are removed)\n- **AND** no `snd-aloop` auto-load configuration remains (`/etc/modules-load.d/snd-aloop.conf` and `/etc/modprobe.d/snd-aloop.conf` are absent), so no `snd-aloop` module is loaded for audio routing after the next boot (a module left loaded by a pre-cutover deploy is not unloaded by the deploy itself)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: defect, i.e. deploy should unload snd-aloop (modprobe -r) so the clause holds right after `make deploy-pi`. It fails on ordering and intent. The scenario's module clause entered the spec delta in a8650c45 (2026-06-08 wip) and reached main in 4753ec85 (archive, 2026-06-11). The code side moved after it and on purpose: 6f521b9a (2026-06-09) wrote the leave-loaded-until-reboot comment at deploy/ansible/roles/base_packages/tasks/main.yml:75-79. The same change's task 9.3 (openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md:75) recorded 'snd-aloop drop-ins gone (module unloads at the 9.6 reboot)' as the accepted Pi result. The removed requirement's Migration note in the same delta (specs/pi-deployment/spec.md:128) also prescribes only removing /etc/modules-load.d/snd-aloop.conf, not unloading. A weaker objection is that the clause's 'for audio routing' qualifier already holds, because a loaded but unused loopback routes nothing, so this may be no out-trade at all. That argues for a wording fix, not a defect, so it does not change the verdict. In practice the gap is moot: the Pi has been rebooted many times since June, and fresh hosts never had the drop-ins."
+      }
+    },
+    {
+      "scenario_id": "pi-deployment/pi-reuses-unchanged-ansible-roles",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/bootstrap.yml:20",
+          "note": "Role chain: base_packages, podman_systemd, nm_podman_unmanaged, gluetun_netns, image_delivery, env_rendering, quadlet_install, service_lifecycle; one play for any target, no per-host role list."
+        },
+        {
+          "kind": "history",
+          "ref": "9717f67b",
+          "note": "2026-11-12 fix(deploy): new role nm_podman_unmanaged deliberately wired into bootstrap.yml and update.yml ahead of service_lifecycle after a Pi deploy outage (NetworkManager grabbing Podman veth links); the role self-skips where NetworkManager is absent (the dev VM). Guarded by deploy/_lib/tests/test_nm_podman_unmanaged.py."
+        },
+        {
+          "kind": "history",
+          "ref": "bbc3ab30",
+          "note": "The scenario's seven-role list dates from the original 2026-05-07 Pi deployment change and was never updated when the role was added."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/tasks/main.yml:422",
+          "note": "PipeWire units gated only by pipewire_enabled; image_delivery maps pipewire_source_rev like the other source-built services (image_delivery/tasks/main.yml:118). No role in the chain branches on the Pi's hostname or host group."
+        }
+      ],
+      "reasoning": "The only divergence is the listed chain: a later deliberate commit (9717f67b) added nm_podman_unmanaged to the chain for every target, with a recorded outage as its reason and a guarding test. The scenario's substance (same chain for Pi and dev VM, no Pi hostname branches, PipeWire gated only by pipewire_enabled) still holds. The spec's list is stale, so the code is the intended behaviour. The dev target is also no longer UTM (laptop_vms on Fusion), so the comparison target is named by its group.",
+      "proposed_spec_text": "#### Scenario: Pi reuses unchanged Ansible roles\n\n- **WHEN** the bootstrap playbook runs against the `pi` host group\n- **THEN** the role chain executed is identical to the dev VM (`laptop_vms`) target (`base_packages`, `podman_systemd`, `nm_podman_unmanaged`, `gluetun_netns`, `image_delivery`, `env_rendering`, `quadlet_install`, `service_lifecycle`), with `nm_podman_unmanaged` self-skipping on hosts without NetworkManager\n- **AND** no role in that chain contains a `when: inventory_hostname == 'radiobox-pi'` style branch (Pi-specific behaviour is driven by host_vars such as `pipewire_enabled`)\n- **AND** the PipeWire container is added to the deploy via the same `quadlet_install` role and `image_delivery` source-rev path mapping as the shared containers, gated only by `pipewire_enabled`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: defect, i.e. the chain must stay exactly the seven listed roles, and the dev-VM branches show the roles are not host-neutral. Evidence the verdict did not cite: env_rendering, which is in the chain, has host-group branches `when: \"'laptop_vms' in group_names\"` at deploy/ansible/roles/env_rendering/tasks/main.yml:196 and :223 (mDNS resolution, dev VM only). These came from the same pipewire-airplay-zones change that wrote this scenario (947370da, 2026-06-09). Arguably that is an 'inventory_hostname == ... style' branch. It does not overturn spec-wrong. The branches are dev-VM-only and skip on the Pi, so the scenario's target (no Pi-identity branches) holds, and they were added deliberately alongside the scenario. The extra role nm_podman_unmanaged was a deliberate later fix (9717f67b, 2026-11-12) wired into both playbooks for every target, so the spec's seven-role list is stale, not the code. One caveat for the proposed text: 'no role in that chain contains a host-identity branch' would be false given the laptop_vms gates, so it should be scoped to Pi-specific branches, as the proposal's parenthetical roughly does. update.yml's different order plus xvf3800_init is outside this bootstrap-scoped scenario."
+      }
+    },
+    {
+      "scenario_id": "pi-deployment/producers-have-no-direct-dev-snd",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-wakeword.container.j2:30",
+          "note": "Under pipewire_enabled the template deliberately keeps AddDevice=/dev/snd: '/dev/snd above stays for hosts that capture a local ALSA device directly (UTM: wake_capture_device=hw:0,0; capture subdevice is free).'"
+        },
+        {
+          "kind": "history",
+          "ref": "6f521b9a",
+          "note": "That wakeword comment was written in the pipewire-airplay-zones implementing commit, the same change that wrote this scenario."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:29",
+          "note": "Resolver emits _audio_device_directive (AddDevice=/dev/snd when the host has /dev/snd) regardless of pipewire_enabled; line unchanged since 538dbfcd (2026-05-04)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md",
+          "note": "Tasks 3.2/3.3 record dropping AddDevice from librespot and piper; task 3.1 (resolver) and the wakeword part of 3.3 say nothing about dropping it, so no recorded decision either way for the resolver."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/verification/tasks/main.yml:588",
+          "note": "Probe S8 asserts the resolver Quadlet carries /dev/snd iff the host has it (ported in 8e70a51f, 2026-09-29), whereas Z1 asserts piper drops it under PipeWire."
+        }
+      ],
+      "reasoning": "Piper and librespot match the scenario. The wakeword keeps /dev/snd under PipeWire by a decision written in the same change, for dev-VM direct capture, which supports spec-wrong for that container. The resolver keeps it with no recorded reason (mpv uses --ao=pipewire), and the requirement says the PipeWire engine is the sole owner of the card, which supports defect for that container. The S8 probe was ported mechanically and is not a decision. Neither side can be shown for the scenario as a whole, so the verdict is unsure.",
+      "question": "Under pipewire_enabled, resolver and wakeword still get AddDevice=/dev/snd (wakeword deliberately, for dev-VM hw:0,0 capture; resolver with no recorded reason) while the spec says none of the four producers do. Lean: split. Narrow the scenario to exempt a wakeword that captures a local ALSA device (spec-wrong), and treat the resolver's /dev/snd as a leftover to drop together with probe S8 (defect). Answer 'spec' to make all four drop /dev/snd under PipeWire (dev-VM capture moves to the PipeWire source), 'code' to rewrite the scenario to the current shape, or 'split' for the lean."
+    },
+    {
+      "scenario_id": "pi-deployment/verify-pi-full-proves-recovery-end-to-end",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/satellite/verify.sh:496",
+          "note": "ZW6 swaps wakeword.env into fixture mode, waits for 'dispatch to .*/listen ok' in the wakeword journal, then asserts resolver /state is playing/tier2. Nothing looks for a voice.intent span."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/verification/tasks/main.yml:949",
+          "note": "The only span check is a Pi-only grep for any 'radiobox.span/v1' line in the last 2000 orchestrator journal lines, not a voice.intent stage and not tied to the fixture turn."
+        },
+        {
+          "kind": "history",
+          "ref": "b85ae3d0",
+          "note": "2026-05-07: the original scenario ('asserts the orchestrator records a span entry through to voice.intent') shipped with exactly this generic radiobox.span/v1 count, so the voice.intent clause was never implemented."
+        },
+        {
+          "kind": "history",
+          "ref": "8e70a51f",
+          "note": "2026-09-29 verify-state-behaviour-split carried the clause forward unchanged into the verify-pi-full scenario without adding a check."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/lib.rs:45",
+          "note": "The voice.intent span stage still exists, so the clause is implementable."
+        }
+      ],
+      "reasoning": "The clause has never held: since the scenario was written, verification has only counted generic span lines, and ZW6 proves the round trip by resolver state instead. That is a long-standing gap, not a recorded decision to drop the check. The clause was re-affirmed in the September split, which leans toward the spec being wanted, but nothing shows that the author meant it to be enforced rather than describing ZW6 loosely. Neither defect nor spec-wrong meets the bar.",
+      "question": "verify-pi-full never asserts a voice.intent span for the ZW6 fixture turn (only resolver playing/tier2 plus a generic radiobox.span/v1 count on the Pi); the clause dates from 2026-05 and was carried forward unchanged in 8e70a51f. Lean: spec-wrong, i.e. reword to 'the fixture round trip dispatches to /listen and the resolver reaches playing'. Answer 'spec' to add a voice.intent span grep keyed to the fixture turn in ZW6 (defect), or 'code' to reword the scenario (spec-wrong)."
+    },
+    {
+      "scenario_id": "pi-deployment/volume-removal-forces-re-pair",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/env_rendering/files/radiobox-whatsapp-paired-check.sh:104",
+          "note": "Probe is `podman run -v radiobox-whatsapp-data:/store --entrypoint sqlite3 ... 'SELECT count(*) FROM whatsmeow_device;'`. After `podman volume rm` the volume is recreated empty, so there is no whatsmeow_device table, sqlite3 exits non-zero and the script takes the 'store probe failed -- permitting (fail-safe)' branch (exit 0). Only a confirmed 0-row count declines (line 125)."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/whatsapp/upstream/whatsapp-bridge/main.go:1821",
+          "note": "With client.Store.ID == nil the bridge opens a QR channel and prints 'Scan this QR code...' / 'Waiting for QR code scan...'."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/errors.rs:102",
+          "note": "Unpaired bridge failures still map to error code whatsapp_unreachable (unpaired only changes the spoken message)."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/whatsapp-bridge-stability/01",
+          "note": "The ExecCondition gate (decided 2026-07-21) targets the logged-out case (store present, 0 devices), not a removed volume."
+        }
+      ],
+      "reasoning": "The classifier read the 0-device decline branch, but that branch needs an existing store with the whatsmeow tables. A freshly recreated empty volume has no table, so the probe errors and the fail-safe permits the start. The bridge then starts unpaired and logs a fresh QR, and shopping-list calls fail with whatsapp_unreachable, as the scenario says. The only gap is after the bridge's QR attempts time out and it exits: whatsmeow has by then created its tables with 0 devices, so later restarts are declined. That matches 'waits for pairing' in substance. Confirming the first-start behaviour exactly would need a live check of the sqlite3 exit code on an empty volume.",
+      "question": "Not an out-trade: after `podman volume rm` the paired-check probe hits a missing whatsmeow_device table, takes the fail-safe 'permit' path, and the bridge starts and prints a QR (main.go:1821); the 0-device decline only applies to a logged-out store that still exists. Lean: scenario holds, reclassify as covered. Answer 'agree' to drop the out-trade, or 'prod check' to verify on the dev VM that an empty volume takes the fail-safe branch."
+    },
+    {
+      "scenario_id": "pi-deployment/missing-jid-host-var-is-detected-at-deploy-time",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2:28",
+          "note": "RADIOBOX_SHOPPING_LIST_GROUP_JID={{ radiobox_shopping_list_group_jid | default('') }}: a missing host_var renders an empty value silently; env_rendering has no assert for it."
+        },
+        {
+          "kind": "history",
+          "ref": "16e444c0",
+          "note": "2026-05-09: the scenario and the default('') template line landed in the same commit (shopping-list-add); neither side has moved since."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-09-shopping-list-add/tasks.md",
+          "note": "Task 9.5/9.6 record the deliberate runtime posture, 'RADIOBOX_SHOPPING_LIST_GROUP_JID (default empty + warn log)'. No task implements or ticks a deploy-time assert."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-09-shopping-list-add/design.md",
+          "note": "D6 moves validation to the orchestrator ('validates only that the JID is non-empty at boot and logs the configured value'); it does not mention an Ansible-side failure."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/inventory/hosts.yml",
+          "note": "ci_vms hosts define no JID host_var, so a hard assert would break those fixtures unless they set one; both real hosts (radiobox-pi, radiobox-vm) define it."
+        }
+      ],
+      "reasoning": "The code path that breaks the scenario is concrete: default('') and no assert. But the same change wrote both the scenario and the empty-default template, and its tasks record an 'empty + warn' design at the orchestrator layer with no deploy-time guard ever implemented. That leaves a contradiction inside one change with no later decision to settle it. The spec is not shown to be the intended behaviour, and the code is not shown to be a deliberate replacement for it.",
+      "question": "A missing radiobox_shopping_list_group_jid renders an empty JID silently (default('') in orchestrator.env.j2, orchestrator only warns), while the scenario wants deploy to fail in env_rendering; both landed in 16e444c0 and tasks 9.5/9.6 record only the runtime warn. Lean: defect (add an assert in env_rendering, giving ci_vms a JID), since a silent empty JID breaks shopping-list adds in a way you only notice when they fail. Answer 'spec' to add the assert, or 'code' to rewrite the scenario to 'renders empty, orchestrator logs a warning, add_to_shopping_list returns a validation error'."
+    }
+  ]
+}

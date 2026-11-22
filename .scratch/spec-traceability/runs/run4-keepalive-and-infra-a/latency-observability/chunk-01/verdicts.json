@@ -1,0 +1,195 @@
+{
+  "capability": "latency-observability",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "latency-observability/missing-header-is-tolerated-not-rejected",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/index.ts:38",
+          "note": "The resolver computes origin='self' when X-Radiobox-Turn is absent and stores it in the AsyncLocalStorage context."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/span.ts:58",
+          "note": "withSpan reads ctx.turnId but never ctx.origin; the emitted attrs object is the caller's, so no resolver span ever carries turn_id_origin. The stored origin is dead data."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:148",
+          "note": "The orchestrator tags turn_id_origin=self on orch.recv only; voice.asr, voice.intent, orch.resolve and the TTS spans for the same turn carry no origin tag (same in http/say.rs:32 and whatsapp_inbound.rs:208)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-add-latency-observability-tier1/design.md",
+          "note": "Line 48 makes the per-span tag the way to spot broken propagation; line 136 says the collector detects failures by finding turn_id_origin=self on stages that should never originate a trace (e.g. voice.intent). That only works if every span is tagged."
+        },
+        {
+          "kind": "history",
+          "ref": "50abb68b",
+          "note": "Original implementation threaded origin into the resolver context but never wired it into span attrs; tier1 task 4.7 asks for the attr on at least one resolver span, and the resolver test for 4.7 (resolver/tests/span_propagation.test.ts) does not assert it. No later change removes the requirement."
+        }
+      ],
+      "reasoning": "On a request without the header, no resolver span carries turn_id_origin, and of the orchestrator spans only orch.recv does. The scenario's 'every span' does not hold. The tier1 design gives the reason for per-span tagging: spotting propagation breaks on stages like voice.intent. The resolver keeps origin in its context and then never uses it, which looks like an unfinished wiring job rather than a choice. No later decision narrows the rule. Grade stays minor because this is observability only.",
+      "defect_summary": "When X-Radiobox-Turn is missing, resolver spans never carry attrs.turn_id_origin='self' (resolver/src/span.ts withSpan ignores the stored origin) and orchestrator spans other than orch.recv do not either. Users notice nothing. An operator cannot tell from a resolver or voice.intent span that propagation broke, which is what the tag exists for."
+    },
+    {
+      "scenario_id": "latency-observability/outer-recv-span-wraps-every-listen-request",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "f1fbf6cc",
+          "note": "The skills-router rewire (2026-05-12) deliberately removed recv_span.set_attr(\"intent\", intent_kind) and, in the same hunks, added recv_span.set_attr(\"skill\", ...) and set_attr(\"via\", ...). The commit message says the per-skill intent.skill replaces the monolithic intent and lists the old intent_regex / execute_voice_play paths for deletion."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:590",
+          "note": "orch.recv now carries skill, via and route_path on success and outcome + route_path on failure. No intent_kind type exists anywhere in the orchestrator, so the scenario's example values (live_radio, programme, stop) cannot be produced."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-13-skill-claim-router-weather-spike",
+          "note": "The skill-routing spec added route_path as the per-turn routing diagnostic (claimed / picker_routed / aggregator_fallthrough), with index_probed added later."
+        },
+        {
+          "kind": "code",
+          "ref": "tools/turn_audit/src/report.py:30",
+          "note": "The nightly turn audit (archived 2026-07-25-nightly-turn-audit) reads skill and route_path from orch.recv. The replacement attrs are what downstream consumers use."
+        }
+      ],
+      "reasoning": "The intent-kind attribute did not decay by accident. The commit that removed the monolithic intent classification swapped it for skill/via in the same lines, a later archived change added route_path, and the turn audit consumes those attrs. The 'intent kind' concept, with values like live_radio, programme and stop, no longer exists in the code. The scenario text was copied forward in later MODIFIED deltas without being revisited. The code's behaviour is the intended one.",
+      "proposed_spec_text": "#### Scenario: Outer recv span wraps every /listen request\n\n- **WHEN** the orchestrator receives `/listen`\n- **THEN** an `orch.recv` span is emitted with `dur_ms` equal to the handler's total wall time\n- **AND** once the turn has been routed, `attrs.route_path` records how it was routed (`claimed`, `index_probed`, `picker_routed`, or `aggregator_fallthrough`)\n- **AND** when the routed skill handles the turn successfully, `attrs.skill` records the owning skill id (e.g. `bbc`, `playback-control`) and `attrs.via` records how that skill dispatched it (`regex`, `llm`, or `none`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the scenario was re-asserted verbatim in two MODIFIED deltas archived AFTER the attr was removed (2026-05-18-tighten-voice-turn-latency-budget and 2026-09-13-provider-routing-index-probe, both specs/latency-observability/spec.md lines 15-20), which could read as a fresh owner decision that orch.recv should carry an intent kind. It fails: a MODIFIED delta must restate the whole 'Orchestrator stages' requirement, neither change's proposal/design/tasks mentions an intent attr (grep finds only route_path in index-probe tasks.md:149), and the index-probe change itself added route_path to orch.recv - so the copy-forward is mechanical, not intent. git show f1fbf6cc shows set_attr(\"intent\", intent_kind) deleted in the same hunks that add skill/via, as part of removing intent_regex/resolved_playable_kind; listen/mod.rs:592 sets route_path today. The 'when known' qualifier does not rescue the spec because the intent-kind concept no longer exists. spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "latency-observability/asr-span-emitted-on-every-listen",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/asr.rs:156",
+          "note": "transcript_len is r.transcript.len(), the UTF-8 byte length of the untrimmed transcript, not a character count. A transcript such as 'play sigur rós' gives 15, not 14."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-10-whisper-asr-server/specs/latency-observability/spec.md",
+          "note": "The introducing delta specifies 'an integer character count of the returned transcript'. Every later delta (2026-05-18, 2026-09-13) keeps the same words."
+        },
+        {
+          "kind": "history",
+          "ref": "218758e5",
+          "note": "Introduced as .len() with the whisper-asr-server landing. No commit or change records a choice of byte count over character count."
+        }
+      ],
+      "reasoning": "The code counts bytes, so for any non-ASCII transcript (artist or programme names with accents, for example) the attribute does not equal the character count the scenario requires. The spec has said character count since the attribute was introduced, and nothing records a decision to use bytes. The likeliest explanation is Rust's str::len() being used without thought, so the spec is taken as intended. The impact is small: ASCII is the common case and the only consumer (tools/turn_audit) just passes the value through. Grade stays minor.",
+      "defect_summary": "voice.asr attrs.transcript_len is the UTF-8 byte length (asr.rs:156, r.transcript.len()) rather than the character count, so it over-reports for non-ASCII transcripts. Users see nothing; only latency and turn-audit readings of the attribute are slightly off. Fix: r.transcript.chars().count()."
+    },
+    {
+      "scenario_id": "latency-observability/regex-match-span-emitted-after-a-successful-asr-call",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/asr.rs:134",
+          "note": "Only a stale doc comment names voice.regex_match. try_asr_fast_path emits voice.asr only, and no SpanGuard for voice.regex_match exists in crates/."
+        },
+        {
+          "kind": "history",
+          "ref": "f1fbf6cc",
+          "note": "The skills-router rewire (2026-05-12) deleted the inline intent_regex call together with its voice.regex_match span. The commit message explains the routing move and says nothing about the span."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-13-provider-routing-index-probe/specs/latency-observability/spec.md",
+          "note": "Later MODIFIED deltas (2026-05-18, 2026-09-13) still list the voice.regex_match stage, but as wholesale copies rather than deliberate reaffirmations. Meanwhile orch.recv route_path and via now carry the claimed/not-claimed distinction."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/spec-traceability/PARKED.md",
+          "note": "The same root cause was already parked from run 1 (speech-understanding fast-path and fallback-path scenarios) as unsure, leaning towards dropping the span from both specs."
+        }
+      ],
+      "reasoning": "The span is never emitted, so the scenario does not hold. It disappeared as a side effect of the skills-router rewire, and no decision was recorded either way. Later deltas restated it only by copying text forward. The single global regex pre-parser that the span measured no longer exists, and orch.recv route_path/via now carry the same information. Neither side meets its evidence bar. This follows the run-1 speech-understanding verdicts on the same root cause.",
+      "question": "voice.regex_match vanished in f1fbf6cc with no recorded decision. (a) Defect: re-emit it from SkillRouter (matched = a skill claimed, tool = skill id or 'none'); evidence: later deltas still list it. (b) Spec-wrong: drop the voice.regex_match stage and this scenario from latency-observability (together with the parked speech-understanding pair) and point at orch.recv route_path/via; evidence: the global pre-parser is gone and route_path carries the distinction. I lean (b). (a) triggers a ready-for-agent ticket; (b) triggers a spec rewrite of the stage list and this scenario. Which one?"
+    },
+    {
+      "scenario_id": "latency-observability/optimistic-confirm-tts-span-emitted-on-play-flow",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-10-concurrent-canned-confirm",
+          "note": "Archived four days after the tier1 change. Its design D1 replaces the sequential confirm-then-resolve with tokio::join! for LiveStation play and post-actions, to cut ~2 s of wall-clock. Its spoken-response delta requires the confirmation to run concurrently with resolver /play, and the resolver call to begin before the TTS confirmation completes. It also adds the canned-WAV short-circuit, so the confirmation often bypasses Piper entirely."
+        },
+        {
+          "kind": "history",
+          "ref": "024e44da",
+          "note": "'Land concurrent-canned-confirm: parallel TTS+resolve, canned-WAV short-circuit' is the deliberate commit that made the two arms concurrent."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:662",
+          "note": "dispatch_live_station drives execute_resolve_and_play and dispatch_confirmation through tokio::join!, so orch.tts.confirm overlaps orch.resolve and is not ordered before it."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/confirmation.rs:182",
+          "note": "The orch.tts.confirm span wraps the whole confirmation decision: a canned-WAV POST to the satellite, with Piper only as a fallback. dur_ms is therefore not always a Piper round-trip."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spoken-response/spec.md",
+          "note": "Lines 43-49 of the current main spec still require concurrent confirmation for LiveStation play. The latency-observability text is the leftover 2026-05-06 wording, copied forward unchanged in later MODIFIED deltas."
+        }
+      ],
+      "reasoning": "A later, deliberately archived change made the optimistic Play flow run confirmation and resolve concurrently, and the current spoken-response spec requires that. The 'before orch.resolve' ordering in this scenario describes the pre-2026-05-10 sequential flow. The 'Piper round-trip' wording predates the canned-WAV short-circuit. The on-demand path the classifier also cited is the deferred-confirmation flow (design/sequence-diagrams.md), which is outside this scenario. The code is right and the scenario is stale.",
+      "proposed_spec_text": "#### Scenario: Optimistic confirm TTS span emitted on Play flow\n\n- **WHEN** the orchestrator executes the optimistic Play flow (a live station)\n- **THEN** an `orch.tts.confirm` span is emitted for the same turn as `orch.resolve`, its interval overlapping the resolver call because the confirmation runs concurrently with resolver `/play` (per the `spoken-response` capability)\n- **AND** `dur_ms` reflects the whole confirmation dispatch: the satellite canned-WAV request when the phrase has a canned WAV, otherwise (or on canned fallback) the Piper round-trip",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: 2026-05-18-tighten-voice-turn-latency-budget, archived eight days after concurrent-canned-confirm, restated 'orch.tts.confirm is emitted before orch.resolve' (its delta lines 56-60), so one could argue the owner reaffirmed sequential ordering. It fails: that delta is a whole-requirement MODIFIED copy-forward and nothing else in the change mentions tts.confirm ordering; the concurrent-canned-confirm design.md (D1) and commit 024e44da deliberately replaced sequential confirm-then-resolve with tokio::join!, and the current main spoken-response spec (openspec/specs/spoken-response/spec.md:43-49) still REQUIRES the resolver /play call to begin before the TTS confirmation completes, which directly contradicts 'before orch.resolve'. Code at skills/bbc.rs:662 joins execute_resolve_and_play (polled first) with dispatch_confirmation; confirmation.rs:182 wraps the canned-WAV decision, so 'Piper round-trip' is also stale. Programme/on-demand resolve-first ordering is likewise spec-mandated by spoken-response. spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "latency-observability/resolve-span-emitted-on-every-resolver-call",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/play.rs:47",
+          "note": "orch.resolve is emitted for /play (and for /stop at resolve/playback.rs:96) only. The /resolve/candidates, /resolve/chosen, episodes, state, volume, zone, schedule, pause and unpause calls emit no orch.resolve."
+        },
+        {
+          "kind": "history",
+          "ref": "50abb68b",
+          "note": "The original tier1 implementation already spanned only /play and /stop, even though the orchestrator then also called /resolve, /resolve/candidates, /resolve/chosen, /pause, /unpause and /state. The scenario never held."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-add-latency-observability-tier1/design.md",
+          "note": "The design's stage table (line 105) defines orch.resolve as the 'HTTP call to resolver /play or /stop', which matches the code. Task 2.4 of the same change says to wrap each resolver call, including /resolve, and is ticked, which matches the spec."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-09-13-provider-routing-index-probe",
+          "note": "This later change gave the resolver /catalog/match call its own stage (orch.catalog_probe) rather than orch.resolve. 'Every resolver call emits orch.resolve' therefore conflicts with the spec's own stage list."
+        }
+      ],
+      "reasoning": "The intent record contradicts itself. The tier1 design table scopes orch.resolve to /play and /stop, and the code has done exactly that from day one. The same change's task list and requirement prose say every call, including /resolve. A later change routed one resolver call to a different stage, which argues against 'every', but nothing records whether the on-demand /resolve/candidates and /resolve/chosen calls, which sit on the turn-latency path, were meant to go unspanned. Neither side meets its bar.",
+      "question": "orch.resolve has only ever wrapped /play and /stop (tier1 design.md:105 says exactly that), but the scenario says every resolver call and the requirement names /resolve too. (a) Defect: add orch.resolve spans with attrs.endpoint to the /resolve/candidates and /resolve/chosen calls, which are on the on-demand latency path; evidence: tier1 task 2.4 and the requirement prose. (b) Spec-wrong: scope the scenario and stage to the /play and /stop calls, with /catalog/match covered by orch.catalog_probe; evidence: the tier1 design table, unchanged code since 50abb68b, and catalog_probe's separate stage. I lean (b). (a) triggers a ready-for-agent ticket to add spans; (b) triggers a spec edit of this scenario and the orch.resolve stage line. Which one?"
+    }
+  ]
+}

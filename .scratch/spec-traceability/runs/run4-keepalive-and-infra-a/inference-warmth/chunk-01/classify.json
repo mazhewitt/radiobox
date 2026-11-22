@@ -1,0 +1,74 @@
+{
+ "capability": "inference-warmth",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "inference-warmth/warm-runs-at-startup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 843
+    }
+   ],
+   "reason": "run_server spawns warm_inference_services (gemma + ASR, first tick immediate) via tokio::spawn before binding the listener, so the listener is not blocked.",
+   "test_surface": "crates/radiobox-orchestrator/tests/warm_inference_boot_wiring.rs",
+   "unproven": "ASR warm at startup and non-blocking listener are not asserted; gemma warm is."
+  },
+  {
+   "scenario_id": "inference-warmth/warm-recurs-so-a-late-started-service-recovers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 941
+    }
+   ],
+   "reason": "warm_inference_services loops on tokio interval calling warm_once each tick, so a later tick warms a service that became reachable.",
+   "test_surface": "crates/radiobox-orchestrator/tests/voice_model_warmup.rs",
+   "unproven": "No test starts a service unreachable then reachable; recurrence itself is asserted."
+  },
+  {
+   "scenario_id": "inference-warmth/first-command-of-the-day-is-warm",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 941
+    }
+   ],
+   "reason": "Depends on real Mac Studio model residency after overnight idle (30s warm timeout, keep_alive 24h, 2-min tick); only observable in prod, covered by deploy-time checks of the Studio."
+  },
+  {
+   "scenario_id": "inference-warmth/asr-warmup-transcribes-and-discards",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-asr-client/src/lib.rs",
+     "line": 109
+    }
+   ],
+   "reason": "AsrClient::warmup builds the embedded 0.5s silent WAV, calls transcribe and maps result to () discarding the transcript.",
+   "test_surface": "crates/radiobox-asr-client/src/lib.rs tests with a stub gRPC server",
+   "unproven": "Submission to Transcribe and discarded transcript not asserted offline; warm-first-transcription is prod behaviour."
+  },
+  {
+   "scenario_id": "inference-warmth/unreachable-service-does-not-crash-the-warm-loop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 958
+    }
+   ],
+   "reason": "warm_once logs tracing::warn on Ollama and ASR failures and never propagates; loop continues on the next tick; spawned fire-and-forget.",
+   "test_surface": "crates/radiobox-orchestrator/tests/voice_model_warmup.rs",
+   "unproven": "Warn-level log, unreachable Ollama case and user-request isolation are not asserted."
+  }
+ ]
+}

@@ -159,6 +159,7 @@ describe('tier span characterisation — live radio', () => {
 })
 
 describe('tier span characterisation — audio_candidate tier1 path', () => {
+  // spec: latency-observability/tier-spans-emitted-with-outcome
   it('tier1 hit', async () => {
     vi.mocked(resolvePodcast).mockImplementation(work('rss', () => rssOk) as any)
     const { result } = await run({}, r => r.resolveContent({ kind: 'audio_candidate', candidate: c1 }))
@@ -229,6 +230,7 @@ describe('tier span characterisation — audio_candidate tier1 path', () => {
     })
   }
 
+  // spec: content-resolution-service/all-tiers-exhausted
   it('tier1 empty_feed + brand lookup miss → tier_exhausted listing tier1 and tier3, no browser', async () => {
     vi.mocked(resolvePodcast).mockImplementation(work('rss', fail(
       new ResolverError('upstream_bad', 502, 'RSS feed for b006qykl had no items', undefined, 'empty_feed'))) as any)

@@ -8,6 +8,8 @@
 
 # NOTE: deliberately no `-e` — several cases assert NON-zero exit codes and
 # capture `rc` manually; `set -e` would abort at the first expected failure.
+# spec: resolver-packaging/guard-rejects-a-tracked-browser-profile
+# spec: resolver-packaging/guard-rejects-tracked-storage-state
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

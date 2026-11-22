@@ -1,0 +1,151 @@
+{
+  "capability": "browser-control",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "browser-control/search-by-query-string",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/browserRoutes.ts:102",
+          "note": "/search navigates with gotoDomContentLoaded, then counts the results locator at :107 straight away; nothing waits for results to render."
+        },
+        {
+          "kind": "history",
+          "ref": "4f996c46",
+          "note": "The original vm-service /search ran page.waitForSelector('[data-testid=\"search-result\"], [role=\"list\"]', 10 s) after navigation, which matched the scenario."
+        },
+        {
+          "kind": "history",
+          "ref": "b1b8247d",
+          "note": "The 'phase 3 done' commit removed that wait from /search and from findFirstAudioResult without a recorded reason. The same commit rewrote openspec/specs/browser-control/spec.md and kept 'waits for results to load'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-10-03-retire-search-bbc-sounds/proposal.md",
+          "note": "No production caller of the search path remains (search_bbc_sounds retired), so no consumer shows which behaviour is wanted."
+        }
+      ],
+      "reasoning": "The classifier is right: no step waits for results before the snapshot. The wait was implemented and later removed in a large commit that gives no reason. That commit also kept the spec line, so the removal may be an accident (defect) or a deliberate cut, perhaps of a CSS-selector wait under the ARIA-only convention or of a 10 s stall (spec-wrong). No recorded decision settles it. Grade kept minor: the route has no production caller.",
+      "question": "/search lost its wait-for-results step in b1b8247d ('phase 3 done') with no recorded reason, and the spec still says 'waits for results to load'. Was the removal deliberate (spec-wrong: drop the AND line) or accidental (defect: restore a role-based wait before the snapshot)? I lean defect, because the original implementation matched the spec and the same commit kept the spec line."
+    },
+    {
+      "scenario_id": "browser-control/service-is-healthy-but-vpn-is-disconnected",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/vpn.ts:62",
+          "note": "If the userinfo probe returns nothing (non-OK or network failure), the result is connected:false, detected_country:null, reason:'check_failed'. A throw or abort gives the same with reason check_failed or check_timeout."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/vpn.ts:65",
+          "note": "detected_country is BBC's X-Country only when BBC answers. That happens when there is egress, i.e. some exit is up."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-resolver.container.j2:23",
+          "note": "The resolver runs in the gluetun netns (Network=container:radiobox-gluetun), and gluetun.env.j2 sets FIREWALL=on. With the tunnel down, egress is blocked, the probe fails and detected_country is null, as the scenario says."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/content-resolution-service/spec.md:58",
+          "note": "A later decision records connected:false with detected_country:'GB' as a meaningful state (BBC scores the exit non-UK). That state has an active tunnel and is not the scenario's 'no active VPN connection' precondition."
+        }
+      ],
+      "reasoning": "Under the scenario's precondition, no active VPN connection, the deployed resolver has no egress because of the gluetun kill switch. The probe then fails and the response has connected:false and detected_country:null; the extra 'reason' field is allowed by 'response includes'. The classifier's counterexample, a non-UK exit that BBC answers from, needs an active tunnel and so is a different situation. The scenario holds as written, but it holds because of the deployment, not the vpn.ts code alone.",
+      "question": "Not an out-trade: with the tunnel down, gluetun's FIREWALL=on blocks the resolver's egress, so vpn.ts:62 returns detected_country null as specified. A non-null country appears only when an exit is up (e.g. a non-UK or BBC-flagged exit), which the scenario does not describe. Confirm 'not an out-trade' (no action), or reword the scenario so it says null comes from the failed probe (spec clarification)? I lean not an out-trade."
+    },
+    {
+      "scenario_id": "browser-control/status-with-authenticated-session-and-active-playback",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/index.ts:111",
+          "note": "/status playback is getState(), a copy of the mpv playback state machine. Its source field is the tier label (resolver/src/playback.ts:33 'tier1 | tier2 | tier3'), not a media URL."
+        },
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "A deliberate commit replaced the /status getPlaybackState(page) call (in-browser <audio> element, whose source was the media URL) with the mpv getState()."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md",
+          "note": "Line 16 marks this as intended: delete the browser-playback surface, with the getPlaybackState(page) call in /status 'replaced with the mpv getState()'. That change carried no browser-control delta, so this scenario kept the browser-playback shape."
+        }
+      ],
+      "reasoning": "The scenario was written for in-browser playback, where source was the media element's URL and playback depended on the loaded page. The archived deepen-resolver-cascade change deliberately rewired /status to the mpv state machine, whose source is a tier label. The browser-control spec was never updated. Positive intent is recorded, so the code is right and the scenario is stale.",
+      "proposed_spec_text": "#### Scenario: Status with authenticated session and active playback\n- **WHEN** a GET request is made to `/status`\n- **AND** the browser is authenticated with a valid BBC ID session\n- **AND** the browser's current page is `https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm`\n- **AND** the resolver's mpv player is playing BBC Radio 4 resolved through Tier 2\n- **THEN** the response includes `{ \"session\": { \"authenticated\": true, \"email\": \"user@example.com\" }, \"page\": { \"url\": \"https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm\", \"title\": \"BBC Radio 4 FM\" }, \"playback\": { \"state\": \"playing\", \"mediaTime\": 120.5, \"duration\": null, \"source\": \"tier2\" } }`\n- **AND** `playback` is the resolver's mpv playback state (`source` is the tier label `tier1`, `tier2` or `tier3`, not a media URL), not a probe of the browser page\n- **AND** the HTTP status is 200",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the deepen-resolver-cascade proposal claims 'No external HTTP contract changes' and its /status rewiring had no browser-control delta, so the URL-valued source could be read as an unintended regression (defect). It fails: the same proposal (openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md line 16) explicitly names 'the getPlaybackState(page) call inside the /status endpoint (replaced with the mpv getState())', commit 40c6a830 executed it, and the mpv state's source is independently specified as a tier label elsewhere: openspec/specs/content-resolution-service/spec.md:174 and :201 ('source'?: 'tier1'|'tier2'|'tier3') and resolver/src/playback.ts:33. The URL shape dates from vm-health-status-split (b88dbc81, 2026-04-19, design.md:56), written for the browser <audio> probe that was later deleted as dead code. Mapping source back to a URL would contradict the content-resolution-service contract, so spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "browser-control/status-when-no-page-is-loaded",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/index.ts:112",
+          "note": "/status returns page.url() and await page.title() verbatim. A blank page gives url 'about:blank' and title '', never null."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "The commit that introduced this scenario (vm-health-status-split) already returned page.url()/page.title() raw. The null mapping was never implemented, and no later commit decided against it."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/level0_resolver.rs:69",
+          "note": "The only orchestrator-side consumer of /status checks only that page is an object. Nothing depends on null vs about:blank."
+        }
+      ],
+      "reasoning": "The classifier is right that url and title are never null. But the scenario was never true, and there is no positive reason (a decision, commit or later change) that the raw about:blank/'' is the intended contract. The null mapping is easy to implement, so 'never implementable' does not apply. With no consumer either way, neither defect nor spec-wrong reaches the evidence bar.",
+      "question": "/status has never mapped a blank page to {url:null,title:null}; it has returned about:blank / '' since the scenario was written (b88dbc81), and nothing reads these fields. Fix the code to map about:blank to null (defect) or change the spec to url 'about:blank', title '' (spec-wrong)? I lean spec-wrong, since nobody has needed the null in seven months."
+    },
+    {
+      "scenario_id": "browser-control/status-when-playback-probe-fails",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/index.ts:111",
+          "note": "/status reads getState() synchronously from memory (resolver/src/playback.ts getState returns { ...currentState }). There is no playback probe and no try/catch, so error:'<message>' from a probe cannot occur."
+        },
+        {
+          "kind": "history",
+          "ref": "b88dbc81",
+          "note": "The scenario was introduced with a /status that ran getPlaybackState(page) in a try/catch and mapped a throw to {state:'error', error: err.message}, which matched the scenario then."
+        },
+        {
+          "kind": "history",
+          "ref": "40c6a830",
+          "note": "A deliberate commit deleted browserPlayback.ts and rewired /status from getPlaybackState(page) to mpv getState(), which removed the probe."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-20-deepen-resolver-cascade/proposal.md",
+          "note": "Line 16 marks the replacement of the /status page probe with the mpv getState() as intended. browserPlayback.ts is described as dead code since slice 6 (mpv is canonical). The change had no browser-control delta, so this scenario went stale."
+        }
+      ],
+      "reasoning": "The scenario describes a page-based playback probe that a later archived change deliberately deleted. /status now copies the in-memory mpv state, which cannot throw. The precondition 'the playback-state probe throws' cannot arise, and the scenario's real aim (never report idle when the probe failed) no longer has a probe to apply to. Positive intent is recorded in the deepen-resolver-cascade proposal. The name is false because there is no probe, so it is renamed.",
+      "proposed_spec_text": "#### Scenario: Status reports mpv playback state without probing the page\n- **WHEN** a GET request is made to `/status`\n- **AND** the browser is up\n- **THEN** the response's `playback` is a copy of the resolver's in-memory mpv playback state, the state machine behind `/play`, `/pause` and `/stop`\n- **AND** `/status` does NOT probe the browser page or its media element for playback state\n- **AND** an mpv error is reported as `{ \"playback\": { \"state\": \"error\", \"error\": { \"code\": <error-code>, \"message\": \"...\" } } }`, not as `idle`\n- **AND** the HTTP status is 200",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest objection: the scenario's origin, openspec/changes/archive/2026-04-19-vm-health-status-split/design.md:86, explicitly rejected a silent idle on probe failure as a deliberate decision, which is the kind of recorded intent that would make this a defect. It fails because that decision guarded against a page probe disguising browser errors, and the later deliberate change (deepen-resolver-cascade proposal line 16, commit 40c6a830) removed the probe: resolver/src/index.ts:111 now copies in-memory mpv getState(), which cannot throw, and mpv errors surface as state 'error' with {code,message} (content-resolution-service spec). The precondition is no longer reachable, so the scenario cannot be implemented as written. The only remaining throw after getPage() is page.title() at index.ts:112, which is a page read, not a playback probe, and would give a 500 rather than a silent idle, so it does not revive the scenario. The proposed rewrite keeps the decision's intent (error is not reported as idle). spec-wrong stands."
+      }
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+{
+ "capability": "browser-control",
+ "chunk": 3,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "browser-control/image-is-built-and-loaded-on-the-guest",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/image-binary-is-a-real-usr-bin-chromium",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/image-build-does-not-invoke-playwright-install-chromium",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/container-fails-to-start-on-missing-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/fastify-restart-after-a-clean-stop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/chromium-container-restart-after-a-clean-stop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/restart-with-pre-existing-orphan-fastify-process",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/deploy-script-never-starts-the-service-outside-systemd",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/browser-binary-metadata-is-reported",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/browser.test.ts",
+     "test_name": "retries connectOverCDP until Chromium becomes reachable",
+     "line": 55
+    }
+   ],
+   "reason": "getBrowserStatus() is asserted to carry binary.path and binary.version from the CDP browser.version() call.",
+   "unproven": "The GET /status response including browser.binary; the real /status handler returns only session, page, playback, and routes.test.ts asserts /health has no browser.binary."
+  },
+  {
+   "scenario_id": "browser-control/codec-probe-on-connect-logs-a-warning-if-aac-support-regresses",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/play-on-a-loaded-bbc-sounds-play-page",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/pause-while-playing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/stop-on-on-demand-content",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/stop-on-a-live-stream",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/stop-when-already-paused",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/play-on-a-page-with-no-playback-surface",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/pause-or-stop-when-no-media-element-is-present",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/playback-control-not-found-on-a-page-expected-to-have-one",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/query-playback-state-while-playing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/state-shape-enumerates-six-values",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/state-derivation-uses-the-shadow-dom-media-element",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/derivation-is-the-only-place-that-reads-media-element-dom-state",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  },
+  {
+   "scenario_id": "browser-control/status-with-active-playback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "includes a playback field derived from mpv getState",
+     "line": 431
+    }
+   ],
+   "reason": "Asserts /status carries a playback field with state and mediaTime from getState.",
+   "unproven": "Equality with /playback/state output (no such endpoint tested) and that the browser binary metadata field is unchanged."
+  },
+  {
+   "scenario_id": "browser-control/status-when-no-media-is-present",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver/tests, deploy/_lib/tests and verification role for the scenario's distinctive strings; no test asserts this outcome (the resolver is mpv-based now; only infra verify checks or nothing touch it)."
+  }
+ ]
+}

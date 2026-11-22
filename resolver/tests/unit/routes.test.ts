@@ -387,6 +387,7 @@ describe('/health', () => {
     expect(body.browser.binary).toBeUndefined()
   })
 
+  // spec: vm-service-health/browser-process-has-crashed
   it('surfaces browser.running=false with a diagnostic reason', async () => {
     const { getServiceHealth } = await import('../../src/health.js')
     vi.mocked(getServiceHealth).mockResolvedValueOnce({

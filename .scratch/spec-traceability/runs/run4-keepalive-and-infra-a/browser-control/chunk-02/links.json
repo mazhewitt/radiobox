@@ -1,0 +1,205 @@
+{
+ "capability": "browser-control",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "browser-control/initial-login-with-valid-credentials",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/auth.test.ts",
+     "test_name": "fills email, continues, fills password, signs in and waits to leave sign-in",
+     "line": 67
+    },
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "returns ok on successful login",
+     "line": 361
+    }
+   ],
+   "reason": "login() test asserts the credential-entry sequence via role/locator calls; route test asserts ok:true but with loginWithEnvCredentials mocked.",
+   "unproven": "Saving storage state to disk, the no-saved-state condition, and env-var credentials flow are not asserted."
+  },
+  {
+   "scenario_id": "browser-control/restore-session-from-saved-storage-state",
+   "verdict": "none",
+   "tests": [],
+   "reason": "initAuthState and browser storageState loading are only mocked in tests; no test asserts the saved state is loaded into the context."
+  },
+  {
+   "scenario_id": "browser-control/session-expired-automatic-re-authentication",
+   "verdict": "none",
+   "tests": [],
+   "reason": "handleLoginRedirect is only mocked (returns false) in route/schedule tests; no test of redirect detection, re-login, save and retry."
+  },
+  {
+   "scenario_id": "browser-control/login-with-invalid-credentials",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/auth.test.ts",
+     "test_name": "rejects when wrong credentials leave the page on sign-in",
+     "line": 83
+    }
+   ],
+   "reason": "login() rejects when still on sign-in after submit.",
+   "unproven": "The /login error response indicating auth failed and that no storage state is saved are not asserted."
+  },
+  {
+   "scenario_id": "browser-control/credentials-not-configured",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "returns unauthenticated session when not logged in",
+     "line": 450
+    },
+    {
+     "file": "resolver/tests/unit/routes.test.ts",
+     "test_name": "returns 400 when credentials are not configured",
+     "line": 369
+    }
+   ],
+   "reason": "/status reports unauthenticated when auth says so, and /login 400s without creds (mocked rejection).",
+   "unproven": "Startup without auth when no storage state and creds unset (initAuthState derivation) is not asserted."
+  },
+  {
+   "scenario_id": "browser-control/chromium-container-is-joined-to-gluetun-s-netns",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deployed-VM/operator scenario (Quadlet podman inspect check); no unit test found, only possible verify/VM e2e check."
+  },
+  {
+   "scenario_id": "browser-control/chromium-and-resolver-share-the-bbc-namespace-inode",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deployed-VM/operator scenario (netns inode check); no unit test found, only possible verify/VM e2e check."
+  },
+  {
+   "scenario_id": "browser-control/resolver-http-listener-is-reachable-on-root-loopback-at-port-3000",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deployed-VM/operator scenario (loopback port map); no unit test found, only possible verify/VM e2e check."
+  },
+  {
+   "scenario_id": "browser-control/chromium-has-no-lan-reachability",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deployed-VM/operator scenario (LAN reachability); no unit test found, only possible verify/VM e2e check."
+  },
+  {
+   "scenario_id": "browser-control/resolver-connects-to-a-pre-existing-chromium-at-startup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/browser.test.ts",
+     "test_name": "retries connectOverCDP until Chromium becomes reachable",
+     "line": 55
+    }
+   ],
+   "reason": "Test asserts launchBrowser connects via connectOverCDP and status is ready on port 9222.",
+   "unproven": "That the resolver does not launch a Chromium child process is not asserted."
+  },
+  {
+   "scenario_id": "browser-control/resolver-retries-cdp-connection-while-chromium-is-still-booting",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/browser.test.ts",
+     "test_name": "retries connectOverCDP until Chromium becomes reachable",
+     "line": 55
+    }
+   ],
+   "reason": "Two rejections then success; launchBrowser resolves and is ready.",
+   "unproven": "The 30-second bounded back-off total is not asserted (test uses 1ms delays)."
+  },
+  {
+   "scenario_id": "browser-control/cdp-disconnect-causes-the-resolver-to-recover-in-process",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/browser.test.ts",
+     "test_name": "recovers in-process on CDP disconnect",
+     "line": 102
+    }
+   ],
+   "reason": "Disconnect event triggers a second connectOverCDP and status returns ready.",
+   "unproven": "No assertion the process does not exit, nor that subsequent Tier 3 calls succeed."
+  },
+  {
+   "scenario_id": "browser-control/resolver-restart-leaves-chromium-running",
+   "verdict": "none",
+   "tests": [],
+   "reason": "systemctl restart of the resolver unit and Chromium continuity is an operator/VM scenario; no test."
+  },
+  {
+   "scenario_id": "browser-control/resolver-egress-is-uk-routed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Requires real egress geolocation via Gluetun; no unit test (only mocked vpn health)."
+  },
+  {
+   "scenario_id": "browser-control/gluetun-is-down-resolver-requests-fail-closed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "connection_level_resolver_unreachable",
+     "line": 416
+    }
+   ],
+   "reason": "Orchestrator returns 503 resolver_unreachable when resolver cannot be reached.",
+   "unproven": "BindsTo cascade stopping resolver/Chromium and no direct-egress leak are not asserted."
+  },
+  {
+   "scenario_id": "browser-control/orchestrator-s-tier-3-entry-is-post-resolve",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "play_live_radio/play_audio each produce exactly one POST /resolve body (kind live_radio/audio) with no leftover requests.",
+   "unproven": "No assertion that /navigate, /action, /snapshot, /playback/*, /resolve/on-demand are never called; pause/stop use other endpoints."
+  },
+  {
+   "scenario_id": "browser-control/resolver-internal-use-of-the-a11y-tree-primitives-is-preserved",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts in-process (non-HTTP) reuse of the primitive handlers by Tier 3."
+  },
+  {
+   "scenario_id": "browser-control/quadlet-source-is-present-and-references-gluetun-by-container-name",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deploy/ansible or live-VM diagnostic scenario (Quadlet file/Network= check); no asserting test found (at most a verify-vm check)."
+  },
+  {
+   "scenario_id": "browser-control/generated-unit-preserves-the-slice-3-lifecycle-semantics",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deploy/ansible or live-VM diagnostic scenario (generated unit directives); no asserting test found (at most a verify-vm check)."
+  },
+  {
+   "scenario_id": "browser-control/hand-written-legacy-radiobox-bbc-chromium-service-is-removed",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deploy/ansible or live-VM diagnostic scenario (legacy unit removal); no asserting test found (at most a verify-vm check)."
+  },
+  {
+   "scenario_id": "browser-control/diagnose-codec-support-in-the-deployed-runtime",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deploy/ansible or live-VM diagnostic scenario (codec evidence via /evaluate on VM); no asserting test found (at most a verify-vm check)."
+  },
+  {
+   "scenario_id": "browser-control/diagnose-bbc-live-playback-behavior",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Deploy/ansible or live-VM diagnostic scenario (live playback diagnosis on VM); no asserting test found (at most a verify-vm check)."
+  }
+ ]
+}

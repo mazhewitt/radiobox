@@ -1,0 +1,142 @@
+{
+  "capability": "browser-control",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "browser-control/resolver-retries-cdp-connection-while-chromium-is-still-booting",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/browser.ts:11",
+          "note": "Default CDP_RETRY_DELAYS_MS = 500,1000,2000,4000,8000,16000 ms (31.5 s of sleeps, 7 attempts), env-overridable; connectBrowserWithRetry at :53 retries in-process."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-26-browser-into-bbc-netns/tasks.md:40",
+          "note": "Task 5.2 of the change that introduced the scenario specifies '~30 seconds total, exponential e.g. 0.5s -> 1s -> 2s -> 4s -> 8s -> 16s' - exactly the shipped sequence, which sums to 31.5 s."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-26-browser-into-bbc-netns/design.md:82",
+          "note": "Design states a '~30s budget, exponential back-off' - an approximate budget, not a hard 30 s ceiling."
+        },
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "Slice 5 commit introduced the 500..16000 default alongside the spec text; the code has not moved since."
+        }
+      ],
+      "reasoning": "The same archived change that wrote 'at most 30 seconds' prescribed, in its tasks and design, the exact 0.5-16 s doubling sequence as a ~30 s budget. The shipped default is that sequence, so the spec's 'at most 30 seconds' is a rounding slip against its own design, not a behaviour anyone intended to enforce. Grade stays minor (a 1.5 s timing budget difference).",
+      "proposed_spec_text": "#### Scenario: Resolver retries CDP connection while Chromium is still booting\n- **WHEN** the resolver starts\n- **AND** the Chromium container is starting but CDP is not yet bound\n- **THEN** the resolver retries the CDP connection internally with bounded exponential back-off of about 30 seconds (default delays 0.5 s, 1 s, 2 s, 4 s, 8 s, 16 s between attempts, overridable via `CDP_RETRY_DELAYS_MS`)\n- **AND** succeeds without exiting if Chromium becomes reachable within that window",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: 'at most 30 seconds' is a hard ceiling (defect: trim the default to e.g. 500..14000). It fails: the scenario's own origin, openspec/changes/archive/2026-04-26-browser-into-bbc-netns/specs/browser-control/spec.md:40, was written in the same change whose tasks.md:40 (task 5.2, ticked) prescribes '~30 seconds total, exponential e.g. 0.5s -> 1s -> 2s -> 4s -> 8s -> 16s' and whose design.md:82 calls it a '~30s budget'; the shipped default at resolver/src/browser.ts:11 is that exact sequence and nothing in deploy/ overrides CDP_RETRY_DELAYS_MS (only tests set it). Same change also uses 'within 30 seconds' loosely for its recovery probes (tasks.md:55, :67). No later change revisits the budget. The 1.5 s gap is a rounding slip in the spec, not an intended ceiling."
+      }
+    },
+    {
+      "scenario_id": "browser-control/resolver-restart-leaves-chromium-running",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/browser.ts:131",
+          "note": "createBrowserHandle connects to the still-running Chromium via connectOverCDP, then calls browser.newContext({ storageState, ... }) at :136 to open a fresh context loaded from the saved storage state."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/node_modules/playwright-core/lib/server/chromium/crBrowser.js:112",
+          "note": "Playwright creates CDP browser contexts with Target.createBrowserContext { disposeOnDetach: true }, so the previous resolver's context is disposed by Chromium when that resolver's CDP session detaches; there is no 'existing context' left for a restarted resolver to reconnect to."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-26-browser-into-bbc-netns/design.md:57",
+          "note": "Design: persistent BBC ID storage state stays with the Node service 'and is loaded into the browser context over CDP by Playwright' - i.e. a fresh context seeded from disk on each connect, which is what the code does."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/browser-control/spec.md:168",
+          "note": "Sibling scenario 'Restore session from saved storage state' requires the browser context to load the saved storage state at service start, which needs a new context, contradicting reuse of an existing one."
+        }
+      ],
+      "reasoning": "The substantive guarantee (Chromium keeps running; the new resolver reconnects to it over CDP without launching its own) holds. The literal 'reconnects to the existing Chromium browser context' was never implementable with Playwright, which disposes CDP-created contexts on detach, and the change's own design and a sibling scenario describe a fresh context loaded from saved storage state. The spec wording is wrong, not the code. Grade stays minor: the session survives via storage state, so nothing audible changes.",
+      "proposed_spec_text": "#### Scenario: Resolver restart leaves Chromium running\n- **WHEN** an operator runs `sudo systemctl restart radiobox-resolver.service`\n- **THEN** the Chromium container continues running uninterrupted\n- **AND** the new resolver instance reconnects over CDP to the still-running Chromium (without launching a Chromium process of its own)\n- **AND** opens a fresh browser context loaded from the saved storage state, so the BBC ID session carries over",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: 'reconnects to the existing Chromium browser context' is intended context reuse, so createBrowserHandle (resolver/src/browser.ts:136, browser.newContext) should pick browser.contexts()[0] instead. It fails: the wording was copied verbatim from 2026-04-26-browser-into-bbc-netns ('Fastify restart leaves Chromium running') into 2026-04-28-resolver-consolidation, and the originating design.md:80 states the intent as 'New Node instance reconnects to the live CDP endpoint' - the browser process, not a context. Playwright creates CDP contexts with disposeOnDetach: true (resolver/node_modules/playwright-core/lib/server/chromium/crBrowser.js:112), so the old resolver's context cannot survive its exit, and the sibling 'Restore session from saved storage state' scenario requires a fresh context seeded from disk. No commit or change ever tried to reuse a context."
+      }
+    },
+    {
+      "scenario_id": "browser-control/orchestrator-s-tier-3-entry-is-post-resolve",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/resolve/play.rs:44",
+          "note": "The orchestrator's play path posts to the resolver's POST /play; candidates.rs:31/99/154 post /resolve/candidates, /resolve/chosen, /play/chosen. No orchestrator code posts to POST /resolve at all. None of /navigate, /action, /snapshot, /playback/*, /resolve/on-demand, /evaluate are called."
+        },
+        {
+          "kind": "history",
+          "ref": "2c026711",
+          "note": "2026-09-11 'retire the /resolve-canonical contradiction': deliberate decision (architecture-debt survey 12) that the canonical orchestrator surface is /resolve/candidates, /resolve/chosen, /play, /play/chosen and that /resolve stays a debug side door. It fixed content-resolution-service and content-resolution but not this browser-control copy."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/content-resolution-service/spec.md:125",
+          "note": "Current requirement: orchestrator delegates over /resolve/candidates, /resolve/chosen, /play, /play/chosen plus playback transport/seek/volume/zone/catalog endpoints, and SHALL NOT post content_ref bodies to POST /resolve on any user-facing path; line 165 adds 'The orchestrator SHALL NOT call /resolve on the playback path' (from 2026-04-28-resolver-owns-playback)."
+        },
+        {
+          "kind": "history",
+          "ref": "3c36ad48",
+          "note": "2026-10-01 retire-search-bbc-sounds re-stated this browser-control requirement as a MODIFIED delta, copying the stale POST /resolve wording forward unchanged rather than deciding it."
+        }
+      ],
+      "reasoning": "Later recorded decisions (resolver-owns-playback, and the explicit 2026-09-11 retirement of the /resolve-canonical contradiction) made /play, /play/chosen and /resolve/candidates the orchestrator's entry points and demoted POST /resolve to a debug side door. The code follows those decisions; this scenario is the one copy that was never updated. The negative half (no browser-primitive calls) still holds and is kept. The scenario name is itself false (POST /resolve is not the entry), so it is renamed; the requirement heading has the same staleness and should be corrected alongside. Grade stays minor: spec wording only, no user-visible effect.",
+      "proposed_spec_text": "#### Scenario: Orchestrator's Tier 3 entry is the resolver's canonical play surface\n- **WHEN** the orchestrator receives an MCP tool call that requires Tier 3 (e.g. `play_audio`)\n- **THEN** the orchestrator calls only the resolver's canonical content surface specified in `content-resolution-service` (`POST /resolve/candidates`, `POST /resolve/chosen`, `POST /play`, `POST /play/chosen`, and the playback transport endpoints), and does not post to the debug side door `POST /resolve`\n- **AND** the orchestrator does NOT issue `/navigate`, `/action`, `/snapshot`, `/evaluate`, `/playback/play`, `/playback/pause`, `/playback/stop`, `/playback/state`, or `/resolve/on-demand`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest opposing case: the most recent change to touch this requirement, 2026-10-03-retire-search-bbc-sounds (3c36ad48), re-stated it as a MODIFIED delta still saying 'only call ... is POST /resolve', which could read as a fresh reaffirmation making the orchestrator's /play-/resolve/candidates calls a defect. It fails: the same change's content-resolution-service delta (specs/content-resolution-service/spec.md:5, :28, :39) says the orchestrator SHALL NOT post to POST /resolve on any user-facing path and that /resolve is a debug-only side door, so the browser-control copy is an unexamined carry-forward contradicted within its own change. The 2026-09-11 decision (2c026711, fix-content-resolution-service-spec-contradiction) explicitly made /resolve/candidates, /resolve/chosen, /play, /play/chosen canonical and listed 'correcting every stale /resolve mention' as a non-goal, i.e. known leftover staleness, not a contrary decision. grep finds no POST to /resolve in crates/radiobox-orchestrator/src."
+      }
+    },
+    {
+      "scenario_id": "browser-control/hand-written-legacy-radiobox-bbc-chromium-service-is-removed",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "538dbfcd",
+          "note": "The legacy removal (LEGACY_BBC_CHROMIUM_UNIT_PATH + remove_legacy_service_unit in the shell provisioner, added by 2026-04-27-fastify-container-quadlets) was deleted with the shell provisioner when deployment moved to Ansible on 2026-05-04 and was not ported; no Ansible task references /etc/systemd/system/radiobox-bbc-chromium.service."
+        },
+        {
+          "kind": "history",
+          "ref": "8e70a51f",
+          "note": "2026-09-29 verify-state-behaviour-split proposal: 'the one-time legacy-migration guards (handwritten units, the unprefixed Quadlet stack, radiobox-vm-service)' are deleted (Probe O removed). A recorded decision that the handwritten-unit migration is a finished one-time step, not an ongoing deploy guarantee."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/quadlet_install/tasks/main.yml:241",
+          "note": "Ansible installs the Chromium unit only as a Quadlet .container; it writes no hand-written radiobox-bbc-chromium.service, so the 'only unit source is the Quadlet' half holds."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-27-fastify-container-quadlets/tasks.md:27",
+          "note": "The removal was a slice-4 cutover step for guests provisioned before Quadlets (April 2026); current hosts were provisioned by Ansible after that."
+        }
+      ],
+      "reasoning": "The scenario describes a one-time April 2026 cutover performed by the retired shell provisioner. The owner later recorded (2026-09-29) that the handwritten-unit guard was a one-time legacy-migration check and deleted it, and the Ansible port deliberately did not carry the migration aids forward. The lasting guarantee is that the Quadlet file is the sole unit source, which the code satisfies. The scenario should state that guarantee rather than an ongoing removal step. Grade stays minor (packaging, no audible effect on current hosts).",
+      "proposed_spec_text": "#### Scenario: Hand-written legacy `radiobox-bbc-chromium.service` is removed\n\n- **WHEN** the canonical deployment automation (Ansible) runs on a guest\n- **THEN** it installs no hand-written `/etc/systemd/system/radiobox-bbc-chromium.service`\n- **AND** the only unit source for Chromium is the Quadlet `.container` file\n- **AND** the one-time removal of a pre-Quadlet hand-written unit was a slice-4 cutover step and is no longer performed or verified by deployment",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): the removal step (remove_legacy_service_unit on LEGACY_BBC_CHROMIUM_UNIT_PATH) was dropped silently inside the large 'Ansible deployment' port 538dbfcd with no recorded decision, and the 2026-09-30-verify-state-behaviour-split proposal:11 only deletes the verify-side 'one-time legacy-migration guards (handwritten units ...)' - it does not touch browser-control and says nothing about the deploy-side removal, so strictly there is no decision retiring THIS scenario. The case is weak rather than refuting: that proposal's characterisation of handwritten units as a finished one-time migration is the owner's recorded view, the scenario's WHEN is conditional on a pre-Quadlet guest that no current Ansible-provisioned host is, and the lasting half (Quadlet sole unit source; grep shows Ansible only enables radiobox-bbc-chromium.service from the .container template and writes no /etc/systemd/system/radiobox-bbc-chromium.service) holds. spec-wrong stands, but its 'recorded decision' evidence is indirect (about verification, not deployment), hence not confident."
+      }
+    }
+  ]
+}
