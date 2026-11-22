@@ -81,3 +81,60 @@ async fn listen_writes_activation_record_for_successful_turn() {
     assert_eq!(parsed["intent"]["args"]["duration_secs"], json!(60));
     assert_eq!(parsed["outcome"], json!("success"));
 }
+
+// spec: activations-buffer/validation-failure-record-carries-outcome-error-and-no-intent
+#[tokio::test]
+async fn validation_failure_record_has_null_skill_and_error_outcome() {
+    let _guard = env_guard();
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cfg = test_config();
+    cfg.activations_enabled = true;
+    cfg.activations_dir = tmp.path().to_path_buf();
+    cfg.activations_cap = 100;
+    cfg.activations_max_wav_bytes = 400_000;
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    // Multipart body with a `source` field but no WAV `file` part.
+    let boundary = "radiobox-validation-bound";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\nwakeword\r\n--{boundary}--\r\n"
+    );
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/listen")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let response = app.oneshot(request).await.expect("listen response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let mut parsed: Option<Value> = None;
+    for _ in 0..100 {
+        let mut rd = tokio::fs::read_dir(tmp.path()).await.expect("readdir");
+        while let Some(e) = rd.next_entry().await.expect("entry") {
+            let name = e.file_name().into_string().unwrap();
+            if name.ends_with(".json") {
+                let bytes = tokio::fs::read(e.path()).await.expect("read json");
+                parsed = Some(serde_json::from_slice(&bytes).expect("parse json"));
+            }
+        }
+        if parsed.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let parsed = parsed.expect("validation-failure activation record written");
+    assert_eq!(parsed["outcome"], json!("error"));
+    assert!(parsed["error"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(parsed["intent"]["command"].is_null());
+    assert!(parsed["intent"]["args"].is_null());
+    assert_eq!(parsed["intent"]["via"], json!("none"));
+    assert!(
+        parsed["intent"].get("skill").is_some_and(Value::is_null),
+        "intent.skill must be null, got {:?}",
+        parsed["intent"].get("skill")
+    );
+}

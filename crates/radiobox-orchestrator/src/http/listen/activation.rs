@@ -84,7 +84,7 @@ pub(super) async fn record_listen_activation(
         wav,
         asr,
         intent: crate::activations::IntentInfo {
-            skill: skill.unwrap_or("monolithic").to_string(),
+            skill: skill.map(str::to_string),
             via,
             command,
             args,

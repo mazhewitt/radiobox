@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
+Status: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -129,4 +129,12 @@ Unit 3 landed. A coalesced re-ask now writes its activation record, with the aud
 
 - Test added: `crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs::coalesced_reask_writes_an_activation_record_with_audio` (body `{"coalesced": true}`, one stem, json record outcome "success", `.wav` equal to the request bytes). Red before the fix ("activation record never written").
 - Mutation: 1 mutation inside the diff (`None` restored), red. Promoted with `--method mutation`; scenario removed from baseline.
+- Gate: `make test-local` exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 4 landed. When a /listen request fails multipart validation, its activation record now has `intent.skill: null` instead of "monolithic", along with via "none", null command and args, outcome "error" and a non-empty error. `IntentInfo.skill` is now `Option<String>`, and `record_listen_activation` maps it with `skill.map(str::to_string)` instead of `unwrap_or("monolithic")`. Every other caller passes `Some(..)`, so the success path writes the same output as before. The read and replay side still accepts "monolithic"; the activations.rs pre-S2 fixture now uses `Some("monolithic")`.
+
+- Test added: `crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs::validation_failure_record_has_null_skill_and_error_outcome`, written first, red on "monolithic". Tagged, linked with `spec_trace apply`, promoted with `--method mutation`, removed from baseline with `scan --update-baseline`.
+- Mutation: 1 mutation inside the diff, red.
 - Gate: `make test-local` exit 0. Nothing deferred.

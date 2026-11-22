@@ -35,7 +35,9 @@ pub struct AsrInfo {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct IntentInfo {
-    pub skill: String,
+    /// Kebab-case skill id; `None` (serialised `null`) when no skill ran,
+    /// e.g. a multipart validation failure before routing.
+    pub skill: Option<String>,
     pub via: IntentVia,
     pub command: Option<String>,
     pub args: Option<Value>,
@@ -315,7 +317,7 @@ mod tests {
                 dur_ms_server: 42,
             }),
             intent: IntentInfo {
-                skill: "monolithic".into(),
+                skill: Some("monolithic".into()),
                 via: IntentVia::Regex,
                 command: Some("play_live_radio".into()),
                 args: Some(json!({ "station": "bbc_radio_fourfm" })),

@@ -13,7 +13,6 @@ activations-buffer/per-host-opt-out-disables-writes
 activations-buffer/playback-control-regex-record-carries-per-skill-intent
 activations-buffer/pre-s2-record-is-still-readable
 activations-buffer/timer-regex-record-carries-per-skill-intent
-activations-buffer/validation-failure-record-carries-outcome-error-and-no-intent
 activations-buffer/writer-failure-does-not-break-listen
 asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener
 asr-server/cold-start-tolerates-metal-kernel-compilation
