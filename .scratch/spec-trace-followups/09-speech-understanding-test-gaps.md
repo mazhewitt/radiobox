@@ -62,3 +62,5 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+- 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic): unit U15 landed. Linked and promoted (mutation method): `speech-understanding/bare-stop-matches-playback-control` -> `skills::playback_control::bare_stop_tests::bare_stop_claims_playback_control_not_cancel_timer_or_stop_everything`. It asserts `PlaybackControlSkill::match_regex("stop")` is `Playback(Stop)` and that `TimerSkill::claim("stop")` and `StopEverythingSkill::claim("stop")` are None. The test lives in a new child module `playback_control/bare_stop_tests.rs` (not router_tests.rs: the claim there carries no resolved action; inline in mod.rs tripped the source-size tripwire). Three mutations (playback_control/mod.rs "stop"->Pause; stop_everything.rs regex loosened; timer.rs cancel regex loosened) each turned the test red; files restored. Production code unchanged. `make test-local` exit 0. Nothing set aside. TEST-GAPS.md regenerated.

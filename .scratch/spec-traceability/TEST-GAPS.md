@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 862 gaps, 120 major.
+Total: 861 gaps, 119 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2668,13 +2668,8 @@ Total: 862 gaps, 120 major.
   - Test goes in: resolver/tests/unit/zoneRoute.test.ts
   - Why it is a gap, not an out-trade: Route returns 400 with {error:{kind:'validation',message}} and does not call setZone; status and no-call are tested, the envelope body is not. (run `run3-remaining-user-facing`)
 
-## speech-understanding (80 gaps, 43 major, of which 7 have no test at all)
+## speech-understanding (79 gaps, 42 major, of which 6 have no test at all)
 
-- **major** `speech-understanding/bare-stop-matches-playback-control`
-  - Unproven: the whole scenario (no test found). Positive PlaybackControl(Stop) match for 'stop'.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:77`, `crates/radiobox-orchestrator/src/skills/stop_everything.rs:167`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests: match_regex('stop') is PlaybackControl(Stop)
-  - Why it is a gap, not an out-trade: PlaybackControl regex maps bare 'stop' to Stop; StopEverything and TimerSkill do not match it. (run `run1-core-voice`)
 - **major** `speech-understanding/cli-stop-audio-resolves-to-playback-control`
   - Unproven: the whole scenario (no test found). stop via /listen source=cli returning playback_control/stop/heard_text
   - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:301`, `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:413`

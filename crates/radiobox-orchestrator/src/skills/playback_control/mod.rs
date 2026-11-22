@@ -33,6 +33,8 @@ use crate::spotify::Provider;
 mod back_to_live;
 #[cfg(test)]
 mod bare_resume_tests;
+#[cfg(test)]
+mod bare_stop_tests;
 mod pause_resume_stop;
 mod restart;
 mod resume_provider;

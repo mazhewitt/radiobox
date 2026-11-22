@@ -783,7 +783,6 @@ speech-understanding/audio-utterance-drives-bbc-sounds-playback
 speech-understanding/audio-utterance-requesting-a-curated-podcast
 speech-understanding/audio-utterance-requesting-a-non-curated-brand
 speech-understanding/bare-stop-is-not-a-timer-tool
-speech-understanding/bare-stop-matches-playback-control
 speech-understanding/bare-stop-via-asr-first-dispatch
 speech-understanding/cancel-timer-dispatch-path
 speech-understanding/cancel-timer-with-no-running-timer
