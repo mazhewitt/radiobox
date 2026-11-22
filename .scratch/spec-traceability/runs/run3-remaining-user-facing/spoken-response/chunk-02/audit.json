@@ -1,0 +1,5 @@
+{"capability":"spoken-response","chunk":2,"rows":[
+{"scenario_id":"spoken-response/current-epoch-response-plays-normally","confirmed":true,"reason":"test_current_epoch_plays asserts the WAV plays once at matching epoch with body == {id, dispatched:true}; current_epoch_piper_prose_is_spoken asserts Piper called once and diag.success."},
+{"scenario_id":"spoken-response/superseded-piper-prose-is-skipped-at-the-orchestrator","confirmed":true,"reason":"Epoch advanced to 2, turn epoch 1: asserts voice skipped_superseded, attempted false, success false, Piper /speak count 0."},
+{"scenario_id":"spoken-response/superseding-wake-silences-the-prior-turn-s-in-flight-canned-playback","confirmed":true,"reason":"set_active_epoch advance calls stop_result_playback (each advance asserted), and stop_result_playback kills the tracked running process (kill asserted, slot cleared)."}
+]}

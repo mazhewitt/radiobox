@@ -1,0 +1,72 @@
+# Run 3 capabilities: write the missing tests (188 gaps across 16 capabilities)
+
+Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one gap per iteration, in the order below. Offline-verifiable, clear test surface, no design decisions)
+Priority: medium (major gaps), low (the rest)
+Reported: 2026-11-22
+Reporter: claude (spec-trace run 3)
+
+The list, with the code location and the target test file for each gap, is in
+`.scratch/spec-traceability/TEST-GAPS.md`, one section per capability. That
+file is generated; this ticket is the work order for the 16 capabilities run 3
+covered. They share one ticket because most have only a handful of gaps.
+
+A test gap is a scenario the code appears to implement but no test proves in
+full. Most are one unasserted clause of a scenario whose other clauses are
+tested.
+
+## Order
+
+One gap per scratch-loop iteration. First every major gap, taking the
+capabilities in this order and, within a capability, the order `TEST-GAPS.md`
+lists them (untested scenarios before partly tested ones). Then the minor gaps,
+in the same capability order.
+
+1. `spoken-response` — 16 gaps, 3 major, of which 3 have no test at all
+2. `audio-duck-on-wake` — 29 gaps, 3 major, of which 3 have no test at all
+3. `voice-timers` — 10 gaps, 3 major, of which 2 have no test at all
+4. `spotify-speaker-reclaim` — 8 gaps, 2 major, of which 1 have no test at all
+5. `waste-collection-schedule` — 19 gaps, 2 major, of which 1 have no test at all
+6. `speaker-zones` — 11 gaps, 1 major, of which 1 have no test at all
+7. `provider-named-resume` — 3 gaps, 1 major, of which 1 have no test at all
+8. `spotify-connect-drift-recovery` — 9 gaps, 1 major, of which 1 have no test at all
+9. `spotify-degraded-stop` — 5 gaps, 1 major, of which 1 have no test at all
+10. `continued-conversation` — 14 gaps, 1 major, of which 0 have no test at all
+11. `whatsapp-control` — 18 gaps, 0 major, of which 0 have no test at all
+12. `maths-and-conversions` — 21 gaps, 0 major, of which 0 have no test at all
+13. `podcasts` — 13 gaps, 0 major, of which 0 have no test at all
+14. `shopping-list-write` — 8 gaps, 0 major, of which 0 have no test at all
+15. `speaker-warmup` — 3 gaps, 0 major, of which 0 have no test at all
+16. `voice-help` — 1 gaps, 0 major, of which 0 have no test at all
+
+"Major" means the thing no test asserts is itself what someone would hear, or
+whether a spoken command works. Skip a gap whose scenario can only be proven
+against real hardware or a live model; note it under Comments.
+
+`whatsapp-control` has no linked test for any of its 22 scenarios. Its gaps
+are graded minor because each piece is tested at a lower level, but nothing
+proves a scenario end to end. Treat its first gap as the place to build the
+test harness the rest will reuse.
+
+## Rules for every unit
+
+- **Mutation-test the new test.** Break the code path it claims to cover,
+  confirm it goes red, restore the code byte-for-byte, confirm green. A test
+  that has not been seen to fail does not count.
+- **A new test that fails on unchanged code is not a test gap.** "The code
+  implements it" was a judgement from reading the code. If the honest test is
+  red, stop, do not adjust the test to pass, set this unit aside with a note
+  under Comments, and report it: the scenario goes back to adjudication as an
+  out-trade.
+- **Link it.** Put `// spec: <scenario id>` above the test and add the ledger
+  row as verified by mutation:
+  `python3 scripts/spec_trace.py apply --by <who> <links file>` then
+  `python3 scripts/spec_trace.py promote --method mutation --by <who> <scenario id>`.
+  A links file is `{"capability": ..., "chunk": ..., "rows": [{"scenario_id",
+  "verdict": "linked", "tests": [{"file", "test_name", "line"}], "reason"}]}`
+  (`.scratch/spec-traceability/03-spec-trace-tool-interface.md`).
+- Regenerate the list afterwards:
+  `python3 .scratch/spec-traceability/tools/gen_test_gaps.py`.
+- Do not edit `openspec/specs/` from this ticket. If a scenario turns out to be
+  wrong, that is an out-trade for the main session.
+
+## Comments

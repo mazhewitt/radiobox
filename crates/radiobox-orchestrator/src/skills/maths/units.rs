@@ -453,6 +453,7 @@ mod tests {
     }
 
     // -- Temperature --
+    // spec: maths-and-conversions/convert-350-fahrenheit-to-celsius-affine
     #[test]
     fn temp_f_to_c_affine() {
         let result = convert(350.0, "fahrenheit", "celsius", None).unwrap();
@@ -473,6 +474,7 @@ mod tests {
     }
 
     // -- Cup = metric 250 ml --
+    // spec: maths-and-conversions/cup-defaults-to-metric-250-ml
     #[test]
     fn cup_default_is_metric_250ml() {
         let result = convert(1.0, "cup", "ml", None).unwrap();
@@ -499,6 +501,7 @@ mod tests {
     }
 
     // -- Gas mark --
+    // spec: maths-and-conversions/gas-mark-4-converts-to-celsius
     #[test]
     fn gas_mark_4_to_celsius() {
         let result = convert(4.0, "gas_mark", "celsius", None).unwrap();
@@ -512,6 +515,7 @@ mod tests {
         assert!((result - 356.0).abs() < 1e-3, "got {result}");
     }
 
+    // spec: maths-and-conversions/425-f-converts-to-gas-mark
     #[test]
     fn fahrenheit_425_to_gas_mark_7() {
         // 425F ≈ 218.3C; nearest gas mark is gm7 (220C)
@@ -538,6 +542,7 @@ mod tests {
     }
 
     // -- Semantic ovens --
+    // spec: maths-and-conversions/moderate-oven-converts-to-celsius
     #[test]
     fn moderate_oven_to_celsius() {
         let result = convert(1.0, "moderate_oven", "celsius", None).unwrap();
@@ -576,6 +581,7 @@ mod tests {
         assert!((result - 227.0).abs() < 1e-9, "got {result}");
     }
 
+    // spec: maths-and-conversions/three-quarters-of-a-cup-of-sugar-in-grams
     #[test]
     fn three_quarter_cup_sugar_to_grams() {
         let result = convert(0.75, "cup", "g", Some("sugar")).unwrap();

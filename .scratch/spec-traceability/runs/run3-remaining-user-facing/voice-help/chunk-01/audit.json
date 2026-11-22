@@ -1,0 +1,8 @@
+{"capability": "voice-help", "chunk": 1, "rows": [
+ {"scenario_id": "voice-help/topic-only-question-gets-the-topic-s-basics-answer", "confirmed": true, "reason": "topic_only_selects_basics asserts select_help_text(timers, None) returns the authored timers basics text."},
+ {"scenario_id": "voice-help/unknown-or-unmatched-subtopic-falls-back-to-nearest-subtopic", "confirmed": true, "reason": "unknown_subtopic_falls_back_to_basics asserts an unknown subtopic for timers yields the basics text and subtopic basics."},
+ {"scenario_id": "voice-help/what-can-you-do-speaks-the-overview", "confirmed": true, "reason": "missing_or_unknown_topic_speaks_the_overview asserts OVERVIEW is spoken with no topic; overview tests assert no tool identifiers and that OVERVIEW contains the CATEGORIES."},
+ {"scenario_id": "voice-help/help-topics-are-assembled-from-registered-skills", "confirmed": true, "reason": "catalog_contains_exactly_the_registered_skills_topics asserts exact topic ids equal the registered skills and that unregistered shopping is absent."},
+ {"scenario_id": "voice-help/the-no-route-teaching-backstop-reuses-the-authored-capability-categories", "confirmed": true, "reason": "no_route_teaching_is_short_and_derived_from_the_overview asserts every category in the teaching line is contained in OVERVIEW, so it fails on divergence."},
+ {"scenario_id": "voice-help/existing-intent-corpus-does-not-regress", "confirmed": true, "reason": "replay_aggregator_path_matches_fixture replays the corpus with the full aggregator prompt against the live model and fails on any drift from the committed expected tools; env-gated, matching the scenario's WHEN."}
+]}

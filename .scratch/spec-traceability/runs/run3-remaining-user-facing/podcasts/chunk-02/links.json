@@ -1,0 +1,10 @@
+{"capability":"podcasts","chunk":2,"model":"sonnet","rows":[
+{"scenario_id":"podcasts/play-in-our-time-routes-to-this-capability","verdict":"partial",
+"tests":[{"file":"crates/radiobox-orchestrator/tests/level4_http_e2e.rs","test_name":"level4_http_e2e_golden_wavs_match_snapshot_contract","line":359}],
+"reason":"The golden e2e drives a 'put on in our time' turn with a stubbed LLM returning play_audio and asserts the response tool is play_audio.",
+"unproven":"Exact utterance 'play in our time' with no Spotify claim, the resolver tier1 short-circuit on b006qykl, and the 'capability owns the response' outcome are not asserted; the LLM is stubbed so routing is not proven."},
+{"scenario_id":"podcasts/play-the-in-our-time-podcast-does-not-route-to-this-capability","verdict":"partial",
+"tests":[{"file":"crates/radiobox-orchestrator/tests/spotify_claim_blast_radius.rs","test_name":"spotify_claim_covers_podcast_marker_without_stealing_imperatives","line":139}],
+"reason":"Asserts the Spotify claim regex matches 'play in our time podcast', so the podcast marker routes to Spotify claim.",
+"unproven":"No test asserts no play_audio dispatch, that the tier1 catalog is not consulted, or the 'play in our time on spotify' variant; the level4 snapshot for the podcast utterance has no WAV and is not run."}
+]}

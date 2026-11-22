@@ -494,6 +494,7 @@ mod tests {
 
     // ── provider-named-resume: §3.3 recognition ────────────────────────
 
+    // spec: provider-named-resume/bbc-resume-phrasings-claim
     #[test]
     fn resume_provider_bbc_phrasings() {
         for p in [
@@ -510,6 +511,7 @@ mod tests {
         }
     }
 
+    // spec: provider-named-resume/resume-spotify-is-claimed-by-playback-control-not-spotifyskill
     #[test]
     fn resume_provider_spotify_claims_here_not_play_spotify() {
         // Claimed by playback-control's regex → never falls through to
@@ -524,11 +526,13 @@ mod tests {
         );
     }
 
+    // spec: provider-named-resume/bare-resume-is-not-a-provider-named-resume
     #[test]
     fn bare_resume_is_not_provider_named() {
         assert_eq!(match_action("resume"), PlaybackAction::Resume);
     }
 
+    // spec: provider-named-resume/jarvis-prefixed-provider-resume-claims
     #[test]
     fn jarvis_prefixed_provider_resume() {
         assert_eq!(

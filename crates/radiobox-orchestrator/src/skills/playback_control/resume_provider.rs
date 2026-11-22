@@ -100,6 +100,7 @@ mod tests {
 
     // ── §5.3 confirmation variants ─────────────────────────────────────
 
+    // spec: provider-named-resume/on-demand-programme-announces-title-only
     #[test]
     fn on_demand_announces_title_only() {
         let outcome = ResumeProviderOutcome::BbcOnDemand {
@@ -131,6 +132,8 @@ mod tests {
         assert_eq!(confirmation_phrase(&outcome), None);
     }
 
+    // spec: provider-named-resume/bbc-never-played-this-session
+    // spec: provider-named-resume/spotify-never-played-this-session
     #[test]
     fn nothing_playing_speaks_provider_specific_error() {
         assert_eq!(

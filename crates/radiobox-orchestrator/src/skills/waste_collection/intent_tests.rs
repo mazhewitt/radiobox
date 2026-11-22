@@ -126,6 +126,7 @@ fn intent_from_tool_stream_maps_canonical_ids() {
 
 // ── Mr. Green claim/vocab (task 5.1, 5.4) ──
 
+// spec: waste-collection-schedule/mr-green-en-phrasing
 // spec: skill-routing/mr-green-next-date-phrasing-claims-via-regex
 #[test]
 fn parse_intent_mr_green_next_day_claims_as_mr_green() {
@@ -203,6 +204,7 @@ fn parse_intent_count_month_de_phrasing_claims() {
 
 // ── Cross-stream pickup phrasing (task 5.3, 5.5) ──
 
+// spec: waste-collection-schedule/brand-name-less-generic-phrasing-cross-stream
 // spec: skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green
 #[test]
 fn parse_intent_cross_stream_pickup_routes_to_next_any() {
@@ -233,6 +235,7 @@ fn intent_from_tool_stream_maps_mr_green() {
 
 // ── Non-claim regression (task 5.5) ──
 
+// spec: waste-collection-schedule/brand-name-less-generic-phrasing-cross-stream
 // spec: skill-routing/cross-stream-next-pickup-claims-as-next-any-not-mr-green
 #[test]
 fn bare_next_pickup_does_not_resolve_to_mr_green() {

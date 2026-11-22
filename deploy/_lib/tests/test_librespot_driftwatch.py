@@ -139,6 +139,7 @@ class DriftwatchMatcherTests(unittest.TestCase):
         )
         self.assertIn("drift signature", result.stdout)
 
+    # spec: spotify-connect-drift-recovery/healthy-playback-does-not-trigger-a-restart
     def test_does_not_fire_on_healthy_track_load(self):
         result = run_check(FIXTURES / "healthy-track-load.log")
         self.assertNotEqual(
@@ -188,6 +189,7 @@ class DriftwatchMatcherTests(unittest.TestCase):
         )
         self.assertIn("drift signature", result.stdout)
 
+    # spec: spotify-connect-drift-recovery/a-session-that-recovers-on-its-own-is-left-alone
     def test_does_not_fire_when_the_session_reconnects_before_the_threshold(self):
         # The case the deleted sparse-reconnects fixture *claimed* to cover.
         # Openly synthetic — production has no recovery faster than 190s to
@@ -226,6 +228,7 @@ class DriftwatchMatcherTests(unittest.TestCase):
             f"an unprefixed journal line must not fire; stdout={result.stdout!r}",
         )
 
+    # spec: spotify-connect-drift-recovery/healthy-playback-does-not-trigger-a-restart
     def test_does_not_fire_on_ticks_without_a_session_close(self):
         # The tick stream runs forever; on its own it must never fire. Guards
         # against signature C degenerating into a periodic restart.
@@ -549,6 +552,7 @@ class DriftwatchNotifiesOrchestratorTests(_LiveWatcherHarness):
         self._kill_watcher(proc)
         return out.read_text()
 
+    # spec: spotify-connect-drift-recovery/the-watcher-notifies-only-after-a-successful-restart
     def test_posts_restarted_event_after_a_successful_restart(self):
         tmp, env = self._sandbox_with_curl(restart_exit=0)
         watcher_log = self._run_until_restart_logged(tmp, env)
@@ -568,6 +572,7 @@ class DriftwatchNotifiesOrchestratorTests(_LiveWatcherHarness):
         self.assertIn(self.NOTIFY_BODY, argv, f"body not sent byte-for-byte: {argv}")
         self.assertIn("notified orchestrator", watcher_log)
 
+    # spec: spotify-connect-drift-recovery/the-watcher-notifies-only-after-a-successful-restart
     def test_posts_nothing_after_a_failed_restart(self):
         tmp, env = self._sandbox_with_curl(restart_exit=1)
         watcher_log = self._run_until_restart_logged(tmp, env)

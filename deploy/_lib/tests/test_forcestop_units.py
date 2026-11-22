@@ -43,6 +43,7 @@ class ForceStopUnitTests(unittest.TestCase):
         for p in (FORCESTOP_SCRIPT, FORCESTOP_SERVICE, FORCESTOP_PATH):
             self.assertTrue(p.exists(), f"missing force-stop artifact: {p}")
 
+    # spec: spotify-degraded-stop/force-stop-does-not-touch-the-credential-cache
     def test_path_watches_distinct_sentinel_from_reclaim(self):
         path_unit = FORCESTOP_PATH.read_text()
         self.assertIn(
@@ -60,6 +61,7 @@ class ForceStopUnitTests(unittest.TestCase):
             path_unit,
         )
 
+    # spec: spotify-degraded-stop/force-stop-does-not-touch-the-credential-cache
     def test_oneshot_restarts_only_and_never_restores_credentials(self):
         script = FORCESTOP_SCRIPT.read_text()
         self.assertIn("systemctl restart radiobox-librespot.service", script)

@@ -1,0 +1,38 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/operator-precedence-follows-arithmetic-rules",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "eval_operator_precedence asserts evaluate_expression(\"3+(4*5)\")==23, but nothing asserts the user hears the answer.",
+   "unproven": "AND the user hears the precedence-correct answer (no spoken-output assertion for the calculate path)."
+  },
+  {
+   "scenario_id": "maths-and-conversions/convert-350-fahrenheit-to-celsius-affine",
+   "confirmed": true,
+   "reason": "temp_f_to_c_affine asserts ~176.667; convert_template_gas_mark_to_celsius and speech_form assert 'degrees Celsius' wording."
+  },
+  {
+   "scenario_id": "maths-and-conversions/cup-defaults-to-metric-250-ml",
+   "confirmed": true,
+   "reason": "cup_default_is_metric_250ml asserts convert(1 cup, ml)==250 within 1e-9."
+  },
+  {
+   "scenario_id": "maths-and-conversions/425-f-converts-to-gas-mark",
+   "confirmed": true,
+   "reason": "fahrenheit_425_to_gas_mark_7 asserts 7; convert_template_temp_to_gas_mark asserts exact text '425 Fahrenheit is about gas mark 7.'"
+  },
+  {
+   "scenario_id": "maths-and-conversions/gas-mark-4-converts-to-celsius",
+   "confirmed": true,
+   "reason": "gas_mark_4_to_celsius asserts 180; template test asserts exact 'gas mark 4 is 180 degrees Celsius.'"
+  },
+  {
+   "scenario_id": "maths-and-conversions/moderate-oven-converts-to-celsius",
+   "confirmed": true,
+   "reason": "moderate_oven_to_celsius asserts 180; template test asserts exact 'a moderate oven is about 180 degrees Celsius.'"
+  }
+ ]
+}

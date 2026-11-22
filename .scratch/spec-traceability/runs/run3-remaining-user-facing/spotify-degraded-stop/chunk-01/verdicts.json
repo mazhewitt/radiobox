@@ -1,0 +1,35 @@
+{
+ "capability": "spotify-degraded-stop",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-degraded-stop/degraded-stop-force-stops-the-speaker",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:41",
+     "note": "Pre-flight spotify_client.is_degraded() check runs before any pause() call; for Stop/Pause it calls try_force_stop (sentinel + 'Stopping the speaker.') so no PUT /v1/me/player/pause is attempted on a known-degraded client. The post-call Degraded arm (line ~121) only covers the check-to-call race."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-06-15-stop-speaker-when-spotify-degraded/design.md:34",
+     "note": "Recorded 'Apply-time refinement (2026-06-14)': the pre-existing pre-flight is_degraded() guard short-circuits before pause(), so the fallback deliberately hooks the pre-flight check, with the post-call Degraded arm as defence in depth. Tasks 4.1 records the same."
+    },
+    {
+     "kind": "history",
+     "ref": "e5ce2bc9",
+     "note": "Implementing commit message: 'dispatch_spotify_playback degraded path: hooks the pre-flight is_degraded() guard (the real short-circuit) for Stop/Pause + a defensive post-call hook'. The spec delta (archived in 84fcf7dc) kept the original D3 wording and was never updated for the refinement."
+    }
+   ],
+   "reasoning": "The code does not attempt the pause PUT when the client is already Degraded; it signals force-stop from the pre-flight guard. This is a deliberate, recorded decision: the change's own design.md carries an apply-time refinement explaining the hook point moved to the pre-flight guard because the guard already short-circuits before any Web API call, and the implementing commit states the same. The scenario's 'attempts PUT ... which returns Degraded' step reflects the pre-refinement D3 wording and was never true of the shipped code. All observable outcomes (sentinel, librespot restart, spoken confirmation) match. Grade kept minor: only the internal mechanism step differs.",
+   "proposed_spec_text": "#### Scenario: Degraded stop force-stops the speaker\n\n- **GIVEN** `current_provider == Spotify` and music is playing on the kitchen `Radiobox` device\n- **AND** the orchestrator's Spotify client is in the `Degraded` state (refresh token revoked)\n- **WHEN** the user utters \"stop\"\n- **THEN** the orchestrator's pre-flight degraded check short-circuits before any Web API call (or, if the token is revoked between that check and the call, `PUT /v1/me/player/pause` returns `Degraded`)\n- **AND** the orchestrator signals the host force-stop trigger\n- **AND** `radiobox-librespot` is restarted, dropping the Connect session so playback stops\n- **AND** the orchestrator speaks a confirmation that the speaker is being stopped",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case tried: 'defect' — the spec was synced in 84fcf7dc (2026-06-15 10:00) AFTER the implementing commit e5ce2bc9 (2026-06-14 22:07), so the 'attempts PUT /v1/me/player/pause, which returns Degraded' wording could be read as the last-recorded intent, with the code wrongly skipping the PUT. It fails: the same change's design.md (openspec/changes/archive/2026-06-15-stop-speaker-when-spotify-degraded/design.md, D3 'Apply-time refinement (2026-06-14)') explicitly records that the pre-flight is_degraded() guard short-circuits before pause() and that the fallback deliberately hooks the pre-flight check, 'net effect unchanged from D3's intent'; the code at pause_resume_stop.rs:41-47 does exactly that, with the post-call Degraded arm (~line 121) as the recorded defence-in-depth. Issuing a PUT on a client already known Degraded would only produce a guaranteed failure, so there is no reason to believe the PUT step is intended; the later sync simply copied the unrefined delta. No later commit to pause_resume_stop.rs (a2dd0323, dc2e2a48, 466ec6e1, b53d277b, 91f98dc2) changed the degraded path. Residual note (does not change the verdict): the requirement prose for 'Voice stop halts the speaker when the Spotify Web API is degraded' carries the same stale 'SHALL issue the normal PUT ... If that call returns Degraded' wording and should be corrected alongside the scenario."
+   }
+  }
+ ]
+}

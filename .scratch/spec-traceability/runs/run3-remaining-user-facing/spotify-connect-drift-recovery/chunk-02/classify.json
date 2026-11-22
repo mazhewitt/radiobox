@@ -1,0 +1,34 @@
+{
+ "capability": "spotify-connect-drift-recovery",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume.rs",
+     "line": 251
+    }
+   ],
+   "reason": "Shared give-up arm emits exactly one WARN with spotify.autoresume marker for NotPlaying, clearing state via CAS.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs (reuse GIVE_UP_WARN capture pattern from device_never_relists test)",
+   "unproven": "exactly-one-WARN with spotify.autoresume=not_playing; state clearing and retry are asserted"
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume.rs",
+     "line": 251
+    }
+   ],
+   "reason": "Same give-up arm logs one WARN (state-changed-meanwhile branch) for DeviceTimeout.",
+   "test_surface": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs (add WARN capture to the two device-wait tests)",
+   "unproven": "exactly-one-WARN with device_timeout in the user-action cases; state-left-in-place is asserted"
+  }
+ ]
+}

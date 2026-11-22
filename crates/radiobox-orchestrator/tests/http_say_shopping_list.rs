@@ -117,6 +117,7 @@ async fn add_to_shopping_list_returns_send_failed_on_bridge_success_false() {
     assert_eq!(calls.lock().expect("calls").len(), 1);
 }
 
+// spec: shopping-list-write/bridge-unreachable-produces-a-spoken-failure
 #[tokio::test]
 async fn add_to_shopping_list_returns_unreachable_on_bridge_5xx_no_retry() {
     let (bridge, calls) = spawn_whatsapp_bridge_stub(BridgeMode::Unreachable5xx).await;
@@ -215,6 +216,7 @@ async fn say_shopping_list_unreachable_while_unpaired_speaks_repair_notice() {
     );
 }
 
+// spec: shopping-list-write/bridge-unreachable-produces-a-spoken-failure
 #[tokio::test]
 async fn say_shopping_list_unreachable_without_sentinel_keeps_generic_reply() {
     let (status, json, spoken) = say_add_milk_with_unreachable_bridge(false).await;

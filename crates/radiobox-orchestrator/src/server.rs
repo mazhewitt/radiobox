@@ -1000,6 +1000,7 @@ mod warmup_tests {
         ));
     }
 
+    // spec: speaker-warmup/no-added-latency-when-the-chain-is-warm
     #[test]
     fn playing_now_never_warms() {
         // Content is on the speaker — the gate is already open.
@@ -1012,6 +1013,7 @@ mod warmup_tests {
         assert!(warmup_should_lead_in(true, 0, false, None, Instant::now()));
     }
 
+    // spec: speaker-warmup/no-added-latency-when-the-chain-is-warm
     #[test]
     fn recent_signal_inside_skip_window_does_not_warm() {
         let now = Instant::now();

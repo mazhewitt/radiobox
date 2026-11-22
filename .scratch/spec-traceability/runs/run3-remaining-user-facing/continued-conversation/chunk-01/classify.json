@@ -1,0 +1,274 @@
+{
+ "capability": "continued-conversation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "continued-conversation/a-recoverable-failure-opens-one-no-wake-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 431
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 238
+    }
+   ],
+   "reason": "BBC returns bbc_clarify_outcome on a recoverable extraction error; decide_ok_plan speaks the prompt and opens the window (FollowUpPrompt, complete_listen false), then open_follow_up sets AwaitingFollowUp with the clarification.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (drive a failing BBC turn through /listen)",
+   "unproven": "No end-to-end test of a failed turn asserting prompt spoken and AwaitingFollowUp with pending clarification; both halves are covered separately."
+  },
+  {
+   "scenario_id": "continued-conversation/a-successful-turn-does-not-open-a-follow-up-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 238
+    }
+   ],
+   "reason": "decide_ok_plan sets opening_window only when has_follow_up; otherwise complete_listen is true and the listen ends.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ (a /listen success asserting phase Idle)",
+   "unproven": "Only the pure plan is tested; no /listen test asserts Idle phase after a success."
+  },
+  {
+   "scenario_id": "continued-conversation/an-in-context-fragment-resolves-and-runs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 330
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 150
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 127
+    }
+   ],
+   "reason": "classify maps a candidate answer to RunAnswer; resolve_follow_up bumps the epoch via begin_follow_up_turn and dispatches to the originating skill in the same session.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (closed 'which station?' prompt, reply 'Radio 4', assert epoch and play)",
+   "unproven": "Literal station-prompt case with epoch bump and play asserted together is not covered; pieces are tested separately."
+  },
+  {
+   "scenario_id": "continued-conversation/a-confident-off-topic-command-runs-instead-of-being-dropped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 191
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 120
+    }
+   ],
+   "reason": "RunCommand routes through route_picker_only; decide_command_arm Run dispatches to whatever skill the picker confidently chose, via begin_follow_up_turn (supersedes the clarification).",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (an_open_prompt_command_for_another_skill_goes_to_that_skill: use Spotify play)",
+   "unproven": "Another-skill dispatch is tested, but not a Spotify 'play Billie Eilish' reaching Spotify play."
+  },
+  {
+   "scenario_id": "continued-conversation/cross-talk-before-a-real-answer-does-not-close-the-window-or-burn-the-round",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 50
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 191
+    }
+   ],
+   "reason": "Discard leaves the window open with remaining time, does not call begin_follow_up_turn or complete, so rounds are untouched; a later valid answer resolves normally.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (two sequential follow_up posts)",
+   "unproven": "No single test sends cross-talk then a valid answer to the orchestrator and asserts it runs and rounds_used is unchanged."
+  },
+  {
+   "scenario_id": "continued-conversation/a-stop-command-during-the-window-stops-playback-rather-than-being-dismissed",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 210
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 170
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 793
+    }
+   ],
+   "reason": "precheck matches stop before dismissal; close_window calls note_user_stopped then complete, so the ducked (paused) playback is not resumed. It does not dispatch a separate stop command; it leaves playback paused under UserStopped intent.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (stop in window with Spotify/BBC ducked, assert no resume sent)",
+   "unproven": "No test asserts the ducked playback stays silent end to end after a follow-up stop; the intent override is asserted in conversation_tests."
+  },
+  {
+   "scenario_id": "continued-conversation/the-window-closes-silently-on-deadline-expiry",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 50
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 182
+    }
+   ],
+   "reason": "On expiry the window closes via close_follow_up and complete (or the watchdog/satellite cancel) with no speech or chime call on any expiry path.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (expired-deadline test around line 704: assert no TTS/chime)",
+   "unproven": "No assertion that nothing is spoken or chimed on expiry."
+  },
+  {
+   "scenario_id": "continued-conversation/a-real-command-the-classifier-mislabels-as-unrelated-still-runs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 330
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 191
+    }
+   ],
+   "reason": "classify routes an Unrelated verdict to RunCommand, the same picker plus decide_command_arm guardrail; a confident route runs as a new turn and the window closes.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (an_unrelated_verdict_on_a_real_command_runs_it...: use weather on a yes/no offer)",
+   "unproven": "Test uses 'bbc radio 4' on a closed prompt, not the weather command on a yes/no offer; same code path."
+  },
+  {
+   "scenario_id": "continued-conversation/a-follow-up-turn-does-not-chain-a-second-window",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 254
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 126
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 600
+    }
+   ],
+   "reason": "decide_ok_plan opening_window is false for a follow-up turn; ctx.is_follow_up also stops BBC offering again.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (follow-up reply whose skill requests a window)",
+   "unproven": "Only the pure plan function is tested, not a /listen follow-up turn that requests another window."
+  },
+  {
+   "scenario_id": "continued-conversation/a-second-consecutive-failure-does-not-re-prompt",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 431
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 126
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 191
+    }
+   ],
+   "reason": "With ctx.is_follow_up set, BBC returns the terminal extraction error instead of clarify; acted-on replies voice 'Sorry, I couldn't find that.' and close the window.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs plus http_listen_follow_up.rs (failing follow-up reply)",
+   "unproven": "No test drives a failing follow-up reply and asserts a terminal failure with no third window; a regression would re-prompt in a loop."
+  },
+  {
+   "scenario_id": "continued-conversation/stop-still-wins-over-a-fallback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 210
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 320
+    }
+   ],
+   "reason": "precheck runs Stop before dismissal and classify returns Stop first, so a declared fallback never runs.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (stop on a fallback window, assert no play)",
+   "unproven": "Only classify is tested; no end-to-end assertion that the fallback does not play and playback stays stopped."
+  },
+  {
+   "scenario_id": "continued-conversation/deadline-expiry-ignores-the-fallback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 182
+    }
+   ],
+   "reason": "Expiry paths only close_follow_up and complete; on_dismiss is consulted only in classify for a Dismissal, never at expiry.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (expired fallback window, line ~704, assert no dispatch)",
+   "unproven": "Audit found no test asserting the fallback does not run at expiry for a window that declares one."
+  },
+  {
+   "scenario_id": "continued-conversation/thank-you-inside-an-open-window-closes-it-without-an-ack",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 215
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 176
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 264
+    }
+   ],
+   "reason": "Courtesy has ack None; close_window calls close_follow_up then complete, which restores ducked playback.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs (assert resume sent after courtesy close)",
+   "unproven": "Restoration of the ducked playback is not asserted."
+  },
+  {
+   "scenario_id": "continued-conversation/a-negated-courtesy-reply-is-still-a-dismissal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up.rs",
+     "line": 200
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs",
+     "line": 172
+    }
+   ],
+   "reason": "DISMISSALS contains 'no thank you' and is checked before the courtesy check, so it closes with the 'Okay.' ack.",
+   "test_surface": "crates/radiobox-orchestrator/tests/courtesy_turn.rs (end to end 'no thank you' in window)",
+   "unproven": "Not asserted end to end in one test; precheck and close table are each tested."
+  }
+ ]
+}

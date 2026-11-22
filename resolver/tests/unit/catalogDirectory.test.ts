@@ -29,6 +29,7 @@ afterEach(() => {
 })
 
 describe('parseDirectory', () => {
+  // spec: podcasts/malformed-directory-entries-are-skipped-not-fatal
   it('parses all well-formed entries, skipping malformed ones', () => {
     const logger = noopLogger()
     const catalog = parseDirectory(fixtureRaw, logger)
@@ -50,6 +51,7 @@ describe('parseDirectory', () => {
     expect(typeof entry?.title_phonetic[1]).toBe('string')
   })
 
+  // spec: podcasts/malformed-directory-entries-are-skipped-not-fatal
   it('skips the entry missing a feedUrl', () => {
     const logger = noopLogger()
     const catalog = parseDirectory(fixtureRaw, logger)
@@ -62,6 +64,7 @@ describe('parseDirectory', () => {
     expect(catalog.has('b0notitle')).toBe(false)
   })
 
+  // spec: podcasts/malformed-directory-entries-are-skipped-not-fatal
   it('logs a warning with the skip count', () => {
     const logger = noopLogger()
     parseDirectory(fixtureRaw, logger)

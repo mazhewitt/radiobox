@@ -1,0 +1,196 @@
+{
+ "capability": "speaker-zones",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "speaker-zones/both-zone-sinks-are-present-after-deploy",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "pipewire/config/pipewire/pipewire.conf.d/10-radiobox.conf",
+     "line": 17
+    },
+    {
+     "file": "pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf",
+     "line": 13
+    }
+   ],
+   "reason": "Config defines the living_room pipe-tunnel sink and renames the XVF output to kitchen; the sidecar gets RADIOBOX_ONKYO_HOST. Whether the graph exposes both sinks and wake-over-music holds needs the live Pi; covered by deploy verification and the AEC wake checks, not by reading the repo."
+  },
+  {
+   "scenario_id": "speaker-zones/living-room-sink-address-comes-from-configuration",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-airplay.container.j2",
+     "line": 39
+    },
+    {
+     "file": "airplay/src/airplay_sidecar.py",
+     "line": 120
+    }
+   ],
+   "reason": "The container unit sets RADIOBOX_ONKYO_HOST from the onkyo_host variable and the sidecar reads it from the environment; no hard-coded address in code (the default is only a fallback). No test renders the template.",
+   "test_surface": "deploy/_lib/tests or an ansible template render test for radiobox-airplay.container.j2",
+   "unproven": "onkyo_host flows into the unit env"
+  },
+  {
+   "scenario_id": "speaker-zones/switch-in-flight-spotify-back-to-the-kitchen",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 296
+    },
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 583
+    }
+   ],
+   "reason": "setZoneBody calls moveContentStreams (pactl move-sink-input for librespot only) and never kills librespot; the move and its direction are tested, only the composed living_room to kitchen Spotify start state is not.",
+   "test_surface": "resolver/tests/unit/zone.test.ts",
+   "unproven": "librespot not restarted and zone becomes kitchen starting from Spotify on living_room"
+  },
+  {
+   "scenario_id": "speaker-zones/newly-started-content-opens-on-the-selected-zone",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mpvArgs.ts",
+     "line": 126
+    },
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 246
+    }
+   ],
+   "reason": "Spawn uses --audio-device=pipewire/<activePlaybackSink>; the argv is asserted, only the nothing-playing starting state is not.",
+   "test_surface": "resolver/tests/unit/playback.test.ts",
+   "unproven": "fresh play from idle with zone living_room"
+  },
+  {
+   "scenario_id": "speaker-zones/switching-into-the-living-room-powers-on-and-engages-airplay-before-content-flows",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 291
+    },
+    {
+     "file": "airplay/src/airplay_sidecar.py",
+     "line": 187
+    }
+   ],
+   "reason": "With content up the resolver starts the session before the reroute (asserted), and the sidecar powers on, saves input, and switches to AirPlay (asserted). Unasserted: the sidecar actually starting the FIFO read (stream loop stubbed); audible output is hardware. Note with nothing playing the switch defers session start to play time.",
+   "test_surface": "airplay/tests/test_helpers.py",
+   "unproven": "session start begins reading the FIFO"
+  },
+  {
+   "scenario_id": "speaker-zones/a-failed-session-start-aborts-the-switch",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 291
+    },
+    {
+     "file": "resolver/src/zone.ts",
+     "line": 296
+    }
+   ],
+   "reason": "airplaySession('start') rejection propagates out of setZoneBody before effective/preference are changed or content rerouted, so no success is reported and content stays on kitchen. Only the sidecar client rejection is tested, not setZone end to end.",
+   "test_surface": "resolver/tests/unit/zone.test.ts",
+   "unproven": "setZone with failing session start leaves content/preference on kitchen and not ok"
+  },
+  {
+   "scenario_id": "speaker-zones/live-fifo-underruns-do-not-truncate-or-silence-playback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "airplay/src/fifo_reader.py",
+     "line": 103
+    },
+    {
+     "file": "airplay/src/fifo_reader.py",
+     "line": 120
+    }
+   ],
+   "reason": "The reader never blocks, emits bounded silence ticks on underrun and returns real audio as-is; real-time pacing is delegated to pyatv's bounded buffer rather than done in the reader, and no test asserts it. Non-blocking silence and passthrough are tested.",
+   "test_surface": "airplay/tests (fifo reader tests)",
+   "unproven": "pacing to the receiver clock / no AirPlay clock underrun"
+  },
+  {
+   "scenario_id": "speaker-zones/tts-stays-in-the-kitchen-while-content-is-in-the-living-room",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/audio_playback.py",
+     "line": 42
+    },
+    {
+     "file": "pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf",
+     "line": 57
+    }
+   ],
+   "reason": "pw-play is tagged media.role=Notification (tested) and the WirePlumber node rule pins that role to kitchen; the rule file has no test, and actual routing is runtime.",
+   "test_surface": "satellite/tests/test_pipewire_playback.py or a config-text test on pipewire/config/wireplumber",
+   "unproven": "WirePlumber rule pinning Notification to kitchen"
+  },
+  {
+   "scenario_id": "speaker-zones/chime-and-earcon-stay-local-regardless-of-zone",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/chime_control.py",
+     "line": 25
+    },
+    {
+     "file": "satellite/src/audio_playback.py",
+     "line": 42
+    },
+    {
+     "file": "pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf",
+     "line": 57
+    }
+   ],
+   "reason": "Chime and earcon go through pw-play with media.role=Notification, pinned to kitchen by the WirePlumber rule; chime role is tested, rule and earcon path are not.",
+   "test_surface": "satellite/tests/test_pipewire_playback.py",
+   "unproven": "WirePlumber pin rule and earcon role"
+  },
+  {
+   "scenario_id": "speaker-zones/unrecognized-stream-fails-safe-to-the-kitchen",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "pipewire/entrypoint.sh",
+     "line": 168
+    }
+   ],
+   "reason": "entrypoint sets kitchen as the default sink via wpctl set-default so unmatched streams land there; this is PipeWire runtime behaviour on the live graph, no repo test or verify check asserts it."
+  },
+  {
+   "scenario_id": "speaker-zones/unknown-zone-is-rejected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/zoneRoutes.ts",
+     "line": 24
+    }
+   ],
+   "reason": "Route returns 400 with {error:{kind:'validation',message}} and does not call setZone; status and no-call are tested, the envelope body is not.",
+   "test_surface": "resolver/tests/unit/zoneRoute.test.ts",
+   "unproven": "error envelope body shape"
+  }
+ ]
+}

@@ -1,0 +1,301 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/picker-routes-a-percent-calculation-to-maths",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives the picker to emit id=maths for this utterance; the maths listen tests mock the LLM tool call and do not assert picker routing."
+  },
+  {
+   "scenario_id": "maths-and-conversions/picker-routes-a-unit-conversion-to-maths",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts picker output for this utterance or router dispatch to MathsSkill::dispatch."
+  },
+  {
+   "scenario_id": "maths-and-conversions/maths-utterance-never-claims-at-the-regex-layer",
+   "verdict": "none",
+   "tests": [],
+   "reason": "MathsSkill::claim returns None in code, but no test calls claim and asserts None."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-twenty-percent-of-eighty-without-calling-gemma",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "test_name": "twenty_percent_of_eighty_word",
+     "line": 829
+    }
+   ],
+   "reason": "Parser test asserts the expression (20/100)*80 and heard_text.",
+   "unproven": "No assertion that dispatch makes no ollama::chat call or that intent.via is regex."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-how-many-cups-in-500-ml",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "test_name": "how_many_cups_in_500_ml",
+     "line": 848
+    }
+   ],
+   "reason": "Parser test asserts value 500, from ml, to cup, ingredient None.",
+   "unproven": "heard_text and intent.via=regex are not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/gemma-fallback-handles-a-long-tail-phrasing-the-parser-misses",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+     "test_name": "maths_calculate_listen_writes_activation_record",
+     "line": 48
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "scoped_tool_list_is_exactly_calculate_and_convert",
+     "line": 759
+    }
+   ],
+   "reason": "Listen test shows a mocked calculate tool call gives intent.via=llm, and the scoped tool list is exactly calculate+convert.",
+   "unproven": "Not driven with the long-tail utterance; evaluation of the returned expression is not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/gemma-fallback-returns-empty-polite-template",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "scoped_llm_path_speaks_the_polite_template_when_extraction_fails",
+     "line": 815
+    }
+   ],
+   "reason": "Asserts state=fallback_template, spoken polite text and via=Llm when extraction fails (unreachable model).",
+   "unproven": "Empty-content/no-tool-call case not driven specifically; activation outcome=refused for fallback_template is not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-triple-1-and-a-half-cups",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "test_name": "triple_one_and_a_half_cups",
+     "line": 882
+    }
+   ],
+   "reason": "Parser test asserts expression 3*1.5.",
+   "unproven": "Unit-echo spoken template (4.5 cups) and intent.via=regex not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-halve-350-grams",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "test_name": "halve_350_grams",
+     "line": 876
+    }
+   ],
+   "reason": "Parser test asserts expression 350/2.",
+   "unproven": "Spoken unit-echo template (175 grams) and heard_text not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/recipe-scaling-ratio-shape-returns-the-bare-scale-factor",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "test_name": "scale_recipe_from_4_to_6_servings",
+     "line": 888
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "calculate_template_ratio_uses_scaling_template",
+     "line": 873
+    }
+   ],
+   "reason": "Parser emits 6/4 and the template yields 'multiply everything by 1.5.'.",
+   "unproven": "No ingredient-list absence check, heard_text, or intent.via=regex assertion."
+  },
+  {
+   "scenario_id": "maths-and-conversions/calculate-3-4-250-returns-187-5",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/arithmetic.rs",
+     "test_name": "eval_three_quarters_of_250_is_one_eighty_seven_point_five",
+     "line": 82
+    }
+   ],
+   "reason": "Backend evaluates (3/4)*250 to 187.5.",
+   "unproven": "Spoken response and result state=ok not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/division-by-zero-is-handled-gracefully",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/arithmetic.rs",
+     "test_name": "eval_division_by_zero_is_typed_error",
+     "line": 100
+    }
+   ],
+   "reason": "Backend returns DivisionByZero error for 5/0.",
+   "unproven": "state=evaluation_failed and polite spoken template are not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/operator-precedence-follows-arithmetic-rules",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/arithmetic.rs",
+     "test_name": "eval_operator_precedence",
+     "line": 88
+    }
+   ],
+   "reason": "Asserts evaluate_expression(\"3+(4*5)\") is 23."
+  },
+  {
+   "scenario_id": "maths-and-conversions/convert-200-grams-to-ounces",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "mass_g_to_oz",
+     "line": 443
+    }
+   ],
+   "reason": "Asserts 200 g to oz is about 7.0548.",
+   "unproven": "Alias normalisation of grams/ounces and one-decimal rounding in speech not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/convert-350-fahrenheit-to-celsius-affine",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "temp_f_to_c_affine",
+     "line": 457
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "convert_template_gas_mark_to_celsius",
+     "line": 938
+    }
+   ],
+   "reason": "Result 176.667 asserted; spoken template uses 'degrees Celsius' wording."
+  },
+  {
+   "scenario_id": "maths-and-conversions/cup-defaults-to-metric-250-ml",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "cup_default_is_metric_250ml",
+     "line": 477
+    }
+   ],
+   "reason": "Asserts convert(1 cup to ml) equals 250."
+  },
+  {
+   "scenario_id": "maths-and-conversions/unsupported-unit-pair-returns-a-graceful-template",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "mass_to_volume_without_ingredient_unsupported",
+     "line": 598
+    }
+   ],
+   "reason": "Converter returns an unsupported error for g to volume without ingredient.",
+   "unproven": "Result envelope state=unsupported_unit and polite template not asserted for this pair."
+  },
+  {
+   "scenario_id": "maths-and-conversions/stick-of-butter-resolves-to-113-g",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "stick_to_grams",
+     "line": 484
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "convert_template_stick_singular",
+     "line": 908
+    }
+   ],
+   "reason": "Result 113 asserted; template gives '1 stick is 113 grams.'.",
+   "unproven": "Spoken text asserted with digit '1', not 'one stick'; end-to-end dispatch not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/425-f-converts-to-gas-mark",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "fahrenheit_425_to_gas_mark_7",
+     "line": 516
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "convert_template_temp_to_gas_mark",
+     "line": 932
+    }
+   ],
+   "reason": "Result 7 and the exact spoken text '425 Fahrenheit is about gas mark 7.' asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/gas-mark-4-converts-to-celsius",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "gas_mark_4_to_celsius",
+     "line": 503
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "convert_template_gas_mark_to_celsius",
+     "line": 938
+    }
+   ],
+   "reason": "Result 180 and the exact spoken text asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/moderate-oven-converts-to-celsius",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "moderate_oven_to_celsius",
+     "line": 542
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "test_name": "convert_template_moderate_oven_to_celsius",
+     "line": 920
+    }
+   ],
+   "reason": "Result 180 and the exact spoken text asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/semantic-oven-as-to-unit-returns-unsupported",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/units.rs",
+     "test_name": "semantic_oven_as_to_unit_rejected",
+     "line": 561
+    }
+   ],
+   "reason": "Converter returns UnsupportedUnit for celsius to moderate_oven.",
+   "unproven": "Result envelope state and polite template not asserted."
+  }
+ ]
+}

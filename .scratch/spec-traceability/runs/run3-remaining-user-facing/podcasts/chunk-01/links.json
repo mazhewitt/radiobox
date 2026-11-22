@@ -1,0 +1,392 @@
+{
+ "capability": "podcasts",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "podcasts/play-latest-episode-of-a-curated-podcast-via-tier-1-rss-short-circuit",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "9.1 short-circuits on a single high-confidence Tier 1 hit",
+     "line": 85
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(win), tier2(skip:search_only), tier3(skip:catalog_short_circuit) when the merged result short-circuits T3",
+     "line": 915
+    }
+   ],
+   "reason": "9.1 asserts a Tier 1 catalog hit short-circuits Tier 3 (tier3Count 0); the resolverModule test asserts the tier3 skip span.",
+   "unproven": "Orchestrator routing to play_audio, the specific b006qykl feed URL, picking the most recent enclosure for an unheard episode, and the absence of any Chromium round-trip are not asserted end to end."
+  },
+  {
+   "scenario_id": "podcasts/play-a-non-curated-brand-via-the-merged-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "5.2a: promotes /sounds/brand/<id> Tier 3 candidate to tier1 when RSS probe returns 200",
+     "line": 215
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "never consults the brand JSON path for a tier1 candidate with a brand href",
+     "line": 436
+    }
+   ],
+   "reason": "5.2a uses 'the kitchen cabinet' as an uncatalogued brand promoted to a Tier 1 candidate; the resolverModule test shows a tier1 candidate plays via RSS, not the brand/MediaSelector path.",
+   "unproven": "The orchestrator ranker selecting the correct candidate is not covered here, nor the whole path as one flow."
+  },
+  {
+   "scenario_id": "podcasts/curated-catalog-miss-does-not-404",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "9.3 returns Tier 3 candidates for non-catalog brand without erroring",
+     "line": 127
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "throws unknown_entity (404) when the merged search returns no candidates",
+     "line": 827
+    },
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "refuses with unknown_entity (404) when the best candidate shares no title token with the query",
+     "line": 1015
+    }
+   ],
+   "reason": "9.3 shows a catalog miss continues with Tier 3 candidates and no error; the other two show unknown_entity is only thrown when merged search yields no plausible candidate."
+  },
+  {
+   "scenario_id": "podcasts/directory-is-loaded-at-startup-before-the-listener-binds",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched catalogDirectory/catalogRefresher tests for startup ordering and the entry-count/source log; loadCatalog result source is asserted but nothing tests that the listener binds after the load or that count and source are logged (index.ts is untested)."
+  },
+  {
+   "scenario_id": "podcasts/successful-fetch-persists-a-snapshot",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "uses the network result and writes a snapshot when the fetch succeeds",
+     "line": 86
+    }
+   ],
+   "reason": "Asserts the snapshot file is written with non-empty parseable JSON after a successful fetch.",
+   "unproven": "That the content is the raw directory JSON byte for byte, and that a snapshot write failure logs a warning without affecting the in-memory catalog."
+  },
+  {
+   "scenario_id": "podcasts/startup-fetch-failure-falls-back-to-the-snapshot",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "falls back to the snapshot when the network fetch fails",
+     "line": 104
+    }
+   ],
+   "reason": "Asserts source 'snapshot' and 17 entries when the fetch rejects and a snapshot exists.",
+   "unproven": "That the HTTP listener binds normally afterwards."
+  },
+  {
+   "scenario_id": "podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "returns an empty catalog without throwing when both network and snapshot fail",
+     "line": 119
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "9.3 returns Tier 3 candidates for non-catalog brand without erroring",
+     "line": 127
+    }
+   ],
+   "reason": "loadCatalog returns an empty catalog without throwing; 9.3 shows an empty catalog still yields Tier 3 candidates.",
+   "unproven": "That exactly a single WARN is logged, and that startup as a whole does not fail."
+  },
+  {
+   "scenario_id": "podcasts/periodic-refresh-is-daily-and-failure-tolerant",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogRefresher.test.ts",
+     "test_name": "tick after 24h does fetch",
+     "line": 69
+    },
+    {
+     "file": "resolver/tests/unit/catalogRefresher.test.ts",
+     "test_name": "failed tick keeps prior entries",
+     "line": 95
+    },
+    {
+     "file": "resolver/tests/unit/catalogRefresher.test.ts",
+     "test_name": "degraded retry keeps retrying on failure and recovers on a later window",
+     "line": 148
+    }
+   ],
+   "reason": "Tick before 24h does not fetch, after 24h re-fetches and holds 17 entries, a failed tick preserves prior entries with a warning, and retries recover on a later window."
+  },
+  {
+   "scenario_id": "podcasts/malformed-directory-entries-are-skipped-not-fatal",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "parses all well-formed entries, skipping malformed ones",
+     "line": 32
+    },
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "skips the entry missing a feedUrl",
+     "line": 53
+    },
+    {
+     "file": "resolver/tests/unit/catalogDirectory.test.ts",
+     "test_name": "logs a warning with the skip count",
+     "line": 65
+    }
+   ],
+   "reason": "Fixture with entries lacking title or feedUrl yields 17 well-formed entries, the malformed ones are absent, and the warn includes the skip count 2."
+  },
+  {
+   "scenario_id": "podcasts/the-a-z-index-does-not-enter-the-directory-catalog",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.2: setProgrammesIndex does not write to the directory catalog",
+     "line": 839
+    }
+   ],
+   "reason": "Asserts index-only titles come back labelled programmes_index, never directory, so the index is not written into the directory catalog.",
+   "unproven": "That the directory catalog's entry count is unchanged by building and refreshing the index is not asserted directly."
+  },
+  {
+   "scenario_id": "podcasts/a-phonetic-candidate-s-emitted-score-is-capped",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "directory leg: a phonetic hit that would score above the cap is capped",
+     "line": 1104
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "a phonetic hit already below the cap keeps its own (lower) score",
+     "line": 1158
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "the cap governs merge order, not just the emitted number",
+     "line": 1175
+    }
+   ],
+   "reason": "Above-cap raw score is emitted as the cap, a lower raw score is emitted unchanged, and a token match between cap and raw outranks the sound-alike. The at-or-above-MIN_PLAUSIBLE half is asserted by the sibling test 'a capped phonetic candidate stays above the orchestrator's MIN_PLAUSIBLE floor' (line 1144)."
+  },
+  {
+   "scenario_id": "podcasts/heard-name-matches-a-directory-title-strongly-enough-to-short-circuit",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.3: an exact title still wins (short-circuits) over a phonetic collision",
+     "line": 385
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "3.2: on equal title scores, returns the entry with the most recent last_publish_date",
+     "line": 304
+    }
+   ],
+   "reason": "'more or less' against a 'More or Less' catalog entry returns catalog_short_circuit with that entry as candidate[0]."
+  },
+  {
+   "scenario_id": "podcasts/duplicate-titles-tie-break-on-freshness",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "3.2: on equal title scores, returns the entry with the most recent last_publish_date",
+     "line": 304
+    }
+   ],
+   "reason": "Two 'More or Less' entries, stale inserted first, the fresher p02nrss1 wins (a sibling test checks order independence)."
+  },
+  {
+   "scenario_id": "podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.3: a misheard \"moral less\" surfaces More or Less as a below-threshold candidate",
+     "line": 344
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.3: a phonetic-only match never short-circuits Tier 3",
+     "line": 359
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "a phonetic hit already below the cap keeps its own (lower) score",
+     "line": 1158
+    }
+   ],
+   "reason": "'moral less' surfaces More or Less in the merged set without short-circuiting, and its emitted score (1/3) is below the cap and so below HIGH_CONFIDENCE."
+  },
+  {
+   "scenario_id": "podcasts/a-phonetic-contribution-is-distinguishable-from-a-token-match",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "directory leg: the phonetic assist is flagged and the token match is not",
+     "line": 989
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "every merged-path candidate carries a boolean `phonetic`, never undefined",
+     "line": 1019
+    }
+   ],
+   "reason": "Phonetic assist has phonetic true, token match has phonetic false, and every candidate carries a boolean (never undefined)."
+  },
+  {
+   "scenario_id": "podcasts/heard-name-does-not-match-any-catalog-title-strongly-enough",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "4.3: a short generic utterance (\"pam\") does NOT phonetic-match a short-code show (\"PM\")",
+     "line": 370
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "9.3 returns Tier 3 candidates for non-catalog brand without erroring",
+     "line": 127
+    }
+   ],
+   "reason": "A no-match utterance gives tier1Count 0 and no catalog candidate on the merged path, and Tier 3 candidates are returned without an error."
+  },
+  {
+   "scenario_id": "podcasts/a-canonical-pid-is-accepted-as-a-name",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: a b-prefixed PID not in the catalog also passes through as a tier3 candidate (e.g. PM, b006qskw \u2014 same latent bug, same fix)",
+     "line": 583
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: a PID that IS in the catalog still passes through as a tier1 candidate (has a real RSS feed)",
+     "line": 596
+    }
+   ],
+   "reason": "A b-prefixed PID is recognised as the chosen programme both with an empty catalog (no dependence on a catalog entry) and with one."
+  },
+  {
+   "scenario_id": "podcasts/a-b-m-or-p-prefixed-pid-is-recognised",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: a p-prefixed brand PID not in the catalog (e.g. BBC News) passes through as a tier3 candidate",
+     "line": 551
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: an m-prefixed episode PID not in the catalog passes through as a tier3 candidate",
+     "line": 570
+    },
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: a b-prefixed PID not in the catalog also passes through as a tier3 candidate (e.g. PM, b006qskw \u2014 same latent bug, same fix)",
+     "line": 583
+    }
+   ],
+   "reason": "p002vsmz, m002bl0x and b006qskw are each recognised as a PID (chosenProgrammeId set, score 1) rather than scored as titles."
+  },
+  {
+   "scenario_id": "podcasts/a-pid-absent-from-the-catalog-resolves-via-the-brand-path-not-rss",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/mergedSearch.test.ts",
+     "test_name": "2.6: a p-prefixed brand PID not in the catalog (e.g. BBC News) passes through as a tier3 candidate",
+     "line": 551
+    }
+   ],
+   "reason": "p002vsmz with no catalog entry yields exactly one candidate with source tier3 and href /sounds/brand/p002vsmz, so it is not tagged for the Tier 1 RSS path."
+  },
+  {
+   "scenario_id": "podcasts/play-directory-listed-brand-via-tier-1-short-circuit",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/integration/podcast.integration.test.ts",
+     "test_name": "plays \"in our time\" via Tier 1 RSS",
+     "line": 109
+    }
+   ],
+   "reason": "Live-gated test POSTs /play audio 'in our time' and asserts 200, with source tier1 and a playing/loading state if present.",
+   "unproven": "Source and state are only asserted conditionally, state 'playing' exactly is not required, and the rank_path_pre catalog_short_circuit log is not checked; it is also skipped unless RADIOBOX_LIVE_INTEGRATION=1."
+  },
+  {
+   "scenario_id": "podcasts/unknown-audio-name-returns-404",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/integration/podcast.integration.test.ts",
+     "test_name": "returns 404 with unknown_entity for nonexistent brand",
+     "line": 185
+    }
+   ],
+   "reason": "Asserts 404 with error.kind unknown_entity for a nonsense audio name.",
+   "unproven": "The test posts to /resolve with a different name, not /play with 'nonexistent-show-12345', and runs only under RADIOBOX_LIVE_INTEGRATION=1."
+  },
+  {
+   "scenario_id": "podcasts/tier-1-short-circuit-does-not-record-tier-3-attempts",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/resolverModule.test.ts",
+     "test_name": "emits tier1(win), tier2(skip:search_only), tier3(skip:catalog_short_circuit) when the merged result short-circuits T3",
+     "line": 915
+    },
+    {
+     "file": "resolver/tests/integration/podcast.integration.test.ts",
+     "test_name": "resolves \"${brand.name}\" via Tier 1 short-circuit",
+     "line": 87
+    }
+   ],
+   "reason": "The resolverModule test shows tier3 is skipped on a short-circuit and the live test asserts tier1 for curated brands.",
+   "unproven": "That the response carries no tier3 'tried' entries is never asserted."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-plays-audio-via-orchestrator-listen",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only proof is the VM e2e script deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh (listed in deploy/TESTING.md), which is not a test at this stage; no unit/pytest test asserts it."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-stops-audio-playback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only proof is the VM e2e script deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh (listed in deploy/TESTING.md), which is not a test at this stage; no unit/pytest test asserts it."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-skips-when-wav-files-are-missing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only proof is the VM e2e script deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh (listed in deploy/TESTING.md), which is not a test at this stage; no unit/pytest test asserts it."
+  }
+ ]
+}

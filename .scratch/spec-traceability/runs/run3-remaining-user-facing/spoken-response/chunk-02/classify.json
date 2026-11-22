@@ -1,0 +1,66 @@
+{
+ "capability": "spoken-response",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "spoken-response/success-template-synthesised-live",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 158
+    }
+   ],
+   "reason": "dispatch_zone formats \"{zone} lights {state}\" on ZoneOutcome::Ok and speaks it via speak_error (live Piper, no canned pool); no test asserts the text reaches Piper.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+   "unproven": "The exact string sent to Piper after a successful zone command."
+  },
+  {
+   "scenario_id": "spoken-response/failure-template-synthesised-live",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 171
+    }
+   ],
+   "reason": "dispatch_zone formats \"{zone} lights aren't responding\" on ZoneOutcome::AllFailed and speaks it via speak_error.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+   "unproven": "The AllFailed zone outcome producing the failure phrase sent to Piper."
+  },
+  {
+   "scenario_id": "spoken-response/piper-is-cold-but-the-lights-still-flip-on-time",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 146
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs",
+     "line": 196
+    }
+   ],
+   "reason": "zone.set is awaited first, then speak_error is tokio::spawn-ed detached so Piper latency cannot gate the device command.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs",
+   "unproven": "That a slow/blocked Piper does not delay dispatch_zone returning or the zone command completing."
+  },
+  {
+   "scenario_id": "spoken-response/stale-epoch-confirmation-is-dropped-instead-of-overlapping",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/audio_playback.py",
+     "line": 173
+    }
+   ],
+   "reason": "Satellite drops request_epoch < active epoch with no audio; the drop itself is tested.",
+   "test_surface": "satellite/tests/test_wakeword_play_canned.py",
+   "unproven": "The dropped-stale-response log line with both epochs and an end-to-end turn1/turn2 sequence."
+  }
+ ]
+}

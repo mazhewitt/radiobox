@@ -13,6 +13,7 @@ use crate::waste_schedule::{EmbeddedYamlLoader, LoadError, Stream, StreamLoaderR
 
 // ── Count-month rendering shapes (task 4.3, 4.4) ──
 
+// spec: waste-collection-schedule/count-month-mr-green-with-multiple-dates-in-current-month
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_count_month_single_for_mr_green() {
     // One Mr. Green date in current month → "There is 1 ...".
@@ -52,6 +53,7 @@ async fn renders_count_month_multi_for_mr_green() {
     );
 }
 
+// spec: waste-collection-schedule/count-month-mr-green-with-zero-dates-in-current-month
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_count_month_zero_for_mr_green() {
     // No more May dates.
@@ -63,6 +65,7 @@ async fn renders_count_month_zero_for_mr_green() {
     assert_eq!(prose, "There are no more Mr. Green pickups this month.");
 }
 
+// spec: waste-collection-schedule/count-month-failure-isolation-for-mr-green
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_count_month_failure_for_mr_green() {
     // Network failure is distinct from zero — user MUST hear the
@@ -101,6 +104,7 @@ async fn renders_mr_green_next_with_live_dates() {
     assert!(prose.contains("30th"), "got: {prose}");
 }
 
+// spec: waste-collection-schedule/yes-no-is-mr-green-day-on-monday
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_mr_green_is_on_weekday_yes() {
     // Today is Monday 2026-05-25; next Saturday is 2026-05-30,
@@ -122,6 +126,7 @@ async fn renders_mr_green_is_on_weekday_yes() {
     assert!(prose.contains("30th"), "got: {prose}");
 }
 
+// spec: waste-collection-schedule/yes-no-is-mr-green-day-on-tuesday-with-no-match
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_mr_green_is_on_weekday_no() {
     // Next Wednesday from 2026-05-23 is 2026-05-27; not a Mr. Green
@@ -139,6 +144,7 @@ async fn renders_mr_green_is_on_weekday_no() {
     assert!(prose.contains("30th"), "got: {prose}");
 }
 
+// spec: waste-collection-schedule/mr-green-network-timeout
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_mr_green_network_failure_specific_query() {
     // Spec scenario "Mr. Green — network timeout": the reply names
@@ -149,6 +155,7 @@ async fn renders_mr_green_network_failure_specific_query() {
     assert_eq!(prose, MR_GREEN_NETWORK_PROSE);
 }
 
+// spec: waste-collection-schedule/mr-green-non-200-response
 #[tokio::test(flavor = "multi_thread")]
 async fn renders_mr_green_bad_status_uses_same_failure_message() {
     let today = NaiveDate::from_ymd_opt(2026, 5, 23).unwrap();
@@ -157,6 +164,7 @@ async fn renders_mr_green_bad_status_uses_same_failure_message() {
     assert_eq!(prose, MR_GREEN_NETWORK_PROSE);
 }
 
+// spec: waste-collection-schedule/failure-isolation-mr-green-down-does-not-break-cardboard-query
 #[tokio::test(flavor = "multi_thread")]
 async fn cardboard_unaffected_by_mr_green_failure() {
     // Spec scenario "Failure isolation": cardboard answers normally

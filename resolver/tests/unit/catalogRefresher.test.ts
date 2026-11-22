@@ -66,6 +66,7 @@ describe('CatalogRefresher', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  // spec: podcasts/periodic-refresh-is-daily-and-failure-tolerant
   it('tick after 24h does fetch', async () => {
     const logger = { warn: vi.fn(), info: vi.fn() }
     const fetchImpl = vi.fn().mockResolvedValueOnce(
@@ -92,6 +93,7 @@ describe('CatalogRefresher', () => {
     expect(refresher.entries().size).toBe(17)
   })
 
+  // spec: podcasts/periodic-refresh-is-daily-and-failure-tolerant
   it('failed tick keeps prior entries', async () => {
     const logger = { warn: vi.fn(), info: vi.fn() }
     const fetchImpl = vi.fn().mockResolvedValueOnce(
@@ -145,6 +147,7 @@ describe('CatalogRefresher', () => {
     expect(refresher.getSource()).toBe('network')
   })
 
+  // spec: podcasts/periodic-refresh-is-daily-and-failure-tolerant
   it('degraded retry keeps retrying on failure and recovers on a later window', async () => {
     const logger = { warn: vi.fn(), info: vi.fn() }
     const fetchImpl = vi.fn()

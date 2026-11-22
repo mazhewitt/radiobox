@@ -1,0 +1,199 @@
+{
+ "capability": "shopping-list-write",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "shopping-list-write/successful-single-item-add-posts-one-whatsapp-message",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shopping_list.rs",
+     "line": 223
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shopping_list.rs",
+     "line": 226
+    }
+   ],
+   "reason": "The result payload gains an extra key on the voice path.",
+   "spec_says": "The /listen envelope result is exactly { item, group_jid, wa_message_id, tier } with no other fields.",
+   "code_does": "dispatch_shopping_list inserts an additional `tts` diagnostic object into result when TTS runs, so the result carries a fifth key."
+  },
+  {
+   "scenario_id": "shopping-list-write/multiple-sequential-adds-produce-multiple-messages",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 31
+    }
+   ],
+   "reason": "Each call sends one independent message via whatsapp_client.send with no batching or editing.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+   "unproven": "Two consecutive adds yielding two separate ordered sends with independent confirmations; single-add behaviour is already asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/item-with-conjunction-is-sent-verbatim",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp.rs",
+     "line": 231
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 31
+    }
+   ],
+   "reason": "normalize_item does not split on conjunctions and one send is made per call.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+   "unproven": "End-to-end that 'spaghetti and tomatoes' produces a single bridge message; normalization itself is unit-tested."
+  },
+  {
+   "scenario_id": "shopping-list-write/item-is-normalized-before-sending",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 15
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shopping_list.rs",
+     "line": 223
+    }
+   ],
+   "reason": "The spoken confirmation is built from the normalized item returned in the result.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/shopping_list.rs tests (dispatch with a stub TTS)",
+   "unproven": "The spoken 'added spaghetti' after normalization; the bridge message body is asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-accepts-request-but-whatsapp-send-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 362
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 76
+    }
+   ],
+   "reason": "SendFailed maps to WhatsAppSendFailed and the spoken line is the exact spec string with a trailing full stop.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+   "unproven": "Spoken wording; the 502 and error kind are asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/empty-or-unparseable-item-is-rejected-without-sending",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 15
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 337
+    }
+   ],
+   "reason": "normalize_item returns None for empty or whitespace input, giving Validation and the 'I didn't catch what to add' line before any send.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+   "unproven": "Spoken wording and the whitespace-only item at the endpoint; the empty-item 400 with no bridge call is asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/pi-and-utm-target-distinct-groups-via-host-specific-config",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2",
+     "line": 28
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 276
+    }
+   ],
+   "reason": "The JID comes solely from a templated per-host var and env, with no hostname branches.",
+   "test_surface": "deploy/ansible env_rendering template test (render with two host_vars) or a guard grep test",
+   "unproven": "Two hosts rendering different JIDs and absence of hostname-conditional branches."
+  },
+  {
+   "scenario_id": "shopping-list-write/misconfigured-jid-surfaces-on-first-send-not-at-startup",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 362
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 76
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 282
+    }
+   ],
+   "reason": "Startup logging, health shape and first-send failure are implemented; only the spoken text differs.",
+   "spec_says": "On a bad JID the orchestrator returns whatsapp_send_failed with the bridge's error text spoken via TTS.",
+   "code_does": "spoken_error_message returns the fixed string 'WhatsApp didn't accept that, please try again.' for WhatsAppSendFailed; the bridge's error text is only in the envelope message, never spoken."
+  },
+  {
+   "scenario_id": "shopping-list-write/direct-mcp-call-posts-the-message-but-does-not-speak",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 166
+    }
+   ],
+   "reason": "The MCP handler calls execute_add_to_shopping_list and returns ok(...) with no TTS call; speech happens only in dispatch_shopping_list.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs or http_tool_schemas.rs with TTS enabled",
+   "unproven": "That Piper is not invoked on the direct MCP path with RADIOBOX_TTS_ENABLED=true."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-unreachable-while-unpaired-speaks-a-re-pair-notice",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 50
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 65
+    }
+   ],
+   "reason": "Sentinel present yields unpaired=true, whatsapp.failure=unpaired warn log, and no retry.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+   "unproven": "The whatsapp.failure=unpaired log marker and no-retry; spoken text, 503 and kind are asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-unreachable-without-the-sentinel-keeps-the-generic-reply",
+   "class": "in-flight",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 52
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/shopping.rs",
+     "line": 65
+    }
+   ],
+   "reason": "Code also asks the bridge health and speaks a software-update notice on client_outdated; the open change's delta rewrites this scenario to add that precondition.",
+   "change": "whatsapp-client-outdated-honest-error"
+  }
+ ]
+}

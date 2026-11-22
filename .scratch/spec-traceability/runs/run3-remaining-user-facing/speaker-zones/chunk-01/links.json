@@ -1,0 +1,317 @@
+{
+ "capability": "speaker-zones",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speaker-zones/both-zone-sinks-are-present-after-deploy",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Sink graph and wakeword-over-music bar are only checked by verify-pi / deploy verification role, not by a unit test."
+  },
+  {
+   "scenario_id": "speaker-zones/living-room-sink-address-comes-from-configuration",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the sidecar target address is taken from deployment config; searched deploy/_lib/tests, deploy/satellite/tests and airplay/tests."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-in-flight-playback-to-the-living-room",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "respawns the live stream on the new sink at the live edge (no --start)",
+     "line": 284
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "/state carries the same item playing afterwards; /output/zone reports the new zone and preference",
+     "line": 243
+    }
+   ],
+   "reason": "Live radio switch SIGTERMs mpv and respawns on pipewire/living_room with no --start; /output/zone reports living_room afterwards."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-an-in-flight-bbc-episode-keeps-its-position",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "respawns mpv on the living-room sink at the current position, after opening the AirPlay session",
+     "line": 215
+    },
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "/state carries the same item playing afterwards; /output/zone reports the new zone and preference",
+     "line": 243
+    }
+   ],
+   "reason": "Position 125.7 respawns with --start 125 on living_room sink and /state reports the same episode playing."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-in-flight-spotify-back-to-the-kitchen",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "a zone switch moves pulse content streams to the target sink (both directions)",
+     "line": 345
+    },
+    {
+     "file": "resolver/tests/unit/zoneController.test.ts",
+     "test_name": "moveContentStreamsToZone moves only librespot sink-inputs via the pulse-native pactl move (task 4.13)",
+     "line": 78
+    }
+   ],
+   "reason": "Switch moves librespot stream via pactl move-sink-input in both directions.",
+   "unproven": "No test starts from Spotify playing on living_room and asserts librespot is not restarted and the zone becomes kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/newly-started-content-opens-on-the-selected-zone",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowG-zone-reroute-keeps-pause.test.ts",
+     "test_name": "a fresh /play after a paused switch starts playing on the new zone, and its own pause/unpause resumes it in place",
+     "line": 382
+    },
+    {
+     "file": "resolver/tests/unit/playback.test.ts",
+     "test_name": "targets the active zone sink via --audio-device=pipewire/<sink> (speaker-zones)",
+     "line": 312
+    }
+   ],
+   "reason": "A fresh /play after switching to living_room spawns mpv on pipewire/living_room.",
+   "unproven": "Only exercised with prior paused content, not the nothing-playing starting state."
+  },
+  {
+   "scenario_id": "speaker-zones/switching-into-the-living-room-powers-on-and-engages-airplay-before-content-flows",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "respawns mpv on the living-room sink at the current position, after opening the AirPlay session",
+     "line": 215
+    },
+    {
+     "file": "airplay/tests/test_helpers.py",
+     "test_name": "test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_powers_off",
+     "line": 55
+    }
+   ],
+   "reason": "Resolver holds respawn until session start returns; sidecar sends PWR01, queries and remembers input, switches to AirPlay (SLI2B).",
+   "unproven": "Sidecar beginning to read the FIFO (stream loop is stubbed) and audible output on the Onkyo."
+  },
+  {
+   "scenario_id": "speaker-zones/switching-back-to-the-kitchen-restores-the-onkyo-s-input-and-powers-it-off",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "switching back to the kitchen respawns there at the position, then closes the AirPlay session",
+     "line": 263
+    },
+    {
+     "file": "airplay/tests/test_helpers.py",
+     "test_name": "test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_powers_off",
+     "line": 55
+    }
+   ],
+   "reason": "Timeline shows kitchen respawn before session:stop; sidecar stop restores SLI12 then PWR00."
+  },
+  {
+   "scenario_id": "speaker-zones/a-failed-session-start-aborts-the-switch",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/airplaySidecar.test.ts",
+     "test_name": "throws on a non-2xx (so a failed start aborts the zone switch)",
+     "line": 80
+    }
+   ],
+   "reason": "setAirplaySession rejects on a failed start.",
+   "unproven": "No test makes the session start fail inside setZone and asserts the switch is not reported successful and content stays on kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/live-fifo-underruns-do-not-truncate-or-silence-playback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "airplay/tests/test_helpers.py",
+     "test_name": "test_fifo_reader_never_blocks_and_pads_underrun_with_silence",
+     "line": 336
+    }
+   ],
+   "reason": "Reader returns bounded silence tick without blocking on empty FIFO and returns real audio unmodified."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-to-living-room-fails-when-the-onkyo-is-unreachable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "answers 503 zone_unreachable and leaves content playing on the kitchen, unrespawned",
+     "line": 305
+    },
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "fails the switch without moving content or changing the preference",
+     "line": 274
+    }
+   ],
+   "reason": "Unreachable sidecar yields 503 zone_unreachable, no respawn, zone stays kitchen and preference not persisted."
+  },
+  {
+   "scenario_id": "speaker-zones/mid-stream-airplay-disconnect-falls-back-to-kitchen",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/zone.test.ts",
+     "test_name": "respawns on the kitchen sink at the position when the receiver drops, keeping the living_room preference",
+     "line": 324
+    }
+   ],
+   "reason": "Receiver drop respawns mpv on the kitchen sink at position and continues playing."
+  },
+  {
+   "scenario_id": "speaker-zones/boot-with-persisted-living-room-while-the-onkyo-is-off",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "boot with persisted living_room while the Onkyo is off falls to kitchen, keeps preference",
+     "line": 228
+    }
+   ],
+   "reason": "Effective zone kitchen, preference remains living_room."
+  },
+  {
+   "scenario_id": "speaker-zones/tts-stays-in-the-kitchen-while-content-is-in-the-living-room",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_pipewire_playback.py",
+     "test_name": "test_play_wav_blocking_uses_pwplay_in_pipewire_mode",
+     "line": 46
+    }
+   ],
+   "reason": "TTS wav plays via pw-play with --media-role=Notification.",
+   "unproven": "The WirePlumber rule pinning that role to kitchen, and content staying on living_room, are not tested."
+  },
+  {
+   "scenario_id": "speaker-zones/chime-and-earcon-stay-local-regardless-of-zone",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_pipewire_playback.py",
+     "test_name": "test_play_chime_blocking_uses_pwplay_in_pipewire_mode",
+     "line": 70
+    }
+   ],
+   "reason": "Chime is played with --media-role=Notification.",
+   "unproven": "The routing rule pinning to kitchen under a living_room zone is not tested; earcon not covered."
+  },
+  {
+   "scenario_id": "speaker-zones/unrecognized-stream-fails-safe-to-the-kitchen",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for WirePlumber default-routing tests; only verify roles/templates, no test asserts unrecognised streams default to kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/zone-survives-a-resolver-restart",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "restores the persisted zone across a restart",
+     "line": 128
+    }
+   ],
+   "reason": "Persist living_room, reset module, re-init from the same file; preference is living_room."
+  },
+  {
+   "scenario_id": "speaker-zones/first-boot-defaults-to-kitchen",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "defaults to kitchen when no state file exists and the kitchen sink is present",
+     "line": 105
+    }
+   ],
+   "reason": "No state file yields kitchen preference and effective zone."
+  },
+  {
+   "scenario_id": "speaker-zones/preferred-sink-absent-falls-to-an-available-sink-utm",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "falls to an available sink when the preferred sink is absent (UTM: no kitchen)",
+     "line": 207
+    }
+   ],
+   "reason": "Effective zone living_room while preference stays kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/current-zone-is-queryable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zoneRoute.test.ts",
+     "test_name": "returns the current zone info",
+     "line": 42
+    }
+   ],
+   "reason": "GET /output/zone returns the zone info with 200."
+  },
+  {
+   "scenario_id": "speaker-zones/zone-query-when-pipewire-is-unavailable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "reports no active sink when PipeWire is unavailable",
+     "line": 221
+    },
+    {
+     "file": "resolver/tests/unit/zoneRoute.test.ts",
+     "test_name": "reports active:false when no sink is live (PipeWire unavailable)",
+     "line": 51
+    }
+   ],
+   "reason": "With listing failure, info is zone null, preference kitchen, active false, and GET returns it."
+  },
+  {
+   "scenario_id": "speaker-zones/post-sets-and-returns-the-new-zone",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zoneRoute.test.ts",
+     "test_name": "returns 200 + new zone on success",
+     "line": 73
+    },
+    {
+     "file": "resolver/tests/unit/zone.test.ts",
+     "test_name": "setZone(living_room) moves content, persists, and reports the new zone",
+     "line": 114
+    }
+   ],
+   "reason": "POST returns 200 with zone; setZone re-routes content, persists state file."
+  },
+  {
+   "scenario_id": "speaker-zones/unknown-zone-is-rejected",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/zoneRoute.test.ts",
+     "test_name": "rejects an unknown zone with 400",
+     "line": 62
+    }
+   ],
+   "reason": "Unknown zone gives 400 and setZone is not called.",
+   "unproven": "Error envelope body shape is not asserted."
+  }
+ ]
+}

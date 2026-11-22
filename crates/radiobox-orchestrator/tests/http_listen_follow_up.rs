@@ -78,6 +78,7 @@ async fn result_json(response: axum::response::Response) -> Value {
 /// `unrelated` verdict itself is not terminal — the protection asserted here
 /// is now the command arm's guardrail (nothing claims this utterance, no
 /// picker is configured in `test_config`), not a terminal discard.
+// spec: continued-conversation/out-of-context-cross-talk-is-discarded
 // spec: speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context
 #[tokio::test]
 async fn follow_up_unrelated_reply_keeps_window_open() {
@@ -202,6 +203,7 @@ async fn an_unrelated_verdict_on_a_real_command_runs_it_and_closes_the_window() 
 ///
 /// One Ollama stub serves both LLM calls: "unrelated" is the decider's
 /// verdict, and — because it is not a skill id — the picker's invalid token.
+// spec: continued-conversation/a-command-that-cannot-be-confidently-routed-is-dropped-not-guessed
 #[tokio::test]
 async fn cross_talk_the_picker_cannot_route_is_discarded_through_the_real_guardrail() {
     cross_talk_is_discarded_with(
@@ -214,6 +216,7 @@ async fn cross_talk_the_picker_cannot_route_is_discarded_through_the_real_guardr
 
 /// Same guardrail, other arm: the picker confidently picks the AGGREGATOR
 /// (`llm_fallthrough`), which the no-wake path must never run.
+// spec: continued-conversation/a-command-that-cannot-be-confidently-routed-is-dropped-not-guessed
 // spec: speech-understanding/a-follow-up-transcript-that-is-neither-a-command-nor-an-answer-is-unresolved-in-context
 #[tokio::test]
 async fn cross_talk_the_picker_sends_to_the_aggregator_is_discarded() {
@@ -1864,6 +1867,8 @@ async fn an_open_prompt_answer_with_no_usable_request_says_sorry() {
 
 /// The open-mic guardrail stays: a reply the picker cannot place is a silent
 /// discard and the window is held — even on an open prompt.
+// spec: continued-conversation/a-command-that-cannot-be-confidently-routed-is-dropped-not-guessed
+// spec: continued-conversation/out-of-context-cross-talk-is-discarded
 #[tokio::test]
 async fn open_prompt_cross_talk_the_picker_cannot_place_is_a_silent_discard() {
     let _guard = env_guard();
@@ -1884,6 +1889,7 @@ async fn open_prompt_cross_talk_the_picker_cannot_place_is_a_silent_discard() {
 
 /// Pre-checks are unchanged on an open prompt: "stop" and "no thanks" never
 /// re-enter bbc.
+// spec: continued-conversation/an-explicit-dismissal-closes-the-window
 #[tokio::test]
 async fn open_prompt_stop_and_dismissal_are_unchanged() {
     for (reply, label) in [("stop", "stopped"), ("no thanks", "dismissed")] {

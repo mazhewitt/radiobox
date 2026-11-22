@@ -157,6 +157,7 @@ afterEach(async () => {
 })
 
 describe('row C: a duck survives the resolver replacing mpv', () => {
+  // spec: audio-duck-on-wake/a-stall-respawn-during-a-timer-chime-stays-quiet
   it('a stall respawn during a timer chime starts at the ducked level; /volume/restore returns it to the pre-duck level', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true })

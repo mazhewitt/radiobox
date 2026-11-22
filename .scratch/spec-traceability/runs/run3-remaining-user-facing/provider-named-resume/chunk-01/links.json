@@ -1,0 +1,233 @@
+{
+ "capability": "provider-named-resume",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "provider-named-resume/resume-spotify-is-claimed-by-playback-control-not-spotifyskill",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "resume_provider_spotify_claims_here_not_play_spotify",
+     "line": 514
+    }
+   ],
+   "reason": "Asserts playback-control's match_regex claims 'resume spotify' with ResumeProvider(Spotify), so it cannot reach play_spotify."
+  },
+  {
+   "scenario_id": "provider-named-resume/bbc-resume-phrasings-claim",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "resume_provider_bbc_phrasings",
+     "line": 498
+    }
+   ],
+   "reason": "Asserts all four phrasings map to ResumeProvider(Bbc)."
+  },
+  {
+   "scenario_id": "provider-named-resume/bare-resume-is-not-a-provider-named-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "bare_resume_is_not_provider_named",
+     "line": 528
+    }
+   ],
+   "reason": "Asserts 'resume' maps to PlaybackAction::Resume."
+  },
+  {
+   "scenario_id": "provider-named-resume/jarvis-prefixed-provider-resume-claims",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "test_name": "jarvis_prefixed_provider_resume",
+     "line": 533
+    }
+   ],
+   "reason": "Asserts 'jarvis resume the bbc' maps to ResumeProvider(Bbc)."
+  },
+  {
+   "scenario_id": "provider-named-resume/successful-bbc-play-records-last-bbc",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/last_bbc_memory_tests.rs",
+     "test_name": "live_play_records_station_with_no_episode_identity",
+     "line": 35
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/last_bbc_memory_tests.rs",
+     "test_name": "on_demand_play_records_title_and_episode_identity",
+     "line": 81
+    }
+   ],
+   "reason": "record_last_bbc tests assert kind plus station id (live) or title and episode pid (on-demand); LastBbc has no position field."
+  },
+  {
+   "scenario_id": "provider-named-resume/successful-spotify-play-records-last-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_memory.rs",
+     "test_name": "record_spotify_play_switches_provider_and_remembers_position",
+     "line": 201
+    }
+   ],
+   "reason": "Memory method stores uri and position_ms.",
+   "unproven": "No test drives a successful play_spotify dispatch (skills/spotify/play.rs) and asserts last_spotify is set with kind and name."
+  },
+  {
+   "scenario_id": "provider-named-resume/no-prior-play-leaves-memory-empty",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/last_bbc_memory_tests.rs",
+     "test_name": "boot_leaves_both_memories_empty",
+     "line": 28
+    }
+   ],
+   "reason": "Asserts last_bbc and last_spotify are None on fresh ServerState."
+  },
+  {
+   "scenario_id": "provider-named-resume/bbc-live-resume-rejoins-the-live-edge",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "live_resume_after_pause_unpauses_in_place",
+     "line": 223
+    }
+   ],
+   "reason": "Test asserts that a paused live BBC stream is unpaused in place with /play called 0 times, opposite of the spec's always-fresh-resolve, never-unpause rule (tests for idle/stopped/Spotify-takeover do re-resolve)."
+  },
+  {
+   "scenario_id": "provider-named-resume/warm-bbc-on-demand-session-resumes-in-place",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "warm_bbc_unpause_keeps_position_and_switches",
+     "line": 109
+    }
+   ],
+   "reason": "State paused: asserts /unpause called once, /play expected 0, and current_provider becomes Bbc."
+  },
+  {
+   "scenario_id": "provider-named-resume/cold-bbc-on-demand-session-replays-from-memory-and-seeks-to-cursor",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point",
+     "line": 327
+    }
+   ],
+   "reason": "State idle: asserts /play/chosen with stored episode_pid, /seek to 300, no /play, provider Bbc."
+  },
+  {
+   "scenario_id": "provider-named-resume/cold-bbc-on-demand-session-with-no-resume-point-starts-from-the-beginning",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "cold_bbc_on_demand_without_resume_point_does_not_seek",
+     "line": 473
+    }
+   ],
+   "reason": "Asserts /play/chosen once and /seek expected 0 when no resume_from_s."
+  },
+  {
+   "scenario_id": "provider-named-resume/warm-spotify-session-resumes-in-place",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "warm_spotify_resume_switches_provider",
+     "line": 770
+    }
+   ],
+   "reason": "resume() succeeds: asserts no transfer/replay call and current_provider becomes Spotify."
+  },
+  {
+   "scenario_id": "provider-named-resume/cold-spotify-session-replays-context-and-seeks",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resume_tests.rs and spotify resume code for a NoActiveSession with last_spotify set test (replay + seek_to_position_ms); only the never-played cold case is tested."
+  },
+  {
+   "scenario_id": "provider-named-resume/bbc-never-played-this-session",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "bbc_never_played_is_nothing_playing",
+     "line": 735
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs",
+     "test_name": "nothing_playing_speaks_provider_specific_error",
+     "line": 135
+    }
+   ],
+   "reason": "No /play or /unpause (expect 0) and NothingPlaying outcome; phrase test asserts the BBC spoken text."
+  },
+  {
+   "scenario_id": "provider-named-resume/spotify-never-played-this-session",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs",
+     "test_name": "spotify_never_played_is_nothing_playing",
+     "line": 813
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs",
+     "test_name": "nothing_playing_speaks_provider_specific_error",
+     "line": 135
+    }
+   ],
+   "reason": "Asserts NothingPlaying outcome with no switch; phrase test asserts the Spotify spoken text."
+  },
+  {
+   "scenario_id": "provider-named-resume/mcp-path-defensively-pauses-the-outgoing-provider",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/resume_provider_mcp_tests.rs",
+     "test_name": "resume_bbc_defensively_pauses_spotify",
+     "line": 55
+    }
+   ],
+   "reason": "MCP resume of Bbc with Spotify current: asserts Spotify pause called exactly once and BBC resumed."
+  },
+  {
+   "scenario_id": "provider-named-resume/live-radio-announces-station-only",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs",
+     "test_name": "live_announces_station_only",
+     "line": 115
+    }
+   ],
+   "reason": "Test asserts 'Resuming BBC Radio 4' for the live outcome, whereas the scenario requires 'Resuming Radio 4'."
+  },
+  {
+   "scenario_id": "provider-named-resume/on-demand-programme-announces-title-only",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs",
+     "test_name": "on_demand_announces_title_only",
+     "line": 104
+    }
+   ],
+   "reason": "Asserts confirmation_phrase is 'Resuming The Food Programme'."
+  }
+ ]
+}

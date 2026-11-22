@@ -782,6 +782,7 @@ mod tests {
         assert!(svc.tick().is_empty());
     }
 
+    // spec: voice-timers/timer-fires-on-reload-if-target-time-passed-during-restart
     #[test]
     fn restart_catchup_fires_on_first_tick() {
         // Simulate: a 60s timer started at T0, orchestrator was down,
@@ -826,6 +827,7 @@ mod tests {
         );
     }
 
+    // spec: voice-timers/same-tick-double-expiry-emits-two-fire-events
     #[test]
     fn same_tick_double_expiry_emits_two_fire_events() {
         let dir = TempDir::new().unwrap();
@@ -1025,6 +1027,7 @@ mod tests {
         assert_eq!(svc.cancel(Selector::Label("oven".into())), Selected::None);
     }
 
+    // spec: voice-timers/bare-cancel-with-two-timers-cancels-the-most-recent
     #[test]
     fn no_selector_default_with_several_picks_most_recent() {
         let dir = TempDir::new().unwrap();
@@ -1164,6 +1167,7 @@ mod tests {
         assert_eq!(remaining, Duration::from_secs(500));
     }
 
+    // spec: voice-timers/legacy-state-file-survives-the-upgrade
     #[test]
     fn legacy_v1_bare_timer_file_migrates_to_single_element_collection() {
         let dir = TempDir::new().unwrap();

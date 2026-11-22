@@ -105,6 +105,7 @@ mod tests {
     /// present in `sounds/canned/manifest.toml`, and every id under
     /// `[live_radio]` and `[playback]` in the manifest must be present in
     /// the lookup table.
+    // spec: spoken-response/manifest-drift-is-caught-by-a-build-time-test
     #[test]
     fn tts_canned_lookup_matches_manifest() {
         let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

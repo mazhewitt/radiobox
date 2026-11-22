@@ -39,6 +39,7 @@ async function makeServer() {
 beforeEach(() => vi.clearAllMocks())
 
 describe('GET /output/zone', () => {
+  // spec: speaker-zones/current-zone-is-queryable
   it('returns the current zone info', async () => {
     vi.mocked(getZoneInfo).mockReturnValue({ zone: 'living_room', preference: 'living_room', active: true })
     const server = await makeServer()
@@ -48,6 +49,7 @@ describe('GET /output/zone', () => {
     await server.close()
   })
 
+  // spec: speaker-zones/zone-query-when-pipewire-is-unavailable
   it('reports active:false when no sink is live (PipeWire unavailable)', async () => {
     vi.mocked(getZoneInfo).mockReturnValue({ zone: null, preference: 'kitchen', active: false })
     const server = await makeServer()
@@ -70,6 +72,7 @@ describe('POST /output/zone', () => {
     await server.close()
   })
 
+  // spec: speaker-zones/post-sets-and-returns-the-new-zone
   it('returns 200 + new zone on success', async () => {
     vi.mocked(setZone).mockResolvedValue({ ok: true, zone: 'living_room' })
     const server = await makeServer()

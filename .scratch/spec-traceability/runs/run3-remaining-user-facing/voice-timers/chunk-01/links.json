@@ -1,0 +1,354 @@
+{
+ "capability": "voice-timers",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "voice-timers/set-a-10-minute-timer-from-voice",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_start_timer_dispatches_canned_wav",
+     "line": 23
+    }
+   ],
+   "reason": "The test proves the 600s timer and the canned timer-set-10-minutes WAV dispatch, but explicitly asserts the result envelope has NO canned_ack field, the opposite of the scenario's envelope clause (the contract moved to an audible /play-canned dispatch)."
+  },
+  {
+   "scenario_id": "voice-timers/second-timer-adds-instead-of-replacing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "set_adds_instead_of_replacing",
+     "line": 938
+    }
+   ],
+   "reason": "Service test asserts a second set adds rather than replaces and both count down.",
+   "unproven": "The spoken/canned timer-set-5-minutes ack for the second timer and the envelope canned_ack are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/fifth-timer-at-the-cap-is-refused",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_start_timer_at_cap_refuses_via_piper_and_keeps_all_four",
+     "line": 216
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "set_refuses_at_cap_leaving_all_running",
+     "line": 1082
+    }
+   ],
+   "reason": "At four timers the HTTP turn returns state at_cap, speaks one Piper call, and all four timers remain.",
+   "unproven": "The refusal wording naming the cap (\"You already have four timers\") is never asserted."
+  },
+  {
+   "scenario_id": "voice-timers/variant-phrasings-are-accepted",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched timer.rs regex tests and corpus replay: no test feeds the three specific phrasings (incl. 'ten minutes' in words) and asserts duration_secs=600 plus identical confirmation; Gemma conversion is only a prompt example."
+  },
+  {
+   "scenario_id": "voice-timers/salvaged-start-timer-arms-but-speaks-an-announce-undo-confirmation",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_picker_routed_salvaged_start_timer_announces_undo_and_arms",
+     "line": 422
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_aggregator_salvaged_start_timer_announces_undo_and_arms",
+     "line": 489
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "test_name": "set_salvaged_is_always_piper_with_undo_hint",
+     "line": 299
+    }
+   ],
+   "reason": "End-to-end tests prove the 1500s timer arms, result has salvaged:true, no canned WAV, one Piper speak containing 'cancel' and not the trusted wording.",
+   "unproven": "The exact text 'Started a timer for 25 minutes \u2014 say cancel to undo.' and the logged state_change.salvaged=true on this path are not asserted with the true value."
+  },
+  {
+   "scenario_id": "voice-timers/a-salvaged-non-arming-timer-command-is-unaffected",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for salvaged cancel_timer tests across timer.rs, http_say_timer.rs, llm_fallthrough.rs and ack.rs; all salvaged tests cover start_timer only."
+  },
+  {
+   "scenario_id": "voice-timers/bare-cancel-with-two-timers-cancels-the-most-recent",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "no_selector_default_with_several_picks_most_recent",
+     "line": 1029
+    }
+   ],
+   "reason": "Two timers set, bare cancel (MostRecent) cancels the second and asserts the other remains."
+  },
+  {
+   "scenario_id": "voice-timers/cancel-an-active-timer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_cancel_timer_dispatches_cancelled_wav",
+     "line": 132
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "cancel_clears_state_and_removes_file",
+     "line": 669
+    }
+   ],
+   "reason": "cancel_timer tool cancels the running timer, timer-cancelled WAV is dispatched, and cancel removes the persistence file.",
+   "unproven": "The canned_ack envelope field no longer exists (playback is via /play-canned); heard_text on the tool call is not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/cancel-with-no-timer-running",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_cancel_timer_with_no_timer_dispatches_no_timer_wav",
+     "line": 160
+    }
+   ],
+   "reason": "Asserts had_timer:false and the no-timer-running WAV dispatched.",
+   "unproven": "The canned_ack envelope field is not asserted (replaced by audible dispatch); TimerService::cancel returning None is only implied."
+  },
+  {
+   "scenario_id": "voice-timers/bare-cancel-is-not-a-timer-command-prompt-enforced",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Prompt-enforced Gemma behaviour; no test asserts a bare 'cancel' avoids cancel_timer (only the tool schema text and regex negative cases for 'pause')."
+  },
+  {
+   "scenario_id": "voice-timers/pause-an-active-timer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "pause_freezes_remaining_then_resume_continues",
+     "line": 629
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "test_name": "fixed_acks_carry_bare_ids",
+     "line": 343
+    }
+   ],
+   "reason": "Service pause freezes remaining and the timer-paused ack id is asserted.",
+   "unproven": "No end-to-end test of pause_timer tool dispatch emitting the WAV, and no paused_at-on-240s case."
+  },
+  {
+   "scenario_id": "voice-timers/resume-a-paused-timer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "pause_freezes_remaining_then_resume_continues",
+     "line": 629
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "test_name": "fixed_acks_carry_bare_ids",
+     "line": 343
+    }
+   ],
+   "reason": "Resume continues countdown from the frozen remaining and the timer-resumed ack id is asserted.",
+   "unproven": "No end-to-end resume_timer dispatch test; the specific 240s remaining case and envelope field are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/bare-pause-routes-to-radio-not-timer-prompt-enforced",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "test_name": "rejects_non_timer",
+     "line": 641
+    }
+   ],
+   "reason": "The timer regex is asserted not to claim bare 'pause'.",
+   "unproven": "Gemma selecting playback_control(pause) and the radio pause dispatch are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/extend-an-active-timer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_extend_timer_dispatches_added_wav",
+     "line": 183
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "extend_increases_remaining",
+     "line": 654
+    }
+   ],
+   "reason": "300s delta extends the timer (duration 600->900; remaining 500+300) and the added-5-minutes WAV is dispatched.",
+   "unproven": "The canned_ack envelope field is not present (audible dispatch instead); the 60s-remaining case is not run exactly."
+  },
+  {
+   "scenario_id": "voice-timers/query-remaining-time",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_query_timer_falls_back_to_piper",
+     "line": 262
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "test_name": "query_remaining_uses_piper",
+     "line": 325
+    }
+   ],
+   "reason": "With a 245s timer the query is spoken via Piper, no canned WAV, and the phrase contains 'remaining'.",
+   "unproven": "The exact phrase '4 minutes and 5 seconds remaining.' and the tts_fallback_phrase/canned_ack:null envelope fields are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/same-tick-double-expiry-emits-two-fire-events",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "same_tick_double_expiry_emits_two_fire_events",
+     "line": 830
+    }
+   ],
+   "reason": "Two timers expiring at the same instant produce two fire events in one tick."
+  },
+  {
+   "scenario_id": "voice-timers/chime-fires-while-no-audio-is-playing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test runs the chime with the resolver idle and asserts no ducking; chime tests use a stub resolver regardless of state and the coordinator ducks unconditionally."
+  },
+  {
+   "scenario_id": "voice-timers/chime-fires-while-radio-is-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "fire_runs_duck_then_chime_then_restore_in_order",
+     "line": 156
+    }
+   ],
+   "reason": "Asserts duck:delta_db=20 precedes chime start and restore follows it.",
+   "unproven": "Radio-playing state, uninterrupted playback (no pause/resume), and restore on acknowledgement are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/chime-auto-silences-after-60-seconds",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_chime.py",
+     "test_name": "test_play_chime_blocking_auto_silences_on_timeout",
+     "line": 94
+    }
+   ],
+   "reason": "Satellite kills the chime process on timeout and reports auto_silenced=True.",
+   "unproven": "The 60s value (test uses 1s), radio restore, and the fired-and-unacked orchestrator state are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/stop-during-chime-silences-only-the-chime",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_playback_stop_during_chime_overrides_to_silence",
+     "line": 20
+    }
+   ],
+   "reason": "With the chime active, playback_control(stop) yields tool silence_chime.",
+   "unproven": "That /chime/stop is POSTed, resolver stop is not called, and the radio un-duck are not asserted in this path."
+  },
+  {
+   "scenario_id": "voice-timers/stop-with-no-chime-stops-the-radio-as-today",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+     "test_name": "say_bare_stop_without_chime_falls_through_to_playback_control",
+     "line": 60
+    }
+   ],
+   "reason": "With no chime active the tool stays playback_control, not silence_chime.",
+   "unproven": "That the radio stop is actually dispatched and the timer state is unaffected are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/panic-verb-during-chime-and-radio",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_stop_everything_cancels_every_running_timer",
+     "line": 323
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "silence_all_drops_queued_fires",
+     "line": 568
+    }
+   ],
+   "reason": "stop_everything cancels all timers with cancelled_timer:true, cancelled_timer_count 2 and the stopped-everything WAV.",
+   "unproven": "Combined chime+radio+timers case, order of cancel then silence then stop, and radio stop are not asserted together."
+  },
+  {
+   "scenario_id": "voice-timers/legacy-state-file-survives-the-upgrade",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+     "line": 1168
+    }
+   ],
+   "reason": "Writes a bare v1 Timer file, loads it as a single-element collection, and checks it keeps counting down."
+  },
+  {
+   "scenario_id": "voice-timers/timer-survives-a-quadlet-redeploy",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "persistence_roundtrip_via_file",
+     "line": 684
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "legacy_v1_bare_timer_file_migrates_to_single_element_collection",
+     "line": 1168
+    }
+   ],
+   "reason": "Reload from disk preserves timer and remaining is computed from the clock after load.",
+   "unproven": "No test of a running timer with a 15s restart gap reporting 105s remaining."
+  },
+  {
+   "scenario_id": "voice-timers/timer-fires-on-reload-if-target-time-passed-during-restart",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "test_name": "restart_catchup_fires_on_first_tick",
+     "line": 786
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/timer_fire_boot_wiring.rs",
+     "test_name": "run_server_rings_and_announces_each_coexisting_timer",
+     "line": 46
+    }
+   ],
+   "reason": "An expired-on-load timer fires on first tick and is cleared; the boot test shows past-due persisted timers actually trigger the chime in run_server."
+  }
+ ]
+}

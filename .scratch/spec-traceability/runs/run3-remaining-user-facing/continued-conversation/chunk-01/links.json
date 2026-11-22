@@ -1,0 +1,343 @@
+{
+ "capability": "continued-conversation",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "continued-conversation/a-recoverable-failure-opens-one-no-wake-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "clarify_outcome_opens_an_open_prompt_window",
+     "line": 442
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "ok_plan_table",
+     "line": 283
+    }
+   ],
+   "reason": "BBC clarify outcome carries an open follow-up window with the prompt; decide_ok_plan holds the window and speaks the prompt when a skill requests one.",
+   "unproven": "No test drives a failed turn end to end to assert the AwaitingFollowUp state with the clarification pending after speaking the prompt."
+  },
+  {
+   "scenario_id": "continued-conversation/a-successful-turn-does-not-open-a-follow-up-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "ok_plan_table",
+     "line": 283
+    }
+   ],
+   "reason": "ok_plan_table asserts has_follow_up=false yields opening_window=false and the listen completes (return to wake-listening).",
+   "unproven": "Pure plan function only; no /listen test asserts no window state after a successful turn."
+  },
+  {
+   "scenario_id": "continued-conversation/an-in-context-fragment-resolves-and-runs",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_valid_answer_on_closed_prompt_runs_originating_skill",
+     "line": 296
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_open_prompt_answer_re_enters_the_asking_skill_as_its_request",
+     "line": 1752
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "follow_up_turn_bumps_epoch_same_session_and_closes_window",
+     "line": 433
+    }
+   ],
+   "reason": "An open-prompt bare answer is re-entered as the asking skill's request, plays, closes the window; the follow-up turn bumps epoch within the same session.",
+   "unproven": "Tests use a bare programme name answering the open BBC prompt, not the literal 'which station?' / 'Radio 4' case; epoch bump and play are asserted in separate tests."
+  },
+  {
+   "scenario_id": "continued-conversation/a-confident-off-topic-command-runs-instead-of-being-dropped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_open_prompt_command_for_another_skill_goes_to_that_skill",
+     "line": 1789
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_unrelated_verdict_on_a_real_command_runs_it_and_closes_the_window",
+     "line": 144
+    }
+   ],
+   "reason": "A complete command for another skill (weather) spoken into an open BBC prompt runs and closes the window rather than being discarded; a mislabelled real command runs one live /play.",
+   "unproven": "No test uses 'play Billie Eilish on Spotify' or asserts the Spotify play; supersession of the clarification is only implied by the window closing."
+  },
+  {
+   "scenario_id": "continued-conversation/an-explicit-dismissal-closes-the-window",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "precheck_dismissals",
+     "line": 49
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "follow_up_close_table",
+     "line": 217
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "open_prompt_stop_and_dismissal_are_unchanged",
+     "line": 1888
+    }
+   ],
+   "reason": "Dismissal replies classify as Dismiss, the close plan carries ack 'Okay.' (vs none for silent paths), and the /listen test asserts follow_up=dismissed, nothing plays, window closed."
+  },
+  {
+   "scenario_id": "continued-conversation/a-command-that-cannot-be-confidently-routed-is-dropped-not-guessed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "cross_talk_the_picker_cannot_route_is_discarded_through_the_real_guardrail",
+     "line": 206
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "cross_talk_the_picker_sends_to_the_aggregator_is_discarded",
+     "line": 219
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "open_prompt_cross_talk_the_picker_cannot_place_is_a_silent_discard",
+     "line": 1868
+    }
+   ],
+   "reason": "Through the real picker, unroutable and aggregator-bound utterances are discarded, nothing plays, no TTS is spoken (open-prompt test asserts spoken is empty)."
+  },
+  {
+   "scenario_id": "continued-conversation/out-of-context-cross-talk-is-discarded",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "follow_up_unrelated_reply_keeps_window_open",
+     "line": 83
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "open_prompt_cross_talk_the_picker_cannot_place_is_a_silent_discard",
+     "line": 1868
+    }
+   ],
+   "reason": "Unmatched cross-talk yields follow_up=discarded, no dispatch/play, no speech, and the window remains open."
+  },
+  {
+   "scenario_id": "continued-conversation/cross-talk-before-a-real-answer-does-not-close-the-window-or-burn-the-round",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "follow_up_unrelated_reply_keeps_window_open",
+     "line": 83
+    },
+    {
+     "file": "satellite/tests/test_wakeword_follow_up.py",
+     "test_name": "test_discard_keeps_window_open_then_resolves",
+     "line": 252
+    }
+   ],
+   "reason": "A discard leaves the window open and the satellite re-arms and dispatches a second reply that resolves.",
+   "unproven": "No single test sends cross-talk then a valid answer to the orchestrator and asserts it runs; the 'round not consumed' (rounds_used) is not asserted."
+  },
+  {
+   "scenario_id": "continued-conversation/a-stop-command-during-the-window-stops-playback-rather-than-being-dismissed",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_stop_short_circuits_before_decider",
+     "line": 73
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "follow_up_close_table",
+     "line": 217
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "note_user_stopped_during_listen_overrides_resume_target",
+     "line": 186
+    }
+   ],
+   "reason": "Stop classifies as Stop, closes the window with note_user_stopped, and that makes the intent UserStopped; /listen stop returns follow_up=stopped.",
+   "unproven": "No test asserts that active ducked playback is actually stopped by a follow-up 'stop'."
+  },
+  {
+   "scenario_id": "continued-conversation/the-window-closes-silently-on-deadline-expiry",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_follow_up.py",
+     "test_name": "test_no_speech_times_out_and_cancels",
+     "line": 308
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "watchdog_reaps_a_follow_up_window_after_its_deadline_plus_grace",
+     "line": 638
+    }
+   ],
+   "reason": "Satellite: no speech by deadline dispatches nothing and cancels the listen; orchestrator watchdog reaps an expired window and returns to idle.",
+   "unproven": "No assertion of no TTS/chime on expiry end to end."
+  },
+  {
+   "scenario_id": "continued-conversation/a-real-command-the-classifier-mislabels-as-unrelated-still-runs",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_follow_up.rs",
+     "test_name": "an_unrelated_verdict_on_a_real_command_runs_it_and_closes_the_window",
+     "line": 144
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_unrelated_falls_through_to_the_command_arm_with_the_raw_utterance",
+     "line": 373
+    }
+   ],
+   "reason": "Decider 'unrelated' falls through to the command arm; the command runs once and the window closes.",
+   "unproven": "Uses 'bbc radio 4' on a closed prompt, not 'what's the weather' on a yes/no offer; the guardrail path is the same."
+  },
+  {
+   "scenario_id": "continued-conversation/a-follow-up-turn-does-not-chain-a-second-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "ok_plan_table",
+     "line": 283
+    }
+   ],
+   "reason": "ok_plan_table asserts a follow-up turn with has_follow_up=true does not open a window and completes the listen.",
+   "unproven": "Pure plan function; no end-to-end /listen test of a follow-up turn whose skill requests another window."
+  },
+  {
+   "scenario_id": "continued-conversation/a-second-consecutive-failure-does-not-re-prompt",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "clarify_outcome_opens_an_open_prompt_window",
+     "line": 442
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "ok_plan_table",
+     "line": 283
+    }
+   ],
+   "reason": "The one-hop cap is asserted for the plan, and the BBC window gate refuses a second window on is_follow_up (may_open_window table).",
+   "unproven": "No test drives a failing follow-up reply and asserts the terminal failure behaviour."
+  },
+  {
+   "scenario_id": "continued-conversation/dismissal-runs-the-declared-fallback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "no_plays_the_latest_anyway_through_the_dismissal_fallback",
+     "line": 1841
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_dismissal_runs_the_declared_fallback",
+     "line": 210
+    }
+   ],
+   "reason": "Real pre-check classifies 'no' as dismissal, the declared fallback runs and the latest episode (m002) plays exactly once via /play/chosen."
+  },
+  {
+   "scenario_id": "continued-conversation/windows-without-a-fallback-are-unchanged",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_dismissal_without_a_fallback_is_unchanged",
+     "line": 244
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "follow_up_close_table",
+     "line": 217
+    }
+   ],
+   "reason": "'no' on a window without on_dismiss classifies as Dismiss (CloseNoTurn), whose close plan carries ack 'Okay.' and runs nothing."
+  },
+  {
+   "scenario_id": "continued-conversation/stop-still-wins-over-a-fallback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "classify_stop_still_wins_over_a_declared_fallback",
+     "line": 233
+    }
+   ],
+   "reason": "Stop on a window with a declared fallback classifies as Stop, not RunAnswer.",
+   "unproven": "Playback actually stopping and the window closing are not asserted for this fallback case."
+  },
+  {
+   "scenario_id": "continued-conversation/deadline-expiry-ignores-the-fallback",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "expired_window_with_a_dismiss_fallback_is_not_live",
+     "line": 331
+    }
+   ],
+   "reason": "An expired window with on_dismiss is not live, so the only gate into follow-up resolution never runs the fallback; silence of the close is covered by the expiry tests."
+  },
+  {
+   "scenario_id": "continued-conversation/thank-you-inside-an-open-window-closes-it-without-an-ack",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "bare_courtesy_in_window_closes_it_silently",
+     "line": 964
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/courtesy_turn.rs",
+     "test_name": "courtesy_inside_follow_up_window_closes_it_silently",
+     "line": 262
+    }
+   ],
+   "reason": "'thank you' classifies as Courtesy with CloseNoTurn; the /listen test asserts follow_up=courtesy, Piper got no text, and the window is closed.",
+   "unproven": "Restoration of the ducked playback is not asserted."
+  },
+  {
+   "scenario_id": "continued-conversation/a-negated-courtesy-reply-is-still-a-dismissal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/follow_up_tests.rs",
+     "test_name": "negated_courtesy_in_window_stays_a_dismissal",
+     "line": 983
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/turn_decision_tests.rs",
+     "test_name": "follow_up_close_table",
+     "line": 217
+    }
+   ],
+   "reason": "'no thank you'/'no thanks' classify as Dismissal, and the Dismiss close plan carries the 'Okay.' ack.",
+   "unproven": "Not asserted end to end in one test."
+  }
+ ]
+}

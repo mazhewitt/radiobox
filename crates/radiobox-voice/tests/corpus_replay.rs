@@ -80,6 +80,7 @@ async fn route(
         .unwrap_or_else(|err| panic!("row {idx} '{utt}' errored: {err}"))
 }
 
+// spec: voice-help/existing-intent-corpus-does-not-regress
 #[tokio::test(flavor = "multi_thread")]
 async fn replay_aggregator_path_matches_fixture() {
     if std::env::var("RADIOBOX_RUN_CORPUS_REPLAY").ok().as_deref() != Some("1") {

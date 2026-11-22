@@ -1,0 +1,94 @@
+{
+  "capability": "voice-timers",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "voice-timers/non-timer-utterance-dispatches-as-today",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "c718fa33",
+          "note": "'Make each skill self-owning; delete legacy execute_* helpers' deliberately deletes execute_voice_play and execute_voice_resolved_command; BbcSkill absorbs execute_voice_play's concurrent LiveStation choreography."
+        },
+        {
+          "kind": "history",
+          "ref": "84d5c4c2",
+          "note": "BbcSkill becomes a regex-only closed-vocab live-station skill; LLM-picked BBC variants go through the new llm_fallthrough::dispatch_resolved trampoline."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:308",
+          "note": "claim(): 'play radio 4' matches STATION_PATTERNS and is claimed with a pre-resolved LiveStation so no LLM call is made; try_dispatch (bbc.rs:299) calls dispatch_live_station."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/router_tests.rs:1280",
+          "note": "claim_phase_hit_never_reaches_the_probe: router.route('play radio 4') -> RoutePath::Claimed, skill_id 'bbc'."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/llm_fallthrough.rs:245",
+          "note": "When Gemma does pick play_live_radio, the LiveStation variant is dispatched via bbc::dispatch_live_station."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-10-03-retire-search-bbc-sounds/specs/voice-timers/spec.md",
+          "note": "The Oct 2026 delta re-copied the May-era prose (execute_voice_play, execute_voice_resolved_command) unchanged, so the spec text predates the May refactors."
+        }
+      ],
+      "reasoning": "The scenario names a function (execute_voice_play) that commit c718fa33 deliberately deleted when each skill took over its own dispatch, and 84d5c4c2 made 'play Radio 4' a closed-vocab regex claim by the BBC skill, so Gemma is not even consulted for this exact phrasing. Radio 4 still plays through dispatch_live_station, which keeps the old arm's concurrent confirm+play behaviour. Both commits are deliberate refactors, so the code is the intended behaviour and the scenario is stale. The requirement prose (execute_voice_resolved_command) is stale for the same reason. Grade stays minor: the user-facing outcome holds.",
+      "proposed_spec_text": "#### Scenario: Non-timer utterance dispatches as today\n\n- **WHEN** the user says \"Hey Jarvis, play Radio 4\"\n- **THEN** the BBC skill's closed-vocab live-station regex claims the turn without an LLM call and resolves it to the Radio 4 live station\n- **AND** the orchestrator dispatches it via the BBC skill's `dispatch_live_station` handler, with no timer tool involved\n- **AND** when a phrasing outside the closed vocabulary reaches Gemma and it selects `play_live_radio`, the LLM fallthrough dispatches it through the same `dispatch_live_station` handler",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the requirement 'Non-timer utterances continue to use existing tool handlers' is still the intended behaviour, so one could argue the scenario is right and the code regressed (defect). It fails: the only false part is mechanism naming. execute_voice_play is gone from every .rs file in crates/ (grep finds no definition), deleted deliberately by c718fa33 (2026-05-12, 'Make each skill self-owning; delete legacy execute_* helpers'), and 84d5c4c2 (2026-05-13) made 'play radio 4' a closed-vocab claim (bbc.rs:6, STATION_PATTERNS at bbc.rs:50), so Gemma is not consulted. Both are deliberate commits that postdate the scenario text (spec history: 024e44da May-10 onward; fb951f88 2026-10-03 only re-synced the old prose). No later decision restores the old arm. The user-facing outcome (Radio 4 plays, no timer tool involved) still holds, so spec-wrong/minor stands."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/out-of-scope-utterance-refuses-per-system-prompt",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "84d5c4c2",
+          "note": "'Pivot weather to Gemma-routed tool': weather_query added and 'Voice system prompt drops the \"refuse weather\" carve-out'."
+        },
+        {
+          "kind": "history",
+          "ref": "dfd77ecc",
+          "note": "S3 removes the refuse-on-out-of-scope rule from the prompt entirely."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-13-per-skill-prompt-and-schema-diet",
+          "note": "Recorded decision: SHARED_FOOTER SHALL NOT carry a refuse-on-out-of-scope rule; out-of-scope utterances surface as tool:null rows, not prose refusals (now speech-understanding spec ~line 798)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-common/src/skill_prompts.rs:30",
+          "note": "Comment plus guard test shared_footer_does_not_carry_refuse_rule (~line 1127) keep the refuse rule out."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-voice/src/tools.rs:100",
+          "note": "'what's the weather' parses as a weather_query tool call (test weather_query_today_parses)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/speech-understanding/spec.md:918",
+          "note": "Current no-tool-call behaviour: capability-teaching backstop via speak_error, silent only on low-confidence wakeword turns."
+        }
+      ],
+      "reasoning": "Both halves of the scenario were deliberately reversed. Weather became an in-scope Gemma tool (84d5c4c2), and the system prompt's out-of-scope refusal rule was removed and is now guarded against re-introduction (dfd77ecc, the per-skill-prompt-and-schema-diet change). The 'error response' outcome was replaced by the no-tool-call backstop in speech-understanding. The Oct 2026 retire-search-bbc-sounds delta re-copied the May text unchanged. The name's 'refuses (per system prompt)' is itself false, so it is renamed. The point the scenario serves here (no timer-specific reject path, and out-of-scope speech is not forced onto a timer tool) is kept. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Out-of-scope utterance takes the no-tool-call path\n\n- **WHEN** the user says \"Hey Jarvis, book me a taxi\" (a request no registered skill or tool covers)\n- **THEN** no closed-vocab skill claims it and Gemma emits no tool call; in particular no timer tool is selected\n- **AND** the system prompt carries no out-of-scope refusal rule\n- **AND** the orchestrator applies the no-tool-call fallthrough behaviour defined in the speech-understanding capability (the spoken capability-teaching backstop, or silence on a low-confidence wakeword turn)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: speech-understanding spec line 723 still lists 'refuse-on-out-of-scope' among cross-skill rules that 'live in the aggregator's SHARED_FOOTER', which could be read as current intent that the prompt still refuses out-of-scope speech (supporting a defect verdict). It fails: the same spec at line 798 states the footer SHALL NOT carry a refuse-on-out-of-scope rule (removed in slice S3, dfd77ecc 2026-05-13), with a scenario at line 808 asserting its absence, and the code enforces that with a guard test (skill_prompts.rs:30 comment, ~1121 test). Line 723 is a stale leftover inside speech-understanding, not a competing decision. The weather example is also independently stale: 84d5c4c2 made weather an in-scope tool and skill_prompts.rs:24 lists weather forecast among requests that must never be refused. Both halves of the scenario were deliberately reversed, so spec-wrong stands. Side note for follow-up: speech-understanding line 723 contradicts line 798 and should be fixed in that capability's run."
+      }
+    }
+  ]
+}

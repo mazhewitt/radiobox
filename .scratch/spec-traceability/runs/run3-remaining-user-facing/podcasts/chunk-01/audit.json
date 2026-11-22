@@ -1,0 +1,70 @@
+{
+ "capability": "podcasts",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "podcasts/curated-catalog-miss-does-not-404",
+   "confirmed": true,
+   "reason": "9.3 asserts a catalog miss yields Tier 3 candidates with no error; resolverModule tests assert 404 unknown_entity only when merged search is empty or no candidate shares a title token."
+  },
+  {
+   "scenario_id": "podcasts/periodic-refresh-is-daily-and-failure-tolerant",
+   "confirmed": true,
+   "reason": "Tick after 25h refetches and holds 17 entries; failed tick keeps 17 entries and warns; degraded retry test recovers on a later window."
+  },
+  {
+   "scenario_id": "podcasts/malformed-directory-entries-are-skipped-not-fatal",
+   "confirmed": true,
+   "reason": "Fixture parse yields 17 entries, b0missing/b0notitle absent, warn called with the skip count '2'."
+  },
+  {
+   "scenario_id": "podcasts/a-phonetic-candidate-s-emitted-score-is-capped",
+   "confirmed": false,
+   "reason": "Cap, below-cap-unchanged and merge-order tests are asserted, but no cited test asserts the capped score stays at or above MIN_PLAUSIBLE (that is a separate uncited test).",
+   "revised_verdict": "partial",
+   "unproven": "The AND clause that the capped score is still at or above MIN_PLAUSIBLE is not asserted by the cited tests."
+  },
+  {
+   "scenario_id": "podcasts/heard-name-matches-a-directory-title-strongly-enough-to-short-circuit",
+   "confirmed": true,
+   "reason": "Exact 'more or less' yields rankPathPre catalog_short_circuit with candidates[0] = More or Less entry; short-circuit implies score >= HIGH_CONFIDENCE."
+  },
+  {
+   "scenario_id": "podcasts/duplicate-titles-tie-break-on-freshness",
+   "confirmed": true,
+   "reason": "Two equal-title entries inserted stale first; asserts the fresher p02nrss1 is returned."
+  },
+  {
+   "scenario_id": "podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting",
+   "confirmed": true,
+   "reason": "'moral less' asserts merged path, no short-circuit, and More or Less included; phonetic score 1/3 below cap asserted in third test."
+  },
+  {
+   "scenario_id": "podcasts/a-phonetic-contribution-is-distinguishable-from-a-token-match",
+   "confirmed": true,
+   "reason": "Asserts phonetic true on assist and false on token match, and boolean phonetic on every candidate."
+  },
+  {
+   "scenario_id": "podcasts/heard-name-does-not-match-any-catalog-title-strongly-enough",
+   "confirmed": true,
+   "reason": "'pam' vs 'PM' asserts tier1Count 0 and no candidate; 9.3 asserts Tier 3 candidates returned with no error."
+  },
+  {
+   "scenario_id": "podcasts/a-canonical-pid-is-accepted-as-a-name",
+   "confirmed": true,
+   "reason": "PIDs absent from and present in the catalog are both passed through as candidates (score 1), showing recognition does not depend on a catalog entry."
+  },
+  {
+   "scenario_id": "podcasts/a-b-m-or-p-prefixed-pid-is-recognised",
+   "confirmed": true,
+   "reason": "p002vsmz, m002bl0x and b006qskw each passthrough with score 1 and href by PID rather than title scoring."
+  },
+  {
+   "scenario_id": "podcasts/a-pid-absent-from-the-catalog-resolves-via-the-brand-path-not-rss",
+   "confirmed": false,
+   "reason": "Test asserts source tier3 and href /sounds/brand/p002vsmz, but nothing asserts resolution avoids the Tier 1 RSS path.",
+   "revised_verdict": "partial",
+   "unproven": "The AND clause that resolution does not enter the Tier 1 RSS path is not asserted."
+  }
+ ]
+}

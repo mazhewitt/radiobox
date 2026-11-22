@@ -1,0 +1,79 @@
+{
+ "capability": "shopping-list-write",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "shopping-list-write/successful-single-item-add-posts-one-whatsapp-message",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/shopping_list.rs:228",
+     "note": "Voice path inserts result.tts (the Piper diagnostic) after speaking 'added <item>', so the /listen result has a fifth key beside item/group_jid/wa_message_id/tier."
+    },
+    {
+     "kind": "history",
+     "ref": "16e444c0",
+     "note": "The commit that introduced the shopping-list tool and this scenario already called attach_tts_diagnostic(&mut result, tts) on the voice success path; the literal envelope in the scenario never matched the shipped /listen response."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/specs/spoken-response/spec.md:88",
+     "note": "Cross-cutting requirement: 'The response envelope SHALL include TTS diagnostics whenever TTS was attempted.' The tts key is required behaviour, not drift."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-09-shopping-list-add/tasks.md:84",
+     "note": "The four-key result shape was verified on the direct /mcp/tools route (no TTS), which is where it holds exactly."
+    }
+   ],
+   "reasoning": "The code adds a tts diagnostic to the voice-path result, and has done so since the commit that created the scenario. spoken-response requires the envelope to carry TTS diagnostics whenever TTS was attempted, and other specs (playback back_to_live) show the voice result with a tts field and the MCP result without one. The scenario's literal envelope was copied from the MCP shape and was never true for /listen. Grade stays minor: an additive diagnostic key, nothing a user notices.",
+   "proposed_spec_text": "#### Scenario: Successful single-item add posts one WhatsApp message\n\n- **WHEN** the user says \"Hey Jarvis, add spaghetti to the shopping list\"\n- **AND** the WhatsApp bridge is reachable and authenticated\n- **AND** `RADIOBOX_SHOPPING_LIST_GROUP_JID` is set to a valid group JID\n- **THEN** exactly one WhatsApp message containing the text `spaghetti` is sent to the configured group within 5 seconds of the utterance ending\n- **AND** the orchestrator speaks \"added spaghetti\" through Piper TTS\n- **AND** the response envelope from `/listen` is `{ ok: true, tool: \"add_to_shopping_list\", result: { item: \"spaghetti\", group_jid: \"...\", wa_message_id: \"...\", tier: \"wa_send\", tts: <piper-diagnostic> }, error: null }`, where `tts` is present whenever confirmation speech was attempted",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Strongest opposing case: the scenario gives a literal four-key /listen result and could be read as a deliberate contract that the voice path should not leak a TTS diagnostic into result. It fails: git show 16e444c0 (the commit that wrote the scenario) already calls attach_tts_diagnostic(&mut result, tts) on the voice success path, so the four-key literal was never true for /listen; the current code (crates/radiobox-orchestrator/src/skills/shopping_list.rs:224-229) keeps the same additive key. openspec/specs/spoken-response/spec.md (Requirement 'TTS failures do not override command outcomes') requires 'The response envelope SHALL include TTS diagnostics whenever TTS was attempted', so the extra key is mandated cross-capability behaviour. Nothing in later history or .scratch records a decision to strip it. The spec is the stale side."
+   }
+  },
+  {
+   "scenario_id": "shopping-list-write/misconfigured-jid-surfaces-on-first-send-not-at-startup",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/http/errors.rs:362",
+     "note": "spoken_error_message maps WhatsAppSendFailed to the fixed 'WhatsApp didn't accept that, please try again.'; the bridge's error text stays in the envelope message only."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-09-shopping-list-add/design.md:82",
+     "note": "Design's spoken-error table: `whatsapp_send_failed` -> \"WhatsApp didn't accept that, please try again\". (design.md:106 separately says 'the bridge's error text spoken back', which is the source of the stale scenario; the design contradicts itself.)"
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-09-shopping-list-add/tasks.md:77",
+     "note": "Task 9.8, recorded as done: failures speak the kind-specific message via spoken_error_message, including 'WhatsApp didn't accept that, please try again.'"
+    },
+    {
+     "kind": "history",
+     "ref": "16e444c0",
+     "note": "Commit message states deliberately: 'Misconfigured JID surfaces on first send via spoken \"WhatsApp didn't accept that, please try again\"'."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/specs/spoken-response/spec.md:80",
+     "note": "Spoken errors are short user-safe messages that do not include upstream internals; raw bridge error text would breach that."
+    }
+   ],
+   "reasoning": "The original commit and the task record both say, deliberately, that a send failure speaks a fixed user-safe sentence. The design doc contradicts itself: its error table gives the fixed sentence, and its pivot paragraph says the bridge text is spoken. The scenario copied the pivot wording. spoken-response also requires spoken errors to leave out upstream internals. The startup log, the health shape and the first-send whatsapp_send_failed parts of the scenario hold. Only the spoken text clause is stale. Grade stays minor.",
+   "proposed_spec_text": "#### Scenario: Misconfigured JID surfaces on first send, not at startup\n\n- **WHEN** `RADIOBOX_SHOPPING_LIST_GROUP_JID` is set to a JID that does not resolve to a group chat (e.g. typo, deleted group)\n- **AND** the orchestrator container starts\n- **THEN** the orchestrator startup log records the configured JID value\n- **AND** `GET /health` reports `whatsapp.reachable: true` with no `group_resolved` field\n- **AND** the next `add_to_shopping_list` call attempts the send, the bridge returns an error, and the orchestrator returns `whatsapp_send_failed` carrying the bridge's error text in the envelope's error message\n- **AND** on the voice path the orchestrator speaks \"WhatsApp didn't accept that, please try again\" through TTS",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Strongest opposing case: archived design.md:106 (D6 pivot) and the archived mcp-tool-surface delta (specs/mcp-tool-surface/spec.md:144) both say the bridge's error text is spoken back, so 'defect' could be argued from two intent sources. It fails: the same change's design.md D4 table (line ~82) maps whatsapp_send_failed to the fixed 'WhatsApp didn't accept that, please try again'; commit 16e444c0's message states 'Misconfigured JID surfaces on first send via spoken \"WhatsApp didn't accept that, please try again\"' and the same commit's spec text (git show 16e444c0, diff line ~5168) has another scenario where the orchestrator speaks that fixed sentence, so the change contradicted itself and the implemented choice was the deliberate one. spoken-response requires spoken errors to omit upstream internals, which raw bridge error text would violate. Later commits (2b9e9fc1, 8e7a1484) extended spoken_error_message with more fixed WhatsApp sentences rather than ever speaking bridge text, reinforcing the fixed-sentence design. Spec-wrong holds."
+   }
+  }
+ ]
+}

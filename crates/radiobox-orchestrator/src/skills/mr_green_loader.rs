@@ -231,6 +231,7 @@ mod tests {
     use super::test_doubles::FakeMrGreenClient;
     use super::*;
 
+    // spec: waste-collection-schedule/mr-green-de-date-parsing
     #[test]
     fn parse_de_date_all_twelve_months() {
         let cases = [
@@ -306,6 +307,7 @@ mod tests {
         assert_eq!(dates, expected);
     }
 
+    // spec: waste-collection-schedule/mr-green-next-date-pick
     #[tokio::test(flavor = "multi_thread")]
     async fn loader_returns_filtered_upcoming_dates() {
         let dates = vec![

@@ -1,0 +1,1 @@
+{"capability":"shopping-list-write","chunk":1,"rows":[{"scenario_id":"shopping-list-write/bridge-unreachable-produces-a-spoken-failure","confirmed":true,"reason":"The /say test asserts HTTP 503, error.kind whatsapp_unreachable and the exact spoken text with no sentinel; the 5xx test asserts 503, the same kind and exactly one bridge call (no retry)."}]}

@@ -1,0 +1,1 @@
+{"capability":"maths-and-conversions","chunk":2,"rows":[{"scenario_id":"maths-and-conversions/three-quarters-of-a-cup-of-sugar-in-grams","confirmed":true,"reason":"Parser test asserts value 0.75, cup, g, Some(sugar); units test asserts convert(0.75,cup,g,sugar)==150; together they cover both THEN and AND."}]}

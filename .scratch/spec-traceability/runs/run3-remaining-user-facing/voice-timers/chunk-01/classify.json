@@ -1,0 +1,332 @@
+{
+ "capability": "voice-timers",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "voice-timers/set-a-10-minute-timer-from-voice",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 369
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 345
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"timer-set-10-minutes.wav\"",
+   "code_does": "the result JSON has timer_id/duration_secs/salvaged/silenced_chime and no canned_ack; the timer-set-10-minutes WAV is dispatched via /play-canned from the Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/second-timer-adds-instead-of-replacing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 369
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"timer-set-5-minutes.wav\"",
+   "code_does": "result JSON has no canned_ack; the canned WAV rides on the Confirmation (canned_id_hint)."
+  },
+  {
+   "scenario_id": "voice-timers/fifth-timer-at-the-cap-is-refused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 404
+    }
+   ],
+   "reason": "ack_at_cap speaks 'You already have four timers \u2014 cancel one first.' via Piper and no timer is touched.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_timer.rs (at-cap test): assert the spoken text",
+   "unproven": "the refusal wording naming the cap"
+  },
+  {
+   "scenario_id": "voice-timers/variant-phrasings-are-accepted",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 106
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/duration.rs",
+     "line": 11
+    }
+   ],
+   "reason": "Regex claim plus parse_duration handles '10 minutes', '10 minute timer' and number words, yielding 600s and the same ack; LLM prompt carries the same examples.",
+   "test_surface": "timer.rs unit tests (add three phrasings incl. 'ten minutes' asserting StartTimer 600)",
+   "unproven": "no test feeds the three phrasings or asserts 600 and identical confirmation"
+  },
+  {
+   "scenario_id": "voice-timers/salvaged-start-timer-arms-but-speaks-an-announce-undo-confirmation",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 297
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 390
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 399
+    }
+   ],
+   "reason": "Salvaged start_timer arms, speaks ack_for_set_salvaged via Piper, sets salvaged:true and emits the state_change.salvaged=true log line.",
+   "test_surface": "timer.rs tests / http_say_timer.rs: assert exact text and log line",
+   "unproven": "exact confirmation text and the log line"
+  },
+  {
+   "scenario_id": "voice-timers/a-salvaged-non-arming-timer-command-is-unaffected",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 297
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 420
+    }
+   ],
+   "reason": "cancel_timer with salvaged=true runs execute_cancel_timer unchanged (canned timer-cancelled) and logs state_change.salvaged=true.",
+   "test_surface": "timer.rs tests next to the salvaged start_timer tests: dispatch_timer(CancelTimer, salvaged=true)",
+   "unproven": "no test covers salvaged cancel_timer: cancels, unchanged ack, audit log"
+  },
+  {
+   "scenario_id": "voice-timers/cancel-an-active-timer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 420
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"timer-cancelled.wav\"",
+   "code_does": "result JSON has state/had_timer/silenced_chime and no canned_ack; timer-cancelled WAV dispatched via Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/cancel-with-no-timer-running",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 420
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the envelope carries canned_ack: \"no-timer-running.wav\" and had_timer: false",
+   "code_does": "had_timer:false is present but no canned_ack field; no-timer-running WAV via Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/bare-cancel-is-not-a-timer-command-prompt-enforced",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 274
+    }
+   ],
+   "reason": "Gemma prompt-enforced behaviour; the model's choice cannot be confirmed by reading the repo. Regex only claims 'cancel/stop (the) timer'; covered by corpus replay at best, no verify-pi/verify-vm check."
+  },
+  {
+   "scenario_id": "voice-timers/pause-an-active-timer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 455
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"timer-paused.wav\"",
+   "code_does": "result JSON has state/had_timer, no canned_ack; timer-paused WAV via Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/resume-a-paused-timer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 473
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"timer-resumed.wav\"",
+   "code_does": "result JSON has state/had_timer, no canned_ack; timer-resumed WAV via Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/bare-pause-routes-to-radio-not-timer-prompt-enforced",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 106
+    }
+   ],
+   "reason": "Gemma selecting playback_control(pause) is model behaviour, not confirmable offline; the timer regex does not claim bare 'pause' (only 'pause (the) timer'). No verify-pi/vm check covers it."
+  },
+  {
+   "scenario_id": "voice-timers/extend-an-active-timer",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 491
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the response envelope carries canned_ack: \"added-5-minutes.wav\"",
+   "code_does": "result JSON has delta_secs/state/had_timer, no canned_ack; added-5-minutes WAV via Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/query-remaining-time",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 522
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "line": 102
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the envelope carries tts_fallback_phrase and canned_ack: null and maybe_speak_tts_fallback invokes Piper",
+   "code_does": "result JSON has remaining_secs/paused/had_timer; no tts_fallback_phrase or maybe_speak_tts_fallback exists; the phrase is a Piper Ack::Speak via the Confirmation seam."
+  },
+  {
+   "scenario_id": "voice-timers/chime-fires-while-no-audio-is-playing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 285
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the chime plays without ducking anything when the resolver is idle",
+   "code_does": "run_fire_sequence calls resolve::duck unconditionally (no idle check); the resolver only gates on zone, then restores after."
+  },
+  {
+   "scenario_id": "voice-timers/chime-fires-while-radio-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 282
+    }
+   ],
+   "reason": "run_fire_sequence ducks 20 dB, plays chime, then restores; no pause/resume call is made.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs: assert no pause/unpause and restore after ack",
+   "unproven": "radio uninterrupted and restore on acknowledgement"
+  },
+  {
+   "scenario_id": "voice-timers/chime-auto-silences-after-60-seconds",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/chime.py",
+     "line": 33
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 321
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the orchestrator marks the timer as fired-and-unacked in state",
+   "code_does": "satellite stops at 60s (default) and the orchestrator restores the volume, but no fired-and-unacked state exists (grep found none); a fired timer is just removed."
+  },
+  {
+   "scenario_id": "voice-timers/stop-during-chime-silences-only-the-chime",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 54
+    }
+   ],
+   "reason": "chime_override_for_stop calls chime.silence() and returns silence_chime without calling resolve::stop.",
+   "test_surface": "crates/radiobox-orchestrator/tests (http_listen / chime tests with stub satellite+resolver): assert /chime/stop POSTed and no resolver stop",
+   "unproven": "POST /chime/stop, resolver stop not called, radio keeps playing"
+  },
+  {
+   "scenario_id": "voice-timers/stop-with-no-chime-stops-the-radio-as-today",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 61
+    }
+   ],
+   "reason": "With no chime active chime_override_for_stop returns None, so the normal playback stop path runs; timers untouched.",
+   "test_surface": "existing playback stop tests in tests/ with chime inactive",
+   "unproven": "radio stop dispatched and timer state unaffected"
+  },
+  {
+   "scenario_id": "voice-timers/panic-verb-during-chime-and-radio",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/stop_everything.rs",
+     "line": 118
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/stop_everything.rs",
+     "line": 134
+    }
+   ],
+   "reason": "The scenario's response-envelope canned_ack clause is not implemented: acks go through the confirmation seam (/play-canned) and the result JSON has no canned_ack field. Audible behaviour matches; the delta in multi-timer-fire-pipeline does not rewrite this scenario.",
+   "spec_says": "the envelope carries cancelled_timer, cancelled_timer_count and canned_ack: \"stopped-everything.wav\"",
+   "code_does": "cancel_all, silence_all, resolve::stop run in that order and cancelled_timer/count are in the result, but no canned_ack field; the WAV rides the Confirmation."
+  },
+  {
+   "scenario_id": "voice-timers/timer-survives-a-quadlet-redeploy",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/service.rs",
+     "line": 266
+    }
+   ],
+   "reason": "load_from_disk reloads the timer and remaining is computed from the wall clock, so 120s-30s-15s gives 105s.",
+   "test_surface": "timer/service.rs tests: persist, advance clock 15s, reload, assert 105s remaining",
+   "unproven": "the specific 15s restart gap reporting 105s remaining"
+  }
+ ]
+}

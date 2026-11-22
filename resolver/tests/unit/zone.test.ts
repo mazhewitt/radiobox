@@ -102,6 +102,7 @@ describe('isZone', () => {
 })
 
 describe('first boot default', () => {
+  // spec: speaker-zones/first-boot-defaults-to-kitchen
   it('defaults to kitchen when no state file exists and the kitchen sink is present', async () => {
     await initZone({ controller: makeController(), statePath: statePathFor() })
     expect(getZonePreference()).toBe('kitchen')
@@ -111,6 +112,7 @@ describe('first boot default', () => {
 })
 
 describe('set/get round-trip + persistence', () => {
+  // spec: speaker-zones/post-sets-and-returns-the-new-zone
   it('setZone(living_room) moves content, persists, and reports the new zone', async () => {
     const c = makeController()
     playing = true // content is up → the switch must bring the session with it
@@ -125,6 +127,7 @@ describe('set/get round-trip + persistence', () => {
     expect(JSON.parse(readFileSync(statePathFor(), 'utf8'))).toEqual({ zone: 'living_room' })
   })
 
+  // spec: speaker-zones/zone-survives-a-resolver-restart
   it('restores the persisted zone across a restart', async () => {
     await initZone({ controller: makeController(), statePath: statePathFor() })
     await setZone('living_room')
@@ -204,6 +207,7 @@ describe('endLivingRoomSessionForStop (stop tears the session down)', () => {
 })
 
 describe('startup sink discovery', () => {
+  // spec: speaker-zones/preferred-sink-absent-falls-to-an-available-sink-utm
   it('falls to an available sink when the preferred sink is absent (UTM: no kitchen)', async () => {
     // Persist a kitchen preference, then restart on a host with only living_room.
     await initZone({ controller: makeController(), statePath: statePathFor() })
@@ -218,6 +222,7 @@ describe('startup sink discovery', () => {
     expect(getZonePreference()).toBe('kitchen')     // preference untouched
   })
 
+  // spec: speaker-zones/zone-query-when-pipewire-is-unavailable
   it('reports no active sink when PipeWire is unavailable', async () => {
     const c = makeController()
     vi.mocked(c.listAvailableZones).mockRejectedValueOnce(new Error('no socket'))
@@ -225,6 +230,7 @@ describe('startup sink discovery', () => {
     expect(getZoneInfo()).toEqual({ zone: null, preference: 'kitchen', active: false })
   })
 
+  // spec: speaker-zones/boot-with-persisted-living-room-while-the-onkyo-is-off
   it('boot with persisted living_room while the Onkyo is off falls to kitchen, keeps preference', async () => {
     await initZone({ controller: makeController(), statePath: statePathFor() })
     await setZone('living_room') // persist living_room
@@ -271,6 +277,7 @@ describe('switch back to the kitchen', () => {
 })
 
 describe('unreachable living room', () => {
+  // spec: speaker-zones/switch-to-living-room-fails-when-the-onkyo-is-unreachable
   it('fails the switch without moving content or changing the preference', async () => {
     const c = makeController({ reachable: { living_room: false } })
     await initZone({ controller: c, statePath: statePathFor() })

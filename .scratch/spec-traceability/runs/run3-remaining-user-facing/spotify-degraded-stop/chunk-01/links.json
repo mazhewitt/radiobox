@@ -1,0 +1,115 @@
+{
+ "capability": "spotify-degraded-stop",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-degraded-stop/degraded-stop-force-stops-the-speaker",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "test_name": "degraded_user_stop_signals_force_stop_and_confirms",
+     "line": 280
+    },
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_oneshot_restarts_only_and_never_restores_credentials",
+     "line": 63
+    }
+   ],
+   "reason": "Rust test asserts a degraded client's stop writes the sentinel and returns a confirmation with outcome degraded_force_stop; the script test checks the oneshot restarts librespot.",
+   "unproven": "The actual restart of radiobox-librespot is not exercised end to end, and the spoken confirmation text is only asserted to exist."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/degraded-play-still-speaks-the-authorisation-error-unchanged",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "test_name": "degraded_resume_keeps_authorisation_error_without_signalling",
+     "line": 311
+    }
+   ],
+   "reason": "Resume under Degraded keeps the spotify_unauthorised error and writes no sentinel.",
+   "unproven": "No test drives a 'play the Beatles on Spotify' utterance; only the resume action is covered, and the spoken text is not asserted."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/background-ducking-pause-does-not-force-stop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for ducking tests combined with degraded/forcestop/sentinel; none assert a ducking pause leaves the sentinel unwritten under Degraded."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/orchestrator-signals-the-host-trigger-which-restarts-librespot",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/forcestop.rs",
+     "test_name": "signal_writes_sentinel_then_cooldown_suppresses_rewrite",
+     "line": 184
+    },
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_path_watches_distinct_sentinel_from_reclaim",
+     "line": 46
+    },
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_oneshot_restarts_only_and_never_restores_credentials",
+     "line": 63
+    }
+   ],
+   "reason": "Sentinel write is asserted in Rust; the .path unit's watch and target service and the systemctl restart text are asserted in the Python static checks.",
+   "unproven": "Sentinel consumption by the oneshot is not asserted, and nothing runs the units to show the chain firing."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/repeated-stops-within-the-cooldown-do-not-restart-twice",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/forcestop.rs",
+     "test_name": "signal_writes_sentinel_then_cooldown_suppresses_rewrite",
+     "line": 184
+    }
+   ],
+   "reason": "A second signal within the cooldown returns Cooldown and a signal after it elapses is allowed again.",
+   "unproven": "The test does not check the sentinel is not rewritten, and the host-side no-second-restart cooldown in the script is only grep-checked for marker names."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/force-stop-does-not-touch-the-credential-cache",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_oneshot_restarts_only_and_never_restores_credentials",
+     "line": 63
+    },
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_path_watches_distinct_sentinel_from_reclaim",
+     "line": 46
+    }
+   ],
+   "reason": "The script is asserted to contain the restart and none of the credential-blob or volume references, and the path unit does not watch the reclaim sentinel, so no restore is triggered."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/force-stop-and-reclaim-are-independent-triggers",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_path_watches_distinct_sentinel_from_reclaim",
+     "line": 46
+    },
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_oneshot_restarts_only_and_never_restores_credentials",
+     "line": 63
+    }
+   ],
+   "reason": "Force-stop path unit watches a distinct sentinel from reclaim and the oneshot is restart-only.",
+   "unproven": "No test asserts a DeviceNotFound play signals only the reclaim sentinel, or that a Degraded stop leaves the reclaim sentinel unwritten."
+  }
+ ]
+}

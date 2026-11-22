@@ -1,0 +1,164 @@
+{
+ "capability": "spotify-connect-drift-recovery",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-connect-drift-recovery/wedged-reconnect-loop-is-recovered-before-a-user-turn",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_fires_on_the_2026_07_11_reconnect_loop_capture",
+     "line": 132
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_restarts_librespot_from_a_live_stream_that_never_reaches_eof",
+     "line": 469
+    }
+   ],
+   "reason": "Matcher fires on the reconnect-loop capture; the live restart test proves systemctl restart but via the stranded signature, not the reconnect loop.",
+   "unproven": "Restart for the reconnect-loop signature end to end, cooldown gating, fresh Connect session and next play serving."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-stranded-session-is-recovered-before-a-user-turn",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_fires_on_a_stranded_session",
+     "line": 174
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_restarts_librespot_from_a_live_stream_that_never_reaches_eof",
+     "line": 469
+    }
+   ],
+   "reason": "Stranded fixture fires at threshold and the live stream test asserts systemctl restart radiobox-librespot.service.",
+   "unproven": "Cooldown gating and Radiobox returning to the device list before the next turn."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-session-that-recovers-on-its-own-is-left-alone",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_does_not_fire_when_the_session_reconnects_before_the_threshold",
+     "line": 191
+    }
+   ],
+   "reason": "prompt-reconnect fixture (reauth at +290s) must not fire the matcher."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/healthy-playback-does-not-trigger-a-restart",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_does_not_fire_on_healthy_track_load",
+     "line": 142
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_does_not_fire_on_ticks_without_a_session_close",
+     "line": 229
+    }
+   ],
+   "reason": "Healthy track-load and idle tick fixtures must not fire the matcher."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/cooldown-bounds-restart-frequency",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only a source-text check for DRIFTWATCH_COOLDOWN_SECS exists; no test drives a second detection inside the cooldown and asserts no second restart."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-deploy-that-changes-the-watcher-makes-the-change-live",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_driftwatch_script_change_restarts_the_long_running_watcher",
+     "line": 908
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_verify_asserts_the_running_watcher_is_the_deployed_script",
+     "line": 899
+    }
+   ],
+   "reason": "Source-text assertions that script and env tasks notify the restart handler and verify checks ActiveEnterTimestamp.",
+   "unproven": "Actual restart on deploy and the running process using deployed logic (only static text checked)."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-watcher-that-loses-its-input-stream-does-not-linger",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_script_exits_when_its_input_stream_dies",
+     "line": 869
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_the_watcher_comes_back_even_from_a_clean_exit",
+     "line": 824
+    }
+   ],
+   "reason": "Source-text check for the 'input stream ended' exit and unit Restart policy check.",
+   "unproven": "Behavioural exit when the journal stream ends; only static text asserted."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/listed-but-drifted-device-recovers-within-the-turn",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "listed_but_500_recovers_via_forcestop_restart_and_single_retry",
+     "line": 275
+    }
+   ],
+   "reason": "Listed device with transfer 500: forcestop request written (not reclaim), waits for stamp, retries once (expect(1) mocks), play returns Ok/playing so no error spoken."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/recovery-window-expires",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "listed_but_500_speaks_unreachable_when_recovery_window_expires",
+     "line": 327
+    }
+   ],
+   "reason": "No stamp written: asserts spotify_unreachable failure and exactly one transfer, play expect(0)."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/ducking-calls-do-not-trigger-drift-recovery",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "ducking_pause_5xx_is_unreachable_not_transfer_failed",
+     "line": 369
+    }
+   ],
+   "reason": "Asserts pause 5xx yields Unreachable and no forcestop/reclaim request is written.",
+   "unproven": "The orchestrator's log-and-continue behaviour in the listening-start duck caller."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/stamp-is-written-after-the-restart-completes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_forcestop_units.py",
+     "test_name": "test_both_oneshots_write_the_restart_completion_stamp",
+     "line": 94
+    }
+   ],
+   "reason": "Source-text check that both scripts write the stamp after systemctl restart.",
+   "unproven": "Runtime stamp existence with a current timestamp later than the orchestrator's signal time."
+  }
+ ]
+}

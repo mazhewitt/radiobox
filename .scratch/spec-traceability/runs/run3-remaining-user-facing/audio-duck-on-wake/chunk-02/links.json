@@ -1,0 +1,110 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-live-radio-is-playing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "fire_runs_duck_then_chime_then_restore_in_order",
+     "line": 156
+    },
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "attenuates when content is in the kitchen (ducked:true)",
+     "line": 58
+    }
+   ],
+   "reason": "The chime test asserts duck (delta 20) then chime then restore ordering against stubs; the resolver test asserts a kitchen attenuation of 20 dB.",
+   "unproven": "Live Radio 4 playing state, mpv never paused and playback position unaffected are not asserted; satellite chime sink not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-content-plays-in-the-living-room",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "is a no-op when content is in the living room (ducked:false), sends no IPC",
+     "line": 65
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "fire_runs_duck_then_chime_then_restore_in_order",
+     "line": 156
+    }
+   ],
+   "reason": "Resolver test asserts living_room duck is a no-op with ducked:false and no IPC; orchestrator test asserts duck is requested unconditionally.",
+   "unproven": "Chime on the kitchen sink at full volume is not asserted for the living-room case."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-no-audio-is-playing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the orchestrator skips duck/restore when idle; chime.rs ducks unconditionally and the resolver answers mpv_not_running, which is the opposite of the scenario's skip."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-a-podcast-is-playing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test ducks a podcast (Tier 1 RSS) and asserts reduced volume, unaffected position and restore."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/restore-volume-failure-does-not-change-chime-outcome",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No chime test stubs a failing /volume/restore or asserts the WARN log and completed outcome."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/serverstate-exposes-a-single-listen-window-handle",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Structural code-inspection scenario; no test asserts the ServerState field set or absence of ducked_for_listen."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/all-http-and-watchdog-entry-points-route-through-the-single-module",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Grep-based structural invariant; no guard test checks call sites."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/all-pre-existing-listen-window-scenarios-still-pass",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Meta scenario about the suite passing after a refactor; no test asserts it."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duck-is-held-across-the-prompt-and-the-follow-up-capture",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "watchdog_defers_to_a_follow_up_window_opened_after_watchdog_ms",
+     "line": 593
+    }
+   ],
+   "reason": "Asserts the listen token (which owns the duck) is held across an open follow-up window; no resolver-level assertion of no restore/re-duck.",
+   "unproven": "That no restore then re-duck reaches the resolver between the turn and the follow-up capture."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test counts resolver restore calls when a follow-up window closes (reply, expiry or supersede); existing tests check window/token state only."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/a-stall-respawn-during-a-timer-chime-stays-quiet",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowC-duck-across-replacement.test.ts",
+     "test_name": "a stall respawn during a timer chime starts at the ducked level; /volume/restore returns it to the pre-duck level",
+     "line": 160
+    }
+   ],
+   "reason": "Ducks to 10, stalls until respawn, asserts the new mpv starts at volume 10, then /volume/restore returns 100."
+  }
+ ]
+}

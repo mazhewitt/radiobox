@@ -1,0 +1,1 @@
+{"capability":"audio-duck-on-wake","chunk":2,"rows":[{"scenario_id":"audio-duck-on-wake/a-stall-respawn-during-a-timer-chime-stays-quiet","confirmed":true,"reason":"Ducks kitchen live radio by 20 dB to 10, stalls until watchdog respawn, asserts second mpv volume 10 and --volume 10 with no set_property to full, then /volume/restore returns 100."}]}

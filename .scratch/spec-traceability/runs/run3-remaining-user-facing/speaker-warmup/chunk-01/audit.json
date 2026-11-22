@@ -1,0 +1,1 @@
+{"capability":"speaker-warmup","chunk":1,"rows":[{"scenario_id":"speaker-warmup/no-added-latency-when-the-chain-is-warm","confirmed":true,"reason":"warmup_should_lead_in is the sole lead-in gate; playing_now_never_warms asserts false while playing and recent_signal_inside_skip_window_does_not_warm asserts false inside the skip window, covering both WHEN conditions."}]}

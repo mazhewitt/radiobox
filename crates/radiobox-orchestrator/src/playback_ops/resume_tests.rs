@@ -104,6 +104,7 @@ async fn spotify_state(accounts: &MockServer, api: &MockServer, dir: &TempDir) -
 // ── BBC ────────────────────────────────────────────────────────────
 
 /// Warm: /state paused → unpause in place, no /play (position preserved).
+// spec: provider-named-resume/warm-bbc-on-demand-session-resumes-in-place
 // spec: playback/provider-named-resume-switches-the-provider
 #[tokio::test]
 async fn warm_bbc_unpause_keeps_position_and_switches() {
@@ -323,6 +324,7 @@ async fn live_resume_falls_back_to_live_edge_when_state_or_unpause_fails() {
 /// Cold: /state idle → fetch the episode listing for the stored programme,
 /// replay the exact stored episode via /play/chosen, then absolute /seek to
 /// the resolver's `resume_from_s` for that episode.
+// spec: provider-named-resume/cold-bbc-on-demand-session-replays-from-memory-and-seeks-to-cursor
 #[tokio::test]
 async fn cold_bbc_on_demand_replays_episode_and_seeks_to_resolver_resume_point() {
     let resolver = MockServer::start().await;
@@ -469,6 +471,7 @@ async fn cold_bbc_on_demand_ignores_a_sub_floor_resume_point() {
 
 /// Cold, no resume point for the stored episode → replay from the start,
 /// no /seek at all.
+// spec: provider-named-resume/cold-bbc-on-demand-session-with-no-resume-point-starts-from-the-beginning
 #[tokio::test]
 async fn cold_bbc_on_demand_without_resume_point_does_not_seek() {
     let resolver = MockServer::start().await;
@@ -731,6 +734,7 @@ async fn cold_tier3_resume_sends_bare_title_unchanged() {
 }
 
 /// last_bbc None → NothingPlaying, no resolver playback calls, no switch.
+// spec: provider-named-resume/bbc-never-played-this-session
 #[tokio::test]
 async fn bbc_never_played_is_nothing_playing() {
     let resolver = MockServer::start().await;
@@ -766,6 +770,7 @@ async fn bbc_never_played_is_nothing_playing() {
 // ── Spotify ────────────────────────────────────────────────────────
 
 /// Warm: resume() 204 → no replay; provider switches to Spotify.
+// spec: provider-named-resume/warm-spotify-session-resumes-in-place
 #[tokio::test]
 async fn warm_spotify_resume_switches_provider() {
     let dir = TempDir::new().unwrap();
@@ -809,6 +814,7 @@ async fn warm_spotify_resume_switches_provider() {
 }
 
 /// last_spotify None + no active session → NothingPlaying, no switch.
+// spec: provider-named-resume/spotify-never-played-this-session
 #[tokio::test]
 async fn spotify_never_played_is_nothing_playing() {
     let dir = TempDir::new().unwrap();

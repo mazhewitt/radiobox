@@ -1,0 +1,359 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/wake-detection-pauses-active-playback-before-capture",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "listening_start_pauses_via_resolver",
+     "line": 432
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "listening_start_returns_token_and_ducks_when_playing",
+     "line": 88
+    },
+    {
+     "file": "satellite/tests/test_wakeword_dispatch.py",
+     "test_name": "test_listening_start_http_error_logs_warning_and_still_proceeds",
+     "line": 501
+    }
+   ],
+   "reason": "Orchestrator tests assert /listening/start returns paused:true and POSTs resolver /pause once; the satellite test asserts the 0.5 s timeout on the POST.",
+   "unproven": "mpv IPC pause (resolver stub only) and satellite opening capture immediately after a successful response are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/wake-detection-when-nothing-is-playing-returns-paused-false",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "listening_start_returns_paused_false_when_idle",
+     "line": 457
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "listening_start_when_idle_leaves_intent_unchanged",
+     "line": 184
+    }
+   ],
+   "reason": "Idle resolver yields paused:false with state idle and HTTP 200.",
+   "unproven": "Satellite still POSTing and opening capture immediately, and the no-chime-firing condition, are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched orchestrator and satellite tests for chime_ducked, chime/duck replay and dB scaling; no test asserts the {paused:false, chime_ducked:true} response or the sounddevice replay at attenuated level."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/wake-detection-during-a-firing-chime-silences-the-chime-aplay-backend",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "restore_after_listen_skips_chime_restore_when_chime_no_longer_active",
+     "line": 303
+    }
+   ],
+   "reason": "Asserts the post-listen restore is a no-op when the chime is no longer active (silenced), so the chime does not restart.",
+   "unproven": "Aplay-backend duck-by-/chime/stop, the {paused:false, chime_ducked:true} response and capture opening are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-attenuation-is-restored-after-the-listening-window-completes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "test_name": "restore_after_listen_calls_satellite_chime_restore_when_active",
+     "line": 283
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "restore_chime_if_ducked_clears_flag_even_when_not_active",
+     "line": 205
+    }
+   ],
+   "reason": "Asserts the satellite /chime/restore is POSTed after listen when the chime is active.",
+   "unproven": "Restore happening only when the resolved command is not chime-silencing, and the chime continuing to its natural end, are not asserted end to end."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/wake-detection-while-spotify-is-playing-pauses-via-the-spotify-web-api",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_resumes",
+     "line": 281
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "listening_start_pauses_spotify_not_resolver_when_provider_is_spotify",
+     "line": 473
+    }
+   ],
+   "reason": "Asserts /listening/start issues one PUT /v1/me/player/pause, sends no request to the resolver and returns source spotify.",
+   "unproven": "paused:true with source spotify on success and the satellite opening capture are not asserted (the contract test only runs the degraded-client path)."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/spotify-pause-failure-does-not-fail-listening-start",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "listening_start_pauses_spotify_not_resolver_when_provider_is_spotify",
+     "line": 473
+    }
+   ],
+   "reason": "With a degraded Spotify client the pause fails, HTTP 200 and ok:true with source spotify are returned.",
+   "unproven": "paused:false value, the WARN log and the satellite capture opening are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/pause-preserves-podcast-playback-position",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched resolver and orchestrator tests for pause preserving podcast position; only the stubbed warm_bbc_unpause tests exist and mpv position is never observed."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/live-radio-pause-and-unpause-survives-a-long-voice-pipeline",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test covers the long-pipeline implicit unpause for live HLS or the mpv resume-or-live-edge outcome; only explicit resume tests (resume_tests.rs) touch live fallback."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/unpause-after-non-playback-control-commands",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_volume_command_resumes_ducked_bbc",
+     "line": 259
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen.rs",
+     "test_name": "listen_no_toolcall_resumes_when_prior_listen_window_ducked",
+     "line": 185
+    }
+   ],
+   "reason": "A volume command and a no-route turn in a ducked BBC window resume via /unpause at end of listen.",
+   "unproven": "Search, NowPlaying, weather, shopping-add commands, Spotify provider path, and the Playing intent transition are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-explicit-stop-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "note_user_stopped_during_listen_overrides_resume_target",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_listening_cycle_does_not_resume",
+     "line": 427
+    }
+   ],
+   "reason": "State overrides to UserStopped during a ducked window and end-of-listen does not resume.",
+   "unproven": "The actual PlaybackAction::Stop dispatch causing the transition is not driven in a test."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-explicit-pause-command",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "note_user_stopped_during_listen_overrides_resume_target",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_listening_cycle_does_not_resume",
+     "line": 427
+    }
+   ],
+   "reason": "UserStopped set during a ListenDucked window prevents any resume at end-of-listen.",
+   "unproven": "The Pause dispatch itself driving the transition and no additional resume after a real pause command are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-new-play-command-replaces-content",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "note_provider_playing_during_listen_overrides_resume_target",
+     "line": 156
+    }
+   ],
+   "reason": "Unit test shows note_provider_playing during ListenDucked sets Playing so end-of-listen owes no resume.",
+   "unproven": "Dispatch of LiveStation/Podcast/Programme/play_spotify/Resume commands and no extra unpause on the /play path are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-user-stopped-then-asked-a-question",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_listening_cycle_does_not_resume",
+     "line": 427
+    }
+   ],
+   "reason": "After UserStopped, /listening/start leaves intent UserStopped and end-of-listen makes zero unpause calls.",
+   "unproven": "Uses /listening/cancel rather than a weather /listen turn; no assertion about the pause being skipped or the forecast being returned."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-user-stopped-then-misroute-or-transient-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_listening_cycle_does_not_resume",
+     "line": 427
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_watchdog_fire_does_not_resume",
+     "line": 483
+    }
+   ],
+   "reason": "UserStopped survives end-of-listen via cancel and via watchdog with no unpause.",
+   "unproven": "The error-finalization path of a failing /listen turn invoking end-of-listen is not driven."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/resume-failure-does-not-change-listen-response",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/seek_resume_tests.rs",
+     "test_name": "a_failed_resume_does_not_fail_the_seek",
+     "line": 342
+    }
+   ],
+   "reason": "A 503 from /unpause is tolerated and the turn still succeeds, narrowly for the seek path.",
+   "unproven": "The /listen response (status, body, ok flag) unchanged, Spotify API failure, WARN log and audio remaining paused are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/implicit-resume-resumes-spotify-when-provider-is-spotify",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_resumes",
+     "line": 281
+    }
+   ],
+   "reason": "With Spotify provider, end-of-listen issues one PUT /v1/me/player/play and intent returns to Playing.",
+   "unproven": "Triggered via /listening/cancel not a non-disruptive command turn; absence of resolver /unpause not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/cancel-after-no-speech-bail-releases-the-duck",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "listening_cancel_after_duck_resumes_and_transitions_to_playing",
+     "line": 205
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_resumes",
+     "line": 281
+    }
+   ],
+   "reason": "Cancel after a duck calls unpause once and sets intent Playing for BBC; the Spotify rig asserts PUT play and Playing."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/cancel-when-nothing-was-ducked-is-a-no-op",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "listening_cancel_when_idle_is_noop",
+     "line": 261
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "stop_then_listening_cycle_does_not_resume",
+     "line": 427
+    }
+   ],
+   "reason": "Cancel returns 200 with zero unpause and intent unchanged for Idle and for UserStopped."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duplicate-cancel-for-the-same-listen-window-is-idempotent",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "listening_cancel_after_duck_resumes_and_transitions_to_playing",
+     "line": 205
+    }
+   ],
+   "reason": "Second cancel for the same token returns 200 and unpause count stays at 1."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-fires-when-satellite-never-posts-listen-or-listening-cancel",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "watchdog_fires_when_neither_listen_nor_cancel_arrives",
+     "line": 282
+    }
+   ],
+   "reason": "Watchdog fire after the window triggers exactly one unpause, intent Playing, token cleared.",
+   "unproven": "listen_watchdog_fired WARN log and the Spotify provider-appropriate resume are not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-is-cancelled-by-listen-completion",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test arms a short watchdog, completes /listen, then confirms the watchdog does not fire; searched listening_lifecycle, http_listen and conversation_tests."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-is-cancelled-by-listening-cancel",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "watchdog_is_cancelled_by_listening_cancel",
+     "line": 592
+    }
+   ],
+   "reason": "After cancel and waiting past the watchdog period, unpause count stays 1 so the watchdog did not fire."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-defers-to-a-live-follow-up-window",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "watchdog_defers_to_a_live_follow_up_window_then_reaps_after_its_deadline",
+     "line": 319
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+     "test_name": "watchdog_defers_to_a_follow_up_window_opened_after_watchdog_ms",
+     "line": 593
+    }
+   ],
+   "reason": "Asserts no unpause and a live follow-up window past watchdog_ms, then exactly one end-of-listen after deadline plus grace."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/stale-watchdog-token-does-not-end-a-fresh-listen-window",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/listening_lifecycle.rs",
+     "test_name": "watchdog_is_cancelled_by_listening_cancel",
+     "line": 592
+    }
+   ],
+   "reason": "A cancelled window's watchdog does not duplicate end-of-listen after waiting past its period.",
+   "unproven": "The fresh window N+1 started before the stale watchdog fires, and the listen_watchdog_stale DEBUG log, are not asserted."
+  }
+ ]
+}

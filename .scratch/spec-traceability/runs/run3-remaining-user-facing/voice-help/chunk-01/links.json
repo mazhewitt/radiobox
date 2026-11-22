@@ -1,0 +1,128 @@
+{
+ "capability": "voice-help",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "voice-help/topic-subtopic-question-gets-the-authored-subtopic-answer",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "test_name": "exact_subtopic_selects_the_authored_text",
+     "line": 192
+    }
+   ],
+   "reason": "select_help_text with (timers, multiple) returns the authored text verbatim and the answered pair.",
+   "unproven": "Aggregator selecting help(timers, multiple) from the utterance, speaking via the confirmation seam, and no resolver/LLM call are not asserted."
+  },
+  {
+   "scenario_id": "voice-help/topic-only-question-gets-the-topic-s-basics-answer",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "test_name": "topic_only_selects_basics",
+     "line": 205
+    }
+   ],
+   "reason": "Asserts topic with no subtopic yields the authored timers basics text."
+  },
+  {
+   "scenario_id": "voice-help/unknown-or-unmatched-subtopic-falls-back-to-nearest-subtopic",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "test_name": "unknown_subtopic_falls_back_to_basics",
+     "line": 219
+    }
+   ],
+   "reason": "Unknown subtopic for valid topic speaks the basics text."
+  },
+  {
+   "scenario_id": "voice-help/what-can-you-do-speaks-the-overview",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "test_name": "missing_or_unknown_topic_speaks_the_overview",
+     "line": 232
+    },
+    {
+     "file": "crates/radiobox-common/src/help_topics.rs",
+     "test_name": "overview_is_category_level_and_invites_a_topic_question",
+     "line": 374
+    },
+    {
+     "file": "crates/radiobox-common/src/help_topics.rs",
+     "test_name": "no_route_teaching_is_short_and_derived_from_the_overview",
+     "line": 341
+    }
+   ],
+   "reason": "No-topic help speaks OVERVIEW; overview tests assert no tool identifiers and that it names the categories."
+  },
+  {
+   "scenario_id": "voice-help/help-topics-are-assembled-from-registered-skills",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "test_name": "catalog_contains_exactly_the_registered_skills_topics",
+     "line": 179
+    }
+   ],
+   "reason": "Catalog topics equal exactly the registered skills' topics; unregistered shopping topic absent."
+  },
+  {
+   "scenario_id": "voice-help/the-no-route-teaching-backstop-reuses-the-authored-capability-categories",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-common/src/help_topics.rs",
+     "test_name": "no_route_teaching_is_short_and_derived_from_the_overview",
+     "line": 341
+    }
+   ],
+   "reason": "Asserts every category in the teaching line is also named by the authored OVERVIEW."
+  },
+  {
+   "scenario_id": "voice-help/closed-loop-phrasing-test-gates-authored-docs",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/tests/help_closed_loop.rs",
+     "test_name": "every_taught_phrasing_parses_to_its_expected_tool",
+     "line": 23
+    }
+   ],
+   "reason": "Test feeds every taught phrasing to the real aggregator and asserts expected tool, but returns early unless RADIOBOX_RUN_HELP_CLOSED_LOOP=1 with live Ollama.",
+   "unproven": "It does not run in the normal test suite, so it does not fail the build by default."
+  },
+  {
+   "scenario_id": "voice-help/question-shaped-command-performs-the-action",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/tests/corpus_replay.rs",
+     "test_name": "replay_aggregator_path_matches_fixture",
+     "line": 84
+    }
+   ],
+   "reason": "Replay fixture row 'can you set a timer for five minutes' expects start_timer, compared against live model; env-gated.",
+   "unproven": "Gated on live model; timer actually set and no help answer spoken is not asserted end to end."
+  },
+  {
+   "scenario_id": "voice-help/existing-intent-corpus-does-not-regress",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/tests/corpus_replay.rs",
+     "test_name": "replay_aggregator_path_matches_fixture",
+     "line": 84
+    }
+   ],
+   "reason": "Replays the corpus against the prod model with full aggregator prompt and compares to the committed baseline, failing on drift (env-gated by design, per-quant)."
+  }
+ ]
+}

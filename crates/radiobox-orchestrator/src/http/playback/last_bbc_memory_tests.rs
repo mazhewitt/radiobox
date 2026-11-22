@@ -24,6 +24,7 @@ fn envelope(body: Value) -> PlaybackEnvelope {
     serde_json::from_value(body).expect("a contract body is a PlaybackEnvelope")
 }
 
+// spec: provider-named-resume/no-prior-play-leaves-memory-empty
 #[tokio::test]
 async fn boot_leaves_both_memories_empty() {
     let state = ServerState::new(test_config()).expect("state");
@@ -31,6 +32,7 @@ async fn boot_leaves_both_memories_empty() {
     assert!(state.playback.last_spotify().await.is_none());
 }
 
+// spec: provider-named-resume/successful-bbc-play-records-last-bbc
 #[tokio::test]
 async fn live_play_records_station_with_no_episode_identity() {
     let state = ServerState::new(test_config()).expect("state");
@@ -77,6 +79,7 @@ async fn tier3_episode_identity_is_not_recorded_for_by_pid_replay() {
     assert_eq!(last.episode_pid, None);
 }
 
+// spec: provider-named-resume/successful-bbc-play-records-last-bbc
 #[tokio::test]
 async fn on_demand_play_records_title_and_episode_identity() {
     let state = ServerState::new(test_config()).expect("state");

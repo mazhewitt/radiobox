@@ -68,6 +68,7 @@ async fn say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic(
     );
 }
 
+// spec: spoken-response/playback-succeeds-but-confirmation-fails
 #[tokio::test]
 async fn say_tts_failure_is_diagnostic_not_command_failure() {
     let _guard = lock_env();
@@ -310,6 +311,8 @@ async fn say_programme_failure_speaks_error_not_confirmation() {
 }
 
 /// 1.2 Optimistic live-radio failure: confirmation + error TTS, both diagnostics present
+// spec: spoken-response/voice-failure-still-speaks-a-safe-error-after-a-prior-confirmation-attempt
+// spec: spoken-response/command-fails-after-a-prior-confirmation-attempt-and-reports-both-tts-attempts
 #[tokio::test]
 async fn say_live_radio_failure_speaks_both_confirmation_and_error() {
     let _guard = lock_env();

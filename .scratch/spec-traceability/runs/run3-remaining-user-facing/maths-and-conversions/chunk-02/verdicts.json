@@ -1,0 +1,79 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/cup-of-flour-weighs-125-g",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:529",
+     "note": "Ingredient branch of convert_template formats \"{value} {from} of {ing} is {result} {to}.\" with numerals and no \"about\"; the unit test at skill.rs:902-904 pins \"1 cup of flour is 125 grams.\"."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:50",
+     "note": "Task 5.5 defines the convert template as \"<value> <from-plural> [of <ingredient>] is <result-rounded> <to-plural>.\" and reserves \"about\" for the gas-mark and semantic-oven templates only (\"with 'about' because the deg->gm direction snaps to nearest\")."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/design.md:62",
+     "note": "Decision 'No Gemma prose hop': convert template is \"<value> <from-unit> is <result> <to-unit>.\"; numerals are handed to Piper, which was ear-tested (tasks 8.5/8.6 confirmed on the Pi)."
+    },
+    {
+     "kind": "history",
+     "ref": "b9fb87aa",
+     "note": "Spec scenario, template code and the pinning unit test all landed in the same commit; neither side has moved since, so the scenario's wording was never what the change built."
+    }
+   ],
+   "reasoning": "The result 125 and the flour density hold. Only the spoken string differs. The same change's tasks.md gives the ingredient template exactly as the code builds it (numerals, no 'about'), and keeps 'about' for the approximate gas-mark and oven templates. The requirement's own convert template and example ('200 grams is 7.1 ounces.') also use numerals. The scenario's 'one cup of flour is about 125 grams.' contradicts the template defined in the same change and was never what was built, so the spec is stale. Grade kept at minor (wording only; Piper reads '1' as 'one').",
+   "proposed_spec_text": "#### Scenario: Cup of flour weighs 125 g\n\n- **WHEN** the skill evaluates `Convert { value: 1, from_unit: \"cup\", to_unit: \"g\", ingredient: Some(\"flour\") }`\n- **THEN** the backend uses the density entry `flour = 125 g/cup`\n- **AND** the result is `125`\n- **AND** the spoken response is `\"1 cup of flour is 125 grams.\"`",
+   "refutation": {
+    "stance": "agrees",
+    "confident": false,
+    "argument": "Opposing case (defect): the scenario sits in the change's own delta spec (openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/specs/maths-and-conversions/spec.md:234), identical to the main spec, so the spec text was never damaged by archive; and densities are inherently approximate (proposal.md:35 lists them as round per-cup figures), so 'about' is a plausible deliberate hedge just like the gas-mark/oven templates. It fails: the same commit b9fb87aa also carries tasks.md:50 task 5.5 (ticked), which spells the ingredient template out without 'about' and gives the explicit rationale for 'about' only where the gas-mark direction snaps to nearest; the requirement prose (spec.md ~222-230) never asks for a hedge; design.md has no 'about'/approximate wording for densities; no later commit touched either side (git log -S'is about 125 grams' -> only b9fb87aa). The 'approximate density' argument is plausibility only, so the spec-wrong verdict stands; 'one' vs '1' is inaudible through Piper."
+   }
+  },
+  {
+   "scenario_id": "maths-and-conversions/calculate-result-is-spoken-via-template",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:475",
+     "note": "calculate_template returns \"<tidied heard_text> is <fmt_result(result)>.\"; fmt_result gives one-decimal numerals (16.0 -> \"16\"). skill.rs:277-278 passes that string to dispatch_confirmation."
+    },
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:862",
+     "note": "Unit test pins calculate_template(\"twenty percent of eighty\", \"(20/100)*80\", 16.0) == \"twenty percent of eighty is 16.\"."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:50",
+     "note": "Task 5.5 defines calculate_template as \"<verbal-expr> is <result-rounded>.\", which is a rounded numeral, not a number in words."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/design.md:62",
+     "note": "Design says numerals go to Piper as-is ('Piper handle \"187.5\" as \"one hundred eighty-seven point five\"... confirmed by ear-testing'); tasks 8.5/8.6 were confirmed on the Pi."
+    },
+    {
+     "kind": "history",
+     "ref": "b9fb87aa",
+     "note": "Scenario, template and pinning test landed in the same commit; neither side has moved since."
+    }
+   ],
+   "reasoning": "The deterministic template, the dispatch_confirmation seam and the absence of chat_text all hold. The only gap is that the scenario writes the result in words ('sixteen'), while the change that introduced it defines the result as a rounded numeral and deliberately relies on Piper to say numerals aloud. A one-decimal rounded result such as 187.5 cannot be produced in words by a template that has no number-to-words step, and the design never asked for one. The scenario example is therefore stale wording, not intended behaviour. The requirement prose example '(e.g. \"twenty percent of eighty is sixteen.\")' carries the same slip and should be corrected alongside. Grade kept at minor: the user hears the same words.",
+   "proposed_spec_text": "#### Scenario: Calculate result is spoken via template\n\n- **WHEN** the skill computes `expression = \"(20/100)*80\"` → `16` for the heard text `\"twenty percent of eighty\"`\n- **THEN** the template produces `\"twenty percent of eighty is 16.\"` (the result as a one-decimal-rounded numeral, which Piper speaks as \"sixteen\")\n- **AND** `dispatch_confirmation` is invoked with that string\n- **AND** the activation record's `intent.via` is `\"regex\"`\n- **AND** no `ollama::chat_text` call is issued",
+   "refutation": {
+    "stance": "agrees",
+    "confident": false,
+    "argument": "Opposing case (defect): the requirement prose itself (archived delta spec.md:267, carried unchanged into main) gives 'twenty percent of eighty is sixteen.' as the example, so the spec states the words form twice, not once. It fails: the same prose defines the template as '<verbal-expression> is <result>.', and tasks.md:50 (same commit b9fb87aa, ticked) pins '<result-rounded>', a numeral; skill.rs calculate_template (~line 475) has no number-to-words step and none exists anywhere under skills/maths (grep for words/spell finds nothing), and design.md relies on Piper to voice numerals. A words result could not produce one-decimal values like 187.5 without a converter nobody specified. Neither side moved since b9fb87aa. The listener hears 'sixteen' either way, so this is a stale spelling in the spec, not a code defect."
+   }
+  }
+ ]
+}

@@ -1,0 +1,188 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/current-year-yaml-present",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 604
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "line": 167
+    }
+   ],
+   "reason": "server.rs loads load_for_year(current year) at startup and wraps it in the loader registry; loader itself is tested.",
+   "test_surface": "crates/radiobox-orchestrator/src/waste_schedule.rs tests",
+   "unproven": "Startup wiring in server.rs"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/current-year-yaml-missing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 605
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 155
+    }
+   ],
+   "reason": "Startup warn naming kuesnacht_<year>.yaml is emitted; municipal queries get no-schedule prose; Mr. Green registered independently.",
+   "test_surface": "waste_collection/mr_green_render_tests.rs",
+   "unproven": "The warning log line, and Mr. Green working with YAML absent"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/malformed-yaml",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "line": 177
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "line": 179
+    }
+   ],
+   "reason": "load_for_year expects/panics on parse failure and year mismatch, called at boot.",
+   "test_surface": "waste_schedule.rs tests (should_panic on a bad YAML parse helper)",
+   "unproven": "Fail-loud on malformed YAML"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/fresh-mr-green-api-call-on-every-query",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "line": 117
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "line": 182
+    }
+   ],
+   "reason": "Each dispatch calls the client POST; no cache anywhere.",
+   "test_surface": "mr_green_loader.rs tests with a counting fake client",
+   "unproven": "Two queries yield two POSTs"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-request-body-is-hardcoded",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "line": 119
+    }
+   ],
+   "reason": "Body built from constants zip 8700 type biweekly and POSTed to the endpoint.",
+   "test_surface": "mr_green_loader.rs tests with a local HTTP server asserting the body",
+   "unproven": "Exact request body sent"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "line": 108
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 622
+    }
+   ],
+   "reason": "Plain reqwest client with no proxy; Podman network is deployment config.",
+   "test_surface": "mr_green_loader.rs docs / deploy compose check",
+   "unproven": "Outbound network path"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/karton-past-end-of-year",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 148
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "line": 685
+    }
+   ],
+   "reason": "Same render path for all municipal streams; tests cover Papier prose and Karton error struct.",
+   "test_surface": "waste_collection/render_tests.rs",
+   "unproven": "Karton-specific prose at 2027-01-05"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-any-all-municipal-streams-exhausted-but-mr-green-is-current",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 68
+    }
+   ],
+   "reason": "best picks Mr. Green date when no municipal date; test asserts Mr. Green mentioned and no needs-updating.",
+   "test_surface": "waste_collection/mr_green_render_tests.rs",
+   "unproven": "That reply names the 2027-01-10 date"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-empty-data-array",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "line": 143
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 161
+    }
+   ],
+   "reason": "decode_response returns Empty for empty data; render_load_error maps Empty to the Mr. Green failure prose.",
+   "test_surface": "skills/mr_green_loader.rs tests plus mr_green_render_tests.rs",
+   "unproven": "Decode of success:true,data:[] and spoken failure message"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-any-mr-green-api-failure-with-municipal-data-available",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 83
+    }
+   ],
+   "reason": "Reply names the municipal date plus 'I couldn't check Mr. Green just now.'; test checks Mr. Green mention.",
+   "test_surface": "waste_collection/mr_green_render_tests.rs",
+   "unproven": "The soonest municipal date and ack wording"
+  },
+  {
+   "scenario_id": "waste-collection-schedule/count-month-works-for-municipal-streams-too",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 96
+    }
+   ],
+   "reason": "Count-month is generic over streams' date lists.",
+   "test_surface": "waste_collection/render_tests.rs",
+   "unproven": "That count 1 is stated"
+  }
+ ]
+}

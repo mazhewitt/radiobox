@@ -1,0 +1,78 @@
+{
+ "capability": "provider-named-resume",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "provider-named-resume/resume-spotify-is-claimed-by-playback-control-not-spotifyskill",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/bbc-resume-phrasings-claim",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/bare-resume-is-not-a-provider-named-resume",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/jarvis-prefixed-provider-resume-claims",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/successful-bbc-play-records-last-bbc",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/no-prior-play-leaves-memory-empty",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/warm-bbc-on-demand-session-resumes-in-place",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/cold-bbc-on-demand-session-replays-from-memory-and-seeks-to-cursor",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/cold-bbc-on-demand-session-with-no-resume-point-starts-from-the-beginning",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/warm-spotify-session-resumes-in-place",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/bbc-never-played-this-session",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/spotify-never-played-this-session",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "provider-named-resume/mcp-path-defensively-pauses-the-outgoing-provider",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts Spotify pause called once (mock expect(1)) and BBC resumes, but never asserts the pause happens before the resume.",
+   "unproven": "Ordering: Spotify paused BEFORE BBC resumes."
+  },
+  {
+   "scenario_id": "provider-named-resume/on-demand-programme-announces-title-only",
+   "confirmed": true,
+   "reason": "Test assertions cover each THEN/AND clause of the scenario."
+  }
+ ]
+}

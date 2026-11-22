@@ -595,6 +595,7 @@ mod tests {
         assert_eq!(*piper_count.lock().unwrap(), 1, "Piper called exactly once");
     }
 
+    // spec: spoken-response/unknown-canned-id-falls-back-to-piper
     #[tokio::test]
     async fn non_canned_text_calls_piper_directly() {
         let (sat_url, sat_calls) = spawn_satellite_202().await;
@@ -695,6 +696,7 @@ mod tests {
         );
     }
 
+    // spec: spoken-response/successful-canned-short-circuit-does-not-issue-cancel-ack
     #[tokio::test]
     async fn canned_success_path_does_not_issue_cancel_ack(/* task 3.2 + 3.6 */) {
         let (sat_url, sat_calls) = spawn_satellite_full_202().await;
@@ -765,6 +767,7 @@ mod tests {
         wait_for(&sat_calls, |c| c.cancel_ack >= 1).await;
     }
 
+    // spec: spoken-response/superseded-piper-prose-is-skipped-at-the-orchestrator
     #[tokio::test]
     async fn superseded_piper_prose_is_skipped_at_orchestrator(/* task 2.5 */) {
         // Design Decision 7: Piper prose bypasses the satellite, so the
@@ -801,6 +804,7 @@ mod tests {
         );
     }
 
+    // spec: spoken-response/current-epoch-response-plays-normally
     #[tokio::test]
     async fn current_epoch_piper_prose_is_spoken(/* task 2.5 control */) {
         // Positive control: when the turn's epoch matches the live epoch

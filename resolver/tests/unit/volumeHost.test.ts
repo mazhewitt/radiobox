@@ -288,6 +288,7 @@ describe('setHostVolume — amixer integration (task 4.3)', () => {
     vi.clearAllMocks()
   })
 
+  // spec: speaker-zones/louder-in-the-kitchen-adjusts-the-xvf-mixer
   // spec: playback/post-volume-host-with-10-raises-host-master-from-40-to-50
   it('+10 from 40%: calls amixer with 10%+ and returns volumePercent=50, clamped=false', async () => {
     // Two exec calls: sget (current) then sset (adjust)

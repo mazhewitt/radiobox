@@ -1,0 +1,35 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/cancel-after-no-speech-bail-releases-the-duck",
+   "confirmed": true,
+   "reason": "listening_cancel_after_duck_resumes_and_transitions_to_playing ducks BBC, POSTs /listening/cancel, asserts exactly one resolver unpause and intent Playing."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/cancel-when-nothing-was-ducked-is-a-no-op",
+   "confirmed": true,
+   "reason": "listening_cancel_when_idle_is_noop asserts 200, unpause 0, intent Idle; stop_then_listening_cycle_does_not_resume covers UserStopped (0 unpause, intent unchanged)."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duplicate-cancel-for-the-same-listen-window-is-idempotent",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test only issues a second cancel after an earlier cancel; asserts 200 and unpause count stays 1.",
+   "unproven": "Duplicate cancel after the window was ended by the watchdog or a completed /listen is not asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-is-cancelled-by-listening-cancel",
+   "confirmed": true,
+   "reason": "Test arms watchdog (100ms), cancels, asserts unpause 1, waits 300ms and asserts unpause still 1 (no later fire, end-of-listen once)."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/watchdog-defers-to-a-live-follow-up-window",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Tests assert watchdog does not fire while resolving or while the follow-up window is live, and backstop fires once after deadline+grace with duck released.",
+   "unproven": "That a reply arriving within the deadline is routed as the answer to the window (rather than a fresh utterance) is not asserted; only that the window is still live."
+  }
+ ]
+}

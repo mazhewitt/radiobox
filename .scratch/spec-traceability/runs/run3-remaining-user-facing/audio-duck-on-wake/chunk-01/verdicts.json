@@ -1,0 +1,45 @@
+{
+  "capability": "audio-duck-on-wake",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "audio-duck-on-wake/chime-attenuation-is-restored-after-the-listening-window-completes",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md:27",
+          "note": "Task 3.3 deliberately routes the timer chime through pw-play via the shared _chime_process slot (the aplay slot) so stop/auto-silence/barge-in keep working; that change's audio-duck-on-wake delta only touched the timer-chime ducking requirement and never updated the wake-duck chime scenarios."
+        },
+        {
+          "kind": "history",
+          "ref": "6f521b9a",
+          "note": "feat(pipewire-airplay-zones) introduced _play_chime_via_pwplay with the docstring 'Like the aplay backend, pw-play has no live volume control, so a barge-in duck degrades to silencing the remainder of the chime (acceptable: the user is mid-command)' and the restore_chime note that the pw-play restore is an expected no-op."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-12-unified-barge-in/specs/audio-duck-on-wake/spec.md",
+          "note": "The scenario was written in May 2026 when the Pi chime ran on the sounddevice backend; it predates the PipeWire cutover and has no backend qualifier."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/chime_control.py:180",
+          "note": "restore_chime replays the PCM at full volume only on the sounddevice backend; on aplay/pw-play it returns False because attenuate_chime (line 129) already stopped the subprocess. PIPEWIRE_MODE (prod) always uses pw-play (line 111)."
+        },
+        {
+          "kind": "code",
+          "ref": "openspec/specs/audio-duck-on-wake/spec.md:49",
+          "note": "The sibling aplay scenario in the same requirement already states the restore is a no-op and the chime does NOT restart, so the restore scenario can only hold for the sounddevice backend; the unqualified form contradicts its own requirement."
+        }
+      ],
+      "reasoning": "The restore-to-audible outcome holds only on the sounddevice backend (rollback path). On pw-play, the production backend since the PipeWire cutover, the duck kills the chime and the restore is a no-op. The 2026-06-09 commit and the archived pipewire-airplay-zones task 3.3 record this as a deliberate choice: pw-play shares the aplay slot and a barge-in duck becomes a silence. The spec's own aplay scenario already describes that no-op restore. The scenario is stale because it was never scoped to the sounddevice backend and the PipeWire change never updated it. Grade stays minor: the fix adds a backend qualifier and says what the restore does on sounddevice (it replays from the start), and no user-visible behaviour changes.",
+      "proposed_spec_text": "#### Scenario: Chime attenuation is restored after the listening window completes\n\n- **WHEN** a wake-driven listening window has ducked an in-flight chime on the satellite's sounddevice backend\n- **AND** the orchestrator's `/listen` pipeline resolves\n- **AND** the resolved command is NOT a chime-silencing command\n- **THEN** the orchestrator asks the satellite to restore the chime sink to its pre-duck level\n- **AND** the satellite stops the attenuated playback and replays the chime PCM at full volume, so the chime plays audibly until its natural end\n- **AND** on the aplay or pw-play backend (pw-play is the only backend under PipeWire), where the duck already silenced the chime, the restore is a no-op and the chime does NOT restart",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried (defect): the requirement prose (openspec/specs/audio-duck-on-wake/spec.md:10) says the chime 'SHALL continue playing at the attenuated level' and the orchestrator 'SHALL restore the chime's original level', and attenuate_chime's docstring (satellite/src/chime_control.py ~L140) anticipates a future 'real attenuation level'; 6f521b9a also notes pw-play's volume arg is 'kept for a future live-duck', and PipeWire does have per-stream volume, so one could argue pw-play silencing is an unfinished implementation and the unqualified restore scenario states the intent. It fails: the same requirement paragraph carries an explicit backend caveat (written with the scenario in 74ffea33 unified-barge-in) that on a no-live-volume backend the satellite SHALL stop the chime and SHALL NOT restart it on restore, and the sibling aplay scenario (spec.md:49-58) says the restore is a no-op. So the unqualified restore scenario was only ever true for sounddevice, and 6f521b9a deliberately put pw-play into the aplay slot with the same accepted degradation ('acceptable: the user is mid-command'). Neither the 'future live-duck' remark nor the Slice-9 AEC note is a recorded decision to make pw-play restore audibly; they are aspirations. No .scratch issue or later archived change asks for a pw-play live duck/restore. One residual nit the verdict already handles: even on sounddevice the restore replays from the start rather than 'continues', which the proposed text states. spec-wrong stands."
+      }
+    }
+  ]
+}

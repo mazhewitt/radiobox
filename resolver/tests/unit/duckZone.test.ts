@@ -55,6 +55,7 @@ afterEach(() => {
 })
 
 describe('duck is gated on the active zone', () => {
+  // spec: speaker-zones/duck-attenuates-when-content-is-in-the-kitchen
   it('attenuates when content is in the kitchen (ducked:true)', async () => {
     const res = await duckPlayback(20)
     expect(res.ducked).toBe(true)
@@ -62,6 +63,7 @@ describe('duck is gated on the active zone', () => {
     expect(sent).toContainEqual({ command: ['set_property', 'volume', 10] })
   })
 
+  // spec: speaker-zones/duck-is-a-no-op-when-content-is-in-the-living-room
   it('is a no-op when content is in the living room (ducked:false), sends no IPC', async () => {
     await setZone('living_room')
     const res = await duckPlayback(20)
@@ -75,6 +77,7 @@ describe('duck is gated on the active zone', () => {
 })
 
 describe('restore stays balanced across a zone switch', () => {
+  // spec: speaker-zones/zone-switch-between-duck-and-restore-stays-balanced
   it('restores the pre-duck volume even if the zone moved to living_room after the duck', async () => {
     const ducked = await duckPlayback(20)
     expect(ducked.ducked).toBe(true)
@@ -85,6 +88,7 @@ describe('restore stays balanced across a zone switch', () => {
     expect(sent).toContainEqual({ command: ['set_property', 'volume', 100] })
   })
 
+  // spec: speaker-zones/zone-switch-between-duck-and-restore-stays-balanced
   it('a no-op duck (living_room) is not "restored" into an attenuation after switching to kitchen', async () => {
     await setZone('living_room')
     const ducked = await duckPlayback(20)

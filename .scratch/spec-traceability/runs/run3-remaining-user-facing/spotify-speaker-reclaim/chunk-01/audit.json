@@ -1,0 +1,5 @@
+{"capability":"spotify-speaker-reclaim","chunk":1,"rows":[
+{"scenario_id":"spotify-speaker-reclaim/auto-reclaim-restores-the-device-and-the-retried-play-starts","confirmed":true,"reason":"Device absent on first lookup; host-restart sim writes stamp; test asserts reclaim.request written, transfer expect(1) and play expect(1) with the expected uri, and an Ok outcome (no offline failure). Stamp-postdates-signal polling is asserted in reclaim.rs tests."},
+{"scenario_id":"spotify-speaker-reclaim/the-dying-pre-restart-librespot-cannot-satisfy-the-re-registration-probe","confirmed":true,"reason":"Probe always returns Some (zombie) but with no stamp, or with a pre-signal stamp, reclaim_for returns None after polling to timeout, so presence alone is never accepted and polling continues."},
+{"scenario_id":"spotify-speaker-reclaim/transfer-failure-on-the-post-reclaim-retry-is-retried-within-the-window","confirmed":true,"reason":"Transfer 500 once then 204 with expect(1) each, play expect(1), Ok outcome with no failure; restart_wait_is_reentrant asserts the same window can be re-polled."}
+]}

@@ -1,0 +1,152 @@
+{
+ "capability": "spotify-speaker-reclaim",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-re-binds-a-hijacked-device-to-the-kitchen-account",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the host-side restore/restart and real Spotify re-registration prove this; orchestrator tests simulate the host with a stamp file. No test runs the reclaim script or checks device re-appearance on a real account (verify-pi/VM only)."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover",
+   "verdict": "none",
+   "tests": [],
+   "reason": "radiobox-librespot-reclaim.sh restores the blob before restart, but no test asserts the restore precedes the restart or that credentials.json is overwritten; test_forcestop_units only checks the stamp write follows restart."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/kitchen-credential-blob-is-provisioned-as-a-managed-secret",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the blob path, root ownership, 0600 mode or sops sourcing; searched deploy tests for librespot_kitchen_credentials."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/auto-reclaim-restores-the-device-and-the-retried-play-starts",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs",
+     "test_name": "bare_play_cold_replay_device_miss_triggers_reclaim_and_retried_play_succeeds",
+     "line": 413
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "post_reclaim_transfer_500_is_retried_within_the_window",
+     "line": 162
+    }
+   ],
+   "reason": "Both tests start with the device absent, simulate the host restart via stamp, and assert the sentinel is written, transfer and play issued once with the expected uri, and Ok outcome (no offline error)."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/the-dying-pre-restart-librespot-cannot-satisfy-the-re-registration-probe",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "test_name": "zombie_presence_without_stamp_never_satisfies_the_poll",
+     "line": 362
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "test_name": "stale_stamp_from_an_earlier_restart_is_rejected",
+     "line": 377
+    }
+   ],
+   "reason": "Probe always sees the device yet returns None without a post-signal stamp, and a pre-signal stamp is rejected; polling continues until timeout."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/transfer-failure-on-the-post-reclaim-retry-is-retried-within-the-window",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "post_reclaim_transfer_500_is_retried_within_the_window",
+     "line": 162
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "test_name": "restart_wait_is_reentrant_within_the_window",
+     "line": 392
+    }
+   ],
+   "reason": "Transfer 500 once then 204: exactly two transfers (expect(1) each), one play, Ok outcome with no spoken error."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-does-not-restore-the-device-within-the-timeout",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+     "test_name": "missing_stamp_times_out_with_offline_error_and_no_play",
+     "line": 226
+    }
+   ],
+   "reason": "Test asserts the offline failure branch (message spotify_device_not_found) and expect(0) on PUT play and PUT transfer when the stamp never appears.",
+   "unproven": "The spoken text \"The kitchen speaker isn't online for Spotify.\" is not asserted in this test; only the failure code. Device-absent-with-stamp timeout case not covered."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/background-ducking-failure-does-not-trigger-reclaim",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test makes a listening-start pause/duck fail with DeviceNotFound and asserts no sentinel is written; searched duck/pause tests."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/voice-command-reclaims-and-confirms",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs",
+     "test_name": "reclaim_response_true_returns_confirmation_text",
+     "line": 221
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs",
+     "test_name": "reclaim_verb_plus_kitchen_speaker_matches",
+     "line": 159
+    }
+   ],
+   "reason": "Claim regex and confirmation text are unit-tested via a pure helper, but dispatch_reclaim is not tested.",
+   "unproven": "The success path of dispatch (reclaim triggered, device reappears, confirmation actually spoken) is not exercised end to end; the helper is #[cfg(test)] only and not used by dispatch."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/voice-command-surfaces-failure",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/reclaim_voice_command.rs",
+     "test_name": "reclaim_voice_command_dispatch_speaks_offline_when_reclaim_unavailable",
+     "line": 35
+    }
+   ],
+   "reason": "Dispatch takes the offline branch (reclaim_speaker_offline failure) when reclaim yields no device, with the claim verified.",
+   "unproven": "Test uses a disabled/unavailable reclaim, not a timeout after signalling, and does not assert the spoken text; the text is only checked on a pure helper."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/orchestrator-signals-reclaim-without-host-privilege",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "test_name": "signal_writes_sentinel_then_cooldown_suppresses_rewrite",
+     "line": 300
+    }
+   ],
+   "reason": "Test asserts the orchestrator signals via a sentinel file.",
+   "unproven": "Nothing asserts the orchestrator does not exec systemctl or write the cache, and the host unit's credential restore and restart are untested."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-cooldown-prevents-restart-storms",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "test_name": "signal_writes_sentinel_then_cooldown_suppresses_rewrite",
+     "line": 300
+    }
+   ],
+   "reason": "Orchestrator-side signal() suppresses a rewrite within the cooldown and allows it after.",
+   "unproven": "The host trigger's own cooldown (radiobox-librespot-reclaim.sh restarting at most once per window) has no test."
+  }
+ ]
+}

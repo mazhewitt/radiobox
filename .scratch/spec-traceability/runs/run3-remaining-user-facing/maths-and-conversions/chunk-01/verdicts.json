@@ -1,0 +1,147 @@
+{
+  "capability": "maths-and-conversions",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "maths-and-conversions/parser-handles-triple-1-and-a-half-cups",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:475",
+          "note": "calculate_template speaks '<tidied heard_text> is <result>.' -> 'triple 1 and a half cups is 4.5.'; the unit 'cups' is echoed inside the verbal expression, not repeated after the result. Parser (parser.rs:384-397) emits 3*1.5 as the scenario says."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/design.md:62",
+          "note": "Recorded decision: calculate template is '<verbal-expression> is <result>.' with no trailing unit; tasks.md 5.5 repeats calculate_template(verbal_expr, result) -> '<verbal-expr> is <result-rounded>.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/maths-and-conversions/spec.md (requirement 'MathsSkill dispatches via deterministic parser first')",
+          "note": "Requirement prose says the <unit> is 'echoed in the spoken-template verbal-expression' - i.e. in the expression part, which the code does; it does not ask for a unit after the result."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:90",
+          "note": "Task 8.5 manual voice probe of the 15 corpus phrasings (incl. #13 'triple 1 and a half cups') 'User confirmed on Pi' that the spoken answer matched expectation."
+        },
+        {
+          "kind": "history",
+          "ref": "b9fb87aa",
+          "note": "Scenario, design and calculate_template all landed in the same commit; the e.g. string is the only place a trailing unit appears."
+        }
+      ],
+      "reasoning": "The parser half of the scenario holds. The only divergence is the illustrative spoken string, which appends 'cups' after the result. The same change's design decision and tasks define the calculate template without a trailing unit, the requirement locates the unit echo in the verbal expression (which the code satisfies), and the owner confirmed this phrasing by ear on the Pi. The example string is the stale side. Grade kept minor: audible wording only, the number is right.",
+      "proposed_spec_text": "#### Scenario: Parser handles \"triple 1 and a half cups\"\n\n- **WHEN** `MathsSkill::dispatch` runs for utterance `\"triple 1 and a half cups\"`\n- **THEN** the parser matches the multiplier-verb shape with mixed-number operand\n- **AND** the skill emits `Command::Calculate { expression: \"3*1.5\", heard_text: \"triple 1 and a half cups\" }`\n- **AND** the spoken template echoes the unit in the verbal expression (`\"triple 1 and a half cups is 4.5.\"`)\n- **AND** the activation record's `intent.via` is `\"regex\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the scenario's e.g. string ('... is 4.5 cups.') and its sibling ('half of 350 grams is 175 grams.') consistently show a trailing unit, both authored in b9fb87aa alongside the code, so two examples could signal intent the template missed. It fails: the same change's design.md ('No Gemma prose hop' decision) and proposal.md:39 both fix the calculate template as '<verbal-expression> is <result>.' with no trailing unit (contrast the convert template, which does carry '<to-unit>'), tasks.md 5.5 repeats it, and spec.md:38 says the <unit> is 'echoed in the spoken-template verbal-expression' - which tidy_for_speech(heard_text) satisfies. git log -L shows calculate_template unchanged since b9fb87aa apart from the 8c5bbf53 enum refactor, and the archived delta spec text is byte-identical to the main spec (no archive damage). Task 8.5 records the corpus phrasing #13 confirmed by ear on the Pi. The e.g. string is the outlier."
+      }
+    },
+    {
+      "scenario_id": "maths-and-conversions/parser-handles-halve-350-grams",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:475",
+          "note": "calculate_template speaks the tidied heard_text verbatim plus the result: 'halve 350 grams is 175.' No 'half of' rewording and no trailing unit. Parser emits 350/2 as the scenario says."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/design.md:62",
+          "note": "Recorded decision: calculate template '<verbal-expression> is <result>.' - no unit after the result; no design or task mentions rewording 'halve' to 'half of'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/maths-and-conversions/spec.md (requirement 'MathsSkill dispatches via deterministic parser first')",
+          "note": "Requirement places the unit echo in the verbal-expression, which 'halve 350 grams' already carries."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:90",
+          "note": "Task 8.5 manual voice probe of the corpus phrasings (incl. #12 'halve 350 grams') was 'User confirmed on Pi'."
+        }
+      ],
+      "reasoning": "Expression and parse match the scenario; only the illustrative spoken string differs (reworded to 'half of' and a trailing unit). The design decision in the originating change fixes the template as '<verbal-expression> is <result>.', the requirement puts the unit echo inside the verbal expression, and the owner accepted the shipped wording by ear on the Pi. The example is the stale side. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Parser handles \"halve 350 grams\"\n\n- **WHEN** `MathsSkill::dispatch` runs for utterance `\"halve 350 grams\"`\n- **THEN** the parser matches the multiplier-verb shape\n- **AND** the skill emits `Command::Calculate { expression: \"350/2\", heard_text: \"halve 350 grams\" }`\n- **AND** the spoken template echoes the unit in the verbal expression (`\"halve 350 grams is 175.\"`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the example 'half of 350 grams ...' suggests '<verbal-expression>' was meant as a normalised rewording (halve -> 'half of'), not the raw heard_text, so the code's verbatim 'halve 350 grams is 175.' (somewhat ungrammatical) could be the bug. It fails: no design, proposal or task line anywhere describes rewording multiplier verbs or a trailing unit; tasks.md 5.5 builds calculate_template from the verbal expression with '<result-rounded>' only, proposal.md:39 the same, and spec.md:38 puts the unit echo inside the verbal expression. The template has not changed since b9fb87aa, and task 8.5 records corpus phrasing #12 confirmed on the Pi. An ungrammatical-sounding output is a plausibility argument only, not evidence of intent."
+      }
+    },
+    {
+      "scenario_id": "maths-and-conversions/operator-precedence-follows-arithmetic-rules",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/parser.rs:360",
+          "note": "match_arithmetic is a single binary <num> <op> <num> regex; for '3 plus 4 times 5' the rhs '4 times 5' fails parse_number, no other matcher fits, parse_maths returns None and the turn goes to the scoped Gemma fallback. The parser never emits '3+(4*5)'."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/arithmetic.rs:88",
+          "note": "The evaluator honours precedence: evaluate_expression('3+(4*5)') == 23 (test eval_operator_precedence), via evalexpr."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:34",
+          "note": "Task 4.2 and the requirement's shape list define the arithmetic shape as binary '<num> <op> <num>' -> '<num> <op-symbol> <num>'; no chained-operator shape was ever planned; design.md routes the long tail to Gemma."
+        },
+        {
+          "kind": "history",
+          "ref": "b9fb87aa",
+          "note": "Scenario and binary-only parser landed together; the scenario premise contradicted its sibling requirement from day one."
+        }
+      ],
+      "reasoning": "The scenario sits under the deterministic-evaluation requirement and its real claim (backend gives 23, not 35) holds. Its WHEN premise, that the parser emits '3+(4*5)' for '3 plus 4 times 5', was never true: the originating change deliberately specified a binary-only arithmetic shape and sends anything longer to Gemma. The premise is the stale part, so the fix is to restate the scenario around the evaluator without attributing the expression to the parser. Grade kept minor: precedence is correct whenever an expression reaches the backend.",
+      "proposed_spec_text": "#### Scenario: Operator precedence follows arithmetic rules\n\n- **WHEN** the skill evaluates `expression = \"3+4*5\"` (for example from the Gemma fallback for utterance `\"3 plus 4 times 5\"`, which the binary-only parser does not match)\n- **THEN** the backend returns `23`, not `35`\n- **AND** the user hears the precedence-correct answer",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the scenario explicitly says the parser emits '3+(4*5)' for '3 plus 4 times 5', so a chained-operator parser shape could be the intended behaviour and match_arithmetic (parser.rs:360) the defect. It fails: tasks.md 4.2 and spec.md's own shape list define the arithmetic shape as binary '<num> <op> <num>' only, design.md routes the long tail to Gemma, and match_arithmetic has not changed since b9fb87aa (git log -L). The evaluator test in tasks.md 2.3 ('3+(4*5) = 23') shows the scenario's real subject is the evaluator, which holds. The archived delta spec carries the identical text, so this was a mis-stated premise from day one, not later drift."
+      }
+    },
+    {
+      "scenario_id": "maths-and-conversions/stick-of-butter-resolves-to-113-g",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/skill.rs:540",
+          "note": "Stick branch formats the value as digits: '1 stick is 113 grams.'; asserted by convert_template_stick_singular (skill.rs:908). Result 113 is correct."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/tasks.md:50",
+          "note": "Task 5.5 specifies the stick template as '<n> stick<s> is <result> grams.' and the convert template as '<value> <from-plural> ... is <result-rounded> <to-plural>.' - numeric value, like every other convert scenario ('gas mark 4 is 180...', '425 Fahrenheit is about gas mark 7.')."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill/design.md:68",
+          "note": "Design relies on Piper to voice digits as words, so '1 stick' is heard as 'one stick' - the audible output matches the scenario."
+        },
+        {
+          "kind": "history",
+          "ref": "b9fb87aa",
+          "note": "Template, its unit test and the scenario landed together; the scenario's spelled-out 'one' is the lone outlier against the digit convention."
+        }
+      ],
+      "reasoning": "The conversion result matches. The spoken-string difference is digit vs word for the value; the originating tasks and design define the template with the numeric value and lean on Piper to say it, every sibling convert scenario uses digits, and the user hears 'one stick' either way. The scenario string is the stale side. Grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Stick of butter resolves to 113 g\n\n- **WHEN** the skill evaluates `Convert { value: 1, from_unit: \"stick\", to_unit: \"g\" }`\n- **THEN** the result is `113`\n- **AND** the spoken response is `\"1 stick is 113 grams.\"`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the scenario gives the exact spoken string 'one stick is 113 grams.' (not 'e.g.'), and the parser accepts '(a|one|<num>) stick', so echoing the word form could be intended. It fails: tasks.md 5.5 defines the stick template as '<n> stick<s> is <result> grams.' with a numeric <n>, proposal.md:39 uses '<value>' for convert, every sibling convert scenario uses digits, design.md relies on Piper to voice digits, and convert_template's stick branch plus its unit test convert_template_stick_singular (skill.rs:908) landed together in b9fb87aa and are unchanged. Audibly 'one stick' is what the user hears either way."
+      }
+    }
+  ]
+}

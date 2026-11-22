@@ -1,0 +1,146 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-collection-is-tomorrow",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 188
+    }
+   ],
+   "reason": "render_next_date emits 'X collection is tomorrow, <weekday> the <ordinal>.'",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+   "unproven": "Ordinal/date in the tomorrow reply is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-collection-with-no-stream-specified-includes-mr-green",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 68
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 78
+    }
+   ],
+   "reason": "render_next_any picks soonest across pools and names the stream with full_date_phrase.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+   "unproven": "Date in the Mr. Green next_any reply is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-collection-with-no-stream-specified-municipal-wins",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 68
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs",
+     "line": 78
+    }
+   ],
+   "reason": "Municipal stream wins when soonest; reply names stream and date.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+   "unproven": "Date in the municipal next_any reply is not asserted (test uses refuse/tomorrow)."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-cardboard-tomorrow",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 39
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/format.rs",
+     "line": 52
+    }
+   ],
+   "reason": "IsToday/IsTomorrow give yes/no, and no includes the next date.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+   "unproven": "IsToday render (yes and no) has no test."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/english-phrasing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs",
+     "line": 158
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs",
+     "line": 51
+    }
+   ],
+   "reason": "Phrase parses to Next(Karton) and dispatch_intent renders and speaks the answer.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs",
+   "unproven": "End-to-end answer after parse is not asserted for this phrase."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/german-phrasing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs",
+     "line": 158
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs",
+     "line": 51
+    }
+   ],
+   "reason": "Phrase parses to Next(Karton) and dispatch renders the answer.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs",
+   "unproven": "End-to-end answer not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/slang-colloquial-phrasing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs",
+     "line": 158
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs",
+     "line": 51
+    }
+   ],
+   "reason": "Phrase parses to Next(Kehricht) and dispatch renders the answer.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs",
+   "unproven": "End-to-end answer not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-de-phrasing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs",
+     "line": 158
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs",
+     "line": 51
+    }
+   ],
+   "reason": "Phrase parses to Next(MrGreen) and dispatch renders the answer.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs",
+   "unproven": "End-to-end answer not asserted for German."
+  }
+ ]
+}

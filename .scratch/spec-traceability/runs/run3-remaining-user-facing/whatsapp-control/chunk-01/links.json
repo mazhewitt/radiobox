@@ -1,0 +1,268 @@
+{
+ "capability": "whatsapp-control",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "whatsapp-control/allowlisted-group-message-dispatches-via-the-existing-skill-router",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "allowlisted_dispatch_emits_play_reaction",
+     "line": 205
+    }
+   ],
+   "reason": "An allowlisted message ('stop') is dispatched and reacts; it does not drive 'play radio 4' / play_live_radio nor assert SkillRouter::route is the /say entry point.",
+   "unproven": "Router entry-point identity, play_live_radio resolution, and canned-ack + Piper TTS side-effects for this message."
+  },
+  {
+   "scenario_id": "whatsapp-control/non-allowlisted-chat-is-dropped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "drops_when_chat_jid_does_not_match_allowlist",
+     "line": 143
+    }
+   ],
+   "reason": "Asserts 200 OK and no react/send from the bridge stub for a mismatched chat_jid.",
+   "unproven": "The debug log kind whatsapp_inbound_dropped / reason chat_jid_mismatch; router non-invocation is only inferred from absent bridge calls."
+  },
+  {
+   "scenario_id": "whatsapp-control/empty-radiobox-control-group-jid-disables-inbound-dispatch",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "drops_when_control_group_jid_is_empty",
+     "line": 158
+    }
+   ],
+   "reason": "Asserts 200 OK and no react/send when the control JID is empty.",
+   "unproven": "The debug log kind and reason control_jid_unset."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-posts-inbound-text-to-the-configured-webhook",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+     "test_name": "TestRadioboxDeliverSendsExpectedPayload",
+     "line": 19
+    }
+   ],
+   "reason": "Asserts the JSON payload fields and content-type POSTed to the URL.",
+   "unproven": "The 5 second timeout, the info-level delivery log, and reading the URL from WHATSAPP_INBOUND_WEBHOOK_URL."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-retries-on-5xx-with-exponential-backoff",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+     "test_name": "TestRadioboxDeliverFullBackoffSchedule",
+     "line": 106
+    },
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+     "test_name": "TestRadioboxDeliverRetriesOn503ThenSucceeds",
+     "line": 55
+    }
+   ],
+   "reason": "Asserts 4 attempts with 1s/2s/5s sleeps on persistent 500 and an error return; 503-then-success retry.",
+   "unproven": "The error-level log on dropping the message is not asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-does-not-retry-on-4xx",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+     "test_name": "TestRadioboxDeliverDoesNotRetryOn4xx",
+     "line": 85
+    }
+   ],
+   "reason": "Asserts a single attempt and an error return on 400.",
+   "unproven": "The warn-level log is not asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-stays-outbound-only-when-env-is-unset",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The webhook gate tests cover upstream WEBHOOK_URL, not WHATSAPP_INBOUND_WEBHOOK_URL; no test calls RadioboxSendInbound with the env unset."
+  },
+  {
+   "scenario_id": "whatsapp-control/react-endpoint-stamps-an-emoji-on-the-target-message",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_react_test.go",
+     "test_name": "TestReactRequestDecodesAllFields",
+     "line": 44
+    }
+   ],
+   "reason": "Only request decoding/validation returns 200 is asserted.",
+   "unproven": "Actual whatsmeow reaction sent and the {success:true,message} response body."
+  },
+  {
+   "scenario_id": "whatsapp-control/react-fails-when-bridge-is-disconnected",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Bridge-side tests only cover request validation; the orchestrator client tests stub the bridge, so no test exercises the paired-but-disconnected failure response."
+  },
+  {
+   "scenario_id": "whatsapp-control/duplicate-webhook-for-the-same-message-id-does-not-dispatch-twice",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "dedup_blocks_duplicate_message_id",
+     "line": 171
+    }
+   ],
+   "reason": "Second POST returns 200 and no second react is sent.",
+   "unproven": "No-second-router-invocation directly and the dedup_hit debug log."
+  },
+  {
+   "scenario_id": "whatsapp-control/lru-is-in-memory-only",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test restarts the orchestrator and checks re-dispatch; lru tests cover eviction only."
+  },
+  {
+   "scenario_id": "whatsapp-control/successful-playback-command-emits-a-reaction",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "allowlisted_dispatch_emits_play_reaction",
+     "line": 205
+    }
+   ],
+   "reason": "Asserts react POST with the play emoji, message_id and chat_jid for a successful dispatch.",
+   "unproven": "Uses 'stop' not 'play radio 4'; canned ack + Piper TTS not asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/reaction-failure-is-logged-but-does-not-change-the-dispatch-outcome",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "react_bridge_failure_does_not_change_dispatch_outcome",
+     "line": 301
+    }
+   ],
+   "reason": "Bridge /api/react 5xx: webhook still 200 accepted, one attempt, no retry.",
+   "unproven": "whatsapp_react_failed warn log, dispatch recorded successful, and audio side-effects."
+  },
+  {
+   "scenario_id": "whatsapp-control/picker-cannot-select-a-tool",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "dispatch_failure_emits_cross_reaction",
+     "line": 274
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "whatsapp_reacts_with_a_cross_not_a_play_when_the_turn_can_only_ask",
+     "line": 935
+    }
+   ],
+   "reason": "Failure paths emit the cross reaction with 200 OK, but via a skill failure and an ambiguous-ranking turn rather than an unmatched message with no picker tool.",
+   "unproven": "The no-skill-claim/picker-returns-none case and the kitchen spoken refusal."
+  },
+  {
+   "scenario_id": "whatsapp-control/tool-execution-fails",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "dispatch_failure_emits_cross_reaction",
+     "line": 274
+    }
+   ],
+   "reason": "A failing skill dispatch yields the cross reaction and 200 OK.",
+   "unproven": "Resolver-error case for play radio 4 and the kitchen spoken error message."
+  },
+  {
+   "scenario_id": "whatsapp-control/now-playing-replies-with-the-spoken-text-in-whatsapp",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "confirmation_bearing_skill_dispatches_canned_wav_and_wa_reply",
+     "line": 441
+    }
+   ],
+   "reason": "For a timer confirmation, asserts both the satellite canned play and the /api/send reply with the same text.",
+   "unproven": "now_playing tool specifically, Piper TTS speaking the prose, and the play reaction stamp."
+  },
+  {
+   "scenario_id": "whatsapp-control/playback-verb-does-not-generate-a-wa-prose-reply",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "allowlisted_dispatch_emits_play_reaction",
+     "line": 205
+    }
+   ],
+   "reason": "Asserts play reaction and zero /api/send for the stop playback path.",
+   "unproven": "Uses 'stop' rather than 'play radio 4' / play_live_radio."
+  },
+  {
+   "scenario_id": "whatsapp-control/prose-reply-send-failure-does-not-affect-dispatch-outcome",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test makes the prose /api/send return 5xx after a successful dispatch; whatsapp_send_failed is only asserted for the shopping-list skill's own send."
+  },
+  {
+   "scenario_id": "whatsapp-control/any-sender-in-the-allowlisted-group-is-authorised",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "allowlisted_dispatch_emits_play_reaction",
+     "line": 205
+    }
+   ],
+   "reason": "Allowlisted-chat message dispatches normally.",
+   "unproven": "No test varies sender_jid, and the activations row recording sender_jid is not asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/health-reports-the-configured-control-jid",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test inspects /health whatsapp.control_group_jid or inbound_listener."
+  },
+  {
+   "scenario_id": "whatsapp-control/health-updates-inbound-last-seen-at-after-a-webhook",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "drops_when_chat_jid_does_not_match_allowlist",
+     "line": 143
+    }
+   ],
+   "reason": "Asserts state.inbound_last_seen_at is Some after a dropped message.",
+   "unproven": "The /health output, and equality with the T1 timestamp."
+  },
+  {
+   "scenario_id": "whatsapp-control/pi-and-utm-run-with-distinct-control-jids",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+     "test_name": "drops_when_chat_jid_does_not_match_allowlist",
+     "line": 143
+    }
+   ],
+   "reason": "The mismatched-chat drop behaviour on a host is proven.",
+   "unproven": "Two hosts with distinct prod/dev JIDs and per-host env plumbing are not tested."
+  }
+ ]
+}

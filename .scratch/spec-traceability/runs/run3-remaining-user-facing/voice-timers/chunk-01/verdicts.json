@@ -1,0 +1,425 @@
+{
+  "capability": "voice-timers",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "voice-timers/set-a-10-minute-timer-from-voice",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:383-397",
+          "note": "start_timer arm returns result {command,timer_id,duration_secs,salvaged,silenced_chime} and ack_for_set(...).into_confirmation(); no canned_ack field."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Set a 10 minute timer from voice\n\n- **WHEN** the user says \"Hey Jarvis, set a 10 minute timer\"\n- **AND** no timer is currently running\n- **THEN** Gemma transcribes the utterance and emits `start_timer(duration_secs=600, heard_text=\"set a 10 minute timer\")` as a structured tool call\n- **AND** the orchestrator records a single Timer with duration=600s and started_at=now via `TimerService::set`\n- **AND** the confirmation seam dispatches the canned WAV `timer-set-10-minutes` to the satellite (`POST /play-canned/timer-set-10-minutes`), falling back to Piper \"Timer set for 10 minutes\" only if the WAV is missing",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/second-timer-adds-instead-of-replacing",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:383-397",
+          "note": "Created branch builds the ack via ack_for_set(dur).into_confirmation(); result JSON has no canned_ack."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Second timer adds instead of replacing\n\n- **WHEN** the user says \"Hey Jarvis, set a 5 minute timer\"\n- **AND** a timer is already running with 3 minutes left\n- **THEN** a second 5-minute timer starts counting down alongside the first\n- **AND** the confirmation seam dispatches the canned WAV `timer-set-5-minutes` to the satellite (`POST /play-canned/timer-set-5-minutes`)\n- **AND** the first timer is unaffected",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/cancel-an-active-timer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:415-449",
+          "note": "cancel arm returns {command,state,had_timer,silenced_chime} and ack_cancelled() (canned id timer-cancelled) via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Cancel an active timer\n\n- **WHEN** the user says \"Hey Jarvis, cancel the timer\"\n- **AND** a timer is running\n- **THEN** Gemma emits `cancel_timer(heard_text=\"cancel the timer\")`\n- **AND** the orchestrator removes the timer from state via `TimerService::cancel`\n- **AND** persists the empty state to disk\n- **AND** the confirmation seam dispatches the canned WAV `timer-cancelled` to the satellite (`POST /play-canned/timer-cancelled`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/cancel-with-no-timer-running",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:439-449",
+          "note": "With no pending timer and no chime, ack_no_timer() (canned id no-timer-running) and result had_timer:false, state:no_timer; no canned_ack."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Cancel with no timer running\n\n- **WHEN** the user says \"Hey Jarvis, cancel the timer\"\n- **AND** no timer is running\n- **THEN** the orchestrator's `TimerService::cancel` returns `None`\n- **AND** the confirmation seam dispatches the canned WAV `no-timer-running` to the satellite (`POST /play-canned/no-timer-running`)\n- **AND** the response result carries `had_timer: false`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/pause-an-active-timer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:451-467",
+          "note": "pause arm returns {command,state,had_timer} and ack_paused() (canned id timer-paused) via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Pause an active timer\n\n- **WHEN** the user says \"Hey Jarvis, pause the timer\"\n- **AND** a timer is running with 240s remaining\n- **THEN** Gemma emits `pause_timer(heard_text=\"pause the timer\")`\n- **AND** the orchestrator records paused_at=now on the timer via `TimerService::pause`\n- **AND** the timer no longer counts down toward firing\n- **AND** the confirmation seam dispatches the canned WAV `timer-paused` to the satellite (`POST /play-canned/timer-paused`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/resume-a-paused-timer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:469-485",
+          "note": "resume arm returns {command,state,had_timer} and ack_resumed() (canned id timer-resumed) via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Resume a paused timer\n\n- **WHEN** the user says \"Hey Jarvis, resume the timer\"\n- **AND** a timer is paused with 240s remaining\n- **THEN** Gemma emits `resume_timer(heard_text=\"resume the timer\")`\n- **AND** the orchestrator clears paused_at and adjusts started_at so 240s remain via `TimerService::resume`\n- **AND** the confirmation seam dispatches the canned WAV `timer-resumed` to the satellite (`POST /play-canned/timer-resumed`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/extend-an-active-timer",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:487-516",
+          "note": "extend arm returns {command,delta_secs,state,had_timer} and ack_for_extend(delta) (canned id added-5-minutes for 300s) via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches).",
+      "proposed_spec_text": "#### Scenario: Extend an active timer\n\n- **WHEN** the user says \"Hey Jarvis, add 5 minutes to the timer\"\n- **AND** a timer is running with 60s remaining\n- **THEN** Gemma emits `extend_timer(delta_secs=300, heard_text=\"add 5 minutes to the timer\")`\n- **AND** the orchestrator extends the timer to 360s remaining (60 + 300) via `TimerService::extend`\n- **AND** the confirmation seam dispatches the canned WAV `added-5-minutes` to the satellite (`POST /play-canned/added-5-minutes`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/query-remaining-time",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/timer.rs:518-540",
+          "note": "query arm returns {command,remaining_secs,paused,had_timer} and ack_for_query(remaining,paused) = Ack::Speak, so the phrase goes to Piper via the confirmation seam with no canned hint."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:100-110",
+          "note": "ack_for_query builds '<humanised> remaining.' with humanise_duration joining parts by ' and ' -> '4 minutes and 5 seconds remaining.'; Ack::Speak only."
+        }
+      ],
+      "reasoning": "The scenario names tts_fallback_phrase, canned_ack: null and maybe_speak_tts_fallback, all of which commit 26d2b446 deliberately deleted (its message: 'Deleted maybe_speak_tts_fallback (the dead reader) and its callers'; 'dead canned_ack / tts_fallback_phrase envelope fields removed'). The query phrase is now an Ack::Speak routed through the confirmation seam to Piper, which delivers the same audible outcome the scenario intended (Piper, not a canned WAV). Spec is stale; grade kept minor.",
+      "proposed_spec_text": "#### Scenario: Query remaining time\n\n- **WHEN** the user says \"Hey Jarvis, how long left\"\n- **AND** a timer is running with 245s remaining\n- **THEN** Gemma emits `query_timer(heard_text=\"how long left\")`\n- **AND** the orchestrator computes the remaining time at its injected clock\n- **AND** the confirmation seam has Piper synthesise \"4 minutes and 5 seconds remaining.\" (no canned WAV is dispatched)\n- **AND** the response result carries `remaining_secs: 245`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature. Same holds for tts_fallback_phrase and maybe_speak_tts_fallback: both were deleted by name in 26d2b446 and never reintroduced; the audible Piper outcome is preserved through Ack::Speak."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/panic-verb-during-chime-and-radio",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - removed the dead canned_ack / tts_fallback_phrase envelope fields and maybe_speak_tts_fallback on purpose (2026-07-08); spec text predates it (56136c55/024e44da) and was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "bf0375a6 (archived .scratch/timer-improvements/01-canned-ack-dead-path.md, text at 26d2b446^)",
+          "note": "Recorded bug: canned_ack named a WAV in the envelope that no code path ever played; recommended fix = route acks through the confirmation seam and drop the envelope fields; status fixed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/stop_everything.rs:115-141",
+          "note": "cancel_all, then chime.silence_all, then resolve::stop; result carries cancelled_timer and cancelled_timer_count; 'Stopped everything.' via ack_stopped_everything().into_confirmation() (canned id stopped-everything)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:26-48",
+          "note": "Ack is Canned{id,phrase}/Speak(phrase); into_confirmation sets canned_id_hint to the bare manifest id, Piper fallback via the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:1-60",
+          "note": "Tests assert the audible contract (POST /play-canned/<bare-id>) and that result.canned_ack is absent ('canned_ack envelope field must be removed')."
+        },
+        {
+          "kind": "archive-damage",
+          "ref": "openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md",
+          "note": "The still-open delta (written 2026-11-11, after 26d2b446) re-copies the stale canned_ack clause in its MODIFIED panic-verb requirement; archiving it as-is would re-impose the stale text, so the delta needs the same correction."
+        }
+      ],
+      "reasoning": "The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite; commit 26d2b446 names stop_everything explicitly. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). Note: the open multi-timer-fire-pipeline delta repeats the stale clause and should be corrected alongside.",
+      "proposed_spec_text": "#### Scenario: Panic verb during chime and radio\n\n- **WHEN** a chime is firing AND radio is playing AND one or more timers are set\n- **AND** the user says \"Hey Jarvis, stop everything\"\n- **THEN** Gemma emits `stop_everything(heard_text=\"stop everything\")`\n- **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback\n- **AND** the response result carries `cancelled_timer: true` and `cancelled_timer_count`\n- **AND** the confirmation seam dispatches the canned WAV `stopped-everything` to the satellite (`POST /play-canned/stopped-everything`)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the newest voice-timers intent, the open multi-timer-fire-pipeline delta (6aed8625, 2026-11-11, months after 26d2b446), still carries canned_ack wording (openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md:87), which could be read as the owner re-endorsing an envelope field. It fails: that delta is a wholesale MODIFIED-requirement copy of base text, 6aed8625 adds no canned_ack anywhere in crates/ (grep: only tests asserting its absence, http_listen.rs:459-460, http_say_timer.rs), and 26d2b446's message records the deliberate removal ('dead canned_ack / tts_fallback_phrase envelope fields removed', closes .scratch/timer-improvements/01). satellite/src/ack.py's 'canned_ack' hits refer to a removed play_canned_ack() function, not a consumer of the envelope field. No code path anywhere reads the field, so the spec clause is stale, not a missing feature. Also checked the ordering clause: stop_everything.rs runs cancel_all, then chime.silence_all, then resolve::stop, and the result carries cancelled_timer and cancelled_timer_count, so only the canned_ack clause is off."
+      }
+    },
+    {
+      "scenario_id": "voice-timers/chime-fires-while-no-audio-is-playing",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/chime.rs:285-290",
+          "note": "run_fire_sequence calls resolve::duck unconditionally."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/volume.ts:87-105",
+          "note": "duckPlaybackBody returns ducked:false with reason mpv_not_running or state_<state> when no mpv is running or state != playing, so nothing is attenuated when idle; restore is then a no-op (preDuckVolumePercent stays null)."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playback.ts:214",
+          "note": "POST /volume/duck -> duckPlayback -> duckPlaybackBody under playbackSerial."
+        }
+      ],
+      "reasoning": "The classifier read only the orchestrator, which always sends /volume/duck. The resolver handler checks the playing state and does nothing when mpv is not running or the state is not playing, so with the resolver idle nothing is ducked and the chime plays through. The scenario holds at the system level.",
+      "question": "Not an out-trade: the orchestrator always POSTs /volume/duck, but resolver duckPlaybackBody (resolver/src/volume.ts:87-105) is a no-op (ducked:false, reason mpv_not_running/state_idle) when nothing is playing, so the chime plays without ducking anything as the scenario says. Lean: reclassify as linked/consistent (no spec or code change); if the owner reads 'without ducking anything' as 'orchestrator sends no duck request', that would be a minor defect in chime.rs:287."
+    },
+    {
+      "scenario_id": "voice-timers/chime-auto-silences-after-60-seconds",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "56136c55",
+          "note": "The original voice-timers commit already removed a timer when it fired (service test 'fired timer must be cleared' / 'fired timer state file must be removed'); the archived change's tasks.md has no task for a fired-and-unacked state (task 4.3 covers only the satellite 60 s auto-silence)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/service.rs:498",
+          "note": "Poll: a fired timer is removed from the collection with a single persist; tests at service.rs:778-779, 853, 1358 assert fired timers are cleared."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/multi-timer-fire-pipeline/specs/voice-timers/spec.md (Requirement: Cancelling one timer never silences another timer's ring)",
+          "note": "The newer change (6aed8625, 2026-11-11) states 'A fired timer has left the timer list' and builds cancel_timer's ring-addressing on it (skills/timer.rs:425-433), so a lingering fired-and-unacked entry would contradict the shipped multi-timer design."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/chime.py:33",
+          "note": "Satellite auto-silences at 60 s by default; chime.rs run_fire_sequence then always runs resolve::restore (chime.rs:321), so the first two THEN clauses hold."
+        }
+      ],
+      "reasoning": "The first two clauses hold (satellite 60 s auto-silence, orchestrator restore). The 'fired-and-unacked' clause was never implemented and never tasked: since 56136c55, a timer is removed from state when it fires, and tests assert this. The newer multi-timer-fire-pipeline delta builds on that removal ('A fired timer has left the timer list'). Its copy of this scenario repeats the old clause, but nothing in its tasks or code adds such a state. So the clause was never true as shipped, and the newer design relies on the opposite. The delta's added 'next queued fire rings' line belongs to that pending change, and is left out here because it has not been synced. Grade kept minor because no user-facing surface reads this state.",
+      "proposed_spec_text": "#### Scenario: Chime auto-silences after 60 seconds\n\n- **WHEN** a chime has been playing for 60 seconds without acknowledgement\n- **THEN** the satellite stops the chime\n- **AND** the radio (if ducked) is restored to original volume\n- **AND** the fired timer is no longer in timer state (a timer leaves the timer list when it fires; no fired-and-unacked state is kept)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the 'fired-and-unacked' clause appears in the original archived design spec (openspec/changes/archive/2026-05-10-voice-timers/specs/voice-timers/spec.md:133) and is re-copied in the open multi-timer-fire-pipeline delta (spec.md:38), so it could be argued to be live intent that was simply never built. It fails: grep finds no unacked/ack-tracking state anywhere in crates/radiobox-orchestrator/src, the archived design.md and tasks.md never mention it, git log -S'fired-and-unacked' shows it only in spec-text commits (56136c55, 6aed8625) with no code, and the same 6aed8625 delta's own requirement states 'A fired timer has left the timer list' and cancel_timer's ring-addressing depends on that. A delta that contradicts itself by copying an old scenario is weaker evidence than its new requirement plus the shipped code and tests. Verdict stands."
+      }
+    }
+  ]
+}

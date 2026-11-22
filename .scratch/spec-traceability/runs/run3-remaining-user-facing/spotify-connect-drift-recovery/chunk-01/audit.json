@@ -1,0 +1,6 @@
+{"capability":"spotify-connect-drift-recovery","chunk":1,"rows":[
+{"scenario_id":"spotify-connect-drift-recovery/a-session-that-recovers-on-its-own-is-left-alone","confirmed":true,"reason":"prompt-reconnect fixture (close then re-auth at +290s, below 300s threshold) asserts matcher returncode != 0, i.e. no action."},
+{"scenario_id":"spotify-connect-drift-recovery/healthy-playback-does-not-trigger-a-restart","confirmed":true,"reason":"healthy-track-load and healthy-idle-with-ticks fixtures both assert the matcher does not fire."},
+{"scenario_id":"spotify-connect-drift-recovery/listed-but-drifted-device-recovers-within-the-turn","confirmed":true,"reason":"Listed device, transfer 500 once; asserts forcestop.request written, reclaim.request absent, host sim stamp awaited, single retry (expect(1) mocks), Ok outcome state playing so no error spoken."},
+{"scenario_id":"spotify-connect-drift-recovery/recovery-window-expires","confirmed":true,"reason":"No stamp written; asserts failure message spotify_unreachable, transfer mock expect(1) and play expect(0), so no further retries."}
+]}

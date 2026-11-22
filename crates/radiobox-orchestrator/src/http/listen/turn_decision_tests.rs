@@ -213,6 +213,8 @@ fn follow_up_action_label_table() {
     }
 }
 
+// spec: continued-conversation/an-explicit-dismissal-closes-the-window
+// spec: continued-conversation/windows-without-a-fallback-are-unchanged
 #[test]
 fn follow_up_close_table() {
     // Stop > Dismiss > Courtesy close the window; each has a distinct

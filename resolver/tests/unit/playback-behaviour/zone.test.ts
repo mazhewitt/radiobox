@@ -212,6 +212,7 @@ afterAll(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('zone switch while on-demand content is playing', () => {
+  // spec: speaker-zones/switch-an-in-flight-bbc-episode-keeps-its-position
   it('respawns mpv on the living-room sink at the current position, after opening the AirPlay session', async () => {
     const first = await playAt(EPISODE, 125.7)
     expect(device(first)).toBe('pipewire/kitchen')
@@ -240,6 +241,8 @@ describe('zone switch while on-demand content is playing', () => {
     expect(timeline).toEqual(['spawn:pipewire/kitchen', 'session:start', 'spawn:pipewire/living_room'])
   })
 
+  // spec: speaker-zones/switch-in-flight-playback-to-the-living-room
+  // spec: speaker-zones/switch-an-in-flight-bbc-episode-keeps-its-position
   it('/state carries the same item playing afterwards; /output/zone reports the new zone and preference', async () => {
     await playAt(EPISODE, 125.7)
 
@@ -260,6 +263,7 @@ describe('zone switch while on-demand content is playing', () => {
     expect(await getZone()).toEqual({ zone: 'living_room', preference: 'living_room', active: true })
   })
 
+  // spec: speaker-zones/switching-back-to-the-kitchen-restores-the-onkyo-s-input-and-powers-it-off
   it('switching back to the kitchen respawns there at the position, then closes the AirPlay session', async () => {
     await playAt(EPISODE, 60)
     await postZone('living_room')
@@ -281,6 +285,7 @@ describe('zone switch while on-demand content is playing', () => {
 })
 
 describe('zone switch while live radio is playing', () => {
+  // spec: speaker-zones/switch-in-flight-playback-to-the-living-room
   it('respawns the live stream on the new sink at the live edge (no --start)', async () => {
     const first = await playAt(LIVE, 300)
     expect(device(first)).toBe('pipewire/kitchen')
@@ -302,6 +307,7 @@ describe('zone switch while live radio is playing', () => {
 })
 
 describe('zone switch to an unreachable living room', () => {
+  // spec: speaker-zones/switch-to-living-room-fails-when-the-onkyo-is-unreachable
   it('answers 503 zone_unreachable and leaves content playing on the kitchen, unrespawned', async () => {
     const first = await playAt(EPISODE, 90)
     sidecarReachable = false
@@ -321,6 +327,7 @@ describe('zone switch to an unreachable living room', () => {
 })
 
 describe('living-room reachability fallback while playing', () => {
+  // spec: speaker-zones/mid-stream-airplay-disconnect-falls-back-to-kitchen
   it('respawns on the kitchen sink at the position when the receiver drops, keeping the living_room preference', async () => {
     await playAt(EPISODE, 200)
     await postZone('living_room')

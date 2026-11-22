@@ -916,6 +916,7 @@ mod tests {
         assert_eq!(t, "2 sticks is 226 grams.");
     }
 
+    // spec: maths-and-conversions/moderate-oven-converts-to-celsius
     #[test]
     fn convert_template_moderate_oven_to_celsius() {
         let t = convert_template(1.0, "moderate_oven", 180.0, "celsius", None);
@@ -928,12 +929,15 @@ mod tests {
         assert_eq!(t, "a hot oven is about 428 degrees Fahrenheit.");
     }
 
+    // spec: maths-and-conversions/425-f-converts-to-gas-mark
     #[test]
     fn convert_template_temp_to_gas_mark() {
         let t = convert_template(425.0, "fahrenheit", 7.0, "gas_mark", None);
         assert_eq!(t, "425 Fahrenheit is about gas mark 7.");
     }
 
+    // spec: maths-and-conversions/convert-350-fahrenheit-to-celsius-affine
+    // spec: maths-and-conversions/gas-mark-4-converts-to-celsius
     #[test]
     fn convert_template_gas_mark_to_celsius() {
         let t = convert_template(4.0, "gas_mark", 180.0, "celsius", None);

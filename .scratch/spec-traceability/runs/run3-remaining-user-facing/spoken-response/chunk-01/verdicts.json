@@ -1,0 +1,200 @@
+{
+  "capability": "spoken-response",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "spoken-response/timer-set-ack-carries-a-canned-wav-filename-in-the-response",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "fix(timer): play canned timer + stop-everything acks via the confirmation seam - deliberately removed the dead canned_ack envelope field (nothing ever played it) and routed timer acks through /play-canned/<bare-id>; closes .scratch timer-improvements/01."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/timer-improvements/01-canned-ack-dead-path.md",
+          "note": "Recorded decision (Status: fixed): canned_ack in the envelope was a dead playback contract; drop it and assert POST /play-canned/timer-set-10-minutes instead."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:72",
+          "note": "ack_for_set(600s) -> Ack::Canned { id: \"timer-set-10-minutes\", phrase } dispatched via dispatch_confirmation_hinted (confirmation.rs:162) to the satellite."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:47",
+          "note": "Test asserts result.canned_ack is absent, play_canned == [\"timer-set-10-minutes\"] and Piper call count 0."
+        }
+      ],
+      "reasoning": "The spec still describes the pre-July envelope field, which a deliberate later commit removed because no code path ever played the named WAV. The recorded issue makes the satellite dispatch the intended contract. The rest of the scenario (no Piper, WAV baked in the image) still holds. The spec's requirement-level 'Implementation note (open follow-up)' is stale for the same reason. Grade stays minor: only the delivery mechanism changes, not what the user hears.",
+      "proposed_spec_text": "#### Scenario: Timer set ack carries a canned WAV filename in the response\n\n- **WHEN** Gemma emits `start_timer(duration_secs=600)` and the orchestrator dispatches it\n- **THEN** the orchestrator POSTs `/play-canned/timer-set-10-minutes` to the satellite\n- **AND** the response envelope does NOT carry a `canned_ack` field\n- **AND** the orchestrator does NOT invoke Piper for this acknowledgement\n- **AND** the WAV is present at `/opt/radiobox/canned/timer-set-10-minutes.wav` inside the satellite image",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: keep canned_ack in the envelope as a diagnostic and call its removal a defect. Issue .scratch/archive/timer-improvements/01 point 4 does say 'keep as diagnostics if the http tests want shape stability', so keeping the field was allowed. But the same issue calls the field a dead playback contract and says tests 'lock the wrong contract'. Commit 26d2b446 deliberately removed it and closes that issue. The spec's own 'Implementation note (open follow-up)' (spec.md:145) shows the scenario was written against the gap that 26d2b446 closed. No later decision brings the field back (grep finds no canned_ack in orchestrator src). spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spoken-response/cancel-ack-with-piper-container-down",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "26d2b446",
+          "note": "Removed the canned_ack / tts_fallback_phrase envelope fields deliberately; fixed acks (incl. timer-cancelled) now dispatched via /play-canned."
+        },
+        {
+          "kind": "intent",
+          "ref": ".scratch/archive/timer-improvements/01-canned-ack-dead-path.md",
+          "note": "Names timer-cancelled.wav as one of the never-played acks; fix routes it through the confirmation seam."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/timer/ack.rs:114",
+          "note": "ack_cancelled() -> Ack::Canned { id: \"timer-cancelled\" }; on satellite 202 try_canned_by_id (confirmation.rs:90) returns without touching Piper."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/tests/http_say_timer.rs:132",
+          "note": "say_cancel_timer_dispatches_cancelled_wav asserts play_canned == [\"timer-cancelled\"]."
+        }
+      ],
+      "reasoning": "Same deliberate removal as the timer-set row: the envelope field the scenario names was removed in 26d2b446 because it was a dead contract. The intended behaviour, no Piper dependency for the cancel ack, still holds through the satellite dispatch. Only the envelope clause is stale. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Cancel ack with Piper container down\n\n- **GIVEN** the Piper container is stopped or unreachable\n- **WHEN** the orchestrator handles a `cancel_timer` tool call\n- **THEN** the orchestrator POSTs `/play-canned/timer-cancelled` to the satellite\n- **AND** the operation completes successfully\n- **AND** no Piper-related error is logged (because Piper was never called for this command)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the new Ack::Canned carries a phrase for Piper fallback, so with the WAV missing Piper would now be called, which weakens the 'Piper never called' guarantee. That only matters on a satellite 404, which the scenario does not set up. With the satellite returning 202, try_canned_by_id returns without calling Piper. The only clause that differs is the envelope field, which 26d2b446 removed deliberately (closes timer-improvements/01, which names timer-cancelled.wav as one of the acks that was never played). spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spoken-response/live-radio-confirmation-skips-piper-when-canned-wav-exists",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:944",
+          "note": "play_confirmation_text(LiveStation(bbc_radio_fourfm)) produces \"Playing BBC Radio 4\" (station_label, bbc.rs:975); the builder never produces \"Playing Radio 4.\"."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/canned_lookup.rs:14",
+          "note": "Module doc records the intentional delta: lookup keys are the builder's strings (\"Playing BBC Radio 4\", no period); the manifest's baked wording \"Playing Radio 4.\" is what the user hears, approved at bake time."
+        },
+        {
+          "kind": "history",
+          "ref": "024e44da6",
+          "note": "The implementing commit landed the \"Playing BBC Radio 4\" keys and archived the spec delta (with the \"Playing Radio 4.\" literal) in the same commit, so the literal was never true of the shipped code."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spoken-response/spec.md:178",
+          "note": "Requirement mandates exact matching against the strings produced by the orchestrator's builders. The scenario's example literal contradicts that rule. The design (concurrent-canned-confirm/design.md:65) wrongly took the manifest wording as the builder's output."
+        }
+      ],
+      "reasoning": "The requirement says lookup keys are the exact builder strings. The builder emits \"Playing BBC Radio 4\", and the code keys on that, with a comment recording that the wording delta is intentional. The scenario's literal copied the manifest's baked wording, which no builder produces, so it was never implementable alongside the exact-match rule. The mechanism (canned 202, no Piper, voice=canned, RPC duration) matches the code. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Live-radio confirmation skips Piper when canned WAV exists\n\n- **WHEN** the orchestrator dispatches the confirmation `\"Playing BBC Radio 4\"` (the string `play_confirmation_text` builds for `bbc_radio_fourfm`)\n- **AND** `RADIOBOX_TTS_ENABLED=true`\n- **AND** the lookup table maps \"Playing BBC Radio 4\" to canned id `playing_radio_4`\n- **AND** the satellite `/play-canned/playing_radio_4` endpoint returns 202\n- **THEN** the orchestrator does NOT call the Piper `/speak` endpoint\n- **AND** the call returns success with `voice=\"canned\"` and `duration_ms` reflecting the RPC duration",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the spec is right and the builder should emit the shorter manifest wording (\"Playing Radio 4.\" / \"Stopped.\"). The concurrent-canned-confirm design D2 and proposal do cite those literals. It fails for three reasons. First, the design itself says keys are 'the exact confirmation strings produced by the existing confirmation_for_* builders', and at the landing commit 024e44da the builders already emitted \"Playing BBC Radio 4\" (http.rs:1487 format!(\"Playing {}\", station_label)) and \"Stopped\" (http.rs:731), so the literal was a misquote of existing output, not a request to change it. Second, the same commit's canned_lookup.rs:14-19 records the wording delta as intentional. Third, the later spec-touching commit a29e1330 tests use \"Playing BBC Radio 4\" (confirmation.rs:568-705). Nothing in the history asks for the builder to change. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spoken-response/stop-confirmation-skips-piper-when-canned-wav-exists",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:368",
+          "note": "The stop arm's confirmation text is \"Stopped\" (no period)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/canned_lookup.rs:46",
+          "note": "Lookup key \"Stopped\" -> stopped, matching the builder string exactly as the requirement demands."
+        },
+        {
+          "kind": "history",
+          "ref": "024e44da6",
+          "note": "The implementing commit message lists the canonical strings as (\"Playing BBC Radio 4\", \"Stopped\", ...); the spec delta archived in the same commit carried \"Stopped.\", so the literal was never true."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spoken-response/spec.md:178",
+          "note": "Exact (punctuation-sensitive) matching against builder strings: the key must be whatever the builder emits, which is \"Stopped\"."
+        }
+      ],
+      "reasoning": "The requirement's exact-match rule pins the key to the builder string, and the builder emits \"Stopped\". The scenario's \"Stopped.\" came from the manifest wording, was never produced by code, and would contradict the rule. The behaviour (POST /play-canned/stopped, no Piper) matches. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Stop confirmation skips Piper when canned WAV exists\n\n- **WHEN** the orchestrator dispatches the confirmation `\"Stopped\"` for a `playback_control(stop)`\n- **AND** the lookup table maps \"Stopped\" to canned id `stopped`\n- **THEN** the orchestrator POSTs to the satellite `/play-canned/stopped` endpoint\n- **AND** does NOT call the Piper `/speak` endpoint",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the spec is right and the builder should emit the shorter manifest wording (\"Playing Radio 4.\" / \"Stopped.\"). The concurrent-canned-confirm design D2 and proposal do cite those literals. It fails for three reasons. First, the design itself says keys are 'the exact confirmation strings produced by the existing confirmation_for_* builders', and at the landing commit 024e44da the builders already emitted \"Playing BBC Radio 4\" (http.rs:1487 format!(\"Playing {}\", station_label)) and \"Stopped\" (http.rs:731), so the literal was a misquote of existing output, not a request to change it. Second, the same commit's canned_lookup.rs:14-19 records the wording delta as intentional. Third, the later spec-touching commit a29e1330 tests use \"Playing BBC Radio 4\" (confirmation.rs:568-705). Nothing in the history asks for the builder to change. The 024e44da commit message itself lists the canonical strings as (\"Playing BBC Radio 4\", \"Stopped\", ...). spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "spoken-response/satellite-returns-404-and-orchestrator-falls-back-to-piper",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/canned_lookup.rs:34",
+          "note": "playing_radio_4 is keyed on \"Playing BBC Radio 4\"; \"Playing Radio 4.\" is unmapped and would go straight to Piper with no canned_fallback log."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/confirmation.rs:111",
+          "note": "On SatelliteError::NotFound, logs tts.canned_fallback id=<id> reason=unknown_canned_id and returns None; dispatch_confirmation_impl then calls speak_for_voice (Piper) with the original text."
+        },
+        {
+          "kind": "history",
+          "ref": "024e44da6",
+          "note": "The scenario was archived in the same commit that shipped the \"Playing BBC Radio 4\" keys, with the intentional-delta note in canned_lookup.rs:14."
+        }
+      ],
+      "reasoning": "The fallback mechanism is implemented as specified. Only the input literal is wrong, for the same reason as the live-radio row: the requirement requires keys to equal builder output (\"Playing BBC Radio 4\"), and the code records that the delta from the manifest wording is intentional. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Satellite returns 404 and orchestrator falls back to Piper\n\n- **WHEN** the orchestrator dispatches the confirmation `\"Playing BBC Radio 4\"`\n- **AND** the lookup table maps it to canned id `playing_radio_4`\n- **AND** the satellite returns 404 `{\"error\": \"unknown_canned_id\", \"id\": \"playing_radio_4\"}` (e.g. baked WAV missing from satellite image)\n- **THEN** the orchestrator falls back to calling Piper `/speak` with the original text\n- **AND** logs a `tts.canned_fallback` warning with id `playing_radio_4` and reason `unknown_canned_id`\n- **AND** returns the TTS diagnostic from the Piper attempt",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the spec is right and the builder should emit the shorter manifest wording (\"Playing Radio 4.\" / \"Stopped.\"). The concurrent-canned-confirm design D2 and proposal do cite those literals. It fails for three reasons. First, the design itself says keys are 'the exact confirmation strings produced by the existing confirmation_for_* builders', and at the landing commit 024e44da the builders already emitted \"Playing BBC Radio 4\" (http.rs:1487 format!(\"Playing {}\", station_label)) and \"Stopped\" (http.rs:731), so the literal was a misquote of existing output, not a request to change it. Second, the same commit's canned_lookup.rs:14-19 records the wording delta as intentional. Third, the later spec-touching commit a29e1330 tests use \"Playing BBC Radio 4\" (confirmation.rs:568-705). Nothing in the history asks for the builder to change. The fallback mechanism is not in dispute. spec-wrong on the literal holds."
+      }
+    },
+    {
+      "scenario_id": "spoken-response/piper-fallback-after-canned-404-issues-cancel-ack",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/canned_lookup.rs:34",
+          "note": "The mapped phrase is \"Playing BBC Radio 4\"; \"Playing Radio 4.\" has no entry."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/confirmation.rs:56",
+          "note": "After the 404 fallback, speak_for_voice spawns a fire-and-forget satellite.cancel_ack() (line 62) before calling Piper speak_with_warmup with the original text."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spoken-response/spec.md:178",
+          "note": "Exact matching against builder strings; the builder emits \"Playing BBC Radio 4\" (bbc.rs:944/975)."
+        }
+      ],
+      "reasoning": "The cancel-ack-before-Piper behaviour after a canned 404 is implemented as specified. The only divergence is the input literal, which copied the manifest wording instead of the builder string that the exact-match requirement pins the key to. The code's intentional-delta note (canned_lookup.rs:14, commit 024e44da6) is the positive evidence that the code's key is the intended one. Grade stays minor.",
+      "proposed_spec_text": "#### Scenario: Piper fallback after canned 404 issues cancel-ack\n\n- **WHEN** the orchestrator calls `dispatch_confirmation(\"Playing BBC Radio 4\")`\n- **AND** the canned lookup maps it to id `playing_radio_4`\n- **AND** the satellite returns 404 (`unknown_canned_id`) — the baked WAV is missing from the satellite image\n- **THEN** the orchestrator logs `tts.canned_fallback` per the existing requirement\n- **AND** the orchestrator POSTs `/cancel-ack` to the satellite before falling through to Piper\n- **AND** the orchestrator invokes the Piper `/speak` endpoint with the original text",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "This scenario was added by a29e1330 (2026-05-23), after the lookup keys were set. The commit's own tests in confirmation.rs:673-705 use dispatch_confirmation(\"Playing BBC Radio 4\") and comment that this is what maps to playing_radio_4. So the author of the spec text and the code knew the real key, and the spec literal was copied from the older stale scenario. There is no evidence that the code should change. Opposing case tried: the spec is right and the builder should emit the shorter manifest wording (\"Playing Radio 4.\" / \"Stopped.\"). The concurrent-canned-confirm design D2 and proposal do cite those literals. It fails for three reasons. First, the design itself says keys are 'the exact confirmation strings produced by the existing confirmation_for_* builders', and at the landing commit 024e44da the builders already emitted \"Playing BBC Radio 4\" (http.rs:1487 format!(\"Playing {}\", station_label)) and \"Stopped\" (http.rs:731), so the literal was a misquote of existing output, not a request to change it. Second, the same commit's canned_lookup.rs:14-19 records the wording delta as intentional. Third, the later spec-touching commit a29e1330 tests use \"Playing BBC Radio 4\" (confirmation.rs:568-705). Nothing in the history asks for the builder to change. spec-wrong holds."
+      }
+    }
+  ]
+}

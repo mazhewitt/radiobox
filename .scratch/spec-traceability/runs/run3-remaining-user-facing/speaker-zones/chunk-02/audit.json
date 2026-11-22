@@ -1,0 +1,8 @@
+{"capability":"speaker-zones","chunk":2,"rows":[
+{"scenario_id":"speaker-zones/duck-attenuates-when-content-is-in-the-kitchen","confirmed":true,"reason":"Asserts ducked true, volume 10 (20 dB) and set_property IPC on the kitchen zone."},
+{"scenario_id":"speaker-zones/duck-is-a-no-op-when-content-is-in-the-living-room","confirmed":true,"reason":"Asserts ducked false, no IPC sent, and subsequent restore restored:false."},
+{"scenario_id":"speaker-zones/zone-switch-between-duck-and-restore-stays-balanced","confirmed":true,"reason":"Two tests assert restore to 100 after zone switch and no-op duck not restored after switching to kitchen."},
+{"scenario_id":"speaker-zones/louder-in-the-kitchen-adjusts-the-xvf-mixer","confirmed":true,"reason":"Asserts amixer sset with 10%+ and resulting 50% for the kitchen volume path."},
+{"scenario_id":"speaker-zones/switching-zones-while-paused-stays-paused","confirmed":true,"reason":"Asserts paused respawn on living_room sink at start 125, audible() empty, /state paused, unpause resumes with no resolveContent."},
+{"scenario_id":"speaker-zones/a-living-room-drop-while-paused-falls-back-to-the-kitchen-paused","confirmed":true,"reason":"Asserts paused respawn on kitchen sink after sidecar drop, nothing audible, state paused, unpause resumes on kitchen."}
+]}

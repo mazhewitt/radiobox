@@ -1,0 +1,310 @@
+{
+ "capability": "spoken-response",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spoken-response/text-is-spoken-successfully",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 254
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 13
+    }
+   ],
+   "reason": "speak_with_warmup posts /speak and returns SpeakResponse carrying duration_ms, voice, audio_out, chars; success diagnostic copies them.",
+   "test_surface": "crates/radiobox-orchestrator/src/tts.rs tests (stub Piper /speak 200)",
+   "unproven": "success-path fields duration_ms/voice/audio_out/chars asserted directly on tts.speak"
+  },
+  {
+   "scenario_id": "spoken-response/tts-service-is-unreachable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 283
+    }
+   ],
+   "reason": "Connect failure maps to TtsError::Unreachable (tts_unreachable); typed error is returned, no panic.",
+   "test_surface": "crates/radiobox-orchestrator/src/tts.rs tests",
+   "unproven": "process survival is structural (Result), not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/tts-service-is-reachable-but-does-not-answer-in-time",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 160
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "line": 283
+    }
+   ],
+   "reason": "timeout_if maps reqwest timeouts on send and body read to TtsError::Timeout, message \"timed out after Ns\".",
+   "test_surface": "crates/radiobox-orchestrator/src/tts.rs tests",
+   "unproven": "message naming the elapsed budget not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/voice-live-radio-command-speaks-concurrently-with-playback-start",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 662
+    }
+   ],
+   "reason": "dispatch_live_station drives execute_resolve_and_play and dispatch_confirmation under tokio::join!; join waits for both.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs (add overlap timing with slow TTS stub)",
+   "unproven": "resolver /play starting before TTS completes; wall-clock max not sum"
+  },
+  {
+   "scenario_id": "spoken-response/voice-programme-fallback-speaks-only-after-playback-succeeds",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 778
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 812
+    }
+   ],
+   "reason": "dispatch_audio (the on-demand variant, ResolvedPlayable::Audio) awaits execute_resolve_and_play, speaks confirmation only in the Played arm.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs or tests/http_say_playback.rs with ordered stubs",
+   "unproven": "on success /play precedes the confirmation"
+  },
+  {
+   "scenario_id": "spoken-response/stop-command-speaks-concurrently-with-the-stop-call",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 395
+    }
+   ],
+   "reason": "Non-Spotify stop runs execute_playback_control and dispatch_confirmation(\"Stopped\") under tokio::join!.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_playback.rs",
+   "unproven": "overlap of Stopped speech with the resolver stop call"
+  },
+  {
+   "scenario_id": "spoken-response/command-fails-and-error-speech-also-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 274
+    }
+   ],
+   "reason": "voice_error_response_with_policy keeps the original typed error and attaches the error-speech TTS diagnostic under result.tts.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen.rs (ollama_unreachable with TTS enabled, TTS URL dead)",
+   "unproven": "typed ollama_unreachable preserved with a failed tts diagnostic"
+  },
+  {
+   "scenario_id": "spoken-response/mcp-client-starts-playback-without-speaking",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 63
+    }
+   ],
+   "reason": "/mcp/tools/play_live_radio calls resolve-and-play and returns the plain envelope; no tts.speak call in the tools path.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+   "unproven": "non-dry-run delegation to resolver /play alongside no TTS"
+  },
+  {
+   "scenario_id": "spoken-response/timer-set-ack-carries-a-canned-wav-filename-in-the-response",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 162
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "line": 72
+    }
+   ],
+   "reason": "Envelope canned_ack field was removed; the ack WAV is dispatched to the satellite via /play-canned instead. No open change restores it.",
+   "spec_says": "Response envelope includes canned_ack: \"timer-set-10-minutes.wav\".",
+   "code_does": "Envelope has no canned_ack; the orchestrator POSTs /play-canned/timer-set-10-minutes to the satellite (asserted by http_say_timer.rs)."
+  },
+  {
+   "scenario_id": "spoken-response/cancel-ack-with-piper-container-down",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 162
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "line": 114
+    }
+   ],
+   "reason": "Same removed canned_ack field; the cancel WAV is dispatched satellite-side and Piper is not called.",
+   "spec_says": "Response envelope carries canned_ack: \"timer-cancelled.wav\".",
+   "code_does": "No canned_ack in envelope; timer-cancelled is dispatched via /play-canned, Piper untouched."
+  },
+  {
+   "scenario_id": "spoken-response/how-long-left-query-uses-piper",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "line": 102
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 197
+    }
+   ],
+   "reason": "ack_for_query builds \"4 minutes and 5 seconds remaining.\" as a Speak ack with no canned hint; goes through Piper, failure becomes a diagnostic, not a command failure.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_timer.rs (dead Piper stub)",
+   "unproven": "Piper failure leaves query ok with failed tts diagnostic"
+  },
+  {
+   "scenario_id": "spoken-response/live-radio-confirmation-skips-piper-when-canned-wav-exists",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "line": 34
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 90
+    }
+   ],
+   "reason": "Lookup key is \"Playing BBC Radio 4\" (no period); \"Playing Radio 4.\" is not in the table, so that literal would go to Piper. Mechanism otherwise matches.",
+   "spec_says": "tts.speak(\"Playing Radio 4.\") maps to playing_radio_4 and skips Piper.",
+   "code_does": "Lookup keys are \"Playing BBC Radio 4\" etc.; \"Playing Radio 4.\" has no entry and goes to Piper."
+  },
+  {
+   "scenario_id": "spoken-response/stop-confirmation-skips-piper-when-canned-wav-exists",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "line": 46
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 368
+    }
+   ],
+   "reason": "Code speaks and looks up \"Stopped\" (no period); \"Stopped.\" is not a key.",
+   "spec_says": "Lookup maps \"Stopped.\" to canned id stopped.",
+   "code_does": "Lookup key and spoken text are \"Stopped\" without a period."
+  },
+  {
+   "scenario_id": "spoken-response/satellite-returns-404-and-orchestrator-falls-back-to-piper",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "line": 34
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 111
+    }
+   ],
+   "reason": "Fallback, tts.canned_fallback log (id, reason unknown_canned_id) and Piper diagnostic all implemented; only the input literal \"Playing Radio 4.\" differs from the lookup key \"Playing BBC Radio 4\".",
+   "spec_says": "tts.speak(\"Playing Radio 4.\") is mapped to playing_radio_4.",
+   "code_does": "The mapped phrase is \"Playing BBC Radio 4\"; \"Playing Radio 4.\" is unmapped."
+  },
+  {
+   "scenario_id": "spoken-response/piper-fallback-after-canned-404-issues-cancel-ack",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "line": 34
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 56
+    }
+   ],
+   "reason": "Cancel-ack fires inside speak_for_voice after the 404 fallback; only the input literal differs from the lookup key.",
+   "spec_says": "dispatch_confirmation(\"Playing Radio 4.\") maps to playing_radio_4.",
+   "code_does": "The mapped phrase is \"Playing BBC Radio 4\"; \"Playing Radio 4.\" is unmapped."
+  },
+  {
+   "scenario_id": "spoken-response/cancel-ack-transport-failure-does-not-affect-piper-outcome",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 62
+    }
+   ],
+   "reason": "cancel_ack is spawned detached; failure logs ack.cancel_failed WARN and the diagnostic comes only from Piper.",
+   "test_surface": "crates/radiobox-orchestrator/src/confirmation.rs tests (tracing capture in own test binary)",
+   "unproven": "ack.cancel_failed WARN log"
+  },
+  {
+   "scenario_id": "spoken-response/piper-fallback-issues-cancel-ack-before-speaking",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 56
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 176
+    }
+   ],
+   "reason": "Prose path spawns /cancel-ack then calls Piper with original text without awaiting the cancel; satellite-side cancellation is wake-word-loop.",
+   "test_surface": "crates/radiobox-orchestrator/src/confirmation.rs tests (capture Piper body)",
+   "unproven": "Piper /speak receives the original text"
+  },
+  {
+   "scenario_id": "spoken-response/error-prose-path-also-issues-cancel-ack",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 197
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 56
+    }
+   ],
+   "reason": "speak_error routes through speak_for_voice, which issues cancel-ack then Piper with the text.",
+   "test_surface": "crates/radiobox-orchestrator/src/confirmation.rs tests (speak_error_issues_cancel_ack; capture Piper body)",
+   "unproven": "Piper /speak receives the original text"
+  }
+ ]
+}

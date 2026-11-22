@@ -910,6 +910,7 @@ mod tests {
         assert_eq!(ing, Some("butter"));
     }
 
+    // spec: maths-and-conversions/three-quarters-of-a-cup-of-sugar-in-grams
     #[test]
     fn three_quarters_of_a_cup_of_sugar_in_grams() {
         let cmd = parse_maths("three quarters of a cup of sugar in grams").unwrap();

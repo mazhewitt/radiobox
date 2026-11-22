@@ -1,0 +1,144 @@
+{
+ "capability": "speaker-warmup",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "speaker-warmup/first-turn-after-sustained-silence-is-audible-from-the-first-phoneme",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 80
+    }
+   ],
+   "reason": "Warm-up starts at wake (tested); first-phoneme audibility through the A10 signal-sense gate is a hardware outcome, covered only by manual by-ear / wav-skill checks on the Pi."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-skipped-while-audio-is-already-playing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 80
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 124
+    }
+   ],
+   "reason": "Warm-up is started unconditionally at wake and stopped after /listening/start reports paused/chime_ducked.",
+   "spec_says": "The satellite SHALL NOT start a warm-up when content is playing at wake.",
+   "code_does": "start_warmup(cfg) runs before /listening/start; stop_warmup() kills it afterwards if the response says paused or chime_ducked, so it starts briefly then stops."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-stops-when-the-turn-produces-no-spoken-output",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/warmup.py",
+     "line": 42
+    },
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 130
+    }
+   ],
+   "reason": "Warm-up is a bounded-length asset played by a reaper-tracked pw-play process that ends naturally; no explicit stop on no-speech bail.",
+   "test_surface": "satellite/tests/test_wakeword_warmup.py (reaper clears slot on natural end)",
+   "unproven": "Natural end of the bounded warm-up and return to silence; asset length is not asserted against the 6 s bound."
+  },
+  {
+   "scenario_id": "speaker-warmup/whatsapp-initiated-reply-after-idle-is-audible-from-the-first-phoneme",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 265
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "line": 74
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 777
+    }
+   ],
+   "reason": "WhatsApp dispatch is wrapped in with_warmup_eligible, and the lead-in flag is idle/playing gated; lead-in flag and decision are tested separately.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs tests: assert a WhatsApp turn sends warmup_lead_in=true",
+   "unproven": "WhatsApp entry point actually establishing the eligible scope; audibility itself is hardware."
+  },
+  {
+   "scenario_id": "speaker-warmup/timer-chime-after-idle-is-heard-from-its-onset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/chime.py",
+     "line": 131
+    },
+    {
+     "file": "satellite/src/chime_control.py",
+     "line": 35
+    },
+    {
+     "file": "satellite/src/http_server.py",
+     "line": 99
+    }
+   ],
+   "reason": "Chime playback prepends the 2 s lead-in when warmup_enabled; idle gating is not applied on this path but scenario only requires lead-in after idle.",
+   "test_surface": "satellite/tests (chime lead-in tests) and /chime/play handler test",
+   "unproven": "The /chime/play handler passing cfg.warmup_enabled through; first-cycle audibility is hardware."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-does-not-disturb-the-room",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/chime.py",
+     "line": 41
+    }
+   ],
+   "reason": "Lead-in level is -42 dBFS (tested non-silent, below 20% peak) but perceptual inaudibility in the kitchen is by-ear on the Pi; no verify-pi check covers it."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-does-not-break-the-voice-turn-it-protects",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/warmup.py",
+     "line": 71
+    }
+   ],
+   "reason": "Warm-up plays to the speaker while the mic captures; effect on ASR quality and wake re-trigger depends on acoustic coupling (XVF3800 AEC) and is only checkable on the Pi by live turns / corpus review."
+  },
+  {
+   "scenario_id": "speaker-warmup/rapid-follow-up-turn-skips-warm-up",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/warmup.py",
+     "line": 71
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 80
+    },
+    {
+     "file": "satellite/src/windows.py",
+     "line": 381
+    }
+   ],
+   "reason": "Skip window exists only on the orchestrator non-wake lead-in path.",
+   "spec_says": "A voice turn starting inside the skip window after a prior reply plays no warm-up signal.",
+   "code_does": "Satellite start_warmup has no idle/skip-window check; every wake and follow-up dispatch starts the warm-up when enabled (harmless on an open gate, the skip window applies only to warmup_should_lead_in in server.rs)."
+  }
+ ]
+}

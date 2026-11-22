@@ -1,0 +1,50 @@
+{
+ "capability": "spoken-response",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spoken-response/voice-failure-still-speaks-a-safe-error-after-a-prior-confirmation-attempt",
+   "confirmed": true,
+   "reason": "Asserts 404 unknown_entity envelope, safe fixed error utterance spoken last after confirmation, and tts_attempts retaining the confirmation diagnostic."
+  },
+  {
+   "scenario_id": "spoken-response/playback-succeeds-but-confirmation-fails",
+   "confirmed": true,
+   "reason": "Asserts ok true, state playing, and tts diagnostic attempted with success false and error kind."
+  },
+  {
+   "scenario_id": "spoken-response/command-fails-after-a-prior-confirmation-attempt-and-reports-both-tts-attempts",
+   "confirmed": true,
+   "reason": "Asserts original typed failure, top-level tts diagnostic, and tts_attempts.confirmation and .error."
+  },
+  {
+   "scenario_id": "spoken-response/unknown-canned-id-falls-back-to-piper",
+   "confirmed": true,
+   "reason": "Non-canned text calls Piper once, voice is Piper voice, satellite not called."
+  },
+  {
+   "scenario_id": "spoken-response/manifest-drift-is-caught-by-a-build-time-test",
+   "confirmed": true,
+   "reason": "Test fails with message naming the id when lookup and manifest drift."
+  },
+  {
+   "scenario_id": "spoken-response/piper-fallback-issues-cancel-ack-before-speaking",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts cancel-ack lands before Piper /speak, but the Piper stub discards the request body so the original text is never checked; satellite timer cancel and no-overlap outcome are satellite-side and not asserted.",
+   "unproven": "Piper /speak invoked with the original text; satellite-side cancel/no overlapping ack"
+  },
+  {
+   "scenario_id": "spoken-response/successful-canned-short-circuit-does-not-issue-cancel-ack",
+   "confirmed": true,
+   "reason": "Asserts voice canned and zero cancel-ack after waiting 200ms."
+  },
+  {
+   "scenario_id": "spoken-response/error-prose-path-also-issues-cancel-ack",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts cancel_ack==1 and Piper called once, but never asserts the Piper request carried the original text and says nothing on the user-hears-only-Piper outcome.",
+   "unproven": "Piper /speak invoked with the original text; satellite-side cancel/no overlapping ack"
+  }
+ ]
+}

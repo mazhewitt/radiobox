@@ -1,0 +1,48 @@
+{
+ "capability": "voice-help",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "voice-help/topic-subtopic-question-gets-the-authored-subtopic-answer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/help.rs",
+     "line": 71
+    }
+   ],
+   "reason": "dispatch_help does pure lookup and returns Confirmation::text(spoken) with no resolver or LLM call; selection of the verbatim text is tested, the dispatch wrapper and aggregator selection are not.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/help.rs tests: call dispatch_help with a Help playable and assert the confirmation text.",
+   "unproven": "dispatch_help confirmation wiring and aggregator picking help(timers, multiple)."
+  },
+  {
+   "scenario_id": "voice-help/closed-loop-phrasing-test-gates-authored-docs",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/tests/help_closed_loop.rs",
+     "line": 24
+    }
+   ],
+   "reason": "The closed-loop test returns early unless RADIOBOX_RUN_HELP_CLOSED_LOOP=1 and needs live Ollama, so it does not fail the build by default.",
+   "spec_says": "The closed-loop test runs in the test suite and a doc teaching a mis-parsing phrasing fails the build.",
+   "code_does": "The test skips silently unless RADIOBOX_RUN_HELP_CLOSED_LOOP=1 is set with a live model."
+  },
+  {
+   "scenario_id": "voice-help/question-shaped-command-performs-the-action",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 923
+    }
+   ],
+   "reason": "The tool fired for 'can you set a timer for five minutes' is start_timer, not set_timer; no set_timer tool exists. Behaviour (timer set, no help) matches.",
+   "spec_says": "The set_timer tool fires and no help answer is spoken.",
+   "code_does": "The prompt and corpus fixture route the utterance to start_timer; no tool named set_timer exists."
+  }
+ ]
+}

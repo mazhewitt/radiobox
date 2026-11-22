@@ -1,0 +1,14 @@
+{"capability": "provider-named-resume", "chunk": 1, "rows": [
+  {"scenario_id": "provider-named-resume/live-radio-announces-station-only",
+   "verdict": "unsure",
+   "grade": "minor",
+   "evidence": [
+     {"kind": "code", "ref": "crates/radiobox-orchestrator/src/skills/playback_control/resume_provider.rs:83", "note": "BbcLive confirmation is format!(\"Resuming {}\", station_label(station_id)); station_label(\"bbc_radio_fourfm\") returns \"BBC Radio 4\" (crates/radiobox-orchestrator/src/skills/bbc.rs:970), so the spoken phrase is \"Resuming BBC Radio 4\"."},
+     {"kind": "history", "ref": "01a57048", "note": "The introducing commit wrote the spec example \"Resuming Radio 4\" and, in the same commit, a unit test asserting Some(\"Resuming BBC Radio 4\") for the no-cursor live case; the mismatch has existed since day one."},
+     {"kind": "history", "ref": "52c7e3e7", "note": "Rewrote this exact scenario (\"Live radio announces station only\" -> \"Resuming Radio 4\") and the commit message says live confirmation is now \"Resuming Radio 4\", yet kept the test live_announces_station_only asserting \"Resuming BBC Radio 4\"."},
+     {"kind": "intent", "ref": "openspec/changes/live-resume-where-paused/specs/provider-named-resume/spec.md:125", "note": "The open change (335e47da, 2026-11-10) restates \"Resuming Radio 4\" again, while the requirement's own note uses \"Resuming BBC Radio 4 from four forty-four pm\"; the author's prose uses both forms."},
+     {"kind": "code", "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:946", "note": "station_label is the shared spoken station name; play confirmations say \"Playing BBC Radio 4\", so the BBC prefix is consistent house style for live stations."}
+   ],
+   "reasoning": "The code speaks \"Resuming BBC Radio 4\"; the scenario says \"Resuming Radio 4\". For the code: a test written deliberately alongside the spec asserts the BBC-prefixed phrase, it survived two rewrites of the scenario, and it matches the shared station_label used by every live-station confirmation. For the spec: the owner wrote \"Resuming Radio 4\" in three separate change texts and one commit message, most recently on 2026-11-10. Neither side has a recorded decision on the BBC prefix, so this does not meet the bar for spec-wrong or defect. Grade stays minor because only the wording differs; the behaviour is the same.",
+   "question": "Should live resume say \"Resuming BBC Radio 4\" (code + its deliberate test since 01a57048, consistent with \"Playing BBC Radio 4\") or \"Resuming Radio 4\" (spec text written in 01a57048, 52c7e3e7 and the open live-resume-where-paused change)? I lean toward the code (the spec's \"Radio 4\" reads as shorthand). Code answer -> spec-wrong: change the scenario to \"Resuming BBC Radio 4\" in the main spec and the open change delta. Spec answer -> defect: drop the BBC prefix for resume confirmations."}
+]}

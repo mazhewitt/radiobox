@@ -124,6 +124,8 @@ describe('mergedAudioSearch', () => {
   })
 
   // 9.3 ─── Non-catalog brand: Tier 1 empty, Tier 3 returns results — NOT a 404
+  // spec: podcasts/curated-catalog-miss-does-not-404
+  // spec: podcasts/heard-name-does-not-match-any-catalog-title-strongly-enough
   it('9.3 returns Tier 3 candidates for non-catalog brand without erroring', async () => {
     setCatalogCache(new Map()) // no cache entries
 
@@ -301,6 +303,8 @@ describe('mergedAudioSearch — duplicate-title tie-break (task 3.2)', () => {
     vi.mocked(searchCandidates).mockResolvedValue([])
   })
 
+  // spec: podcasts/heard-name-matches-a-directory-title-strongly-enough-to-short-circuit
+  // spec: podcasts/duplicate-titles-tie-break-on-freshness
   it('3.2: on equal title scores, returns the entry with the most recent last_publish_date', async () => {
     // The More or Less duplicate pair: p02nrss1 is the fresher edition.
     const fresh = makeEntry('p02nrss1', 'More or Less', '2026-07-01T09:00:00+0100')
@@ -341,6 +345,7 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     vi.mocked(searchCandidates).mockResolvedValue([])
   })
 
+  // spec: podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting
   it('4.3: a misheard "moral less" surfaces More or Less as a below-threshold candidate', async () => {
     setCatalogCache(new Map([
       ['p02nrss1', makeEntry('p02nrss1', 'More or Less', '2026-07-01T09:00:00+0100')],
@@ -356,6 +361,7 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     expect(result.candidates.some(c => c.programme_id === 'p02nrss1')).toBe(true)
   })
 
+  // spec: podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting
   it('4.3: a phonetic-only match never short-circuits Tier 3', async () => {
     setCatalogCache(new Map([
       ['p02nrss1', makeEntry('p02nrss1', 'More or Less', '2026-07-01T09:00:00+0100')],
@@ -367,6 +373,7 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     expect(result.shortCircuitedTier3).toBe(false)
   })
 
+  // spec: podcasts/heard-name-does-not-match-any-catalog-title-strongly-enough
   it('4.3: a short generic utterance ("pam") does NOT phonetic-match a short-code show ("PM")', async () => {
     // "pm", "pam", "pom" all encode to the 2-char "PM"; the min-code-length gate
     // must keep such short codes out of the phonetic pass so "pam" surfaces no
@@ -382,6 +389,7 @@ describe('mergedAudioSearch — phonetic assist (task 4.3)', () => {
     expect(result.candidates.some(c => c.programme_id === 'b006qskw')).toBe(false)
   })
 
+  // spec: podcasts/heard-name-matches-a-directory-title-strongly-enough-to-short-circuit
   it('4.3: an exact title still wins (short-circuits) over a phonetic collision', async () => {
     setCatalogCache(new Map([
       ['p02nrss1', makeEntry('p02nrss1', 'More or Less', '2026-07-01T09:00:00+0100')],
@@ -548,6 +556,7 @@ describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task
     setCatalogCache(new Map())
   })
 
+  // spec: podcasts/a-b-m-or-p-prefixed-pid-is-recognised
   it('2.6: a p-prefixed brand PID not in the catalog (e.g. BBC News) passes through as a tier3 candidate', async () => {
     // Regression for the blocker found in review: BBC News (`p002vsmz`) has
     // no podcast RSS feed, so this must NOT come back tagged `source:
@@ -567,6 +576,7 @@ describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task
     ])
   })
 
+  // spec: podcasts/a-b-m-or-p-prefixed-pid-is-recognised
   it('2.6: an m-prefixed episode PID not in the catalog passes through as a tier3 candidate', async () => {
     const result = await mergedAudioSearch(mockPage, 'm002bl0x')
     expect(result.chosenProgrammeId).toBe('m002bl0x')
@@ -580,6 +590,8 @@ describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task
     ])
   })
 
+  // spec: podcasts/a-canonical-pid-is-accepted-as-a-name
+  // spec: podcasts/a-b-m-or-p-prefixed-pid-is-recognised
   it('2.6: a b-prefixed PID not in the catalog also passes through as a tier3 candidate (e.g. PM, b006qskw — same latent bug, same fix)', async () => {
     const result = await mergedAudioSearch(mockPage, 'b006qskw')
     expect(result.chosenProgrammeId).toBe('b006qskw')
@@ -593,6 +605,7 @@ describe('mergedAudioSearch — raw PID passthrough accepts b/m/p prefixes (task
     ])
   })
 
+  // spec: podcasts/a-canonical-pid-is-accepted-as-a-name
   it('2.6: a PID that IS in the catalog still passes through as a tier1 candidate (has a real RSS feed)', async () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
     const result = await mergedAudioSearch(mockPage, 'b006qykl')
@@ -986,6 +999,7 @@ describe('mergedAudioSearch — the `phonetic` flag', () => {
   const byId = (cands: readonly { programme_id: string }[], pid: string) =>
     cands.find(c => c.programme_id === pid)!
 
+  // spec: podcasts/a-phonetic-contribution-is-distinguishable-from-a-token-match
   it('directory leg: the phonetic assist is flagged and the token match is not', async () => {
     setCatalogCache(new Map([
       // "moralless" → MRLS; "moreorless" → MRRLS, distance 1 → phonetic assist.
@@ -1016,6 +1030,7 @@ describe('mergedAudioSearch — the `phonetic` flag', () => {
   // Absent and `false` are different things over the wire: a consumer that has to
   // guess which one it received cannot enforce anything. So the field is PRESENT on
   // every candidate the merged path emits, on every route out of it.
+  // spec: podcasts/a-phonetic-contribution-is-distinguishable-from-a-token-match
   it('every merged-path candidate carries a boolean `phonetic`, never undefined', async () => {
     setCatalogCache(new Map([['b006qj8q', makeEntry('b006qj8q', 'Farming Today')]]))
     setProgrammesIndex(indexMap(makeIndexEntry('b006qptc', 'World at One')))
@@ -1155,6 +1170,7 @@ describe('mergedAudioSearch — a phonetic candidate\'s emitted score is capped'
   // A cap that only lowers is not the same as a cap that rewrites: a phonetic hit
   // whose token score is already weak keeps that weaker score, so ordering below
   // the cap is unchanged.
+  // spec: podcasts/phonetic-near-miss-surfaces-a-candidate-without-short-circuiting
   it('a phonetic hit already below the cap keeps its own (lower) score', async () => {
     setCatalogCache(new Map([
       ['p02nrss1', makeEntry('p02nrss1', 'More or Less')],

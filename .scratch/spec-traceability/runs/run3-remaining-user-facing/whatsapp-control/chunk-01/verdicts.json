@@ -1,0 +1,108 @@
+{
+  "capability": "whatsapp-control",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "whatsapp-control/bridge-retries-on-5xx-with-exponential-backoff",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/whatsapp/patches/radiobox_inbound.go:81",
+          "note": "Loop runs len(schedule)=4 attempts and sleeps only between attempts (line 108), so the delays are 1s, 2s, 5s; the 10s entry is never used."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/whatsapp/patches/radiobox_inbound_test.go:124",
+          "note": "The test pins '4 attempts total: initial + 3 retries -> 3 sleeps (1s, 2s, 5s)', so the three-sleep behaviour was chosen and tested on purpose."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/tasks.md:15",
+          "note": "Task 2.6 is checked off as 'full backoff schedule (4 attempts, three sleeps 1s/2s/5s)': the implementer's recorded reading."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/design.md:129",
+          "note": "Design D7 says '1s, 2s, 5s, 10s (max 4 attempts, ~18s total wall clock)'. 18s = 1+2+5+10, so the design expected all four delays. Risk note at design.md:191 relies on a ~18s window to cover orchestrator restarts of 'typically <10s'."
+        }
+      ],
+      "reasoning": "The scenario contradicts itself. Four delays after the first attempt means five attempts, which breaks 'max 4 attempts total', so some spec text has to change either way. The code keeps the 4-attempt cap and drops the 10s delay, and task 2.6 plus its test record that choice. But the design's ~18s window, which it relies on to ride out an orchestrator restart, only exists if the 10s delay is slept. The code's window is about 8s. So there is evidence for both readings and nothing later settles it.",
+      "question": "Does the bridge stop after 4 attempts with 1s/2s/5s sleeps (code, task 2.6, test), or keep the full 1+2+5+10 = ~18s retry window that design D7 relies on to cover <10s orchestrator restarts? Leaning towards the 18s window as the intent, but it is close. Answering '4 attempts, 3 sleeps' triggers a spec edit that removes 10s from the scenario and the requirement. Answering '18s window' triggers a bridge-patch fix (5 attempts, or sleep after every schedule entry) and an update to the test's wantSleeps."
+    },
+    {
+      "scenario_id": "whatsapp-control/now-playing-replies-with-the-spoken-text-in-whatsapp",
+      "verdict": "defect",
+      "grade": "major",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/now_playing.rs:139",
+          "note": "now_playing speaks its own text through dispatch_confirmation and then returns SkillOutcome with confirmation: None (line 149; the idle/Spotify branches do the same)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs:279",
+          "note": "The WA prose reply (whatsapp_client.send) only runs when outcome.confirmation is Some, so now_playing never sends /api/send. ctx.wa_reply_to is set but no skill reads it (grep finds only the constructor)."
+        },
+        {
+          "kind": "history",
+          "ref": "07eae761",
+          "note": "At the shipping commit, now_playing already returned confirmation: None and never set tts_fallback_phrase, which was the field the original fan-out read. The scenario never held. 26d2b446 moved the fan-out to outcome.confirmation without changing this."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/design.md:116",
+          "note": "Design D6 names now_playing as the main prose-output tool that must also reply in WA, and explains why (the answer is the tool's value)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/tasks.md:55",
+          "note": "Task 7.8 (prose tool -> react AND /api/send) was left unchecked and deferred to e2e. 10.5 was then marked 'covered' as 'symmetric' and never run for real."
+        }
+      ],
+      "reasoning": "The design names now_playing explicitly as the tool this requirement exists for, and nothing later reverses that, so the spec states the intended behaviour. The code path is concrete: now_playing speaks for itself and returns confirmation: None, and the inbound fan-out only sends a WA reply when confirmation is Some. That has been true since the feature shipped. Its test was deferred and then waved through as 'symmetric'. The grade stays major because the user-facing answer goes missing.",
+      "defect_summary": "Asking 'what's playing?' in the WhatsApp control group gets a play reaction but no text reply. now_playing (crates/radiobox-orchestrator/src/skills/now_playing.rs) speaks the answer in the kitchen itself and returns confirmation: None, and whatsapp_inbound.rs:279 only sends /api/send when confirmation is Some. A remote user never sees what is playing, which is the only reason to ask from WhatsApp.",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: spec-wrong, on the grounds that the code's 'skills that speak themselves return confirmation: None and stay silent here' convention (whatsapp_inbound.rs ~273-277, introduced with 26d2b446 on 2026-07-08) is a deliberate later design that leaves self-speaking skills out of the WA fan-out, and that 06c03635 (2026-05-16) deliberately suppresses now_playing speech in some cases. It fails. 26d2b446 is a timer/stop-everything fix ('Closes .scratch/timer-improvements/01') that only moved the fan-out from the dead tts_fallback_phrase reader to outcome.confirmation; it says nothing about WA replies for now_playing, and the comment cites shopping-list, not now_playing. 06c03635 predates the WA feature and only concerns Spotify kitchen TTS collisions. The spec file has been touched by one commit only (07eae761, the shipping commit, whose message promises 'for prose-output tools a WhatsApp reply'), and grep of .scratch/, design/, docs/ and CONTEXT.md finds no recorded decision dropping WA prose replies. ctx.wa_reply_to (skills/mod.rs:213) is still plumbed but read by no skill, which looks like unfinished wiring, not a reversal. Design D6 in openspec/changes/archive/2026-05-17-add-whatsapp-control/design.md names now_playing as the motivating case. No positive evidence for spec-wrong exists, so the defect verdict stands."
+      }
+    },
+    {
+      "scenario_id": "whatsapp-control/any-sender-in-the-allowlisted-group-is-authorised",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs:184",
+          "note": "sender_jid is only info-logged and passed to react (line 249). The WA path writes no activation record at all."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/activations.rs:61",
+          "note": "ActivationEvent has no sender field, and its only writer is http/listen/activation.rs:80, which is /listen only."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/activations-buffer/spec.md:6",
+          "note": "The activations buffer is defined as a record of every /listen request: a .wav plus a radiobox.activation/v1 JSON whose field names MUST match exactly. A text-only WA turn has no audio and the schema has no sender_jid."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/design.md:72",
+          "note": "Design D3 is titled 'sender_jid is logged for traceability' and mentions no activations record. tasks.md has no task for writing activations from WA."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-17-add-whatsapp-control/design.md:194",
+          "note": "Against that, the risk section says 'Monitor activations buffer for WA-origin turns once shipped', which suggests the author expected WA turns to land in the activations buffer."
+        }
+      ],
+      "reasoning": "The dispatch half of the scenario holds: nothing gates on sender_jid. The activations half has never held. WA dispatch writes no activation record and the record type has no sender field. For spec-wrong: design D3 only commits to logging, no task ever built it, and the activations-buffer capability is /listen-plus-WAV with a frozen schema. For defect: the design's risk section expects WA-origin turns to show up in the activations buffer. Neither is a later decision that settles it, so this cannot be marked spec-wrong without the owner.",
+      "question": "Should WhatsApp-originated turns write an activations record that carries sender_jid (design.md:194 expects WA turns in the buffer), or is the info log on the inbound line enough traceability (design D3, no task, and activations-buffer is /listen+WAV with an exact schema)? Leaning towards logs only (spec-wrong). Answering 'logs only' triggers a spec edit replacing 'activations row' with the inbound info log. Answering 'activations' triggers an activations-buffer schema change plus a WA writer."
+    }
+  ]
+}

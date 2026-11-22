@@ -95,3 +95,44 @@ what counts as minor and as unsure: `01-out-trade-adjudication.md`.
   acknowledged that without changing it. Lean: lazy is intended; rewrite the
   scenario. A boot refresh would make a revoked token visible on `/health`
   straight after a restart, which is the argument the other way.
+
+## Run 3 (2026-11-22)
+
+- `provider-named-resume/live-radio-announces-station-only`. The spec says the
+  live resume confirmation is "Resuming Radio 4"; the code says "Resuming BBC
+  Radio 4", using the same station label as "Playing BBC Radio 4", and a test
+  written with the spec asserts the BBC form. The open change
+  `live-resume-where-paused` restates the "Radio 4" wording. Lean: the code;
+  the spec's "Radio 4" reads as shorthand. If so, fix the wording in that
+  change's delta before it is archived.
+- `whatsapp-control/bridge-retries-on-5xx-with-exponential-backoff`. The
+  scenario contradicts itself: delays of 1 s, 2 s, 5 s and 10 s need five
+  attempts, but it also says "max 4 attempts total". The code makes 4 attempts
+  with sleeps of 1 s, 2 s and 5 s (`deploy/whatsapp/patches/radiobox_inbound.go:81`),
+  as task 2.6 and its test record. Design D7 relies on an ~18 s window to ride
+  out an orchestrator restart, which the code's 8 s does not give. Lean: the
+  18 s window was the intent, but it is close.
+- `whatsapp-control/any-sender-in-the-allowlisted-group-is-authorised`. The
+  spec says the activations row records `sender_jid`. WhatsApp turns write no
+  activations record at all; the sender is only logged
+  (`crates/radiobox-orchestrator/src/whatsapp_inbound.rs:184`). Design D3
+  commits only to logging and no task built the record. Lean: logs are enough;
+  drop the clause.
+- `voice-timers/chime-fires-while-no-audio-is-playing`. Not an out-trade. The
+  orchestrator always sends the duck request, but the resolver does nothing
+  when nothing is playing (`resolver/src/volume.ts:87`), so the chime plays
+  without ducking anything, as the scenario says. The matching
+  `audio-duck-on-wake` scenario, which claimed the orchestrator skips the
+  request, was corrected. This one needs a test, not a decision.
+- `speaker-warmup/rapid-follow-up-turn-skips-warm-up`, and its requirement
+  "Warm-up is skipped inside the amplifier re-arm window". The spec describes
+  a configurable idle-time window, tracked from when kitchen playback last
+  produced signal, inside which the warm-up is skipped. No such window exists
+  in `satellite/` or `deploy/`. The satellite's wake-path warm-up starts on
+  every wake (`satellite/src/wake_turn.py:80`), and the orchestrator's nudge
+  before unprompted speech is skipped on the A10's reported state (already
+  playing), not on elapsed time (`crates/radiobox-orchestrator/src/a10_gate.rs:112`).
+  The adjudicator proposed rewriting the scenario; the prose pass could not
+  confirm the replacement text against the code, so the requirement was left
+  as it was. Either the window is still wanted (a small feature) or the
+  requirement should describe the state-based skip that shipped.

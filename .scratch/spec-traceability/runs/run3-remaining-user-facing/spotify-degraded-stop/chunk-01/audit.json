@@ -1,0 +1,3 @@
+{"capability":"spotify-degraded-stop","chunk":1,"rows":[
+{"scenario_id":"spotify-degraded-stop/force-stop-does-not-touch-the-credential-cache","confirmed":true,"reason":"test_oneshot_restarts_only_and_never_restores_credentials asserts the oneshot script contains 'systemctl restart radiobox-librespot.service' and assertNotIn for credentials.json, librespot-kitchen-credentials and podman volume inspect; the path-unit test asserts the force-stop unit does not watch the reclaim sentinel, so no restore runs."}
+]}

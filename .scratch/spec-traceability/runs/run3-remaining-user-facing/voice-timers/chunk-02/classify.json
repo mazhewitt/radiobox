@@ -1,0 +1,62 @@
+{
+ "capability": "voice-timers",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "voice-timers/non-timer-utterance-dispatches-as-today",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 660
+    }
+   ],
+   "reason": "The execute_voice_play arm no longer exists; play_live_radio is dispatched through the skills layer. Radio 4 still plays, only the named arm is stale.",
+   "spec_says": "The orchestrator dispatches play_live_radio via the existing execute_voice_play arm.",
+   "code_does": "No execute_voice_play function exists (only a comment in skills/bbc.rs references it); play is dispatched by the BBC skill handler."
+  },
+  {
+   "scenario_id": "voice-timers/out-of-scope-utterance-refuses-per-system-prompt",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 100
+    }
+   ],
+   "reason": "Weather is now an in-scope tool; stale scenario example. No open change rewrites it.",
+   "spec_says": "Asking 'what's the weather' makes Gemma refuse in one sentence and the orchestrator returns an error response.",
+   "code_does": "'what's the weather' parses as a weather_query tool call and is answered."
+  },
+  {
+   "scenario_id": "voice-timers/starting-a-timer-while-the-chime-rings-silences-it",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 378
+    }
+   ],
+   "reason": "Code silences the chime, arms the timer and returns ack_for_set unchanged; the test covers silence and arming.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_timer.rs say_start_timer_while_chime_rings_silences_chime",
+   "unproven": "10-minute duration, normal ack text, and ducked-radio restore in this flow are not asserted."
+  },
+  {
+   "scenario_id": "voice-timers/starting-a-timer-with-no-chime-active-is-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 378
+    }
+   ],
+   "reason": "No /chime/stop when inactive; ack_for_set returned as before.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_say_timer.rs say_start_timer_without_chime_does_not_stop_chime",
+   "unproven": "The normal start acknowledgement is not asserted."
+  }
+ ]
+}

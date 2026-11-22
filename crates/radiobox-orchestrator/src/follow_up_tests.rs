@@ -45,6 +45,7 @@ fn precheck_stop_before_dismissal() {
     assert_eq!(precheck("cancel"), PreCheck::Stop);
 }
 
+// spec: continued-conversation/an-explicit-dismissal-closes-the-window
 #[test]
 fn precheck_dismissals() {
     assert_eq!(precheck("nothing"), PreCheck::Dismissal);
@@ -206,6 +207,7 @@ fn affirmative_is_deterministic_on_a_one_candidate_window_without_a_fallback() {
     );
 }
 
+// spec: continued-conversation/dismissal-runs-the-declared-fallback
 #[test]
 fn classify_dismissal_runs_the_declared_fallback() {
     let a = classify(
@@ -240,6 +242,7 @@ fn classify_stop_still_wins_over_a_declared_fallback() {
     assert_eq!(a, FollowUpAction::Stop);
 }
 
+// spec: continued-conversation/windows-without-a-fallback-are-unchanged
 #[test]
 fn classify_dismissal_without_a_fallback_is_unchanged() {
     let a = classify(

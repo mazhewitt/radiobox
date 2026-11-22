@@ -823,6 +823,7 @@ describe('Resolver.resolveContent — audio_search', () => {
     expect(result.stream_url).toBe('https://podcasts.files.bbci.co.uk/did.mp3')
   })
 
+  // spec: podcasts/curated-catalog-miss-does-not-404
   // spec: content-resolution/content-not-found-does-not-trigger-fallback
   it('throws unknown_entity (404) when the merged search returns no candidates', async () => {
     const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
@@ -1012,6 +1013,7 @@ describe('Resolver.resolveContent — audio_search relevance floor', () => {
     }
   }
 
+  // spec: podcasts/curated-catalog-miss-does-not-404
   it('refuses with unknown_entity (404) when the best candidate shares no title token with the query', async () => {
     const { mergedAudioSearch } = await import('../../src/mergedSearch.js')
     vi.mocked(mergedAudioSearch).mockResolvedValueOnce(mockMerged(PROMOTED_ROWS) as never)

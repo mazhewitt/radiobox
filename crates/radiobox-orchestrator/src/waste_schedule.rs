@@ -569,6 +569,7 @@ mod tests {
     }
 
     // ── Task 3.1: RED — first failing test for next-karton resolution.
+    // spec: waste-collection-schedule/karton-absolute-lookup
     #[test]
     fn next_karton_after_21may_is_2jul() {
         let s = schedule();
@@ -581,6 +582,7 @@ mod tests {
 
     // ── Task 3.3: per-stream branches.
 
+    // spec: waste-collection-schedule/kehricht-skips-holiday
     #[test]
     fn kehricht_skips_holiday_karfreitag() {
         let s = schedule();
@@ -602,6 +604,7 @@ mod tests {
         assert_eq!(got, NaiveDate::from_ymd_opt(2026, 7, 8).unwrap());
     }
 
+    // spec: waste-collection-schedule/gr-ngut-winter-biweekly
     #[test]
     fn gruengut_winter_biweekly_picks_listed_date() {
         let s = schedule();
@@ -612,6 +615,7 @@ mod tests {
         assert_eq!(got, NaiveDate::from_ymd_opt(2026, 1, 21).unwrap());
     }
 
+    // spec: waste-collection-schedule/gr-ngut-winter-to-summer-transition
     #[test]
     fn gruengut_winter_to_summer_transition() {
         let s = schedule();

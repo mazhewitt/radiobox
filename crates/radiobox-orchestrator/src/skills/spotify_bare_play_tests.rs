@@ -408,6 +408,7 @@ async fn bare_play_api_5xx_during_resume_check_keeps_existing_error_mapping() {
 /// play exactly once, succeeding once the device re-registers. Mirrors
 /// `spotify_drift_tests.rs::post_reclaim_transfer_500_is_retried_within_the_window`'s
 /// wiring shape.
+// spec: spotify-speaker-reclaim/auto-reclaim-restores-the-device-and-the-retried-play-starts
 // spec: spotify-playback/device-hijacked-reclaim-restores-it-and-the-play-retries
 #[tokio::test]
 async fn bare_play_cold_replay_device_miss_triggers_reclaim_and_retried_play_succeeds() {

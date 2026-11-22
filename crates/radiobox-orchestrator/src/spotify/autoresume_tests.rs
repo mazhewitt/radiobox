@@ -250,6 +250,7 @@ fn assert_transfer_play_true(transfers: &[serde_json::Value]) {
     );
 }
 
+// spec: spotify-connect-drift-recovery/restart-while-playing-resumes-once-the-device-is-listed
 #[tokio::test]
 async fn restarted_event_while_playing_transfers_once_device_is_listed() {
     // Device missing for the first two probes: the transfer must wait for it.
@@ -277,6 +278,8 @@ async fn restarted_event_while_playing_transfers_once_device_is_listed() {
     );
 }
 
+// spec: spotify-connect-drift-recovery/the-orchestrator-s-own-wake-window-pause-does-not-block-the-resume
+// spec: audio-duck-on-wake/cancel-after-no-speech-bail-releases-the-duck
 #[tokio::test]
 async fn own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_resumes() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -313,6 +316,7 @@ async fn own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_res
     assert_transfer_play_true(&rig.transfers().await);
 }
 
+// spec: spotify-connect-drift-recovery/an-app-pause-blocks-the-resume
 #[tokio::test]
 async fn app_pause_then_restart_is_skipped_by_the_guard() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -342,6 +346,7 @@ async fn app_stop_then_restart_is_skipped_by_the_guard() {
     assert!(rig.transfers().await.is_empty());
 }
 
+// spec: spotify-connect-drift-recovery/an-app-pause-3-minutes-before-the-restart-blocks-the-resume
 #[tokio::test]
 async fn app_pause_three_minutes_ago_is_skipped_by_the_guard() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -359,6 +364,7 @@ async fn app_pause_three_minutes_ago_is_skipped_by_the_guard() {
     assert!(rig.transfers().await.is_empty());
 }
 
+// spec: spotify-connect-drift-recovery/playback-that-left-playing-more-than-2-minutes-ago-is-not-resumed
 #[tokio::test]
 async fn left_playing_more_than_two_minutes_ago_makes_no_call() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -403,6 +409,7 @@ async fn left_playing_within_two_minutes_by_own_pause_resumes() {
     assert_transfer_play_true(&rig.transfers().await);
 }
 
+// spec: spotify-connect-drift-recovery/a-killed-librespot-that-never-reported-stopping-is-resumed
 #[tokio::test]
 async fn sigkilled_librespot_with_no_event_resumes() {
     // Voice-started Spotify; librespot SIGKILLed so no `paused`/`stopped`
@@ -471,6 +478,7 @@ async fn later_playing_event_clears_a_user_pause() {
     assert_transfer_play_true(&rig.transfers().await);
 }
 
+// spec: spotify-connect-drift-recovery/a-restart-during-a-voice-turn-waits-for-the-turn
 #[tokio::test]
 async fn restart_during_open_listen_window_waits_for_the_window_to_close() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -526,6 +534,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
 /// capture test asserts on (seen as a flaky "0 WARN" when run together).
 static GIVE_UP_WARN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// spec: spotify-connect-drift-recovery/the-device-never-relists
 #[tokio::test]
 async fn device_never_relists_gives_up_clears_state_and_warns_once() {
     let _serial = GIVE_UP_WARN.lock().await;
@@ -571,6 +580,7 @@ impl Rig {
     }
 }
 
+// spec: spotify-connect-drift-recovery/the-device-never-relists
 #[tokio::test]
 async fn give_up_then_wake_neither_pauses_nor_resumes_spotify() {
     let _serial = GIVE_UP_WARN.lock().await;
@@ -593,6 +603,7 @@ async fn give_up_then_wake_neither_pauses_nor_resumes_spotify() {
     assert!(rig.transfers().await.is_empty());
 }
 
+// spec: spotify-connect-drift-recovery/a-wake-during-the-device-wait-holds-the-transfer
 #[tokio::test]
 async fn listen_window_opened_during_device_wait_defers_the_transfer() {
     // The device is missing for the first probes; a wake lands meanwhile.
@@ -683,6 +694,7 @@ async fn listen_window_opened_during_device_wait_survives_the_give_up() {
     );
 }
 
+// spec: spotify-connect-drift-recovery/a-failed-voice-stop-still-blocks-the-resume
 #[tokio::test]
 async fn voice_stop_that_fails_against_the_drifted_device_blocks_the_resume() {
     use radiobox_voice::skill::IntentVia;
@@ -729,6 +741,7 @@ async fn voice_stop_that_fails_against_the_drifted_device_blocks_the_resume() {
 // confirm + retry.
 
 /// transfer 2xx + a `playing` event → `ok`, with no resume retry issued.
+// spec: spotify-connect-drift-recovery/restart-while-playing-resumes-once-the-device-is-listed
 #[tokio::test]
 async fn transfer_confirmed_by_playing_event_needs_no_retry() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -845,6 +858,7 @@ async fn benign_403_transfer_without_playing_retries() {
 /// resume. The confirm baseline is taken before the transfer is issued, so the
 /// event is not missed — missing it sent a retry at an already-playing device
 /// and a false `not_playing` cleared the state while music played.
+// spec: spotify-connect-drift-recovery/a-playing-that-beats-the-transfer-s-response-confirms-the-resume
 #[tokio::test]
 async fn playing_before_the_transfer_response_returns_confirms_without_retry() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -870,6 +884,7 @@ async fn playing_before_the_transfer_response_returns_confirms_without_retry() {
 /// transfer 2xx → librespot restores the track `paused` (the 2026-11-04 shape)
 /// → one `/play` retry → `playing` → `ok`. The `paused` is the resume's own
 /// echo, not a user pause: it must not block the retry.
+// spec: spotify-connect-drift-recovery/a-transfer-restored-paused-is-retried-once-and-confirmed
 #[tokio::test]
 async fn paused_echo_after_transfer_is_not_a_user_pause_and_the_retry_plays() {
     let rig = rig(Devices::ListedAfter(0)).await;
@@ -910,6 +925,7 @@ async fn retry_rejected_403_but_playing_arrives_is_ok() {
 
 /// A wake during the confirm wait owns the turn. The user says "stop": when the
 /// window closes the guard is re-run, so no retry restarts Spotify over the stop.
+// spec: spotify-connect-drift-recovery/a-voice-turn-during-confirmation-owns-the-device
 #[tokio::test]
 async fn wake_and_voice_stop_during_confirm_wait_issues_no_retry() {
     use radiobox_voice::skill::IntentVia;
@@ -957,6 +973,7 @@ async fn wake_and_voice_stop_during_confirm_wait_issues_no_retry() {
 /// A wake during the confirm wait that ends normally: the end-of-listen unduck
 /// is the `/play` that makes librespot report `playing`, which confirms the
 /// resume — no extra retry on top of it.
+// spec: spotify-connect-drift-recovery/a-voice-turn-during-confirmation-owns-the-device
 #[tokio::test]
 async fn wake_during_confirm_wait_unduck_playing_confirms() {
     let rig = rig_with_confirm_ms(Devices::ListedAfter(0), 3_000).await;
@@ -1006,6 +1023,7 @@ fn overlapping_confirmations_keep_the_echo_gate_until_the_last_ends() {
 /// A voice turn that outlasts the confirm wait: the retry must not be sent
 /// while the window is open (it would start music over the turn). Once the
 /// window closes, the unduck's `playing` confirms the resume.
+// spec: spotify-connect-drift-recovery/a-voice-turn-during-confirmation-owns-the-device
 #[tokio::test]
 async fn no_retry_while_a_wake_window_outlasts_the_confirm_wait() {
     let rig = rig(Devices::ListedAfter(0)).await; // 300 ms confirm

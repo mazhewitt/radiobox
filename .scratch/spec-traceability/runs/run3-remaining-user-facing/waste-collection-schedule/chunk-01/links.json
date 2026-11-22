@@ -1,0 +1,269 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-future-date-in-same-year",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_specific_stream_future_date",
+     "line": 15
+    }
+   ],
+   "reason": "Asserts stream name, Thursday and 'the 2nd of July' for Karton from 2026-05-23."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-collection-is-today",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_today_when_today_is_collection_day",
+     "line": 25
+    }
+   ],
+   "reason": "Asserts reply contains 'today' and 'Tuesday' on a collection day."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-collection-is-tomorrow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_tomorrow_when_tomorrow_is_collection_day",
+     "line": 35
+    }
+   ],
+   "reason": "Asserts 'tomorrow' and 'Thursday'.",
+   "unproven": "The date (ordinal/month) is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-collection-with-no-stream-specified-includes-mr-green",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "next_any_picks_mr_green_when_soonest",
+     "line": 185
+    }
+   ],
+   "reason": "Asserts reply contains 'Mr. Green' when Mr. Green is soonest.",
+   "unproven": "The date is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-collection-with-no-stream-specified-municipal-wins",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_next_any_picks_soonest",
+     "line": 47
+    }
+   ],
+   "reason": "NextAny with soonest municipal stream asserts stream name (refuse) and 'tomorrow'."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-cardboard-tomorrow",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_is_tomorrow_yes",
+     "line": 99
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "renders_is_tomorrow_no_with_next_date",
+     "line": 109
+    }
+   ],
+   "reason": "Yes and No-with-next-date asserted for IsTomorrow.",
+   "unproven": "The 'today' variant (IsToday) has no render test."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-mr-green-day-on-monday",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_mr_green_is_on_weekday_yes",
+     "line": 105
+    }
+   ],
+   "reason": "Asserts Yes, weekday and date for a matching upcoming weekday (Saturday fixture, same logic)."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-mr-green-day-on-tuesday-with-no-match",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_mr_green_is_on_weekday_no",
+     "line": 126
+    }
+   ],
+   "reason": "Asserts reply starts with No and names the next Mr. Green date 30th."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/karton-absolute-lookup",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "next_karton_after_21may_is_2jul",
+     "line": 573
+    }
+   ],
+   "reason": "2026-05-23 yields 2026-07-02."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/kehricht-skips-holiday",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "kehricht_skips_holiday_karfreitag",
+     "line": 585
+    }
+   ],
+   "reason": "2026-04-02 skips Karfreitag, returns Tuesday 04-07."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/gr-ngut-winter-biweekly",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "gruengut_winter_biweekly_picks_listed_date",
+     "line": 606
+    }
+   ],
+   "reason": "2026-01-10 returns 2026-01-21."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/gr-ngut-winter-to-summer-transition",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "gruengut_winter_to_summer_transition",
+     "line": 616
+    }
+   ],
+   "reason": "2026-02-25 returns 2026-03-04, first Wednesday of March."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-de-date-parsing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "test_name": "parse_de_date_all_twelve_months",
+     "line": 235
+    }
+   ],
+   "reason": "Includes '08. Juni 2026' -> 2026-06-08."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-next-date-pick",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "test_name": "loader_returns_filtered_upcoming_dates",
+     "line": 310
+    }
+   ],
+   "reason": "With today 2026-05-23 first returned date is 2026-05-30."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/english-phrasing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_cardboard_claims",
+     "line": 13
+    }
+   ],
+   "reason": "Asserts the phrase parses to Next(Karton).",
+   "unproven": "The 'answers' part is not asserted in this test."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/german-phrasing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_german_karton",
+     "line": 26
+    }
+   ],
+   "reason": "Asserts the phrase parses to Next(Karton).",
+   "unproven": "The 'answers' part is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/slang-colloquial-phrasing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_bin_day_maps_to_kehricht",
+     "line": 20
+    }
+   ],
+   "reason": "Asserts the phrase parses to Next(Kehricht).",
+   "unproven": "The 'answers' part is not asserted."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-en-phrasing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_mr_green_next_day_claims_as_mr_green",
+     "line": 131
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/waste_collection_mr_green_e2e.rs",
+     "test_name": "e2e_mr_green_next_day_returns_fake_date",
+     "line": 63
+    }
+   ],
+   "reason": "Intent parses to Next(MrGreen) and e2e turn answers with a Mr. Green date."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-de-phrasing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_mr_green_de_phrasing",
+     "line": 163
+    }
+   ],
+   "reason": "Asserts the phrase parses to Next(MrGreen).",
+   "unproven": "The 'answers' part is not asserted for German."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/brand-name-less-generic-phrasing-cross-stream",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "bare_next_pickup_does_not_resolve_to_mr_green",
+     "line": 238
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/intent_tests.rs",
+     "test_name": "parse_intent_cross_stream_pickup_routes_to_next_any",
+     "line": 208
+    }
+   ],
+   "reason": "Asserts 'next pickup' resolves to NextAny and not MrGreen."
+  }
+ ]
+}

@@ -336,6 +336,8 @@ mod doc_shape_tests {
     /// teaching backstop line is short, tool-name-free, invites the capability
     /// question, and is composed from the SAME category list the authored
     /// overview names — one source of truth for the spoken wording.
+    // spec: voice-help/what-can-you-do-speaks-the-overview
+    // spec: voice-help/the-no-route-teaching-backstop-reuses-the-authored-capability-categories
     // spec: speech-understanding/the-teaching-line-is-derived-from-the-authored-capability-overview
     #[test]
     fn no_route_teaching_is_short_and_derived_from_the_overview() {
@@ -370,6 +372,7 @@ mod doc_shape_tests {
 
     /// The overview names categories, never enumerates tool names, and ends
     /// with the teaching invitation.
+    // spec: voice-help/what-can-you-do-speaks-the-overview
     #[test]
     fn overview_is_category_level_and_invites_a_topic_question() {
         assert!(OVERVIEW.contains("how do timers work"));

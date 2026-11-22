@@ -1,0 +1,26 @@
+{
+ "capability": "voice-timers",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "voice-timers/bare-cancel-with-two-timers-cancels-the-most-recent",
+   "confirmed": true,
+   "reason": "Asserts MostRecent cancel removes the second-set timer and one timer remains."
+  },
+  {
+   "scenario_id": "voice-timers/same-tick-double-expiry-emits-two-fire-events",
+   "confirmed": true,
+   "reason": "Two timers at same instant yield exactly 2 events in one tick."
+  },
+  {
+   "scenario_id": "voice-timers/legacy-state-file-survives-the-upgrade",
+   "confirmed": true,
+   "reason": "Bare v1 file loads as 1-element collection and remaining is 30s after 30s advance."
+  },
+  {
+   "scenario_id": "voice-timers/timer-fires-on-reload-if-target-time-passed-during-restart",
+   "confirmed": true,
+   "reason": "Expired-on-load timer fires on first tick and is cleared; boot test asserts chime and announce for past-due persisted timers in run_server."
+  }
+ ]
+}

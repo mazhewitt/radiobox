@@ -1,0 +1,38 @@
+{
+ "capability": "continued-conversation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "continued-conversation/an-explicit-dismissal-closes-the-window",
+   "confirmed": true,
+   "reason": "precheck_dismissals classifies nothing/not that as Dismissal; follow_up_close_table asserts Dismiss closes with ack Okay.; open_prompt_stop_and_dismissal asserts follow_up=dismissed, nothing plays, window closed."
+  },
+  {
+   "scenario_id": "continued-conversation/a-command-that-cannot-be-confidently-routed-is-dropped-not-guessed",
+   "confirmed": true,
+   "reason": "cross_talk_is_discarded_with asserts follow_up=discarded, no plays, window held, real picker consulted once; open_prompt variant asserts no spoken output."
+  },
+  {
+   "scenario_id": "continued-conversation/out-of-context-cross-talk-is-discarded",
+   "confirmed": true,
+   "reason": "follow_up_unrelated_reply_keeps_window_open asserts discarded and window open; open_prompt cross-talk test asserts nothing dispatched, no speech, window held."
+  },
+  {
+   "scenario_id": "continued-conversation/dismissal-runs-the-declared-fallback",
+   "confirmed": true,
+   "reason": "classify_dismissal_runs_the_declared_fallback asserts RunAnswer latest; bbc test asserts /play/chosen for latest episode m002 after 'no'."
+  },
+  {
+   "scenario_id": "continued-conversation/windows-without-a-fallback-are-unchanged",
+   "confirmed": true,
+   "reason": "classify_dismissal_without_a_fallback_is_unchanged asserts Dismiss; follow_up_close_table asserts Dismiss closes with ack Okay."
+  },
+  {
+   "scenario_id": "continued-conversation/deadline-expiry-ignores-the-fallback",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test only asserts live_follow_up() is None for an expired window with a fallback; it does not assert the window closes silently or exercise the timer path.",
+   "unproven": "That the window closes silently on expiry (no speech) and that the timer path itself never runs the fallback."
+  }
+ ]
+}

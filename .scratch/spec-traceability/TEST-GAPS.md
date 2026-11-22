@@ -9,7 +9,155 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 422 gaps, 107 major.
+Total: 610 gaps, 125 major.
+
+## audio-duck-on-wake (29 gaps, 3 major, of which 3 have no test at all)
+
+- **major** `audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes`
+  - Unproven: the whole scenario (no test found). No test counts restore/unpause calls when a follow-up closes by reply, expiry or superseding wake; playback returning to level is unasserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:842`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:57`
+  - Test goes in: crates/radiobox-orchestrator/src/http/listen/follow_up_signal_tests.rs or conversation_tests.rs
+  - Why it is a gap, not an out-trade: Every close path (reply, expiry, supersede) ends through end_listen_inner whose token CAS claims the window once, so the restore fires once. (run `run3-remaining-user-facing`)
+- **major** `audio-duck-on-wake/pause-preserves-podcast-playback-position`
+  - Unproven: the whole scenario (no test found). No test observes that pause/unpause keep mpv position; only mpv's pause property is toggled.
+  - Implemented at: `resolver/src/pauseResume.ts:84`, `resolver/src/pauseResume.ts:129`
+  - Test goes in: resolver/tests (pause then unpause against a mock mpv IPC for a podcast session)
+  - Why it is a gap, not an out-trade: pausePlaybackBody sends the mpv pause command and unpausePlaybackBody unpauses in place, so the position is kept by mpv. (run `run3-remaining-user-facing`)
+- **major** `audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend`
+  - Unproven: the whole scenario (no test found). No test asserts {paused:false, chime_ducked:true} or that attenuate_chime stops sd and replays the PCM scaled by 20 dB.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:37`, `satellite/src/chime_control.py:129`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (response shape) and satellite/tests (attenuate_chime with a stubbed sd)
+  - Why it is a gap, not an out-trade: Chime-active branch calls satellite duck(20) and returns paused:false,chime_ducked:true; attenuate_chime does sd.stop then sd.play of the scaled PCM. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/all-http-and-watchdog-entry-points-route-through-the-single-module`
+  - Unproven: the whole scenario (no test found). Grep invariant over call sites is not enforced by any test.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/say.rs:78`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:273`, `crates/radiobox-orchestrator/src/conversation.rs:418`
+  - Test goes in: crates/radiobox-orchestrator/tests (grep-style guard test)
+  - Why it is a gap, not an out-trade: say.rs, whatsapp_inbound.rs and listening.rs call Conversation public methods (start, cancel, complete, end_listen_tts_only); state is private to the module. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/all-pre-existing-listen-window-scenarios-still-pass`
+  - Unproven: the whole scenario (no test found). Meta scenario; proven only by the suite passing, no dedicated assertion.
+  - Implemented at: `crates/radiobox-orchestrator/src/chime_tests.rs:283`, `crates/radiobox-orchestrator/src/chime_tests.rs:303`
+  - Test goes in: crates/radiobox-orchestrator/src/chime_tests.rs
+  - Why it is a gap, not an out-trade: The named restore_after_listen_* and intent state-machine tests exist and run in the normal suite; the scenario is a meta statement about them. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/chime-fires-while-a-podcast-is-playing`
+  - Unproven: the whole scenario (no test found). No test ducks a podcast playback state; the attenuation path is asserted for kitchen content generally.
+  - Implemented at: `crates/radiobox-orchestrator/src/chime.rs:285`, `resolver/src/volume.ts:92`
+  - Test goes in: resolver/tests/unit/duckZone.test.ts
+  - Why it is a gap, not an out-trade: Duck is a content-agnostic mpv volume attenuation, so a Tier 1 podcast is treated as live radio (no pause, position untouched, restore after). (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/restore-volume-failure-does-not-change-chime-outcome`
+  - Unproven: the whole scenario (no test found). No test stubs a failing /volume/restore to assert the WARN and unchanged completion.
+  - Implemented at: `crates/radiobox-orchestrator/src/chime.rs:322`, `crates/radiobox-orchestrator/src/chime.rs:296`
+  - Test goes in: crates/radiobox-orchestrator/src/chime_tests.rs
+  - Why it is a gap, not an out-trade: A restore error is only logged with warn!; chime completion was already logged at info before restore; nothing propagates. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/serverstate-exposes-a-single-listen-window-handle`
+  - Unproven: the whole scenario (no test found). Structural invariant; no guard test asserts ServerState field set or absence of a duck flag on ChimeCoordinator.
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:97`, `crates/radiobox-orchestrator/src/conversation.rs:301`
+  - Test goes in: crates/radiobox-orchestrator/tests (a structural guard test)
+  - Why it is a gap, not an out-trade: ServerState carries one handle, conversation: Arc<Conversation>; no playback_intent/token fields; chime_ducked lives in ConversationState, not on ChimeCoordinator. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/watchdog-is-cancelled-by-listen-completion`
+  - Unproven: the whole scenario (no test found). No test completes /listen then verifies the watchdog does not fire later.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:737`, `crates/radiobox-orchestrator/src/conversation.rs:447`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (short watchdog, complete /listen, wait, assert one unpause)
+  - Why it is a gap, not an out-trade: complete clears the token so the watchdog sees Stale and exits; end-of-listen runs once. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/chime-fires-while-content-plays-in-the-living-room`
+  - Unproven: Chime plays at full volume on the kitchen sink in the living-room case; the no-op duck itself is tested on the resolver.
+  - Implemented at: `crates/radiobox-orchestrator/src/chime.rs:285`, `resolver/src/volume.ts:80`
+  - Test goes in: crates/radiobox-orchestrator/src/chime_tests.rs
+  - Why it is a gap, not an out-trade: Orchestrator ducks unconditionally; resolver returns ducked:false reason zone_living_room with no IPC; chime still plays via satellite. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/chime-fires-while-live-radio-is-playing`
+  - Unproven: No assertion that mpv is never paused / position unaffected or that the chime goes via the satellite sink; the duck/chime/restore order and delta are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/chime.rs:285`, `crates/radiobox-orchestrator/src/chime.rs:322`
+  - Test goes in: crates/radiobox-orchestrator/src/chime_tests.rs
+  - Why it is a gap, not an out-trade: run_fire_sequence ducks 20 dB, starts the chime on the satellite, then restores; volume-only, never pauses mpv. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/duck-is-held-across-the-prompt-and-the-follow-up-capture`
+  - Unproven: That no restore reaches the resolver between turn and follow-up capture.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:40`, `crates/radiobox-orchestrator/src/http/listen/mod.rs:632`
+  - Test goes in: crates/radiobox-orchestrator/src/conversation_tests.rs
+  - Why it is a gap, not an out-trade: Follow-up open path skips complete so the listen token and duck stay held; the held token is test-asserted. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/duplicate-cancel-for-the-same-listen-window-is-idempotent`
+  - Unproven: Duplicate cancel after the window ended via watchdog or completed /listen is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:730`, `crates/radiobox-orchestrator/src/conversation.rs:842`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs
+  - Why it is a gap, not an out-trade: end_listen_inner returns early when no token is current; chime flag is replaced once. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/implicit-resume-resumes-spotify-when-provider-is-spotify`
+  - Unproven: Trigger via a command turn and absence of resolver /unpause are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:229`, `crates/radiobox-orchestrator/src/conversation.rs:842`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (non-disruptive /listen with Spotify provider)
+  - Why it is a gap, not an out-trade: Spotify provider resumes via spotify_client.resume and skips resolve::unpause. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/no-unpause-after-explicit-pause-command`
+  - Unproven: The Pause dispatch driving UserStopped is not asserted; the end-of-listen no-resume is.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:433`
+  - Test goes in: crates/radiobox-orchestrator/tests (Pause turn through /listen after a duck)
+  - Why it is a gap, not an out-trade: Pause shares the Stop arm and calls note_user_stopped. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/no-unpause-after-explicit-stop-command`
+  - Unproven: The Stop dispatch itself causing the UserStopped transition is not driven; the end-of-listen no-resume is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:433`, `crates/radiobox-orchestrator/src/skills/stop_everything.rs:127`
+  - Test goes in: crates/radiobox-orchestrator/tests (drive a Stop turn through /listen after a duck)
+  - Why it is a gap, not an out-trade: Stop calls note_user_stopped so end_listen_inner sees non-ListenDucked and skips resume. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/no-unpause-after-new-play-command-replaces-content`
+  - Unproven: Dispatch of the play commands and no extra unpause on the /play path are not asserted; the Playing-overrides-duck unit is.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:707`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:147`, `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:436`
+  - Test goes in: crates/radiobox-orchestrator/tests (play turn through /listen after a duck, assert unpause count)
+  - Why it is a gap, not an out-trade: Each play path calls note_provider_playing, overwriting ListenDucked. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/no-unpause-after-user-stopped-then-asked-a-question`
+  - Unproven: A real non-playback /listen turn after UserStopped is not driven; cancel and watchdog paths are. Note /listening/start still calls the resolver pause on BBC, a no-op on stopped audio.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:134`, `crates/radiobox-orchestrator/src/conversation.rs:842`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (UserStopped then a weather /listen)
+  - Why it is a gap, not an out-trade: Intent stays UserStopped so end-of-listen skips resume. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/no-unpause-after-user-stopped-then-misroute-or-transient-error`
+  - Unproven: The error-finalization path of a failing /listen invoking end-of-listen is not driven.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:249`, `crates/radiobox-orchestrator/src/http/listening.rs:264`, `crates/radiobox-orchestrator/src/conversation.rs:842`
+  - Test goes in: crates/radiobox-orchestrator/tests (failing /listen after UserStopped)
+  - Why it is a gap, not an out-trade: finalize_listen_error calls conversation.complete which no-ops resume under UserStopped. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/resume-failure-does-not-change-listen-response`
+  - Unproven: Unchanged /listen response, Spotify failure and WARN log are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:224`, `crates/radiobox-orchestrator/src/http/listening.rs:229`
+  - Test goes in: crates/radiobox-orchestrator/tests (resolver 503 and Spotify error during /listen)
+  - Why it is a gap, not an out-trade: attempt_implicit_unpause logs warn and returns unit, so the response is unaffected. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/spotify-pause-failure-does-not-fail-listening-start`
+  - Unproven: paused:false value and the WARN log on failure are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:111`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs
+  - Why it is a gap, not an out-trade: Err branch logs warn and returns paused:false with source spotify, HTTP 200. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/stale-watchdog-token-does-not-end-a-fresh-listen-window`
+  - Unproven: Fresh window N+1 started before the stale watchdog fires and the listen_watchdog_stale DEBUG log are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:455`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs
+  - Why it is a gap, not an out-trade: Watchdog compares current token and returns Stale with a debug log. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/unpause-after-non-playback-control-commands`
+  - Unproven: Search, NowPlaying, weather, shopping-add and the Spotify provider path through /listen are not asserted; volume and no-route are.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:842`, `crates/radiobox-orchestrator/src/http/listening.rs:224`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen.rs or listening_lifecycle.rs
+  - Why it is a gap, not an out-trade: end_listen_inner resumes when intent is ListenDucked and sets Playing for any command that did not change intent. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/wake-detection-during-a-firing-chime-silences-the-chime-aplay-backend`
+  - Unproven: Aplay-backend duck-by-stop_chime and the {paused:false, chime_ducked:true} response are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:37`, `satellite/src/chime_control.py:129`
+  - Test goes in: satellite/tests for chime_control.attenuate_chime with a fake aplay process
+  - Why it is a gap, not an out-trade: attenuate_chime falls through to stop_chime() when no sd playback; orchestrator response shape is backend-independent; restore returns False when no sd PCM. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/wake-detection-pauses-active-playback-before-capture`
+  - Unproven: mpv IPC pause (resolver side) and satellite opening capture right after the response are not asserted; the paused:true response and resolver /pause call are.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:134`, `resolver/src/pauseResume.ts:84`, `satellite/src/wake_turn.py:95`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs and satellite/tests/test_wakeword_dispatch.py
+  - Why it is a gap, not an out-trade: post_listening_start calls resolve::pause and returns paused from envelope.state; satellite POSTs with listening_start_timeout_s and then captures. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/wake-detection-when-nothing-is-playing-returns-paused-false`
+  - Unproven: Satellite still POSTing and capturing immediately when paused:false is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:134`, `satellite/src/wake_turn.py:95`
+  - Test goes in: satellite/tests/test_wakeword_dispatch.py
+  - Why it is a gap, not an out-trade: Idle resolver pause yields state idle so paused=false; satellite proceeds regardless. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/wake-detection-while-spotify-is-playing-pauses-via-the-spotify-web-api`
+  - Unproven: paused:true with source spotify on a successful pause and the satellite opening capture are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:111`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (Spotify success path with a stub Spotify API)
+  - Why it is a gap, not an out-trade: Spotify provider branch calls spotify_client.pause and returns paused/source spotify without touching the resolver. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/watchdog-defers-to-a-live-follow-up-window`
+  - Unproven: That a reply inside the window is routed as the answer rather than a fresh utterance is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:374`, `crates/radiobox-orchestrator/src/conversation.rs:462`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs or http_listen.rs (reply within deadline routed as answer)
+  - Why it is a gap, not an out-trade: watchdog_verdict defers while deadline is in the future or the turn is Resolving, fires after deadline plus grace. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/watchdog-fires-when-satellite-never-posts-listen-or-listening-cancel`
+  - Unproven: listen_watchdog_fired WARN and the Spotify resume are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:483`, `crates/radiobox-orchestrator/src/conversation.rs:842`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs (watchdog with Spotify provider, tracing capture in its own binary)
+  - Why it is a gap, not an out-trade: Watchdog Fire verdict logs listen_watchdog_fired at WARN and calls end_listen_inner. (run `run3-remaining-user-facing`)
 
 ## content-resolution (36 gaps, 0 major, of which 0 have no test at all)
 
@@ -193,6 +341,79 @@ Total: 422 gaps, 107 major.
   - Implemented at: `resolver/src/vpnGate.ts:7`, `crates/radiobox-orchestrator/src/http/errors.rs:402`, `crates/radiobox-orchestrator/src/http/errors.rs:348`
   - Test goes in: crates/radiobox-orchestrator/src/http/errors.rs tests and resolver cascade tests
   - Why it is a gap, not an out-trade: 503 vpn_unavailable, GeoBlocked mapping and phrase naming live radio and podcasts all exist; catalog tier1 hits return before the gate. (run `run2-content-and-skills`)
+
+## continued-conversation (14 gaps, 1 major, of which 0 have no test at all)
+
+- **major** `continued-conversation/a-second-consecutive-failure-does-not-re-prompt`
+  - Unproven: No test drives a failing follow-up reply and asserts a terminal failure with no third window; a regression would re-prompt in a loop.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:431`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:126`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:191`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs plus http_listen_follow_up.rs (failing follow-up reply)
+  - Why it is a gap, not an out-trade: With ctx.is_follow_up set, BBC returns the terminal extraction error instead of clarify; acted-on replies voice 'Sorry, I couldn't find that.' and close the window. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-confident-off-topic-command-runs-instead-of-being-dropped`
+  - Unproven: Another-skill dispatch is tested, but not a Spotify 'play Billie Eilish' reaching Spotify play.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:191`, `crates/radiobox-orchestrator/src/follow_up.rs:120`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (an_open_prompt_command_for_another_skill_goes_to_that_skill: use Spotify play)
+  - Why it is a gap, not an out-trade: RunCommand routes through route_picker_only; decide_command_arm Run dispatches to whatever skill the picker confidently chose, via begin_follow_up_turn (supersedes the clarification). (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-follow-up-turn-does-not-chain-a-second-window`
+  - Unproven: Only the pure plan function is tested, not a /listen follow-up turn that requests another window.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:254`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:126`, `crates/radiobox-orchestrator/src/skills/bbc.rs:600`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (follow-up reply whose skill requests a window)
+  - Why it is a gap, not an out-trade: decide_ok_plan opening_window is false for a follow-up turn; ctx.is_follow_up also stops BBC offering again. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-negated-courtesy-reply-is-still-a-dismissal`
+  - Unproven: Not asserted end to end in one test; precheck and close table are each tested.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:200`, `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:172`
+  - Test goes in: crates/radiobox-orchestrator/tests/courtesy_turn.rs (end to end 'no thank you' in window)
+  - Why it is a gap, not an out-trade: DISMISSALS contains 'no thank you' and is checked before the courtesy check, so it closes with the 'Okay.' ack. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-real-command-the-classifier-mislabels-as-unrelated-still-runs`
+  - Unproven: Test uses 'bbc radio 4' on a closed prompt, not the weather command on a yes/no offer; same code path.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:330`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:191`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (an_unrelated_verdict_on_a_real_command_runs_it...: use weather on a yes/no offer)
+  - Why it is a gap, not an out-trade: classify routes an Unrelated verdict to RunCommand, the same picker plus decide_command_arm guardrail; a confident route runs as a new turn and the window closes. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-recoverable-failure-opens-one-no-wake-window`
+  - Unproven: No end-to-end test of a failed turn asserting prompt spoken and AwaitingFollowUp with pending clarification; both halves are covered separately.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:431`, `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:238`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (drive a failing BBC turn through /listen)
+  - Why it is a gap, not an out-trade: BBC returns bbc_clarify_outcome on a recoverable extraction error; decide_ok_plan speaks the prompt and opens the window (FollowUpPrompt, complete_listen false), then open_follow_up sets AwaitingFollowUp with the clarification. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-stop-command-during-the-window-stops-playback-rather-than-being-dismissed`
+  - Unproven: No test asserts the ducked playback stays silent end to end after a follow-up stop; the intent override is asserted in conversation_tests.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:210`, `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:170`, `crates/radiobox-orchestrator/src/conversation.rs:793`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (stop in window with Spotify/BBC ducked, assert no resume sent)
+  - Why it is a gap, not an out-trade: precheck matches stop before dismissal; close_window calls note_user_stopped then complete, so the ducked (paused) playback is not resumed. It does not dispatch a separate stop command; it leaves playback paused under UserStopped intent. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/a-successful-turn-does-not-open-a-follow-up-window`
+  - Unproven: Only the pure plan is tested; no /listen test asserts Idle phase after a success.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:238`
+  - Test goes in: crates/radiobox-orchestrator/tests/ (a /listen success asserting phase Idle)
+  - Why it is a gap, not an out-trade: decide_ok_plan sets opening_window only when has_follow_up; otherwise complete_listen is true and the listen ends. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/an-in-context-fragment-resolves-and-runs`
+  - Unproven: Literal station-prompt case with epoch bump and play asserted together is not covered; pieces are tested separately.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:330`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:150`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:127`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (closed 'which station?' prompt, reply 'Radio 4', assert epoch and play)
+  - Why it is a gap, not an out-trade: classify maps a candidate answer to RunAnswer; resolve_follow_up bumps the epoch via begin_follow_up_turn and dispatches to the originating skill in the same session. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/cross-talk-before-a-real-answer-does-not-close-the-window-or-burn-the-round`
+  - Unproven: No single test sends cross-talk then a valid answer to the orchestrator and asserts it runs and rounds_used is unchanged.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:50`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:191`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (two sequential follow_up posts)
+  - Why it is a gap, not an out-trade: Discard leaves the window open with remaining time, does not call begin_follow_up_turn or complete, so rounds are untouched; a later valid answer resolves normally. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/deadline-expiry-ignores-the-fallback`
+  - Unproven: Audit found no test asserting the fallback does not run at expiry for a window that declares one.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:56`, `crates/radiobox-orchestrator/src/conversation.rs:182`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (expired fallback window, line ~704, assert no dispatch)
+  - Why it is a gap, not an out-trade: Expiry paths only close_follow_up and complete; on_dismiss is consulted only in classify for a Dismissal, never at expiry. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/stop-still-wins-over-a-fallback`
+  - Unproven: Only classify is tested; no end-to-end assertion that the fallback does not play and playback stays stopped.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:210`, `crates/radiobox-orchestrator/src/follow_up.rs:320`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (stop on a fallback window, assert no play)
+  - Why it is a gap, not an out-trade: precheck runs Stop before dismissal and classify returns Stop first, so a declared fallback never runs. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/thank-you-inside-an-open-window-closes-it-without-an-ack`
+  - Unproven: Restoration of the ducked playback is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/follow_up.rs:215`, `crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:176`, `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:264`
+  - Test goes in: crates/radiobox-orchestrator/tests/courtesy_turn.rs (assert resume sent after courtesy close)
+  - Why it is a gap, not an out-trade: Courtesy has ack None; close_window calls close_follow_up then complete, which restores ducked playback. (run `run3-remaining-user-facing`)
+- **minor** `continued-conversation/the-window-closes-silently-on-deadline-expiry`
+  - Unproven: No assertion that nothing is spoken or chimed on expiry.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/follow_up.rs:50`, `crates/radiobox-orchestrator/src/conversation.rs:182`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_follow_up.rs (expired-deadline test around line 704: assert no TTS/chime)
+  - Why it is a gap, not an out-trade: On expiry the window closes via close_follow_up and complete (or the watchdog/satellite cancel) with no speech or chime call on any expiry path. (run `run3-remaining-user-facing`)
 
 ## episode-navigation (23 gaps, 1 major, of which 0 have no test at all)
 
@@ -578,6 +799,114 @@ Total: 422 gaps, 107 major.
   - Test goes in: resolver/tests/unit/playRoute.test.ts
   - Why it is a gap, not an out-trade: Only the timeout_recent_gb basis triggers the WW replay, so a positive-GB UK play that fails surfaces as error state with no fallback. (run `pilot-live-radio`)
 
+## maths-and-conversions (21 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `maths-and-conversions/currency-conversion-request-polite-template`
+  - Unproven: the whole scenario (no test found). no test covers this utterance or its refusal
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/parser.rs:468`, `crates/radiobox-orchestrator/src/http/listen/activation.rs:34`
+  - Test goes in: parser.rs negative test plus tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: "euros" is not a known unit so the parser misses and falls to the scoped LLM; an unsupported pair speaks "I can't convert ..." and state unsupported_unit maps to Refused. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/maths-utterance-never-claims-at-the-regex-layer`
+  - Unproven: the whole scenario (no test found). claim() returning None is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:115`
+  - Test goes in: skills/maths/skill.rs tests or router_tests.rs: call claim on several maths utterances, assert None
+  - Why it is a gap, not an out-trade: claim returns None and manifest claims_via_regex is false. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/maths-works-with-no-network`
+  - Unproven: the whole scenario (no test found). no test with network disabled
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:141`, `crates/radiobox-orchestrator/src/skills/maths/skill.rs:225`
+  - Test goes in: tests/http_listen_maths_activation_buffer.rs with OLLAMA_BASE_URL unreachable
+  - Why it is a gap, not an out-trade: Parser path runs in-process with IntentVia::Regex; no HTTP in parse/evaluate/convert. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/aggregator-union-includes-calculate-and-convert-tools`
+  - Unproven: none beyond existing test; direct assertion probably already present
+  - Implemented at: `crates/radiobox-common/src/skill_prompts.rs:1012`
+  - Test goes in: crates/radiobox-common/src/skill_prompts.rs tests
+  - Why it is a gap, not an out-trade: default_intent_tools() aggregates maths tools; a test default_intent_tools_includes_maths exists at skill_prompts.rs:1176 which the link pass missed. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/calculate-3-4-250-returns-187-5`
+  - Unproven: state ok and spoken 187.5 not asserted end to end.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:269`
+  - Test goes in: skill.rs dispatch_calculate test with expression (3/4)*250
+  - Why it is a gap, not an out-trade: dispatch_calculate returns state ok and prose ending 'is 187.5.' via fmt_result. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/convert-200-grams-to-ounces`
+  - Unproven: alias normalisation and one-decimal speech not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:318`
+  - Test goes in: units.rs or skill.rs: convert grams->ounces with spoken '200 grams is 7.1 ounces.'
+  - Why it is a gap, not an out-trade: normalise_unit maps grams/ounces to g/oz; convert_template uses fmt_result one decimal. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/convert-result-is-spoken-via-template`
+  - Unproven: 200 g -> 7.1 oz case and dispatch_confirmation invocation
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:300`, `crates/radiobox-orchestrator/src/skills/maths/skill.rs:448`
+  - Test goes in: skill.rs tests (convert_template 200 g -> oz) plus dispatch with mock confirmation
+  - Why it is a gap, not an out-trade: dispatch_convert calls convert_template (fmt_result, one decimal) then dispatch_confirmation. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/division-by-zero-is-handled-gracefully`
+  - Unproven: state evaluation_failed and polite spoken text not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:269`
+  - Test goes in: skill.rs dispatch_calculate test with 5/0
+  - Why it is a gap, not an out-trade: evaluate_expression Err gives state evaluation_failed and spoken 'I couldn't work that out.' (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/gemma-fallback-handles-a-long-tail-phrasing-the-parser-misses`
+  - Unproven: Long-tail utterance and evaluation of the returned expression not driven.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:148`
+  - Test goes in: http_listen_maths_activation_buffer.rs: extend with long-tail utterance and mocked calculate expression, assert spoken result
+  - Why it is a gap, not an out-trade: Parser miss falls to scoped_extract with maths_tools, then dispatch_maths_resolved with via Llm evaluates the expression. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/gemma-fallback-returns-empty-polite-template`
+  - Unproven: Empty-content/no-tool-call case specifically not driven.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:402`
+  - Test goes in: skill.rs: extend scoped_llm_path test with empty-content mocked reply
+  - Why it is a gap, not an out-trade: NoToolCall error falls to fallback_template; outcome_for_listen maps fallback_template to Refused (http/listen/activation.rs:35, tested in follow_up_signal_tests.rs). (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/how-many-grams-in-a-cup-of-butter`
+  - Unproven: end-to-end intent.via == regex and result 227 for this utterance
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:159`, `crates/radiobox-orchestrator/src/skills/maths/parser.rs:528`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/maths/skill.rs tests (dispatch with mock ctx) or tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Parser path dispatches with IntentVia::Regex and units returns 227; both pieces are tested separately. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/parser-handles-how-many-cups-in-500-ml`
+  - Unproven: heard_text and via=Regex not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:132`
+  - Test goes in: skill.rs dispatch test for the utterance
+  - Why it is a gap, not an out-trade: parse_maths yields Convert and dispatch tags via Regex. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/parser-handles-twenty-percent-of-eighty-without-calling-gemma`
+  - Unproven: No assertion that dispatch makes no ollama call or via=Regex.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:132`
+  - Test goes in: skill.rs dispatch test with unreachable model asserting via Regex and spoken 'twenty percent of eighty is 16.'
+  - Why it is a gap, not an out-trade: dispatch runs parse_maths first and returns via Regex before any scoped_extract. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/recipe-scaling-ratio-shape-returns-the-bare-scale-factor`
+  - Unproven: Absence of ingredient list, heard_text and via=Regex not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:475`
+  - Test goes in: skill.rs dispatch test for the utterance
+  - Why it is a gap, not an out-trade: match_recipe_scaling emits 6/4, is_recipe_scaling yields 'multiply everything by 1.5.', outcome JSON has no ingredient list. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/recipe-scaling-request-returns-only-the-scale-factor`
+  - Unproven: outcome success end to end
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:477`, `crates/radiobox-orchestrator/src/skills/maths/parser.rs:401`
+  - Test goes in: tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Scaling is detected from heard_text and speaks "multiply everything by 1.5."; state ok maps to Success; no ingredient recompute exists. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/scoped-maths-call-carries-only-maths-tools`
+  - Unproven: the actual request body issued by dispatch
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:152`
+  - Test goes in: skill.rs tests with mocked Ollama capturing request body
+  - Why it is a gap, not an out-trade: dispatch passes &maths_tools() to scoped_extract; tool list shape is tested. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/semantic-oven-as-to-unit-returns-unsupported`
+  - Unproven: envelope state and polite template not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:318`
+  - Test goes in: skill.rs dispatch_convert test celsius->moderate_oven
+  - Why it is a gap, not an out-trade: convert rejects semantic oven as to_unit; dispatch_convert maps to unsupported_unit with polite text. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/square-root-request-polite-template`
+  - Unproven: spoken template and refused outcome end to end for this utterance
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:152`, `crates/radiobox-orchestrator/src/skills/maths/skill.rs:226`
+  - Test goes in: tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Parser misses; empty fallback speaks FALLBACK_TEMPLATE_TEXT, a rejected calculate speaks "I couldn't work that out."; activation maps both states to Refused (activation.rs:34). (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/unknown-ingredient-returns-a-graceful-template`
+  - Unproven: envelope state and spoken text
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:300`
+  - Test goes in: skill.rs tests or tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: UnsupportedIngredient arm yields state unsupported_ingredient and "I don't have a density for {ing}.". (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/unsupported-unit-pair-returns-a-graceful-template`
+  - Unproven: envelope state and polite template not asserted for this pair.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:318`
+  - Test goes in: skill.rs dispatch_convert test for g->ml
+  - Why it is a gap, not an out-trade: dispatch_convert maps UnsupportedUnit to state unsupported_unit with spoken "I can't convert g to ml." (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/volume-to-mass-with-no-ingredient-is-unsupported`
+  - Unproven: envelope state string and spoken refusal at skill level
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:336`
+  - Test goes in: skill.rs tests or tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: dispatch_convert's catch-all Err arm yields state unsupported_unit and speaks "I can't convert cup to g."; units layer refusal is tested. (run `run3-remaining-user-facing`)
+
 ## playback (54 gaps, 11 major, of which 2 have no test at all)
 
 - **major** `playback/stop-does-not-switch-the-provider`
@@ -851,6 +1180,135 @@ Total: 422 gaps, 107 major.
   - Test goes in: resolver/tests/unit/watchdog.test.ts
   - Why it is a gap, not an out-trade: pausePlayback and the respawn body share playbackSerial; kill happens only after the pause body returns. (run `run1-core-voice`)
 
+## podcasts (13 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `podcasts/directory-is-loaded-at-startup-before-the-listener-binds`
+  - Unproven: the whole scenario (no test found). Load-before-listen ordering and the count/source log line.
+  - Implemented at: `resolver/src/index.ts:128`, `resolver/src/index.ts:174`, `resolver/src/catalog/refresher.ts:44`
+  - Test goes in: resolver/tests/unit refresher test (log line) 
+  - Why it is a gap, not an out-trade: start() awaits refresher.warm() before app.listen and logs entry count and source. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/utm-fixture-skips-when-wav-files-are-missing`
+  - Unproven: the whole scenario (no test found). Skip exit code and message.
+  - Implemented at: `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh:16`, `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh:30`
+  - Test goes in: scripts/tests/ shell test running the script with a missing fixture
+  - Why it is a gap, not an out-trade: Script prints skip messages and exits 0 when any WAV is missing, before touching the VM. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/a-phonetic-candidate-s-emitted-score-is-capped`
+  - Unproven: Capped score stays at or above MIN_PLAUSIBLE.
+  - Implemented at: `resolver/src/mergedSearch.ts:478`, `resolver/src/resolver/candidatePick.ts:65`
+  - Test goes in: resolver/tests/unit/mergedSearch tests
+  - Why it is a gap, not an out-trade: emittedScore caps phonetic candidates at 0.5, above the 0.4 MIN_PLAUSIBLE default. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/a-pid-absent-from-the-catalog-resolves-via-the-brand-path-not-rss`
+  - Unproven: Not entering the Tier 1 RSS path.
+  - Implemented at: `resolver/src/mergedSearch.ts:261`
+  - Test goes in: resolver/tests/unit/mergedSearch.test.ts
+  - Why it is a gap, not an out-trade: Absent PID yields a source tier3 /sounds/brand/<pid> candidate; cascade only enters RSS for source tier1. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/play-a-non-curated-brand-via-the-merged-path`
+  - Unproven: Ranker selecting the right candidate and the whole path as one flow.
+  - Implemented at: `resolver/src/mergedSearch.ts:482`, `resolver/src/mergedSearch.ts:600`
+  - Test goes in: resolver/tests/unit/mergedSearch.test.ts plus an orchestrator ranker test
+  - Why it is a gap, not an out-trade: Merged path runs tier1+tier3, probes RSS HEAD to promote feed-bearing brands to tier1, and the candidate's carried source drives the cascade; ranker choice is orchestrator-side. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/play-directory-listed-brand-via-tier-1-short-circuit`
+  - Unproven: Unconditional state playing and rank_path_pre log, skipped unless live.
+  - Implemented at: `resolver/src/mergedSearch.ts:574`, `resolver/src/resolver/searchAudio.ts:55`
+  - Test goes in: resolver/tests/live integration test
+  - Why it is a gap, not an out-trade: Short-circuit returns tier1 candidate and logs rank_path_pre catalog_short_circuit; live test is gated on RADIOBOX_LIVE_INTEGRATION. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/play-in-our-time-routes-to-this-capability`
+  - Unproven: Negative claim for the exact utterance 'play in our time' and the end-to-end composition; the stubbed LLM means routing to play_audio is not exercised.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `resolver/src/mergedSearch.ts:260`, `resolver/src/mergedSearch.ts:199`
+  - Test goes in: crates/radiobox-orchestrator/tests/spotify_claim_blast_radius.rs (assert 'play in our time' is not claimed) plus resolver/tests/unit/mergedSearch.test.ts for an In Our Time short-circuit
+  - Why it is a gap, not an out-trade: Without 'podcast' or 'spotify' the Spotify claim regex does not match, so the turn falls through to play_audio; the resolver tier1 token pass returns a HIGH_CONFIDENCE catalog title match alone, short-circuiting tier3. Resolver short-circuit is covered by resolver unit tests; only the composed utterance is not. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/play-the-in-our-time-podcast-does-not-route-to-this-capability`
+  - Unproven: No test asserts no play_audio dispatch or that the tier1 catalog is not consulted for these utterances.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:78`, `crates/radiobox-orchestrator/src/skills/spotify/intent.rs:40`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs and the level4 snapshot play-the-in-our-time-podcast (needs a WAV)
+  - Why it is a gap, not an out-trade: The claim regex matches both 'podcast' and 'spotify', routing both utterances to the Spotify skill before play_audio; the claim itself is asserted by tests, only the no-play_audio / no-catalog-consult outcome is unasserted end to end. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/startup-fetch-failure-falls-back-to-the-snapshot`
+  - Unproven: Listener binding afterwards.
+  - Implemented at: `resolver/src/catalog/directory.ts:155`, `resolver/src/index.ts:174`
+  - Test goes in: resolver/tests/unit directory/refresher tests
+  - Why it is a gap, not an out-trade: Network failure falls back to parseDirectory of snapshot (source snapshot); start() then listens normally. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/successful-fetch-persists-a-snapshot`
+  - Unproven: Byte-for-byte raw content and that a write failure leaves the in-memory catalog intact.
+  - Implemented at: `resolver/src/catalog/directory.ts:126`
+  - Test goes in: resolver/tests/unit directory tests
+  - Why it is a gap, not an out-trade: writeSnapshot writes raw string via writeFileSync and swallows failure with a WARN; loadCatalog still returns the catalog. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/the-a-z-index-does-not-enter-the-directory-catalog`
+  - Unproven: Directory entry count unchanged by index build/refresh.
+  - Implemented at: `resolver/src/index.ts:139`, `resolver/src/mergedSearch.ts:395`
+  - Test goes in: resolver/tests/unit programmes index / mergedSearch tests
+  - Why it is a gap, not an out-trade: The A-Z index is held in a separate map (setProgrammesIndex) and never written into catalogCache. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/tier-1-short-circuit-does-not-record-tier-3-attempts`
+  - Unproven: Response carries no tier3 tried entries.
+  - Implemented at: `resolver/src/resolver/cascade.ts:159`, `resolver/src/mergedSearch.ts:574`
+  - Test goes in: resolver/tests/unit/cascadeSpanCharacterisation.test.ts
+  - Why it is a gap, not an out-trade: Tier 1 win leaves tried empty of tier3 entries; tier3 is only pushed when tier3 resolution fails. (run `run3-remaining-user-facing`)
+- **minor** `podcasts/unknown-audio-name-returns-404`
+  - Unproven: Test uses /resolve with a different name, not /play 'nonexistent-show-12345'.
+  - Implemented at: `resolver/src/resolver/cascade.ts:150`
+  - Test goes in: resolver/tests/live integration test (POST /play)
+  - Why it is a gap, not an out-trade: Empty merged set raises unknown_entity 404. (run `run3-remaining-user-facing`)
+
+## provider-named-resume (3 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `provider-named-resume/cold-spotify-session-replays-context-and-seeks`
+  - Unproven: the whole scenario (no test found). Cold replay with stored context and seek to position_ms is not tested at all.
+  - Implemented at: `crates/radiobox-orchestrator/src/playback_ops/resume.rs:335`
+  - Test goes in: crates/radiobox-orchestrator/src/playback_ops/resume_tests.rs (cold Spotify with last_spotify set)
+  - Why it is a gap, not an out-trade: resume_spotify falls through on NoActiveSession/DeviceNotFound to replay_context then seek_to_position_ms when position_ms is set. (run `run3-remaining-user-facing`)
+- **minor** `provider-named-resume/mcp-path-defensively-pauses-the-outgoing-provider`
+  - Unproven: Spotify paused before BBC resumes (ordering).
+  - Implemented at: `crates/radiobox-orchestrator/src/playback_ops/resume.rs:66`
+  - Test goes in: crates/radiobox-orchestrator/src/playback_ops/resume_mcp_tests.rs
+  - Why it is a gap, not an out-trade: pause_other_provider is called after the resumable check and before resume_bbc; pause is asserted once, only ordering unproven. (run `run3-remaining-user-facing`)
+- **minor** `provider-named-resume/successful-spotify-play-records-last-spotify`
+  - Unproven: No test drives a successful play_spotify and asserts last_spotify is set with kind and name.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/play.rs:138`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs or a play_spotify dispatch test
+  - Why it is a gap, not an out-trade: play.rs records LastSpotify{uri,kind,name,position_ms} after a successful dispatch; memory storage and resume-from-memory are tested separately. (run `run3-remaining-user-facing`)
+
+## shopping-list-write (8 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `shopping-list-write/multiple-sequential-adds-produce-multiple-messages`
+  - Unproven: the whole scenario (no test found). Two consecutive adds yielding two separate ordered sends with independent confirmations; single-add behaviour is already asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/shopping.rs:31`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
+  - Why it is a gap, not an out-trade: Each call sends one independent message via whatsapp_client.send with no batching or editing. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/pi-and-utm-target-distinct-groups-via-host-specific-config`
+  - Unproven: the whole scenario (no test found). Two hosts rendering different JIDs and absence of hostname-conditional branches.
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2:28`, `crates/radiobox-orchestrator/src/config.rs:276`
+  - Test goes in: deploy/ansible env_rendering template test (render with two host_vars) or a guard grep test
+  - Why it is a gap, not an out-trade: The JID comes solely from a templated per-host var and env, with no hostname branches. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/bridge-accepts-request-but-whatsapp-send-fails`
+  - Unproven: Spoken wording; the 502 and error kind are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/errors.rs:362`, `crates/radiobox-orchestrator/src/http/shopping.rs:76`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
+  - Why it is a gap, not an out-trade: SendFailed maps to WhatsAppSendFailed and the spoken line is the exact spec string with a trailing full stop. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/bridge-unreachable-while-unpaired-speaks-a-re-pair-notice`
+  - Unproven: The whatsapp.failure=unpaired log marker and no-retry; spoken text, 503 and kind are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/shopping.rs:50`, `crates/radiobox-orchestrator/src/http/shopping.rs:65`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
+  - Why it is a gap, not an out-trade: Sentinel present yields unpaired=true, whatsapp.failure=unpaired warn log, and no retry. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/direct-mcp-call-posts-the-message-but-does-not-speak`
+  - Unproven: That Piper is not invoked on the direct MCP path with RADIOBOX_TTS_ENABLED=true.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:166`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs or http_tool_schemas.rs with TTS enabled
+  - Why it is a gap, not an out-trade: The MCP handler calls execute_add_to_shopping_list and returns ok(...) with no TTS call; speech happens only in dispatch_shopping_list. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/empty-or-unparseable-item-is-rejected-without-sending`
+  - Unproven: Spoken wording and the whitespace-only item at the endpoint; the empty-item 400 with no bridge call is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/shopping.rs:15`, `crates/radiobox-orchestrator/src/http/errors.rs:337`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
+  - Why it is a gap, not an out-trade: normalize_item returns None for empty or whitespace input, giving Validation and the 'I didn't catch what to add' line before any send. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/item-is-normalized-before-sending`
+  - Unproven: The spoken 'added spaghetti' after normalization; the bridge message body is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/shopping.rs:15`, `crates/radiobox-orchestrator/src/skills/shopping_list.rs:223`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/shopping_list.rs tests (dispatch with a stub TTS)
+  - Why it is a gap, not an out-trade: The spoken confirmation is built from the normalized item returned in the result. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/item-with-conjunction-is-sent-verbatim`
+  - Unproven: End-to-end that 'spaghetti and tomatoes' produces a single bridge message; normalization itself is unit-tested.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp.rs:231`, `crates/radiobox-orchestrator/src/http/shopping.rs:31`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_shopping_list.rs
+  - Why it is a gap, not an out-trade: normalize_item does not split on conjunctions and one send is made per call. (run `run3-remaining-user-facing`)
+
 ## skill-routing (37 gaps, 15 major, of which 2 have no test at all)
 
 - **major** `skill-routing/claimed-routes-are-unaffected-by-the-help-fragment`
@@ -1038,6 +1496,82 @@ Total: 422 gaps, 107 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/shared.rs:31`
   - Test goes in: unit test on shared::normalise_utterance in skills/shared.rs
   - Why it is a gap, not an out-trade: FILLER_LEAD_RE enumerates java|javid|jevis|jeremy|jericho|jarbis. (run `run1-core-voice`)
+
+## speaker-warmup (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `speaker-warmup/timer-chime-after-idle-is-heard-from-its-onset`
+  - Unproven: The /chime/play handler passing cfg.warmup_enabled through; first-cycle audibility is hardware.
+  - Implemented at: `satellite/src/chime.py:131`, `satellite/src/chime_control.py:35`, `satellite/src/http_server.py:99`
+  - Test goes in: satellite/tests (chime lead-in tests) and /chime/play handler test
+  - Why it is a gap, not an out-trade: Chime playback prepends the 2 s lead-in when warmup_enabled; idle gating is not applied on this path but scenario only requires lead-in after idle. (run `run3-remaining-user-facing`)
+- **minor** `speaker-warmup/warm-up-stops-when-the-turn-produces-no-spoken-output`
+  - Unproven: Natural end of the bounded warm-up and return to silence; asset length is not asserted against the 6 s bound.
+  - Implemented at: `satellite/src/warmup.py:42`, `satellite/src/http_server.py:130`
+  - Test goes in: satellite/tests/test_wakeword_warmup.py (reaper clears slot on natural end)
+  - Why it is a gap, not an out-trade: Warm-up is a bounded-length asset played by a reaper-tracked pw-play process that ends naturally; no explicit stop on no-speech bail. (run `run3-remaining-user-facing`)
+- **minor** `speaker-warmup/whatsapp-initiated-reply-after-idle-is-audible-from-the-first-phoneme`
+  - Unproven: WhatsApp entry point actually establishing the eligible scope; audibility itself is hardware.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:265`, `crates/radiobox-orchestrator/src/confirmation.rs:74`, `crates/radiobox-orchestrator/src/server.rs:777`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound.rs tests: assert a WhatsApp turn sends warmup_lead_in=true
+  - Why it is a gap, not an out-trade: WhatsApp dispatch is wrapped in with_warmup_eligible, and the lead-in flag is idle/playing gated; lead-in flag and decision are tested separately. (run `run3-remaining-user-facing`)
+
+## speaker-zones (11 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `speaker-zones/a-voice-zone-switch-resumes-after-the-reply`
+  - Unproven: the whole scenario (no test found). After a voice zone switch during the listen window, the end-of-listen resume starts the content playing on the living_room sink.
+  - Implemented at: `resolver/src/pauseResume.ts:114`, `crates/radiobox-orchestrator/src/conversation.rs:294`
+  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs or resolver zone tests extended with an end-of-listen unpause
+  - Why it is a gap, not an out-trade: Resolver reroutes a paused session with a paused respawn (row G) and the orchestrator's owed end-of-listen resume is independent of the zone switch, but no test composes wake, zone-switch command and end-of-listen resume. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/living-room-sink-address-comes-from-configuration`
+  - Unproven: the whole scenario (no test found). onkyo_host flows into the unit env
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-airplay.container.j2:39`, `airplay/src/airplay_sidecar.py:120`
+  - Test goes in: deploy/_lib/tests or an ansible template render test for radiobox-airplay.container.j2
+  - Why it is a gap, not an out-trade: The container unit sets RADIOBOX_ONKYO_HOST from the onkyo_host variable and the sidecar reads it from the environment; no hard-coded address in code (the default is only a fallback). No test renders the template. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/a-failed-session-start-aborts-the-switch`
+  - Unproven: setZone with failing session start leaves content/preference on kitchen and not ok
+  - Implemented at: `resolver/src/zone.ts:291`, `resolver/src/zone.ts:296`
+  - Test goes in: resolver/tests/unit/zone.test.ts
+  - Why it is a gap, not an out-trade: airplaySession('start') rejection propagates out of setZoneBody before effective/preference are changed or content rerouted, so no success is reported and content stays on kitchen. Only the sidecar client rejection is tested, not setZone end to end. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/chime-and-earcon-stay-local-regardless-of-zone`
+  - Unproven: WirePlumber pin rule and earcon role
+  - Implemented at: `satellite/src/chime_control.py:25`, `satellite/src/audio_playback.py:42`, `pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf:57`
+  - Test goes in: satellite/tests/test_pipewire_playback.py
+  - Why it is a gap, not an out-trade: Chime and earcon go through pw-play with media.role=Notification, pinned to kitchen by the WirePlumber rule; chime role is tested, rule and earcon path are not. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/live-fifo-underruns-do-not-truncate-or-silence-playback`
+  - Unproven: pacing to the receiver clock / no AirPlay clock underrun
+  - Implemented at: `airplay/src/fifo_reader.py:103`, `airplay/src/fifo_reader.py:120`
+  - Test goes in: airplay/tests (fifo reader tests)
+  - Why it is a gap, not an out-trade: The reader never blocks, emits bounded silence ticks on underrun and returns real audio as-is; real-time pacing is delegated to pyatv's bounded buffer rather than done in the reader, and no test asserts it. Non-blocking silence and passthrough are tested. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/louder-in-the-living-room-adjusts-the-airplay-sink`
+  - Unproven: The Onkyo's real volume rise (sidecar mocked) is not asserted.
+  - Implemented at: `resolver/src/hostVolume.ts:66`
+  - Test goes in: resolver/tests/unit/volumeZone.test.ts
+  - Why it is a gap, not an out-trade: Code caps at RADIOBOX_LIVING_ROOM_VOLUME_CAP (default 50) and calls setAirplayVolume with no amixer; the call is asserted, only the real Onkyo effect is by ear. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/newly-started-content-opens-on-the-selected-zone`
+  - Unproven: fresh play from idle with zone living_room
+  - Implemented at: `resolver/src/mpvArgs.ts:126`, `resolver/src/zone.ts:246`
+  - Test goes in: resolver/tests/unit/playback.test.ts
+  - Why it is a gap, not an out-trade: Spawn uses --audio-device=pipewire/<activePlaybackSink>; the argv is asserted, only the nothing-playing starting state is not. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/switch-in-flight-spotify-back-to-the-kitchen`
+  - Unproven: librespot not restarted and zone becomes kitchen starting from Spotify on living_room
+  - Implemented at: `resolver/src/zone.ts:296`, `resolver/src/zone.ts:583`
+  - Test goes in: resolver/tests/unit/zone.test.ts
+  - Why it is a gap, not an out-trade: setZoneBody calls moveContentStreams (pactl move-sink-input for librespot only) and never kills librespot; the move and its direction are tested, only the composed living_room to kitchen Spotify start state is not. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/switching-into-the-living-room-powers-on-and-engages-airplay-before-content-flows`
+  - Unproven: session start begins reading the FIFO
+  - Implemented at: `resolver/src/zone.ts:291`, `airplay/src/airplay_sidecar.py:187`
+  - Test goes in: airplay/tests/test_helpers.py
+  - Why it is a gap, not an out-trade: With content up the resolver starts the session before the reroute (asserted), and the sidecar powers on, saves input, and switches to AirPlay (asserted). Unasserted: the sidecar actually starting the FIFO read (stream loop stubbed); audible output is hardware. Note with nothing playing the switch defers session start to play time. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/tts-stays-in-the-kitchen-while-content-is-in-the-living-room`
+  - Unproven: WirePlumber rule pinning Notification to kitchen
+  - Implemented at: `satellite/src/audio_playback.py:42`, `pipewire/config/wireplumber/wireplumber.conf.d/10-radiobox.conf:57`
+  - Test goes in: satellite/tests/test_pipewire_playback.py or a config-text test on pipewire/config/wireplumber
+  - Why it is a gap, not an out-trade: pw-play is tagged media.role=Notification (tested) and the WirePlumber node rule pins that role to kitchen; the rule file has no test, and actual routing is runtime. (run `run3-remaining-user-facing`)
+- **minor** `speaker-zones/unknown-zone-is-rejected`
+  - Unproven: error envelope body shape
+  - Implemented at: `resolver/src/zoneRoutes.ts:24`
+  - Test goes in: resolver/tests/unit/zoneRoute.test.ts
+  - Why it is a gap, not an out-trade: Route returns 400 with {error:{kind:'validation',message}} and does not call setZone; status and no-call are tested, the envelope body is not. (run `run3-remaining-user-facing`)
 
 ## speech-understanding (80 gaps, 43 major, of which 7 have no test at all)
 
@@ -1442,6 +1976,165 @@ Total: 422 gaps, 107 major.
   - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs: assert start_timer 600 with Ollama unreachable
   - Why it is a gap, not an out-trade: The timer regex resolves 'set a 10 minute timer' to StartTimer 600 and dispatch_timer arms the timer with no LLM call; only the regex match is tested, not /listen dispatch without Ollama. (run `run1-core-voice`)
 
+## spoken-response (16 gaps, 3 major, of which 3 have no test at all)
+
+- **major** `spoken-response/failure-template-synthesised-live`
+  - Unproven: the whole scenario (no test found). The AllFailed zone outcome producing the failure phrase sent to Piper.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:171`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
+  - Why it is a gap, not an out-trade: dispatch_zone formats "{zone} lights aren't responding" on ZoneOutcome::AllFailed and speaks it via speak_error. (run `run3-remaining-user-facing`)
+- **major** `spoken-response/piper-is-cold-but-the-lights-still-flip-on-time`
+  - Unproven: the whole scenario (no test found). That a slow/blocked Piper does not delay dispatch_zone returning or the zone command completing.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:146`, `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:196`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
+  - Why it is a gap, not an out-trade: zone.set is awaited first, then speak_error is tokio::spawn-ed detached so Piper latency cannot gate the device command. (run `run3-remaining-user-facing`)
+- **major** `spoken-response/success-template-synthesised-live`
+  - Unproven: the whole scenario (no test found). The exact string sent to Piper after a successful zone command.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/dispatch.rs:158`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/control_lights/dispatch_tests.rs
+  - Why it is a gap, not an out-trade: dispatch_zone formats "{zone} lights {state}" on ZoneOutcome::Ok and speaks it via speak_error (live Piper, no canned pool); no test asserts the text reaches Piper. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/command-fails-and-error-speech-also-fails`
+  - Unproven: the whole scenario (no test found). typed ollama_unreachable preserved with a failed tts diagnostic
+  - Implemented at: `crates/radiobox-orchestrator/src/http/errors.rs:274`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen.rs (ollama_unreachable with TTS enabled, TTS URL dead)
+  - Why it is a gap, not an out-trade: voice_error_response_with_policy keeps the original typed error and attaches the error-speech TTS diagnostic under result.tts. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/stop-command-speaks-concurrently-with-the-stop-call`
+  - Unproven: the whole scenario (no test found). overlap of Stopped speech with the resolver stop call
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:395`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_playback.rs
+  - Why it is a gap, not an out-trade: Non-Spotify stop runs execute_playback_control and dispatch_confirmation("Stopped") under tokio::join!. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/text-is-spoken-successfully`
+  - Unproven: the whole scenario (no test found). success-path fields duration_ms/voice/audio_out/chars asserted directly on tts.speak
+  - Implemented at: `crates/radiobox-orchestrator/src/tts.rs:254`, `crates/radiobox-orchestrator/src/tts.rs:13`
+  - Test goes in: crates/radiobox-orchestrator/src/tts.rs tests (stub Piper /speak 200)
+  - Why it is a gap, not an out-trade: speak_with_warmup posts /speak and returns SpeakResponse carrying duration_ms, voice, audio_out, chars; success diagnostic copies them. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/voice-programme-fallback-speaks-only-after-playback-succeeds`
+  - Unproven: the whole scenario (no test found). on success /play precedes the confirmation
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:778`, `crates/radiobox-orchestrator/src/skills/bbc.rs:812`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/bbc_tests.rs or tests/http_say_playback.rs with ordered stubs
+  - Why it is a gap, not an out-trade: dispatch_audio (the on-demand variant, ResolvedPlayable::Audio) awaits execute_resolve_and_play, speaks confirmation only in the Played arm. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/cancel-ack-transport-failure-does-not-affect-piper-outcome`
+  - Unproven: ack.cancel_failed WARN log
+  - Implemented at: `crates/radiobox-orchestrator/src/confirmation.rs:56`, `crates/radiobox-orchestrator/src/confirmation.rs:62`
+  - Test goes in: crates/radiobox-orchestrator/src/confirmation.rs tests (tracing capture in own test binary)
+  - Why it is a gap, not an out-trade: cancel_ack is spawned detached; failure logs ack.cancel_failed WARN and the diagnostic comes only from Piper. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/error-prose-path-also-issues-cancel-ack`
+  - Unproven: Piper /speak receives the original text
+  - Implemented at: `crates/radiobox-orchestrator/src/confirmation.rs:197`, `crates/radiobox-orchestrator/src/confirmation.rs:56`
+  - Test goes in: crates/radiobox-orchestrator/src/confirmation.rs tests (speak_error_issues_cancel_ack; capture Piper body)
+  - Why it is a gap, not an out-trade: speak_error routes through speak_for_voice, which issues cancel-ack then Piper with the text. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/how-long-left-query-uses-piper`
+  - Unproven: Piper failure leaves query ok with failed tts diagnostic
+  - Implemented at: `crates/radiobox-orchestrator/src/timer/ack.rs:102`, `crates/radiobox-orchestrator/src/confirmation.rs:197`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs (dead Piper stub)
+  - Why it is a gap, not an out-trade: ack_for_query builds "4 minutes and 5 seconds remaining." as a Speak ack with no canned hint; goes through Piper, failure becomes a diagnostic, not a command failure. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/mcp-client-starts-playback-without-speaking`
+  - Unproven: non-dry-run delegation to resolver /play alongside no TTS
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:63`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs
+  - Why it is a gap, not an out-trade: /mcp/tools/play_live_radio calls resolve-and-play and returns the plain envelope; no tts.speak call in the tools path. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/piper-fallback-issues-cancel-ack-before-speaking`
+  - Unproven: Piper /speak receives the original text
+  - Implemented at: `crates/radiobox-orchestrator/src/confirmation.rs:56`, `crates/radiobox-orchestrator/src/confirmation.rs:176`
+  - Test goes in: crates/radiobox-orchestrator/src/confirmation.rs tests (capture Piper body)
+  - Why it is a gap, not an out-trade: Prose path spawns /cancel-ack then calls Piper with original text without awaiting the cancel; satellite-side cancellation is wake-word-loop. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/stale-epoch-confirmation-is-dropped-instead-of-overlapping`
+  - Unproven: The dropped-stale-response log line with both epochs and an end-to-end turn1/turn2 sequence.
+  - Implemented at: `satellite/src/audio_playback.py:173`
+  - Test goes in: satellite/tests/test_wakeword_play_canned.py
+  - Why it is a gap, not an out-trade: Satellite drops request_epoch < active epoch with no audio; the drop itself is tested. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/tts-service-is-reachable-but-does-not-answer-in-time`
+  - Unproven: message naming the elapsed budget not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/tts.rs:160`, `crates/radiobox-orchestrator/src/tts.rs:283`
+  - Test goes in: crates/radiobox-orchestrator/src/tts.rs tests
+  - Why it is a gap, not an out-trade: timeout_if maps reqwest timeouts on send and body read to TtsError::Timeout, message "timed out after Ns". (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/tts-service-is-unreachable`
+  - Unproven: process survival is structural (Result), not asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/tts.rs:283`
+  - Test goes in: crates/radiobox-orchestrator/src/tts.rs tests
+  - Why it is a gap, not an out-trade: Connect failure maps to TtsError::Unreachable (tts_unreachable); typed error is returned, no panic. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/voice-live-radio-command-speaks-concurrently-with-playback-start`
+  - Unproven: resolver /play starting before TTS completes; wall-clock max not sum
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:662`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_say.rs (add overlap timing with slow TTS stub)
+  - Why it is a gap, not an out-trade: dispatch_live_station drives execute_resolve_and_play and dispatch_confirmation under tokio::join!; join waits for both. (run `run3-remaining-user-facing`)
+
+## spotify-connect-drift-recovery (9 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `spotify-connect-drift-recovery/cooldown-bounds-restart-frequency`
+  - Unproven: the whole scenario (no test found). Entire scenario: second detection inside cooldown must not restart again (guards against a restart storm interrupting audio).
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:318`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:328`
+  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py (live-stream test with a second FIRE inside DRIFTWATCH_COOLDOWN_SECS, asserting a single restart)
+  - Why it is a gap, not an out-trade: Cooldown marker is read before restart and written after; no test drives a second detection inside the window. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/a-deploy-that-changes-the-watcher-makes-the-change-live`
+  - Unproven: Actual restart on deploy and running process using deployed logic.
+  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:537`
+  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py / verify-pi check
+  - Why it is a gap, not an out-trade: Ansible tasks notify the restart handler and verify checks the running script; only text-asserted. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/a-stranded-session-is-recovered-before-a-user-turn`
+  - Unproven: Cooldown gating and device list return after restart.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:327`
+  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py
+  - Why it is a gap, not an out-trade: Stranded detection and restart implemented; stranded fire and systemctl restart are tested separately. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up`
+  - Unproven: exactly-one-WARN with device_timeout in the user-action cases; state-left-in-place is asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/autoresume.rs:251`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs (add WARN capture to the two device-wait tests)
+  - Why it is a gap, not an out-trade: Same give-up arm logs one WARN (state-changed-meanwhile branch) for DeviceTimeout. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/a-watcher-that-loses-its-input-stream-does-not-linger`
+  - Unproven: Behavioural exit when the journal stream ends.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:345`
+  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py (run script with a journalctl stub that ends)
+  - Why it is a gap, not an out-trade: Script logs and exit 1 when the pipeline ends; unit Restart policy covers respawn. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up`
+  - Unproven: exactly-one-WARN with spotify.autoresume=not_playing; state clearing and retry are asserted
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/autoresume.rs:251`
+  - Test goes in: crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs (reuse GIVE_UP_WARN capture pattern from device_never_relists test)
+  - Why it is a gap, not an out-trade: Shared give-up arm emits exactly one WARN with spotify.autoresume marker for NotPlaying, clearing state via CAS. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/ducking-calls-do-not-trigger-drift-recovery`
+  - Unproven: Log-and-continue in the listening-start caller.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:112`, `crates/radiobox-orchestrator/src/spotify/types.rs:36`
+  - Test goes in: crates/radiobox-orchestrator/src/http/listening.rs tests
+  - Why it is a gap, not an out-trade: Pause 5xx maps to Unreachable, not TransferFailed, so only the play transfer arm recovers; no restart signalled. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/stamp-is-written-after-the-restart-completes`
+  - Unproven: Runtime stamp timestamp later than signal time.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh:54`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:70`
+  - Test goes in: deploy/_lib/tests/test_forcestop_units.py (run script with stubbed systemctl)
+  - Why it is a gap, not an out-trade: Both oneshots write date +%s to the stamp right after systemctl restart returns. (run `run3-remaining-user-facing`)
+- **minor** `spotify-connect-drift-recovery/wedged-reconnect-loop-is-recovered-before-a-user-turn`
+  - Unproven: Restart end to end for the reconnect-loop signature; fresh session and next play are hardware-side.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh:327`
+  - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py (live-stream restart test with the reconnect-loop fixture)
+  - Why it is a gap, not an out-trade: Signature A matcher and restart loop implemented; matcher fires on the capture and the restart path is proven via the stranded signature. (run `run3-remaining-user-facing`)
+
+## spotify-degraded-stop (5 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `spotify-degraded-stop/background-ducking-pause-does-not-force-stop`
+  - Unproven: the whole scenario (no test found). No test asserts a ducking pause under Degraded leaves the sentinel unwritten; a regression would restart librespot on every wake.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:112`
+  - Test goes in: crates/radiobox-orchestrator/src/http/listening.rs tests (listening_start with degraded Spotify client and forcestop enabled; assert no sentinel, paused:false)
+  - Why it is a gap, not an out-trade: listening_start ducking pause calls spotify_client.pause() directly, logs a warn on failure and never references forcestop, so it cannot signal it. (run `run3-remaining-user-facing`)
+- **minor** `spotify-degraded-stop/degraded-play-still-speaks-the-authorisation-error-unchanged`
+  - Unproven: A 'play X on Spotify' utterance under Degraded speaking the authorisation text; only resume is covered.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:202`, `crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:226`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs or spotify_search_fallback_tests.rs: degraded client play, assert spoken text and no sentinel
+  - Why it is a gap, not an out-trade: Play path never touches forcestop (only recovery drift restart and stop/pause do) and speaks SPOTIFY_NOT_AUTHORISED; resume under Degraded is tested without signalling. (run `run3-remaining-user-facing`)
+- **minor** `spotify-degraded-stop/force-stop-and-reclaim-are-independent-triggers`
+  - Unproven: No end-to-end assertion that a degraded stop leaves the reclaim sentinel unwritten and a DeviceNotFound play leaves the forcestop sentinel unwritten.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:183`, `crates/radiobox-orchestrator/src/skills/spotify/recovery.rs:30`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs tests (assert reclaim sentinel absent) and spotify recovery tests (DeviceNotFound writes only reclaim sentinel)
+  - Why it is a gap, not an out-trade: Degraded stop uses ctx.state.forcestop (own sentinel); DeviceNotFound play recovery goes through ReclaimClient with its own sentinel; units watch distinct sentinels. (run `run3-remaining-user-facing`)
+- **minor** `spotify-degraded-stop/orchestrator-signals-the-host-trigger-which-restarts-librespot`
+  - Unproven: The oneshot consuming (removing) the sentinel and the path unit triggering it are only string-checked.
+  - Implemented at: `crates/radiobox-orchestrator/src/forcestop.rs:112`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh:58`
+  - Test goes in: deploy/_lib/tests/test_forcestop_units.py: run the oneshot with stubbed systemctl, assert restart called and sentinel removed
+  - Why it is a gap, not an out-trade: signal() writes the sentinel; script runs systemctl restart and an EXIT trap removes the sentinel. Sentinel write and restart command are asserted; consumption and path firing are not. (run `run3-remaining-user-facing`)
+- **minor** `spotify-degraded-stop/repeated-stops-within-the-cooldown-do-not-restart-twice`
+  - Unproven: That the sentinel is not rewritten during cooldown and the host script does not restart twice.
+  - Implemented at: `crates/radiobox-orchestrator/src/forcestop.rs:112`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh:46`
+  - Test goes in: crates/radiobox-orchestrator/src/forcestop.rs tests (assert sentinel absent after second signal) and deploy/_lib/tests/test_forcestop_units.py (behavioural cooldown run)
+  - Why it is a gap, not an out-trade: signal() returns Cooldown without writing within the window; host script skips restart within COOLDOWN_SECS. Cooldown outcome is tested. (run `run3-remaining-user-facing`)
+
 ## spotify-playback (44 gaps, 6 major, of which 1 have no test at all)
 
 - **major** `spotify-playback/episode-selection-is-identical-on-the-aggregator-path`
@@ -1664,6 +2357,110 @@ Total: 422 gaps, 107 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/episodes.rs:130`, `crates/radiobox-orchestrator/src/episode_selector/mod.rs:243`
   - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs (drive dispatch_play_spotify with wiremock)
   - Why it is a gap, not an out-trade: parse_relative_date + nearest on-or-before selection implemented. (run `run2-content-and-skills`)
+
+## spotify-speaker-reclaim (8 gaps, 2 major, of which 1 have no test at all)
+
+- **major** `spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover`
+  - Unproven: the whole scenario (no test found). No test asserts the blob restore precedes the restart or overwrites a foreign credentials.json.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:67`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:70`
+  - Test goes in: deploy/_lib/tests/ (new test beside test_forcestop_units.py: run the script with stubbed podman/systemctl and assert credentials.json is overwritten before restart)
+  - Why it is a gap, not an out-trade: The reclaim script installs the kitchen blob over the cache credentials.json (line 67) before systemctl restart (line 70). (run `run3-remaining-user-facing`)
+- **major** `spotify-speaker-reclaim/voice-command-reclaims-and-confirms`
+  - Unproven: dispatch_reclaim success path (reclaim triggered, device reappears, confirmation spoken) is not exercised; only the regex and the pure text helper are.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs:117`, `crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs:35`
+  - Test goes in: crates/radiobox-orchestrator/tests/reclaim_voice_command.rs (add success dispatch with stamp+device mock)
+  - Why it is a gap, not an out-trade: Regex claims the utterance and dispatch_reclaim drives reclaim_kitchen_device and returns confirmation 'OK — the kitchen speaker is back.' when the device reappears. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/background-ducking-failure-does-not-trigger-reclaim`
+  - Unproven: the whole scenario (no test found). No test makes a duck pause fail with DeviceNotFound and asserts no sentinel is written.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/recovery.rs:39`, `crates/radiobox-orchestrator/src/skills/spotify/play.rs:233`
+  - Test goes in: crates/radiobox-orchestrator/src/playback_ops/ (pause/duck test with device missing asserting no reclaim sentinel written)
+  - Why it is a gap, not an out-trade: Reclaim is only invoked from lookup_device_and_play and ReclaimSpeakerSkill; duck/pause paths (playback_ops) never call it, so a DeviceNotFound there just logs/returns. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/kitchen-credential-blob-is-provisioned-as-a-managed-secret`
+  - Unproven: the whole scenario (no test found). No test asserts blob path, root ownership, 0600 mode or sops sourcing.
+  - Implemented at: `deploy/ansible/roles/env_rendering/tasks/main.yml:481`, `deploy/ansible/inventory/group_vars/pi.sops.yml:9`
+  - Test goes in: deploy/_lib/tests/ (static check of the env_rendering task: dest, owner root, mode 0600, no_log, sops var)
+  - Why it is a gap, not an out-trade: Ansible copies sops var librespot_kitchen_credentials to /var/lib/radiobox/spotify/librespot-kitchen-credentials.json owner root mode 0600; value is SOPS-encrypted in pi.sops.yml. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/orchestrator-signals-reclaim-without-host-privilege`
+  - Unproven: Host-side units performing the restore and restart are not asserted; the orchestrator sentinel write is.
+  - Implemented at: `crates/radiobox-orchestrator/src/reclaim.rs:165`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:67`
+  - Test goes in: deploy/_lib/tests/test_reclaim_sentinel_dir.py (assert .path watches the sentinel and .service runs the script)
+  - Why it is a gap, not an out-trade: Orchestrator only writes the sentinel (reclaim.rs signal/write_sentinel); the path unit starts the host oneshot which restores credentials and restarts librespot. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/reclaim-cooldown-prevents-restart-storms`
+  - Unproven: Host-side cooldown (at most one restart per window, later signals ignored) is untested.
+  - Implemented at: `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:45`, `deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh:37`
+  - Test goes in: deploy/_lib/tests/ (run the script twice with stubbed systemctl/podman and assert one restart)
+  - Why it is a gap, not an out-trade: Host script exits 0 within 30s of the cooldown marker and the EXIT trap deletes the sentinel, so extra signals are ignored; the orchestrator-side cooldown is tested. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/reclaim-does-not-restore-the-device-within-the-timeout`
+  - Unproven: Exact spoken offline text is not asserted in this scenario's test; failure id and no-play/no-transfer are.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/play.rs:233`, `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:203`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs
+  - Why it is a gap, not an out-trade: On reclaim timeout the lookup branch speaks SPOTIFY_SPEAKER_OFFLINE and returns before any transfer or play call; the existing test asserts the failure branch and expect(0) on play/transfer. (run `run3-remaining-user-facing`)
+- **minor** `spotify-speaker-reclaim/voice-command-surfaces-failure`
+  - Unproven: Exact spoken text; failure branch itself is tested.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs:139`
+  - Test goes in: crates/radiobox-orchestrator/tests/reclaim_voice_command.rs
+  - Why it is a gap, not an out-trade: On no device, dispatch speaks SPOTIFY_SPEAKER_OFFLINE via speak_error and returns a silent reclaim_speaker_offline failure. (run `run3-remaining-user-facing`)
+
+## voice-help (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `voice-help/topic-subtopic-question-gets-the-authored-subtopic-answer`
+  - Unproven: dispatch_help confirmation wiring and aggregator picking help(timers, multiple).
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/help.rs:71`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/help.rs tests: call dispatch_help with a Help playable and assert the confirmation text.
+  - Why it is a gap, not an out-trade: dispatch_help does pure lookup and returns Confirmation::text(spoken) with no resolver or LLM call; selection of the verbatim text is tested, the dispatch wrapper and aggregator selection are not. (run `run3-remaining-user-facing`)
+
+## voice-timers (10 gaps, 3 major, of which 2 have no test at all)
+
+- **major** `voice-timers/a-salvaged-non-arming-timer-command-is-unaffected`
+  - Unproven: the whole scenario (no test found). no test covers salvaged cancel_timer: cancels, unchanged ack, audit log
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:297`, `crates/radiobox-orchestrator/src/skills/timer.rs:420`
+  - Test goes in: timer.rs tests next to the salvaged start_timer tests: dispatch_timer(CancelTimer, salvaged=true)
+  - Why it is a gap, not an out-trade: cancel_timer with salvaged=true runs execute_cancel_timer unchanged (canned timer-cancelled) and logs state_change.salvaged=true. (run `run3-remaining-user-facing`)
+- **major** `voice-timers/variant-phrasings-are-accepted`
+  - Unproven: the whole scenario (no test found). no test feeds the three phrasings or asserts 600 and identical confirmation
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:106`, `crates/radiobox-orchestrator/src/skills/duration.rs:11`
+  - Test goes in: timer.rs unit tests (add three phrasings incl. 'ten minutes' asserting StartTimer 600)
+  - Why it is a gap, not an out-trade: Regex claim plus parse_duration handles '10 minutes', '10 minute timer' and number words, yielding 600s and the same ack; LLM prompt carries the same examples. (run `run3-remaining-user-facing`)
+- **major** `voice-timers/stop-during-chime-silences-only-the-chime`
+  - Unproven: POST /chime/stop, resolver stop not called, radio keeps playing
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/shared.rs:54`
+  - Test goes in: crates/radiobox-orchestrator/tests (http_listen / chime tests with stub satellite+resolver): assert /chime/stop POSTed and no resolver stop
+  - Why it is a gap, not an out-trade: chime_override_for_stop calls chime.silence() and returns silence_chime without calling resolve::stop. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/chime-fires-while-radio-is-playing`
+  - Unproven: radio uninterrupted and restore on acknowledgement
+  - Implemented at: `crates/radiobox-orchestrator/src/chime.rs:282`
+  - Test goes in: crates/radiobox-orchestrator/src/chime_tests.rs: assert no pause/unpause and restore after ack
+  - Why it is a gap, not an out-trade: run_fire_sequence ducks 20 dB, plays chime, then restores; no pause/resume call is made. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/fifth-timer-at-the-cap-is-refused`
+  - Unproven: the refusal wording naming the cap
+  - Implemented at: `crates/radiobox-orchestrator/src/timer/ack.rs:152`, `crates/radiobox-orchestrator/src/skills/timer.rs:404`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs (at-cap test): assert the spoken text
+  - Why it is a gap, not an out-trade: ack_at_cap speaks 'You already have four timers — cancel one first.' via Piper and no timer is touched. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/salvaged-start-timer-arms-but-speaks-an-announce-undo-confirmation`
+  - Unproven: exact confirmation text and the log line
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:297`, `crates/radiobox-orchestrator/src/skills/timer.rs:390`, `crates/radiobox-orchestrator/src/skills/timer.rs:399`
+  - Test goes in: timer.rs tests / http_say_timer.rs: assert exact text and log line
+  - Why it is a gap, not an out-trade: Salvaged start_timer arms, speaks ack_for_set_salvaged via Piper, sets salvaged:true and emits the state_change.salvaged=true log line. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/starting-a-timer-while-the-chime-rings-silences-it`
+  - Unproven: 10-minute duration, normal ack text, and ducked-radio restore in this flow are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:378`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs say_start_timer_while_chime_rings_silences_chime
+  - Why it is a gap, not an out-trade: Code silences the chime, arms the timer and returns ack_for_set unchanged; the test covers silence and arming. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/starting-a-timer-with-no-chime-active-is-unchanged`
+  - Unproven: The normal start acknowledgement is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:378`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_say_timer.rs say_start_timer_without_chime_does_not_stop_chime
+  - Why it is a gap, not an out-trade: No /chime/stop when inactive; ack_for_set returned as before. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/stop-with-no-chime-stops-the-radio-as-today`
+  - Unproven: radio stop dispatched and timer state unaffected
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/shared.rs:61`
+  - Test goes in: existing playback stop tests in tests/ with chime inactive
+  - Why it is a gap, not an out-trade: With no chime active chime_override_for_stop returns None, so the normal playback stop path runs; timers untouched. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/timer-survives-a-quadlet-redeploy`
+  - Unproven: the specific 15s restart gap reporting 105s remaining
+  - Implemented at: `crates/radiobox-orchestrator/src/timer/service.rs:266`
+  - Test goes in: timer/service.rs tests: persist, advance clock 15s, reload, assert 105s remaining
+  - Why it is a gap, not an out-trade: load_from_disk reloads the timer and remaining is computed from the wall clock, so 120s-30s-15s gives 105s. (run `run3-remaining-user-facing`)
 
 ## wake-word-loop (65 gaps, 19 major, of which 2 have no test at all)
 
@@ -1993,6 +2790,104 @@ Total: 422 gaps, 107 major.
   - Test goes in: satellite/tests/test_wakeword_health.py (assert bind address) 
   - Why it is a gap, not an out-trade: The server binds 127.0.0.1 only, so the LAN cannot reach it. (run `run1-core-voice`)
 
+## waste-collection-schedule (19 gaps, 2 major, of which 1 have no test at all)
+
+- **major** `waste-collection-schedule/mr-green-request-body-is-hardcoded`
+  - Unproven: the whole scenario (no test found). Exact request body sent
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mr_green_loader.rs:119`
+  - Test goes in: mr_green_loader.rs tests with a local HTTP server asserting the body
+  - Why it is a gap, not an out-trade: Body built from constants zip 8700 type biweekly and POSTed to the endpoint. (run `run3-remaining-user-facing`)
+- **major** `waste-collection-schedule/mr-green-empty-data-array`
+  - Unproven: Decode of success:true,data:[] and spoken failure message
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mr_green_loader.rs:143`, `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:161`
+  - Test goes in: skills/mr_green_loader.rs tests plus mr_green_render_tests.rs
+  - Why it is a gap, not an out-trade: decode_response returns Empty for empty data; render_load_error maps Empty to the Mr. Green failure prose. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/fresh-mr-green-api-call-on-every-query`
+  - Unproven: the whole scenario (no test found). Two queries yield two POSTs
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mr_green_loader.rs:117`, `crates/radiobox-orchestrator/src/skills/mr_green_loader.rs:182`
+  - Test goes in: mr_green_loader.rs tests with a counting fake client
+  - Why it is a gap, not an out-trade: Each dispatch calls the client POST; no cache anywhere. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/malformed-yaml`
+  - Unproven: the whole scenario (no test found). Fail-loud on malformed YAML
+  - Implemented at: `crates/radiobox-orchestrator/src/waste_schedule.rs:177`, `crates/radiobox-orchestrator/src/waste_schedule.rs:179`
+  - Test goes in: waste_schedule.rs tests (should_panic on a bad YAML parse helper)
+  - Why it is a gap, not an out-trade: load_for_year expects/panics on parse failure and year mismatch, called at boot. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun`
+  - Unproven: the whole scenario (no test found). Outbound network path
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/mr_green_loader.rs:108`, `crates/radiobox-orchestrator/src/server.rs:622`
+  - Test goes in: mr_green_loader.rs docs / deploy compose check
+  - Why it is a gap, not an out-trade: Plain reqwest client with no proxy; Podman network is deployment config. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/count-month-works-for-municipal-streams-too`
+  - Unproven: That count 1 is stated
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:96`
+  - Test goes in: waste_collection/render_tests.rs
+  - Why it is a gap, not an out-trade: Count-month is generic over streams' date lists. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/current-year-yaml-missing`
+  - Unproven: The warning log line, and Mr. Green working with YAML absent
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:605`, `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:155`
+  - Test goes in: waste_collection/mr_green_render_tests.rs
+  - Why it is a gap, not an out-trade: Startup warn naming kuesnacht_<year>.yaml is emitted; municipal queries get no-schedule prose; Mr. Green registered independently. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/current-year-yaml-present`
+  - Unproven: Startup wiring in server.rs
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:604`, `crates/radiobox-orchestrator/src/waste_schedule.rs:167`
+  - Test goes in: crates/radiobox-orchestrator/src/waste_schedule.rs tests
+  - Why it is a gap, not an out-trade: server.rs loads load_for_year(current year) at startup and wraps it in the loader registry; loader itself is tested. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/english-phrasing`
+  - Unproven: End-to-end answer after parse is not asserted for this phrase.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs:158`, `crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs:51`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs
+  - Why it is a gap, not an out-trade: Phrase parses to Next(Karton) and dispatch_intent renders and speaks the answer. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/german-phrasing`
+  - Unproven: End-to-end answer not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs:158`, `crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs:51`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs
+  - Why it is a gap, not an out-trade: Phrase parses to Next(Karton) and dispatch renders the answer. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/karton-past-end-of-year`
+  - Unproven: Karton-specific prose at 2027-01-05
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:148`, `crates/radiobox-orchestrator/src/waste_schedule.rs:685`
+  - Test goes in: waste_collection/render_tests.rs
+  - Why it is a gap, not an out-trade: Same render path for all municipal streams; tests cover Papier prose and Karton error struct. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/mr-green-de-phrasing`
+  - Unproven: End-to-end answer not asserted for German.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs:158`, `crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs:51`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs
+  - Why it is a gap, not an out-trade: Phrase parses to Next(MrGreen) and dispatch renders the answer. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/next-any-all-municipal-streams-exhausted-but-mr-green-is-current`
+  - Unproven: That reply names the 2027-01-10 date
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:68`
+  - Test goes in: waste_collection/mr_green_render_tests.rs
+  - Why it is a gap, not an out-trade: best picks Mr. Green date when no municipal date; test asserts Mr. Green mentioned and no needs-updating. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/next-any-mr-green-api-failure-with-municipal-data-available`
+  - Unproven: The soonest municipal date and ack wording
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:83`
+  - Test goes in: waste_collection/mr_green_render_tests.rs
+  - Why it is a gap, not an out-trade: Reply names the municipal date plus 'I couldn't check Mr. Green just now.'; test checks Mr. Green mention. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/next-collection-with-no-stream-specified-includes-mr-green`
+  - Unproven: Date in the Mr. Green next_any reply is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:68`, `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:78`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs
+  - Why it is a gap, not an out-trade: render_next_any picks soonest across pools and names the stream with full_date_phrase. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/next-collection-with-no-stream-specified-municipal-wins`
+  - Unproven: Date in the municipal next_any reply is not asserted (test uses refuse/tomorrow).
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:68`, `crates/radiobox-orchestrator/src/skills/waste_collection/next_any.rs:78`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs
+  - Why it is a gap, not an out-trade: Municipal stream wins when soonest; reply names stream and date. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/slang-colloquial-phrasing`
+  - Unproven: End-to-end answer not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/intent.rs:158`, `crates/radiobox-orchestrator/src/skills/waste_collection/dispatch.rs:51`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/family_phrase_tests.rs
+  - Why it is a gap, not an out-trade: Phrase parses to Next(Kehricht) and dispatch renders the answer. (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/specific-stream-collection-is-tomorrow`
+  - Unproven: Ordinal/date in the tomorrow reply is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:188`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs
+  - Why it is a gap, not an out-trade: render_next_date emits 'X collection is tomorrow, <weekday> the <ordinal>.' (run `run3-remaining-user-facing`)
+- **minor** `waste-collection-schedule/yes-no-is-cardboard-tomorrow`
+  - Unproven: IsToday render (yes and no) has no test.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:39`, `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:52`
+  - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs
+  - Why it is a gap, not an out-trade: IsToday/IsTomorrow give yes/no, and no includes the next date. (run `run3-remaining-user-facing`)
+
 ## weather-forecast (31 gaps, 3 major, of which 2 have no test at all)
 
 - **major** `weather-forecast/gemma-timeout-falls-back-to-the-template`
@@ -2150,3 +3045,96 @@ Total: 422 gaps, 107 major.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:97`
   - Test goes in: skills/weather/channel_dispatch_tests.rs
   - Why it is a gap, not an out-trade: Interstitial gated on Channel::Voice; Whatsapp test asserts no satellite calls. (run `run2-content-and-skills`)
+
+## whatsapp-control (18 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `whatsapp-control/bridge-stays-outbound-only-when-env-is-unset`
+  - Unproven: the whole scenario (no test found). no test calls RadioboxSendInbound with the env unset and asserts no POST.
+  - Implemented at: `deploy/whatsapp/patches/radiobox_inbound.go:134`
+  - Test goes in: deploy/whatsapp/patches/radiobox_inbound_test.go
+  - Why it is a gap, not an out-trade: RadioboxSendInbound returns immediately when WHATSAPP_INBOUND_WEBHOOK_URL is empty; /api/send and /api/health untouched. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/health-reports-the-configured-control-jid`
+  - Unproven: the whole scenario (no test found). /health body fields.
+  - Implemented at: `crates/radiobox-orchestrator/src/health.rs:157`, `crates/radiobox-orchestrator/src/health.rs:158`
+  - Test goes in: crates/radiobox-orchestrator/src/health.rs tests / http health test
+  - Why it is a gap, not an out-trade: whatsapp health block sets control_group_jid from config and inbound_listener: true. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/lru-is-in-memory-only`
+  - Unproven: the whole scenario (no test found). a fresh state re-dispatches an old id.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:34`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: DedupLru is a plain in-process VecDeque/HashSet with no persistence; MAY-level. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/prose-reply-send-failure-does-not-affect-dispatch-outcome`
+  - Unproven: the whole scenario (no test found). 5xx on prose /api/send after successful dispatch; log kind and dispatch success.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:282`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:287`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: send Err is warn-logged whatsapp_send_failed; Ok(()) still returned and TTS already ran. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/react-fails-when-bridge-is-disconnected`
+  - Unproven: the whole scenario (no test found). disconnected-client failure body and status.
+  - Implemented at: `deploy/whatsapp/patches/radiobox_react.go:49`, `deploy/whatsapp/patches/radiobox_react.go:104`
+  - Test goes in: deploy/whatsapp/patches/radiobox_react_test.go
+  - Why it is a gap, not an out-trade: IsConnected false returns success:false 'Not connected to WhatsApp' with HTTP 500. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/allowlisted-group-message-dispatches-via-the-existing-skill-router`
+  - Unproven: play radio 4 reaching play_live_radio and canned ack + Piper for that message; stop and timer cases are covered.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:241`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:266`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Handler builds Utterance::text and calls state.skill_router.route, same router /say uses; confirmation skills get canned ack/TTS. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/bridge-does-not-retry-on-4xx`
+  - Unproven: warn-level wording of the log only.
+  - Implemented at: `deploy/whatsapp/patches/radiobox_inbound.go:96`
+  - Test goes in: deploy/whatsapp/patches/radiobox_inbound_test.go
+  - Why it is a gap, not an out-trade: 4xx logs 'not retrying' and returns an error after one attempt. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/bridge-posts-inbound-text-to-the-configured-webhook`
+  - Unproven: 5s timeout, env var read and delivery log; payload is asserted.
+  - Implemented at: `deploy/whatsapp/patches/radiobox_inbound.go:38`, `deploy/whatsapp/patches/radiobox_inbound.go:134`
+  - Test goes in: deploy/whatsapp/patches/radiobox_inbound_test.go
+  - Why it is a gap, not an out-trade: RadioboxSendInbound reads WHATSAPP_INBOUND_WEBHOOK_URL, client has 5s timeout, delivery logged via [radiobox-inbound] printf. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/duplicate-webhook-for-the-same-message-id-does-not-dispatch-twice`
+  - Unproven: router non-invocation directly and the debug log.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:160`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:165`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: LRU check_and_insert before dispatch; hit returns 200 with debug dedup_hit and no spawn. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/empty-radiobox-control-group-jid-disables-inbound-dispatch`
+  - Unproven: debug log kind/reason only.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:120`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Empty control_group_jid returns 200 with debug log reason control_jid_unset before dispatch. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/health-updates-inbound-last-seen-at-after-a-webhook`
+  - Unproven: /health output; stamp is receipt time, allowed by 'closest timestamp recorded'.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:116`, `crates/radiobox-orchestrator/src/health.rs:143`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Timestamp is stamped with now_rfc3339 at receipt for every inbound and surfaced in /health. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/non-allowlisted-chat-is-dropped`
+  - Unproven: debug log kind/reason only; no bridge calls is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:140`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: chat_jid mismatch returns 200 with a debug whatsapp_inbound_dropped/chat_jid_mismatch log before any dispatch or react. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/picker-cannot-select-a-tool`
+  - Unproven: unmatched-text case specifically; cross reaction on failure and ambiguity are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:298`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:322`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Any router Err goes through voice_error_response_with_policy (kitchen error) and then the cross reaction; webhook was acked 200 earlier. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/playback-verb-does-not-generate-a-wa-prose-reply`
+  - Unproven: play radio 4 / play_live_radio path specifically; the stop path asserts zero /api/send.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:279`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:282`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: play_live_radio dispatches its own confirmation and returns confirmation None, so no /api/send is made; reaction stamped. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/react-endpoint-stamps-an-emoji-on-the-target-message`
+  - Unproven: real whatsmeow send and response body (needs a client double).
+  - Implemented at: `deploy/whatsapp/patches/radiobox_react.go:48`, `deploy/whatsapp/patches/radiobox_react.go:107`
+  - Test goes in: deploy/whatsapp/patches/radiobox_react_test.go
+  - Why it is a gap, not an out-trade: sendWhatsAppReaction builds and sends a whatsmeow reaction; handler returns {success:true,message:'Reaction sent'}. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/reaction-failure-is-logged-but-does-not-change-the-dispatch-outcome`
+  - Unproven: warn log kind and audio side effects; 200 and single attempt are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:337`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:352`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: React error is warn-logged whatsapp_react_failed; dispatch_result is returned unchanged. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/successful-playback-command-emits-a-reaction`
+  - Unproven: play radio 4 canned ack + Piper; reaction itself is asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:322`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:327`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Ok dispatch reacts with the play emoji using message_id and chat_jid from payload. (run `run3-remaining-user-facing`)
+- **minor** `whatsapp-control/tool-execution-fails`
+  - Unproven: resolver error for play radio 4 and the spoken error; cross and 200 are asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:298`, `crates/radiobox-orchestrator/src/whatsapp_inbound.rs:322`
+  - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs
+  - Why it is a gap, not an out-trade: Resolver/skill failure is spoken via voice_error_response_with_policy, cross reacted, webhook acked 200 before dispatch. (run `run3-remaining-user-facing`)

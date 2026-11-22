@@ -18,6 +18,7 @@ import audio_playback
 # ---- stop_result_playback ----
 
 
+# spec: spoken-response/superseding-wake-silences-the-prior-turn-s-in-flight-canned-playback
 # spec: wake-word-loop/superseding-wake-kills-in-flight-superseded-playback
 def test_stop_result_playback_kills_tracked_process():
     proc = mock.Mock()
@@ -56,6 +57,7 @@ def test_stop_result_playback_leaves_finished_process_alone():
 # ---- set_active_epoch supersede trigger ----
 
 
+# spec: spoken-response/superseding-wake-silences-the-prior-turn-s-in-flight-canned-playback
 # spec: wake-word-loop/superseding-wake-kills-in-flight-superseded-playback
 def test_advancing_epoch_stops_in_flight_result(monkeypatch):
     called = []

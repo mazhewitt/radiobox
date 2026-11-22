@@ -1,0 +1,236 @@
+{
+ "capability": "spotify-connect-drift-recovery",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spotify-connect-drift-recovery/restart-while-playing-resumes-once-the-device-is-listed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "restarted_event_while_playing_transfers_once_device_is_listed",
+     "line": 254
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "transfer_confirmed_by_playing_event_needs_no_retry",
+     "line": 733
+    }
+   ],
+   "reason": "First asserts the play:true transfer to the device only after it is listed; second asserts outcome Ok (the value logged as spotify.autoresume=ok) with no retry."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-playing-that-beats-the-transfer-s-response-confirms-the-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "playing_before_the_transfer_response_returns_confirms_without_retry",
+     "line": 849
+    }
+   ],
+   "reason": "Delays the transfer response 300ms while playing arrives; asserts Ok and no retry."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-transfer-restored-paused-is-retried-once-and-confirmed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "paused_echo_after_transfer_is_not_a_user_pause_and_the_retry_plays",
+     "line": 874
+    }
+   ],
+   "reason": "Paused echo after transfer, exactly one retry, outcome Ok."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "unconfirmed_transfer_retries_once_then_stays_not_playing",
+     "line": 776
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "benign_403_transfer_without_playing_retries",
+     "line": 810
+    }
+   ],
+   "reason": "Assert NotPlaying outcome, one retry, state cleared to Idle, and the 403 case as accepted.",
+   "unproven": "Exactly-one-WARN with spotify.autoresume=not_playing is not captured for this path."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-voice-turn-during-confirmation-owns-the-device",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "no_retry_while_a_wake_window_outlasts_the_confirm_wait",
+     "line": 1010
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "wake_and_voice_stop_during_confirm_wait_issues_no_retry",
+     "line": 914
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "wake_during_confirm_wait_unduck_playing_confirms",
+     "line": 961
+    }
+   ],
+   "reason": "Together cover no retry while window open, stop skipping resume with no retry, and unduck playing confirming with no extra retry."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-orchestrator-s-own-wake-window-pause-does-not-block-the-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "own_wake_window_pause_does_not_block_resume_and_end_of_listen_still_resumes",
+     "line": 281
+    }
+   ],
+   "reason": "Own pause + paused echo; asserts end-of-listen resume and later restart transfer Ok."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-app-pause-blocks-the-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "app_pause_then_restart_is_skipped_by_the_guard",
+     "line": 317
+    }
+   ],
+   "reason": "Asserts SkippedGuard (the logged skipped_guard outcome) and no transfer."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-app-pause-3-minutes-before-the-restart-blocks-the-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "app_pause_three_minutes_ago_is_skipped_by_the_guard",
+     "line": 346
+    }
+   ],
+   "reason": "3-minute-old app pause yields SkippedGuard."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/playback-that-left-playing-more-than-2-minutes-ago-is-not-resumed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "left_playing_more_than_two_minutes_ago_makes_no_call",
+     "line": 363
+    }
+   ],
+   "reason": "Asserts no requests at all (no device lookup or transfer)."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-killed-librespot-that-never-reported-stopping-is-resumed",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "sigkilled_librespot_with_no_event_resumes",
+     "line": 407
+    }
+   ],
+   "reason": "No events, state playing; asserts Ok and play:true transfer."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-restart-during-a-voice-turn-waits-for-the-turn",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "restart_during_open_listen_window_waits_for_the_window_to_close",
+     "line": 475
+    }
+   ],
+   "reason": "No transfer while window open, transfer after it closes."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-wake-during-the-device-wait-holds-the-transfer",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "listen_window_opened_during_device_wait_defers_the_transfer",
+     "line": 597
+    }
+   ],
+   "reason": "Window opened during device wait, device relists, no transfer until close, then Ok."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-failed-voice-stop-still-blocks-the-resume",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "voice_stop_that_fails_against_the_drifted_device_blocks_the_resume",
+     "line": 687
+    }
+   ],
+   "reason": "Pause 404, stop errors, resume yields SkippedGuard with no transfer."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-device-never-relists",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "device_never_relists_gives_up_clears_state_and_warns_once",
+     "line": 530
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "give_up_then_wake_neither_pauses_nor_resumes_spotify",
+     "line": 575
+    }
+   ],
+   "reason": "Asserts DeviceTimeout, no transfer, intent Idle, exactly one WARN with device_timeout; next wake neither pauses nor resumes."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "bbc_started_during_device_wait_survives_the_give_up",
+     "line": 635
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/autoresume_tests.rs",
+     "test_name": "listen_window_opened_during_device_wait_survives_the_give_up",
+     "line": 662
+    }
+   ],
+   "reason": "Both assert DeviceTimeout and the user's state left in place for BBC start and listen window.",
+   "unproven": "Exactly-one-WARN with device_timeout is not asserted in these tests."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-watcher-notifies-only-after-a-successful-restart",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_posts_restarted_event_after_a_successful_restart",
+     "line": 552
+    },
+    {
+     "file": "deploy/_lib/tests/test_librespot_driftwatch.py",
+     "test_name": "test_posts_nothing_after_a_failed_restart",
+     "line": 571
+    }
+   ],
+   "reason": "Success POSTs exact body to loopback URL; failed restart produces no curl call."
+  }
+ ]
+}

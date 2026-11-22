@@ -1,0 +1,384 @@
+{
+ "capability": "whatsapp-control",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "whatsapp-control/allowlisted-group-message-dispatches-via-the-existing-skill-router",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 241
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 266
+    }
+   ],
+   "reason": "Handler builds Utterance::text and calls state.skill_router.route, same router /say uses; confirmation skills get canned ack/TTS.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "play radio 4 reaching play_live_radio and canned ack + Piper for that message; stop and timer cases are covered."
+  },
+  {
+   "scenario_id": "whatsapp-control/non-allowlisted-chat-is-dropped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 140
+    }
+   ],
+   "reason": "chat_jid mismatch returns 200 with a debug whatsapp_inbound_dropped/chat_jid_mismatch log before any dispatch or react.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "debug log kind/reason only; no bridge calls is asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/empty-radiobox-control-group-jid-disables-inbound-dispatch",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 120
+    }
+   ],
+   "reason": "Empty control_group_jid returns 200 with debug log reason control_jid_unset before dispatch.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "debug log kind/reason only."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-posts-inbound-text-to-the-configured-webhook",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 38
+    },
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 134
+    }
+   ],
+   "reason": "RadioboxSendInbound reads WHATSAPP_INBOUND_WEBHOOK_URL, client has 5s timeout, delivery logged via [radiobox-inbound] printf.",
+   "test_surface": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+   "unproven": "5s timeout, env var read and delivery log; payload is asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-retries-on-5xx-with-exponential-backoff",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 46
+    },
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 84
+    }
+   ],
+   "reason": "Schedule has four entries but only 4 attempts, so the 10s delay is never slept; code follows the 'max 4 attempts' clause.",
+   "spec_says": "Retry after 1s, then 2s, 5s, 10s (max 4 attempts total) and log an error when all fail.",
+   "code_does": "Makes 4 attempts with sleeps of only 1s, 2s, 5s between them; the 10s entry is unreachable."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-does-not-retry-on-4xx",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 96
+    }
+   ],
+   "reason": "4xx logs 'not retrying' and returns an error after one attempt.",
+   "test_surface": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+   "unproven": "warn-level wording of the log only."
+  },
+  {
+   "scenario_id": "whatsapp-control/bridge-stays-outbound-only-when-env-is-unset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_inbound.go",
+     "line": 134
+    }
+   ],
+   "reason": "RadioboxSendInbound returns immediately when WHATSAPP_INBOUND_WEBHOOK_URL is empty; /api/send and /api/health untouched.",
+   "test_surface": "deploy/whatsapp/patches/radiobox_inbound_test.go",
+   "unproven": "no test calls RadioboxSendInbound with the env unset and asserts no POST."
+  },
+  {
+   "scenario_id": "whatsapp-control/react-endpoint-stamps-an-emoji-on-the-target-message",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_react.go",
+     "line": 48
+    },
+    {
+     "file": "deploy/whatsapp/patches/radiobox_react.go",
+     "line": 107
+    }
+   ],
+   "reason": "sendWhatsAppReaction builds and sends a whatsmeow reaction; handler returns {success:true,message:'Reaction sent'}.",
+   "test_surface": "deploy/whatsapp/patches/radiobox_react_test.go",
+   "unproven": "real whatsmeow send and response body (needs a client double)."
+  },
+  {
+   "scenario_id": "whatsapp-control/react-fails-when-bridge-is-disconnected",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/whatsapp/patches/radiobox_react.go",
+     "line": 49
+    },
+    {
+     "file": "deploy/whatsapp/patches/radiobox_react.go",
+     "line": 104
+    }
+   ],
+   "reason": "IsConnected false returns success:false 'Not connected to WhatsApp' with HTTP 500.",
+   "test_surface": "deploy/whatsapp/patches/radiobox_react_test.go",
+   "unproven": "disconnected-client failure body and status."
+  },
+  {
+   "scenario_id": "whatsapp-control/duplicate-webhook-for-the-same-message-id-does-not-dispatch-twice",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 160
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 165
+    }
+   ],
+   "reason": "LRU check_and_insert before dispatch; hit returns 200 with debug dedup_hit and no spawn.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "router non-invocation directly and the debug log."
+  },
+  {
+   "scenario_id": "whatsapp-control/lru-is-in-memory-only",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 34
+    }
+   ],
+   "reason": "DedupLru is a plain in-process VecDeque/HashSet with no persistence; MAY-level.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "a fresh state re-dispatches an old id."
+  },
+  {
+   "scenario_id": "whatsapp-control/successful-playback-command-emits-a-reaction",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 322
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 327
+    }
+   ],
+   "reason": "Ok dispatch reacts with the play emoji using message_id and chat_jid from payload.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "play radio 4 canned ack + Piper; reaction itself is asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/reaction-failure-is-logged-but-does-not-change-the-dispatch-outcome",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 337
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 352
+    }
+   ],
+   "reason": "React error is warn-logged whatsapp_react_failed; dispatch_result is returned unchanged.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "warn log kind and audio side effects; 200 and single attempt are asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/picker-cannot-select-a-tool",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 298
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 322
+    }
+   ],
+   "reason": "Any router Err goes through voice_error_response_with_policy (kitchen error) and then the cross reaction; webhook was acked 200 earlier.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "unmatched-text case specifically; cross reaction on failure and ambiguity are asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/tool-execution-fails",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 298
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 322
+    }
+   ],
+   "reason": "Resolver/skill failure is spoken via voice_error_response_with_policy, cross reacted, webhook acked 200 before dispatch.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "resolver error for play radio 4 and the spoken error; cross and 200 are asserted."
+  },
+  {
+   "scenario_id": "whatsapp-control/now-playing-replies-with-the-spoken-text-in-whatsapp",
+   "class": "out-trade",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 140
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 149
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 279
+    }
+   ],
+   "reason": "now_playing speaks the text itself and returns confirmation None; the WA prose send only fires when outcome.confirmation is Some.",
+   "spec_says": "now_playing's spoken text is also POSTed to /api/send on the originating chat, plus a play reaction.",
+   "code_does": "now_playing returns confirmation: None after speaking, so the inbound handler sends no /api/send reply; only the reaction is stamped."
+  },
+  {
+   "scenario_id": "whatsapp-control/playback-verb-does-not-generate-a-wa-prose-reply",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 279
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 282
+    }
+   ],
+   "reason": "play_live_radio dispatches its own confirmation and returns confirmation None, so no /api/send is made; reaction stamped.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "play radio 4 / play_live_radio path specifically; the stop path asserts zero /api/send."
+  },
+  {
+   "scenario_id": "whatsapp-control/prose-reply-send-failure-does-not-affect-dispatch-outcome",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 282
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 287
+    }
+   ],
+   "reason": "send Err is warn-logged whatsapp_send_failed; Ok(()) still returned and TTS already ran.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "5xx on prose /api/send after successful dispatch; log kind and dispatch success."
+  },
+  {
+   "scenario_id": "whatsapp-control/any-sender-in-the-allowlisted-group-is-authorised",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 140
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 182
+    }
+   ],
+   "reason": "No sender gating (matches), but sender_jid is only info-logged; searched crates for sender_jid and activations writers.",
+   "spec_says": "The activations row records sender_jid for traceability.",
+   "code_does": "sender_jid is passed to react and logged at info; no activations record carries it."
+  },
+  {
+   "scenario_id": "whatsapp-control/health-reports-the-configured-control-jid",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/health.rs",
+     "line": 157
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/health.rs",
+     "line": 158
+    }
+   ],
+   "reason": "whatsapp health block sets control_group_jid from config and inbound_listener: true.",
+   "test_surface": "crates/radiobox-orchestrator/src/health.rs tests / http health test",
+   "unproven": "/health body fields."
+  },
+  {
+   "scenario_id": "whatsapp-control/health-updates-inbound-last-seen-at-after-a-webhook",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 116
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/health.rs",
+     "line": 143
+    }
+   ],
+   "reason": "Timestamp is stamped with now_rfc3339 at receipt for every inbound and surfaced in /health.",
+   "test_surface": "crates/radiobox-orchestrator/src/whatsapp_inbound_tests.rs",
+   "unproven": "/health output; stamp is receipt time, allowed by 'closest timestamp recorded'."
+  },
+  {
+   "scenario_id": "whatsapp-control/pi-and-utm-run-with-distinct-control-jids",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 119
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 140
+    }
+   ],
+   "reason": "Per-host JIDs are Quadlet env-file deployment values on Pi vs dev VM; the mismatch-drop logic is code-proven but two-host plumbing is only checkable on deployed hosts (verify-pi / verify-vm env checks)."
+  }
+ ]
+}

@@ -1,0 +1,116 @@
+{
+ "capability": "spotify-connect-drift-recovery",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-connect-drift-recovery/wedged-reconnect-loop-is-recovered-before-a-user-turn",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh",
+     "line": 327
+    }
+   ],
+   "reason": "Signature A matcher and restart loop implemented; matcher fires on the capture and the restart path is proven via the stranded signature.",
+   "test_surface": "deploy/_lib/tests/test_librespot_driftwatch.py (live-stream restart test with the reconnect-loop fixture)",
+   "unproven": "Restart end to end for the reconnect-loop signature; fresh session and next play are hardware-side."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-stranded-session-is-recovered-before-a-user-turn",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh",
+     "line": 327
+    }
+   ],
+   "reason": "Stranded detection and restart implemented; stranded fire and systemctl restart are tested separately.",
+   "test_surface": "deploy/_lib/tests/test_librespot_driftwatch.py",
+   "unproven": "Cooldown gating and device list return after restart."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/cooldown-bounds-restart-frequency",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh",
+     "line": 318
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh",
+     "line": 328
+    }
+   ],
+   "reason": "Cooldown marker is read before restart and written after; no test drives a second detection inside the window.",
+   "test_surface": "deploy/_lib/tests/test_librespot_driftwatch.py (live-stream test with a second FIRE inside DRIFTWATCH_COOLDOWN_SECS, asserting a single restart)",
+   "unproven": "Entire scenario: second detection inside cooldown must not restart again (guards against a restart storm interrupting audio)."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-deploy-that-changes-the-watcher-makes-the-change-live",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 537
+    }
+   ],
+   "reason": "Ansible tasks notify the restart handler and verify checks the running script; only text-asserted.",
+   "test_surface": "deploy/_lib/tests/test_librespot_driftwatch.py / verify-pi check",
+   "unproven": "Actual restart on deploy and running process using deployed logic."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-watcher-that-loses-its-input-stream-does-not-linger",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-driftwatch.sh",
+     "line": 345
+    }
+   ],
+   "reason": "Script logs and exit 1 when the pipeline ends; unit Restart policy covers respawn.",
+   "test_surface": "deploy/_lib/tests/test_librespot_driftwatch.py (run script with a journalctl stub that ends)",
+   "unproven": "Behavioural exit when the journal stream ends."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/ducking-calls-do-not-trigger-drift-recovery",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listening.rs",
+     "line": 112
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/types.rs",
+     "line": 36
+    }
+   ],
+   "reason": "Pause 5xx maps to Unreachable, not TransferFailed, so only the play transfer arm recovers; no restart signalled.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/listening.rs tests",
+   "unproven": "Log-and-continue in the listening-start caller."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/stamp-is-written-after-the-restart-completes",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
+     "line": 54
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 70
+    }
+   ],
+   "reason": "Both oneshots write date +%s to the stamp right after systemctl restart returns.",
+   "test_surface": "deploy/_lib/tests/test_forcestop_units.py (run script with stubbed systemctl)",
+   "unproven": "Runtime stamp timestamp later than signal time."
+  }
+ ]
+}

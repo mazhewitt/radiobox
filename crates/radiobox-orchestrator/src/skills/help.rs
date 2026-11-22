@@ -175,6 +175,7 @@ mod tests {
 
     /// Spec: "Help topics are assembled from registered skills" — exactly
     /// the registered skills' topics, nothing else.
+    // spec: voice-help/help-topics-are-assembled-from-registered-skills
     #[test]
     fn catalog_contains_exactly_the_registered_skills_topics() {
         let catalog = fixture_catalog();
@@ -201,6 +202,7 @@ mod tests {
     }
 
     /// Ladder rung 2a — topic without subtopic answers basics.
+    // spec: voice-help/topic-only-question-gets-the-topic-s-basics-answer
     #[test]
     fn topic_only_selects_basics() {
         let catalog = fixture_catalog();
@@ -215,6 +217,7 @@ mod tests {
     /// Ladder rung 2b — unknown subtopic falls back to basics, never
     /// apologises (spec: "Unknown or unmatched subtopic falls back to
     /// nearest subtopic").
+    // spec: voice-help/unknown-or-unmatched-subtopic-falls-back-to-nearest-subtopic
     #[test]
     fn unknown_subtopic_falls_back_to_basics() {
         let catalog = fixture_catalog();
@@ -228,6 +231,7 @@ mod tests {
 
     /// Ladder rung 3 — no topic (bare "what can you do?") and unknown
     /// topic both speak the category overview.
+    // spec: voice-help/what-can-you-do-speaks-the-overview
     #[test]
     fn missing_or_unknown_topic_speaks_the_overview() {
         let catalog = fixture_catalog();

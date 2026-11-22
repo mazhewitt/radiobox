@@ -42,6 +42,7 @@ fn past_due(minutes: u64) -> Timer {
     }
 }
 
+// spec: voice-timers/timer-fires-on-reload-if-target-time-passed-during-restart
 #[tokio::test(flavor = "multi_thread")]
 async fn run_server_rings_and_announces_each_coexisting_timer() {
     // Ordered log shared by the satellite (chime) and Piper (speech) stubs.

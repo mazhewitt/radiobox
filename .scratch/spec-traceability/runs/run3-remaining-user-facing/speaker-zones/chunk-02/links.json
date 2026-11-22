@@ -1,0 +1,121 @@
+{
+ "capability": "speaker-zones",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speaker-zones/duck-attenuates-when-content-is-in-the-kitchen",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "attenuates when content is in the kitchen (ducked:true)",
+     "line": 58
+    }
+   ],
+   "reason": "Asserts ducked:true and volume 10 (20 dB) with the mpv set_property IPC on the default kitchen zone."
+  },
+  {
+   "scenario_id": "speaker-zones/duck-is-a-no-op-when-content-is-in-the-living-room",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "is a no-op when content is in the living room (ducked:false), sends no IPC",
+     "line": 65
+    }
+   ],
+   "reason": "Asserts ducked:false, no IPC sent, and a following restore is a no-op."
+  },
+  {
+   "scenario_id": "speaker-zones/zone-switch-between-duck-and-restore-stays-balanced",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "restores the pre-duck volume even if the zone moved to living_room after the duck",
+     "line": 78
+    },
+    {
+     "file": "resolver/tests/unit/duckZone.test.ts",
+     "test_name": "a no-op duck (living_room) is not \"restored\" into an attenuation after switching to kitchen",
+     "line": 88
+    }
+   ],
+   "reason": "Both halves asserted: restore after zone switch returns 100; no-op duck is not restored after switching to kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/louder-in-the-living-room-adjusts-the-airplay-sink",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeZone.test.ts",
+     "test_name": "+10 from 30% reads current then sets 40%; no amixer",
+     "line": 81
+    }
+   ],
+   "reason": "Asserts setAirplayVolume called with capped value and no amixer exec for living_room; the sidecar is mocked.",
+   "unproven": "The Onkyo's real volume increase and the 'louder' command arriving through the voice path are not asserted."
+  },
+  {
+   "scenario_id": "speaker-zones/louder-in-the-kitchen-adjusts-the-xvf-mixer",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/volumeHost.test.ts",
+     "test_name": "+10 from 40%: calls amixer with 10%+ and returns volumePercent=50, clamped=false",
+     "line": 292
+    }
+   ],
+   "reason": "Asserts the amixer sset path is used for the kitchen volume adjustment."
+  },
+  {
+   "scenario_id": "speaker-zones/kitchen-audio-works-after-a-reboot",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Needs a real reboot and hw_ptr/RUNNING PCM check; only verify-pi (deploy/ansible verification role) covers it."
+  },
+  {
+   "scenario_id": "speaker-zones/no-host-daemon-seizes-the-card-after-the-xvf-re-enumerates",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Host unit masking and re-enumeration behaviour are checked only by verify-pi/Ansible, no unit test."
+  },
+  {
+   "scenario_id": "speaker-zones/a-producer-play-does-not-hang-on-a-contended-card",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of a bounded-time producer play against a contended XVF card; at most hardware verify checks."
+  },
+  {
+   "scenario_id": "speaker-zones/switching-zones-while-paused-stays-paused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowG-zone-reroute-keeps-pause.test.ts",
+     "test_name": "on-demand: respawns it paused on the living-room sink near its position, with no audio on either zone; /unpause resumes that mpv in place, without a new /play",
+     "line": 268
+    }
+   ],
+   "reason": "Asserts paused respawn on living_room, nothing audible, /state paused, and /unpause resumes in place with no resolveContent."
+  },
+  {
+   "scenario_id": "speaker-zones/a-living-room-drop-while-paused-falls-back-to-the-kitchen-paused",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/playback-behaviour/rowG-zone-reroute-keeps-pause.test.ts",
+     "test_name": "respawns the paused content on the kitchen sink, still paused, near its position; /unpause resumes it in place",
+     "line": 545
+    }
+   ],
+   "reason": "Sidecar drop while paused: respawn on kitchen paused, nothing audible, unpause resumes on kitchen."
+  },
+  {
+   "scenario_id": "speaker-zones/a-voice-zone-switch-resumes-after-the-reply",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives wake, zone-switch voice command, then end-of-listen resume on the living_room sink; searched rowG, orchestrator listen tests and skills/zone."
+  }
+ ]
+}

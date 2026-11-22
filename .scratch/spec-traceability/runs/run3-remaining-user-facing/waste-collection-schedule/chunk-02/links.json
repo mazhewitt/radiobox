@@ -1,0 +1,211 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/current-year-yaml-present",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "load_unknown_year_returns_none",
+     "line": 775
+    }
+   ],
+   "reason": "The 2026 embedded YAML loads and answers queries in tests via load_for_year(2026) (schedule() helper), but startup wiring in server.rs is untested.",
+   "unproven": "Orchestrator startup in 2026 loading the streams."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/current-year-yaml-missing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "next_any_yaml_missing_plus_mr_green_failure_uses_no_schedule_prose",
+     "line": 201
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "yaml_loader_missing_schedule_returns_yaml_missing",
+     "line": 817
+    }
+   ],
+   "reason": "Missing-YAML loader yields no-calendar prose for municipal queries and Mr. Green ack is shown on failure.",
+   "unproven": "Startup warning naming the missing file; Mr. Green working normally when YAML is absent."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/malformed-yaml",
+   "verdict": "none",
+   "tests": [],
+   "reason": "load_for_year uses expect/panic on parse failure but no test asserts the fail-loud behaviour."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/fresh-mr-green-api-call-on-every-query",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test counts HTTP POSTs across two queries or asserts absence of caching."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-request-body-is-hardcoded",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Body built from constants in ReqwestMrGreenClient; no test asserts the request body."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only a code comment/plain reqwest client; no test asserts the outbound network."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/karton-past-end-of-year",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs",
+     "test_name": "freshness_failure_text_matches_spec_scenario",
+     "line": 80
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/waste_schedule.rs",
+     "test_name": "karton_past_end_of_year_fails_with_last_date",
+     "line": 685
+    }
+   ],
+   "reason": "Render test asserts the 'collection dates after <last>' / 'updating for 2027' prose with 2027-01-05 and only 2026 embedded (uses Papier stream); schedule test asserts Karton exhaustion error with last covered date."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-any-all-municipal-streams-exhausted-but-mr-green-is-current",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "next_any_yaml_exhausted_falls_through_to_mr_green",
+     "line": 227
+    }
+   ],
+   "reason": "Asserts reply mentions Mr. Green and not 'needs updating' when YAML exhausted and API returns future dates."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-network-timeout",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_mr_green_network_failure_specific_query",
+     "line": 143
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/waste_collection_mr_green_e2e.rs",
+     "test_name": "e2e_mr_green_network_failure_uses_brand_message",
+     "line": 129
+    }
+   ],
+   "reason": "Network error yields exactly the Mr. Green failure message through render and the full say turn."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-non-200-response",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_mr_green_bad_status_uses_same_failure_message",
+     "line": 153
+    }
+   ],
+   "reason": "BadStatus(500) renders the same failure prose as network failure."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-empty-data-array",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/mr_green_loader.rs",
+     "test_name": "loader_reports_empty_when_all_dates_are_past",
+     "line": 334
+    }
+   ],
+   "reason": "Empty error from loader is tested only for all-past dates; decode_response with empty data array and Empty rendering as failure prose are not asserted.",
+   "unproven": "Decoding {success:true,data:[]} to Empty and rendering the failure message."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/failure-isolation-mr-green-down-does-not-break-cardboard-query",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "cardboard_unaffected_by_mr_green_failure",
+     "line": 161
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/waste_collection_mr_green_e2e.rs",
+     "test_name": "e2e_cardboard_unaffected_by_mr_green_failure",
+     "line": 143
+    }
+   ],
+   "reason": "Cardboard answer starts with Cardboard and has no Mr. Green text while Mr. Green errors."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-any-mr-green-api-failure-with-municipal-data-available",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "next_any_appends_mr_green_failure_ack",
+     "line": 172
+    }
+   ],
+   "reason": "Asserts soonest municipal (refuse) date plus Mr. Green ack on failure."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/count-month-mr-green-with-multiple-dates-in-current-month",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_count_month_single_for_mr_green",
+     "line": 17
+    }
+   ],
+   "reason": "today 2026-05-23, dates 05-30 and 06-08: asserts 'There is 1 Mr. Green pickup this month', Saturday, 30th."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/count-month-mr-green-with-zero-dates-in-current-month",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_count_month_zero_for_mr_green",
+     "line": 56
+    }
+   ],
+   "reason": "today 2026-05-31 asserts exact 'no more Mr. Green pickups this month' prose."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/count-month-works-for-municipal-streams-too",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_count_month_for_municipal_cardboard",
+     "line": 77
+    }
+   ],
+   "reason": "Asserts cardboard and the date '2nd' appear but not the stated count of 1.",
+   "unproven": "The count '1' being stated."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/count-month-failure-isolation-for-mr-green",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/waste_collection/mr_green_render_tests.rs",
+     "test_name": "renders_count_month_failure_for_mr_green",
+     "line": 67
+    }
+   ],
+   "reason": "Network error on count-month asserts exact MR_GREEN_NETWORK_PROSE, not zero message."
+  }
+ ]
+}

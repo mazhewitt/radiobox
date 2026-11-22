@@ -1,0 +1,76 @@
+{
+ "capability": "spotify-connect-drift-recovery",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "spotify-connect-drift-recovery/restart-while-playing-resumes-once-the-device-is-listed",
+   "confirmed": true,
+   "reason": "First asserts the play:true transfer to the device only after it is listed; second asserts outcome Ok (the value logged as spotify.autoresume=ok) with no retry. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-playing-that-beats-the-transfer-s-response-confirms-the-resume",
+   "confirmed": true,
+   "reason": "Delays the transfer response 300ms while playing arrives; asserts Ok and no retry. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-transfer-restored-paused-is-retried-once-and-confirmed",
+   "confirmed": true,
+   "reason": "Paused echo after transfer, exactly one retry, outcome Ok. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-voice-turn-during-confirmation-owns-the-device",
+   "confirmed": true,
+   "reason": "Together cover no retry while window open, stop skipping resume with no retry, and unduck playing confirming with no extra retry. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-orchestrator-s-own-wake-window-pause-does-not-block-the-resume",
+   "confirmed": true,
+   "reason": "Own pause + paused echo; asserts end-of-listen resume and later restart transfer Ok. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-app-pause-blocks-the-resume",
+   "confirmed": true,
+   "reason": "Asserts SkippedGuard (the logged skipped_guard outcome) and no transfer. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/an-app-pause-3-minutes-before-the-restart-blocks-the-resume",
+   "confirmed": true,
+   "reason": "3-minute-old app pause yields SkippedGuard. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/playback-that-left-playing-more-than-2-minutes-ago-is-not-resumed",
+   "confirmed": true,
+   "reason": "Asserts no requests at all (no device lookup or transfer). Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-killed-librespot-that-never-reported-stopping-is-resumed",
+   "confirmed": true,
+   "reason": "No events, state playing; asserts Ok and play:true transfer. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-restart-during-a-voice-turn-waits-for-the-turn",
+   "confirmed": true,
+   "reason": "No transfer while window open, transfer after it closes. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-wake-during-the-device-wait-holds-the-transfer",
+   "confirmed": true,
+   "reason": "Window opened during device wait, device relists, no transfer until close, then Ok. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/a-failed-voice-stop-still-blocks-the-resume",
+   "confirmed": true,
+   "reason": "Pause 404, stop errors, resume yields SkippedGuard with no transfer. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-device-never-relists",
+   "confirmed": true,
+   "reason": "Asserts DeviceTimeout, no transfer, intent Idle, exactly one WARN with device_timeout; next wake neither pauses nor resumes. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  },
+  {
+   "scenario_id": "spotify-connect-drift-recovery/the-watcher-notifies-only-after-a-successful-restart",
+   "confirmed": true,
+   "reason": "Success POSTs exact body to loopback URL; failed restart produces no curl call. Assertions on outcome, requests and retry counts checked against each THEN/AND clause."
+  }
+ ]
+}

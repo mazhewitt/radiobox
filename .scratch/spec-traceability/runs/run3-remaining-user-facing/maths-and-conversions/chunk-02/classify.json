@@ -1,0 +1,210 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/cup-of-flour-weighs-125-g",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 517
+    }
+   ],
+   "reason": "Result 125 is implemented; only the spoken wording differs.",
+   "spec_says": "Spoken response is \"one cup of flour is about 125 grams.\"",
+   "code_does": "convert_template emits \"1 cup of flour is 125 grams.\" (numeral, no \"about\")."
+  },
+  {
+   "scenario_id": "maths-and-conversions/how-many-grams-in-a-cup-of-butter",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 159
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "line": 528
+    }
+   ],
+   "reason": "Parser path dispatches with IntentVia::Regex and units returns 227; both pieces are tested separately.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/maths/skill.rs tests (dispatch with mock ctx) or tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "end-to-end intent.via == regex and result 227 for this utterance"
+  },
+  {
+   "scenario_id": "maths-and-conversions/volume-to-mass-with-no-ingredient-is-unsupported",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 336
+    }
+   ],
+   "reason": "dispatch_convert's catch-all Err arm yields state unsupported_unit and speaks \"I can't convert cup to g.\"; units layer refusal is tested.",
+   "test_surface": "skill.rs tests or tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "envelope state string and spoken refusal at skill level"
+  },
+  {
+   "scenario_id": "maths-and-conversions/unknown-ingredient-returns-a-graceful-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 300
+    }
+   ],
+   "reason": "UnsupportedIngredient arm yields state unsupported_ingredient and \"I don't have a density for {ing}.\".",
+   "test_surface": "skill.rs tests or tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "envelope state and spoken text"
+  },
+  {
+   "scenario_id": "maths-and-conversions/calculate-result-is-spoken-via-template",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 455
+    }
+   ],
+   "reason": "Template is deterministic and goes through dispatch_confirmation with no chat_text, but the result is numeric.",
+   "spec_says": "Spoken response is \"twenty percent of eighty is sixteen.\" (result in words).",
+   "code_does": "calculate_template yields \"<tidied heard_text> is 16.\" with the result as a numeral via fmt_result."
+  },
+  {
+   "scenario_id": "maths-and-conversions/convert-result-is-spoken-via-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 300
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 448
+    }
+   ],
+   "reason": "dispatch_convert calls convert_template (fmt_result, one decimal) then dispatch_confirmation.",
+   "test_surface": "skill.rs tests (convert_template 200 g -> oz) plus dispatch with mock confirmation",
+   "unproven": "200 g -> 7.1 oz case and dispatch_confirmation invocation"
+  },
+  {
+   "scenario_id": "maths-and-conversions/aggregator-union-includes-calculate-and-convert-tools",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 1012
+    }
+   ],
+   "reason": "default_intent_tools() aggregates maths tools; a test default_intent_tools_includes_maths exists at skill_prompts.rs:1176 which the link pass missed.",
+   "test_surface": "crates/radiobox-common/src/skill_prompts.rs tests",
+   "unproven": "none beyond existing test; direct assertion probably already present"
+  },
+  {
+   "scenario_id": "maths-and-conversions/scoped-maths-call-carries-only-maths-tools",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 152
+    }
+   ],
+   "reason": "dispatch passes &maths_tools() to scoped_extract; tool list shape is tested.",
+   "test_surface": "skill.rs tests with mocked Ollama capturing request body",
+   "unproven": "the actual request body issued by dispatch"
+  },
+  {
+   "scenario_id": "maths-and-conversions/maths-works-with-no-network",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 141
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 225
+    }
+   ],
+   "reason": "Parser path runs in-process with IntentVia::Regex; no HTTP in parse/evaluate/convert.",
+   "test_surface": "tests/http_listen_maths_activation_buffer.rs with OLLAMA_BASE_URL unreachable",
+   "unproven": "no test with network disabled"
+  },
+  {
+   "scenario_id": "maths-and-conversions/gemma-fallback-path-requires-only-the-local-ollama",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/types.rs",
+     "line": 39
+    }
+   ],
+   "reason": "Endpoint comes from OLLAMA_BASE_URL env at deployment (dev local vs Studio); which endpoint is used is a deployment config, and no VPN egress is in the code path."
+  },
+  {
+   "scenario_id": "maths-and-conversions/square-root-request-polite-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 152
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 226
+    }
+   ],
+   "reason": "Parser misses; empty fallback speaks FALLBACK_TEMPLATE_TEXT, a rejected calculate speaks \"I couldn't work that out.\"; activation maps both states to Refused (activation.rs:34).",
+   "test_surface": "tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "spoken template and refused outcome end to end for this utterance"
+  },
+  {
+   "scenario_id": "maths-and-conversions/currency-conversion-request-polite-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "line": 468
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/activation.rs",
+     "line": 34
+    }
+   ],
+   "reason": "\"euros\" is not a known unit so the parser misses and falls to the scoped LLM; an unsupported pair speaks \"I can't convert ...\" and state unsupported_unit maps to Refused.",
+   "test_surface": "parser.rs negative test plus tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "no test covers this utterance or its refusal"
+  },
+  {
+   "scenario_id": "maths-and-conversions/recipe-scaling-request-returns-only-the-scale-factor",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 477
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "line": 401
+    }
+   ],
+   "reason": "Scaling is detected from heard_text and speaks \"multiply everything by 1.5.\"; state ok maps to Success; no ingredient recompute exists.",
+   "test_surface": "tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "outcome success end to end"
+  }
+ ]
+}

@@ -1,0 +1,162 @@
+{
+ "capability": "spotify-speaker-reclaim",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-re-binds-a-hijacked-device-to-the-kitchen-account",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 67
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 70
+    }
+   ],
+   "reason": "Restore plus restart is implemented, but device re-registration under the kitchen account and eviction of the foreign session happen at Spotify and cannot be confirmed from the repo. verify-pi only checks the reclaim sentinel dir exists and is writable (verification/tasks/main.yml:140); a real takeover/reclaim needs a manual check on the Pi."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/bare-restart-alone-does-not-reclaim-after-a-takeover",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 67
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 70
+    }
+   ],
+   "reason": "The reclaim script installs the kitchen blob over the cache credentials.json (line 67) before systemctl restart (line 70).",
+   "test_surface": "deploy/_lib/tests/ (new test beside test_forcestop_units.py: run the script with stubbed podman/systemctl and assert credentials.json is overwritten before restart)",
+   "unproven": "No test asserts the blob restore precedes the restart or overwrites a foreign credentials.json."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/kitchen-credential-blob-is-provisioned-as-a-managed-secret",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 481
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/pi.sops.yml",
+     "line": 9
+    }
+   ],
+   "reason": "Ansible copies sops var librespot_kitchen_credentials to /var/lib/radiobox/spotify/librespot-kitchen-credentials.json owner root mode 0600; value is SOPS-encrypted in pi.sops.yml.",
+   "test_surface": "deploy/_lib/tests/ (static check of the env_rendering task: dest, owner root, mode 0600, no_log, sops var)",
+   "unproven": "No test asserts blob path, root ownership, 0600 mode or sops sourcing."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-does-not-restore-the-device-within-the-timeout",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 233
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 203
+    }
+   ],
+   "reason": "On reclaim timeout the lookup branch speaks SPOTIFY_SPEAKER_OFFLINE and returns before any transfer or play call; the existing test asserts the failure branch and expect(0) on play/transfer.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_drift_tests.rs",
+   "unproven": "Exact spoken offline text is not asserted in this scenario's test; failure id and no-play/no-transfer are."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/background-ducking-failure-does-not-trigger-reclaim",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/recovery.rs",
+     "line": 39
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 233
+    }
+   ],
+   "reason": "Reclaim is only invoked from lookup_device_and_play and ReclaimSpeakerSkill; duck/pause paths (playback_ops) never call it, so a DeviceNotFound there just logs/returns.",
+   "test_surface": "crates/radiobox-orchestrator/src/playback_ops/ (pause/duck test with device missing asserting no reclaim sentinel written)",
+   "unproven": "No test makes a duck pause fail with DeviceNotFound and asserts no sentinel is written."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/voice-command-reclaims-and-confirms",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs",
+     "line": 117
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs",
+     "line": 35
+    }
+   ],
+   "reason": "Regex claims the utterance and dispatch_reclaim drives reclaim_kitchen_device and returns confirmation 'OK \u2014 the kitchen speaker is back.' when the device reappears.",
+   "test_surface": "crates/radiobox-orchestrator/tests/reclaim_voice_command.rs (add success dispatch with stamp+device mock)",
+   "unproven": "dispatch_reclaim success path (reclaim triggered, device reappears, confirmation spoken) is not exercised; only the regex and the pure text helper are."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/voice-command-surfaces-failure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/reclaim_speaker.rs",
+     "line": 139
+    }
+   ],
+   "reason": "On no device, dispatch speaks SPOTIFY_SPEAKER_OFFLINE via speak_error and returns a silent reclaim_speaker_offline failure.",
+   "test_surface": "crates/radiobox-orchestrator/tests/reclaim_voice_command.rs",
+   "unproven": "Exact spoken text; failure branch itself is tested."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/orchestrator-signals-reclaim-without-host-privilege",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/reclaim.rs",
+     "line": 165
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 67
+    }
+   ],
+   "reason": "Orchestrator only writes the sentinel (reclaim.rs signal/write_sentinel); the path unit starts the host oneshot which restores credentials and restarts librespot.",
+   "test_surface": "deploy/_lib/tests/test_reclaim_sentinel_dir.py (assert .path watches the sentinel and .service runs the script)",
+   "unproven": "Host-side units performing the restore and restart are not asserted; the orchestrator sentinel write is."
+  },
+  {
+   "scenario_id": "spotify-speaker-reclaim/reclaim-cooldown-prevents-restart-storms",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 45
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-reclaim.sh",
+     "line": 37
+    }
+   ],
+   "reason": "Host script exits 0 within 30s of the cooldown marker and the EXIT trap deletes the sentinel, so extra signals are ignored; the orchestrator-side cooldown is tested.",
+   "test_surface": "deploy/_lib/tests/ (run the script twice with stubbed systemctl/podman and assert one restart)",
+   "unproven": "Host-side cooldown (at most one restart per window, later signals ignored) is untested."
+  }
+ ]
+}

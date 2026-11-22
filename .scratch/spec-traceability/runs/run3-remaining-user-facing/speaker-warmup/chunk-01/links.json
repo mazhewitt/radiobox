@@ -1,0 +1,125 @@
+{
+ "capability": "speaker-warmup",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "speaker-warmup/first-turn-after-sustained-silence-is-audible-from-the-first-phoneme",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_loop_starts_warmup_at_wake_before_dispatch",
+     "line": 334
+    }
+   ],
+   "reason": "Asserts warm-up starts at wake strictly before dispatch.",
+   "unproven": "Audibility from the first phoneme (no head clipping) is a hardware outcome no test asserts."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-skipped-while-audio-is-already-playing",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_loop_stops_warmup_when_audio_already_playing",
+     "line": 365
+    }
+   ],
+   "reason": "Test asserts start_warmup IS called and then stopped when paused/chime_ducked is reported; scenario says the satellite SHALL NOT start a warm-up when content is playing."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-stops-when-the-turn-produces-no-spoken-output",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_run_loop_does_not_stop_warmup_on_no_speech_bail",
+     "line": 401
+    }
+   ],
+   "reason": "Asserts no explicit stop on a no-speech bail, leaving the warm-up to end naturally.",
+   "unproven": "That the warm-up actually ends at its bounded timeout and the kitchen returns to silence."
+  },
+  {
+   "scenario_id": "speaker-warmup/whatsapp-initiated-reply-after-idle-is-audible-from-the-first-phoneme",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "non_wake_prose_requests_warmup_lead_in",
+     "line": 481
+    }
+   ],
+   "reason": "Asserts a non-wake (eligible-scope) Piper request carries warmup_lead_in=true.",
+   "unproven": "WhatsApp-specific path, the idle condition, the lead-in actually playing before TTS, and first-phoneme audibility."
+  },
+  {
+   "scenario_id": "speaker-warmup/timer-chime-after-idle-is-heard-from-its-onset",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_write_chime_with_lead_in_prepends_to_chime",
+     "line": 534
+    },
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_chime_aplay_backend_plays_lead_in_when_enabled",
+     "line": 469
+    }
+   ],
+   "reason": "Assert the chime is played as lead-in prefixed to the chime WAV when enabled.",
+   "unproven": "Idle-gate condition and audibility from the chime's first cycle."
+  },
+  {
+   "scenario_id": "speaker-warmup/no-added-latency-when-the-chain-is-warm",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "test_name": "playing_now_never_warms",
+     "line": 1004
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "test_name": "recent_signal_inside_skip_window_does_not_warm",
+     "line": 1016
+    }
+   ],
+   "reason": "The lead-in decision returns false while playing and inside the skip window, so the output plays with no lead-in."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-does-not-disturb-the-room",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "satellite/tests/test_wakeword_warmup.py",
+     "test_name": "test_warmup_lead_in_pcm_is_band_limited_low_signal",
+     "line": 444
+    }
+   ],
+   "reason": "Asserts the lead-in PCM is non-silent but peak below 20% of full scale.",
+   "unproven": "Perceptual inaudibility in the room; the warm-up asset level used on the wake path."
+  },
+  {
+   "scenario_id": "speaker-warmup/warm-up-does-not-break-the-voice-turn-it-protects",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched satellite and orchestrator tests for ASR quality or wake re-trigger under warm-up; none assert either outcome."
+  },
+  {
+   "scenario_id": "speaker-warmup/rapid-follow-up-turn-skips-warm-up",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "test_name": "recent_signal_inside_skip_window_does_not_warm",
+     "line": 1016
+    }
+   ],
+   "reason": "Asserts the skip-window decision for non-wake lead-ins when last signal is recent.",
+   "unproven": "Wake-path (voice turn) skip behaviour in satellite, and first-phoneme audibility of the reply."
+  }
+ ]
+}

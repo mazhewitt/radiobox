@@ -265,6 +265,7 @@ afterAll(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('an explicit zone switch while paused', () => {
+  // spec: speaker-zones/switching-zones-while-paused-stays-paused
   it('on-demand: respawns it paused on the living-room sink near its position, with no audio on either zone; /unpause resumes that mpv in place, without a new /play', async () => {
     const first = await playAt(EPISODE, 125.7)
     expect(device(first)).toBe('pipewire/kitchen')
@@ -542,6 +543,7 @@ describe('an explicit zone switch while paused', () => {
 })
 
 describe('the living-room reachability fallback while paused', () => {
+  // spec: speaker-zones/a-living-room-drop-while-paused-falls-back-to-the-kitchen-paused
   it('respawns the paused content on the kitchen sink, still paused, near its position; /unpause resumes it in place', async () => {
     await playAt(EPISODE, 200)
     await post('/output/zone', { zone: 'living_room' })

@@ -1,0 +1,240 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/picker-routes-a-percent-calculation-to-maths",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 84
+    }
+   ],
+   "reason": "Picker is a Gemma call; code only advertises maths (picker_advertised true, attributed_skill maths). Whether the model emits id=maths is model behaviour, not provable by reading; no picker corpus row found for this utterance."
+  },
+  {
+   "scenario_id": "maths-and-conversions/picker-routes-a-unit-conversion-to-maths",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 84
+    }
+   ],
+   "reason": "Same: picker emission of id=maths for 'how many cups in 500 millilitres' is LLM behaviour; only the advertisement is code."
+  },
+  {
+   "scenario_id": "maths-and-conversions/maths-utterance-never-claims-at-the-regex-layer",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 115
+    }
+   ],
+   "reason": "claim returns None and manifest claims_via_regex is false.",
+   "test_surface": "skills/maths/skill.rs tests or router_tests.rs: call claim on several maths utterances, assert None",
+   "unproven": "claim() returning None is not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-twenty-percent-of-eighty-without-calling-gemma",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 132
+    }
+   ],
+   "reason": "dispatch runs parse_maths first and returns via Regex before any scoped_extract.",
+   "test_surface": "skill.rs dispatch test with unreachable model asserting via Regex and spoken 'twenty percent of eighty is 16.'",
+   "unproven": "No assertion that dispatch makes no ollama call or via=Regex."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-how-many-cups-in-500-ml",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 132
+    }
+   ],
+   "reason": "parse_maths yields Convert and dispatch tags via Regex.",
+   "test_surface": "skill.rs dispatch test for the utterance",
+   "unproven": "heard_text and via=Regex not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/gemma-fallback-handles-a-long-tail-phrasing-the-parser-misses",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 148
+    }
+   ],
+   "reason": "Parser miss falls to scoped_extract with maths_tools, then dispatch_maths_resolved with via Llm evaluates the expression.",
+   "test_surface": "http_listen_maths_activation_buffer.rs: extend with long-tail utterance and mocked calculate expression, assert spoken result",
+   "unproven": "Long-tail utterance and evaluation of the returned expression not driven."
+  },
+  {
+   "scenario_id": "maths-and-conversions/gemma-fallback-returns-empty-polite-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 402
+    }
+   ],
+   "reason": "NoToolCall error falls to fallback_template; outcome_for_listen maps fallback_template to Refused (http/listen/activation.rs:35, tested in follow_up_signal_tests.rs).",
+   "test_surface": "skill.rs: extend scoped_llm_path test with empty-content mocked reply",
+   "unproven": "Empty-content/no-tool-call case specifically not driven."
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-triple-1-and-a-half-cups",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 475
+    }
+   ],
+   "reason": "calculate_template speaks '<heard_text> is <result>.' with no unit.",
+   "spec_says": "spoken template includes unit echo e.g. 'triple 1 and a half cups is 4.5 cups.'",
+   "code_does": "spoken is 'triple 1 and a half cups is 4.5.' (no unit after result); parser expression 3*1.5 and via Regex are correct"
+  },
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-halve-350-grams",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 475
+    }
+   ],
+   "reason": "Same template: no unit echo or 'half of' rewording.",
+   "spec_says": "spoken 'half of 350 grams is 175 grams.'",
+   "code_does": "spoken is 'halve 350 grams is 175.'"
+  },
+  {
+   "scenario_id": "maths-and-conversions/recipe-scaling-ratio-shape-returns-the-bare-scale-factor",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 475
+    }
+   ],
+   "reason": "match_recipe_scaling emits 6/4, is_recipe_scaling yields 'multiply everything by 1.5.', outcome JSON has no ingredient list.",
+   "test_surface": "skill.rs dispatch test for the utterance",
+   "unproven": "Absence of ingredient list, heard_text and via=Regex not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/calculate-3-4-250-returns-187-5",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 269
+    }
+   ],
+   "reason": "dispatch_calculate returns state ok and prose ending 'is 187.5.' via fmt_result.",
+   "test_surface": "skill.rs dispatch_calculate test with expression (3/4)*250",
+   "unproven": "state ok and spoken 187.5 not asserted end to end."
+  },
+  {
+   "scenario_id": "maths-and-conversions/division-by-zero-is-handled-gracefully",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 269
+    }
+   ],
+   "reason": "evaluate_expression Err gives state evaluation_failed and spoken 'I couldn't work that out.'",
+   "test_surface": "skill.rs dispatch_calculate test with 5/0",
+   "unproven": "state evaluation_failed and polite spoken text not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/operator-precedence-follows-arithmetic-rules",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "line": 360
+    }
+   ],
+   "reason": "match_arithmetic splits on first operator and parse_number(rhs '4 times 5') fails, so parser returns None and the utterance goes to the Gemma fallback; the evaluator itself honours precedence.",
+   "spec_says": "parser emits '3+(4*5)' for '3 plus 4 times 5'",
+   "code_does": "parser does not match this utterance (no expression emitted); falls to scoped LLM, which would then evaluate with correct precedence"
+  },
+  {
+   "scenario_id": "maths-and-conversions/convert-200-grams-to-ounces",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 318
+    }
+   ],
+   "reason": "normalise_unit maps grams/ounces to g/oz; convert_template uses fmt_result one decimal.",
+   "test_surface": "units.rs or skill.rs: convert grams->ounces with spoken '200 grams is 7.1 ounces.'",
+   "unproven": "alias normalisation and one-decimal speech not asserted."
+  },
+  {
+   "scenario_id": "maths-and-conversions/unsupported-unit-pair-returns-a-graceful-template",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 318
+    }
+   ],
+   "reason": "dispatch_convert maps UnsupportedUnit to state unsupported_unit with spoken \"I can't convert g to ml.\"",
+   "test_surface": "skill.rs dispatch_convert test for g->ml",
+   "unproven": "envelope state and polite template not asserted for this pair."
+  },
+  {
+   "scenario_id": "maths-and-conversions/stick-of-butter-resolves-to-113-g",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 540
+    }
+   ],
+   "reason": "convert_template formats value with digits ('1 stick is 113 grams.'), asserted by convert_template_stick_singular.",
+   "spec_says": "spoken 'one stick is 113 grams.'",
+   "code_does": "spoken text is '1 stick is 113 grams.' (digit, not word); result 113 correct"
+  },
+  {
+   "scenario_id": "maths-and-conversions/semantic-oven-as-to-unit-returns-unsupported",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 318
+    }
+   ],
+   "reason": "convert rejects semantic oven as to_unit; dispatch_convert maps to unsupported_unit with polite text.",
+   "test_surface": "skill.rs dispatch_convert test celsius->moderate_oven",
+   "unproven": "envelope state and polite template not asserted."
+  }
+ ]
+}

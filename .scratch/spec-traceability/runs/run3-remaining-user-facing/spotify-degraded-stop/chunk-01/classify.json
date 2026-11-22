@@ -1,0 +1,110 @@
+{
+ "capability": "spotify-degraded-stop",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-degraded-stop/degraded-stop-force-stops-the-speaker",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 41
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 183
+    }
+   ],
+   "reason": "Pre-flight is_degraded() short-circuits before any pause call; the PUT is never attempted. Observable outcome (sentinel, confirmation) matches.",
+   "spec_says": "The orchestrator attempts PUT /v1/me/player/pause, which returns Degraded, then signals the force-stop trigger.",
+   "code_does": "Checks spotify_client.is_degraded() first and goes straight to forcestop.signal() without attempting the pause call (the pause() path only reaches force-stop on a race)."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/degraded-play-still-speaks-the-authorisation-error-unchanged",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 202
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 226
+    }
+   ],
+   "reason": "Play path never touches forcestop (only recovery drift restart and stop/pause do) and speaks SPOTIFY_NOT_AUTHORISED; resume under Degraded is tested without signalling.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs or spotify_search_fallback_tests.rs: degraded client play, assert spoken text and no sentinel",
+   "unproven": "A 'play X on Spotify' utterance under Degraded speaking the authorisation text; only resume is covered."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/background-ducking-pause-does-not-force-stop",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listening.rs",
+     "line": 112
+    }
+   ],
+   "reason": "listening_start ducking pause calls spotify_client.pause() directly, logs a warn on failure and never references forcestop, so it cannot signal it.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/listening.rs tests (listening_start with degraded Spotify client and forcestop enabled; assert no sentinel, paused:false)",
+   "unproven": "No test asserts a ducking pause under Degraded leaves the sentinel unwritten; a regression would restart librespot on every wake."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/orchestrator-signals-the-host-trigger-which-restarts-librespot",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/forcestop.rs",
+     "line": 112
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
+     "line": 58
+    }
+   ],
+   "reason": "signal() writes the sentinel; script runs systemctl restart and an EXIT trap removes the sentinel. Sentinel write and restart command are asserted; consumption and path firing are not.",
+   "test_surface": "deploy/_lib/tests/test_forcestop_units.py: run the oneshot with stubbed systemctl, assert restart called and sentinel removed",
+   "unproven": "The oneshot consuming (removing) the sentinel and the path unit triggering it are only string-checked."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/repeated-stops-within-the-cooldown-do-not-restart-twice",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/forcestop.rs",
+     "line": 112
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/files/radiobox-librespot-forcestop.sh",
+     "line": 46
+    }
+   ],
+   "reason": "signal() returns Cooldown without writing within the window; host script skips restart within COOLDOWN_SECS. Cooldown outcome is tested.",
+   "test_surface": "crates/radiobox-orchestrator/src/forcestop.rs tests (assert sentinel absent after second signal) and deploy/_lib/tests/test_forcestop_units.py (behavioural cooldown run)",
+   "unproven": "That the sentinel is not rewritten during cooldown and the host script does not restart twice."
+  },
+  {
+   "scenario_id": "spotify-degraded-stop/force-stop-and-reclaim-are-independent-triggers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs",
+     "line": 183
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/recovery.rs",
+     "line": 30
+    }
+   ],
+   "reason": "Degraded stop uses ctx.state.forcestop (own sentinel); DeviceNotFound play recovery goes through ReclaimClient with its own sentinel; units watch distinct sentinels.",
+   "test_surface": "crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs tests (assert reclaim sentinel absent) and spotify recovery tests (DeviceNotFound writes only reclaim sentinel)",
+   "unproven": "No end-to-end assertion that a degraded stop leaves the reclaim sentinel unwritten and a DeviceNotFound play leaves the forcestop sentinel unwritten."
+  }
+ ]
+}

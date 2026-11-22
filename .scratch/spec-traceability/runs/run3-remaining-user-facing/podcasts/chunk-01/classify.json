@@ -1,0 +1,256 @@
+{
+ "capability": "podcasts",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "podcasts/play-latest-episode-of-a-curated-podcast-via-tier-1-rss-short-circuit",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 536
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 574
+    }
+   ],
+   "reason": "mergedAudioSearch starts the Tier 3 browser search (searchCandidates on the Chromium page) before the short-circuit gate and only declines to await it, so a Chromium search does run.",
+   "spec_says": "No Chromium / Tier 3 round-trip is performed for this request.",
+   "code_does": "tier3Search is launched concurrently up front and left to finish in the background when the Tier 1 hit short-circuits; only its result is discarded."
+  },
+  {
+   "scenario_id": "podcasts/play-a-non-curated-brand-via-the-merged-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 482
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 600
+    }
+   ],
+   "reason": "Merged path runs tier1+tier3, probes RSS HEAD to promote feed-bearing brands to tier1, and the candidate's carried source drives the cascade; ranker choice is orchestrator-side.",
+   "test_surface": "resolver/tests/unit/mergedSearch.test.ts plus an orchestrator ranker test",
+   "unproven": "Ranker selecting the right candidate and the whole path as one flow."
+  },
+  {
+   "scenario_id": "podcasts/directory-is-loaded-at-startup-before-the-listener-binds",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 128
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 174
+    },
+    {
+     "file": "resolver/src/catalog/refresher.ts",
+     "line": 44
+    }
+   ],
+   "reason": "start() awaits refresher.warm() before app.listen and logs entry count and source.",
+   "test_surface": "resolver/tests/unit refresher test (log line) ",
+   "unproven": "Load-before-listen ordering and the count/source log line."
+  },
+  {
+   "scenario_id": "podcasts/successful-fetch-persists-a-snapshot",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/directory.ts",
+     "line": 126
+    }
+   ],
+   "reason": "writeSnapshot writes raw string via writeFileSync and swallows failure with a WARN; loadCatalog still returns the catalog.",
+   "test_surface": "resolver/tests/unit directory tests",
+   "unproven": "Byte-for-byte raw content and that a write failure leaves the in-memory catalog intact."
+  },
+  {
+   "scenario_id": "podcasts/startup-fetch-failure-falls-back-to-the-snapshot",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/directory.ts",
+     "line": 155
+    },
+    {
+     "file": "resolver/src/index.ts",
+     "line": 174
+    }
+   ],
+   "reason": "Network failure falls back to parseDirectory of snapshot (source snapshot); start() then listens normally.",
+   "test_surface": "resolver/tests/unit directory/refresher tests",
+   "unproven": "Listener binding afterwards."
+  },
+  {
+   "scenario_id": "podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/catalog/directory.ts",
+     "line": 156
+    },
+    {
+     "file": "resolver/src/catalog/directory.ts",
+     "line": 164
+    }
+   ],
+   "reason": "Empty-catalog path logs two WARNs.",
+   "spec_says": "The resolver logs a single WARN and starts with an empty catalog.",
+   "code_does": "loadCatalog warns 'directory fetch failed ... falling back to snapshot' and then warns again 'no network and no snapshot; starting with an empty catalog', so two WARNs are emitted."
+  },
+  {
+   "scenario_id": "podcasts/the-a-z-index-does-not-enter-the-directory-catalog",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/index.ts",
+     "line": 139
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 395
+    }
+   ],
+   "reason": "The A-Z index is held in a separate map (setProgrammesIndex) and never written into catalogCache.",
+   "test_surface": "resolver/tests/unit programmes index / mergedSearch tests",
+   "unproven": "Directory entry count unchanged by index build/refresh."
+  },
+  {
+   "scenario_id": "podcasts/a-phonetic-candidate-s-emitted-score-is-capped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 478
+    },
+    {
+     "file": "resolver/src/resolver/candidatePick.ts",
+     "line": 65
+    }
+   ],
+   "reason": "emittedScore caps phonetic candidates at 0.5, above the 0.4 MIN_PLAUSIBLE default.",
+   "test_surface": "resolver/tests/unit/mergedSearch tests",
+   "unproven": "Capped score stays at or above MIN_PLAUSIBLE."
+  },
+  {
+   "scenario_id": "podcasts/a-pid-absent-from-the-catalog-resolves-via-the-brand-path-not-rss",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 261
+    }
+   ],
+   "reason": "Absent PID yields a source tier3 /sounds/brand/<pid> candidate; cascade only enters RSS for source tier1.",
+   "test_surface": "resolver/tests/unit/mergedSearch.test.ts",
+   "unproven": "Not entering the Tier 1 RSS path."
+  },
+  {
+   "scenario_id": "podcasts/play-directory-listed-brand-via-tier-1-short-circuit",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 574
+    },
+    {
+     "file": "resolver/src/resolver/searchAudio.ts",
+     "line": 55
+    }
+   ],
+   "reason": "Short-circuit returns tier1 candidate and logs rank_path_pre catalog_short_circuit; live test is gated on RADIOBOX_LIVE_INTEGRATION.",
+   "test_surface": "resolver/tests/live integration test",
+   "unproven": "Unconditional state playing and rank_path_pre log, skipped unless live."
+  },
+  {
+   "scenario_id": "podcasts/unknown-audio-name-returns-404",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 150
+    }
+   ],
+   "reason": "Empty merged set raises unknown_entity 404.",
+   "test_surface": "resolver/tests/live integration test (POST /play)",
+   "unproven": "Test uses /resolve with a different name, not /play 'nonexistent-show-12345'."
+  },
+  {
+   "scenario_id": "podcasts/tier-1-short-circuit-does-not-record-tier-3-attempts",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 159
+    },
+    {
+     "file": "resolver/src/mergedSearch.ts",
+     "line": 574
+    }
+   ],
+   "reason": "Tier 1 win leaves tried empty of tier3 entries; tier3 is only pushed when tier3 resolution fails.",
+   "test_surface": "resolver/tests/unit/cascadeSpanCharacterisation.test.ts",
+   "unproven": "Response carries no tier3 tried entries."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-plays-audio-via-orchestrator-listen",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh",
+     "line": 100
+    }
+   ],
+   "reason": "E2E script needs the dev VM, orchestrator and WAV fixtures; it implements the assertions (play_audio, state playing, stop, no mpv) and is run by test-all's VM leg (make test-vm)."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-stops-audio-playback",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh",
+     "line": 100
+    }
+   ],
+   "reason": "E2E script needs the dev VM, orchestrator and WAV fixtures; it implements the assertions (play_audio, state playing, stop, no mpv) and is run by test-all's VM leg (make test-vm)."
+  },
+  {
+   "scenario_id": "podcasts/utm-fixture-skips-when-wav-files-are-missing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh",
+     "line": 16
+    },
+    {
+     "file": "deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh",
+     "line": 30
+    }
+   ],
+   "reason": "Script prints skip messages and exits 0 when any WAV is missing, before touching the VM.",
+   "test_surface": "scripts/tests/ shell test running the script with a missing fixture",
+   "unproven": "Skip exit code and message."
+  }
+ ]
+}

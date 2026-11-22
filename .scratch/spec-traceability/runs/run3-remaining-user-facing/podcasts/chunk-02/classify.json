@@ -1,0 +1,12 @@
+{"capability":"podcasts","chunk":2,"rows":[
+{"scenario_id":"podcasts/play-in-our-time-routes-to-this-capability","class":"test-gap","grade":"minor",
+"code":[{"file":"crates/radiobox-orchestrator/src/skills/spotify/intent.rs","line":78},{"file":"resolver/src/mergedSearch.ts","line":260},{"file":"resolver/src/mergedSearch.ts","line":199}],
+"reason":"Without 'podcast' or 'spotify' the Spotify claim regex does not match, so the turn falls through to play_audio; the resolver tier1 token pass returns a HIGH_CONFIDENCE catalog title match alone, short-circuiting tier3. Resolver short-circuit is covered by resolver unit tests; only the composed utterance is not.",
+"test_surface":"crates/radiobox-orchestrator/tests/spotify_claim_blast_radius.rs (assert 'play in our time' is not claimed) plus resolver/tests/unit/mergedSearch.test.ts for an In Our Time short-circuit",
+"unproven":"Negative claim for the exact utterance 'play in our time' and the end-to-end composition; the stubbed LLM means routing to play_audio is not exercised."},
+{"scenario_id":"podcasts/play-the-in-our-time-podcast-does-not-route-to-this-capability","class":"test-gap","grade":"minor",
+"code":[{"file":"crates/radiobox-orchestrator/src/skills/spotify/intent.rs","line":78},{"file":"crates/radiobox-orchestrator/src/skills/spotify/intent.rs","line":40}],
+"reason":"The claim regex matches both 'podcast' and 'spotify', routing both utterances to the Spotify skill before play_audio; the claim itself is asserted by tests, only the no-play_audio / no-catalog-consult outcome is unasserted end to end.",
+"test_surface":"crates/radiobox-orchestrator/src/skills/spotify/claim_tests.rs and the level4 snapshot play-the-in-our-time-podcast (needs a WAV)",
+"unproven":"No test asserts no play_audio dispatch or that the tier1 catalog is not consulted for these utterances."}
+]}

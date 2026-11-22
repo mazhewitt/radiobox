@@ -1,0 +1,73 @@
+{
+ "capability": "speaker-zones",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "speaker-zones/switch-in-flight-playback-to-the-living-room",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-an-in-flight-bbc-episode-keeps-its-position",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/switching-back-to-the-kitchen-restores-the-onkyo-s-input-and-powers-it-off",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/live-fifo-underruns-do-not-truncate-or-silence-playback",
+   "confirmed": false,
+   "reason": "Test asserts non-blocking bounded silence on underrun and unmodified real audio, but not real-time pacing.",
+   "revised_verdict": "partial",
+   "unproven": "Streaming at real time (pacing to the receiver clock) and no AirPlay clock underrun are not asserted."
+  },
+  {
+   "scenario_id": "speaker-zones/switch-to-living-room-fails-when-the-onkyo-is-unreachable",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/mid-stream-airplay-disconnect-falls-back-to-kitchen",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/boot-with-persisted-living-room-while-the-onkyo-is-off",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/zone-survives-a-resolver-restart",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/first-boot-defaults-to-kitchen",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/preferred-sink-absent-falls-to-an-available-sink-utm",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/current-zone-is-queryable",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/zone-query-when-pipewire-is-unavailable",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  },
+  {
+   "scenario_id": "speaker-zones/post-sets-and-returns-the-new-zone",
+   "confirmed": true,
+   "reason": "Named test assertions cover each THEN/AND clause (respawn device/start arg, state, zone info, ordering/timeline, persistence as applicable)."
+  }
+ ]
+}

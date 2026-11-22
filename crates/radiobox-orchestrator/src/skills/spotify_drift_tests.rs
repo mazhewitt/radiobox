@@ -157,6 +157,8 @@ fn devices_body(present: bool) -> serde_json::Value {
 /// retry is retried within the window" — devices-missing → reclaim →
 /// stamp+listed → transfer 500 (zombie) → transfer 204 → play. Exactly two
 /// transfer attempts, one play, no spoken error.
+// spec: spotify-speaker-reclaim/auto-reclaim-restores-the-device-and-the-retried-play-starts
+// spec: spotify-speaker-reclaim/transfer-failure-on-the-post-reclaim-retry-is-retried-within-the-window
 // spec: spotify-playback/device-hijacked-reclaim-restores-it-and-the-play-retries
 #[tokio::test]
 async fn post_reclaim_transfer_500_is_retried_within_the_window() {
@@ -271,6 +273,7 @@ async fn missing_stamp_times_out_with_offline_error_and_no_play() {
 /// within the turn" — device IS listed, transfer 500s, the orchestrator
 /// signals the restart-only force-stop trigger (not reclaim), waits for the
 /// completion stamp, and retries once successfully.
+// spec: spotify-connect-drift-recovery/listed-but-drifted-device-recovers-within-the-turn
 #[tokio::test]
 async fn listed_but_500_recovers_via_forcestop_restart_and_single_retry() {
     let dir = TempDir::new().unwrap();
@@ -323,6 +326,7 @@ async fn listed_but_500_recovers_via_forcestop_restart_and_single_retry() {
 /// Spec (spotify-connect-drift-recovery): "Recovery window expires" — the
 /// force-stop restart never completes, so the unreachable error is spoken
 /// and no further transfer is attempted.
+// spec: spotify-connect-drift-recovery/recovery-window-expires
 #[tokio::test]
 async fn listed_but_500_speaks_unreachable_when_recovery_window_expires() {
     let dir = TempDir::new().unwrap();

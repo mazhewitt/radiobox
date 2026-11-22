@@ -1,0 +1,190 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-live-radio-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 285
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 322
+    }
+   ],
+   "reason": "run_fire_sequence ducks 20 dB, starts the chime on the satellite, then restores; volume-only, never pauses mpv.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs",
+   "unproven": "No assertion that mpv is never paused / position unaffected or that the chime goes via the satellite sink; the duck/chime/restore order and delta are asserted."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-content-plays-in-the-living-room",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 285
+    },
+    {
+     "file": "resolver/src/volume.ts",
+     "line": 80
+    }
+   ],
+   "reason": "Orchestrator ducks unconditionally; resolver returns ducked:false reason zone_living_room with no IPC; chime still plays via satellite.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs",
+   "unproven": "Chime plays at full volume on the kitchen sink in the living-room case; the no-op duck itself is tested on the resolver."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-no-audio-is-playing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 285
+    },
+    {
+     "file": "resolver/src/volume.ts",
+     "line": 92
+    }
+   ],
+   "reason": "The delta for multi-timer-fire-pipeline is on voice-timers, not this capability, so archiving it does not rewrite this scenario.",
+   "spec_says": "When the resolver is idle the orchestrator skips the duck/restore exchanges entirely.",
+   "code_does": "run_fire_sequence always POSTs /volume/duck and /volume/restore without checking resolver state; the resolver answers ducked:false (mpv_not_running) as a no-op, so nothing audible differs."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-a-podcast-is-playing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 285
+    },
+    {
+     "file": "resolver/src/volume.ts",
+     "line": 92
+    }
+   ],
+   "reason": "Duck is a content-agnostic mpv volume attenuation, so a Tier 1 podcast is treated as live radio (no pause, position untouched, restore after).",
+   "test_surface": "resolver/tests/unit/duckZone.test.ts",
+   "unproven": "No test ducks a podcast playback state; the attenuation path is asserted for kitchen content generally."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/restore-volume-failure-does-not-change-chime-outcome",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 322
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime.rs",
+     "line": 296
+    }
+   ],
+   "reason": "A restore error is only logged with warn!; chime completion was already logged at info before restore; nothing propagates.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs",
+   "unproven": "No test stubs a failing /volume/restore to assert the WARN and unchanged completion."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/serverstate-exposes-a-single-listen-window-handle",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 97
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 301
+    }
+   ],
+   "reason": "ServerState carries one handle, conversation: Arc<Conversation>; no playback_intent/token fields; chime_ducked lives in ConversationState, not on ChimeCoordinator.",
+   "test_surface": "crates/radiobox-orchestrator/tests (a structural guard test)",
+   "unproven": "Structural invariant; no guard test asserts ServerState field set or absence of a duck flag on ChimeCoordinator."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/all-http-and-watchdog-entry-points-route-through-the-single-module",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/say.rs",
+     "line": 78
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp_inbound.rs",
+     "line": 273
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 418
+    }
+   ],
+   "reason": "say.rs, whatsapp_inbound.rs and listening.rs call Conversation public methods (start, cancel, complete, end_listen_tts_only); state is private to the module.",
+   "test_surface": "crates/radiobox-orchestrator/tests (grep-style guard test)",
+   "unproven": "Grep invariant over call sites is not enforced by any test."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/all-pre-existing-listen-window-scenarios-still-pass",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "line": 283
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/chime_tests.rs",
+     "line": 303
+    }
+   ],
+   "reason": "The named restore_after_listen_* and intent state-machine tests exist and run in the normal suite; the scenario is a meta statement about them.",
+   "test_surface": "crates/radiobox-orchestrator/src/chime_tests.rs",
+   "unproven": "Meta scenario; proven only by the suite passing, no dedicated assertion."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duck-is-held-across-the-prompt-and-the-follow-up-capture",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 40
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 632
+    }
+   ],
+   "reason": "Follow-up open path skips complete so the listen token and duck stay held; the held token is test-asserted.",
+   "test_surface": "crates/radiobox-orchestrator/src/conversation_tests.rs",
+   "unproven": "That no restore reaches the resolver between turn and follow-up capture."
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/conversation.rs",
+     "line": 842
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/follow_up.rs",
+     "line": 57
+    }
+   ],
+   "reason": "Every close path (reply, expiry, supersede) ends through end_listen_inner whose token CAS claims the window once, so the restore fires once.",
+   "test_surface": "crates/radiobox-orchestrator/src/http/listen/follow_up_signal_tests.rs or conversation_tests.rs",
+   "unproven": "No test counts restore/unpause calls when a follow-up closes by reply, expiry or superseding wake; playback returning to level is unasserted."
+  }
+ ]
+}

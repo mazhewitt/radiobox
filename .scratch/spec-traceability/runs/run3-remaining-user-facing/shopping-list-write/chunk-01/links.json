@@ -1,0 +1,163 @@
+{
+ "capability": "shopping-list-write",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "shopping-list-write/successful-single-item-add-posts-one-whatsapp-message",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_envelope_on_success",
+     "line": 16
+    }
+   ],
+   "reason": "Asserts one bridge send to the configured JID with message 'spaghetti' and the ok envelope fields, but via /mcp/tools, not /listen.",
+   "unproven": "The spoken 'added spaghetti' via Piper, the 5-second bound, and the /listen envelope path are unasserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/multiple-sequential-adds-produce-multiple-messages",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test performs two adds and checks two separate ordered messages; only single-add tests exist."
+  },
+  {
+   "scenario_id": "shopping-list-write/item-with-conjunction-is-sent-verbatim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp.rs",
+     "test_name": "normalize_keeps_conjunctions",
+     "line": 305
+    }
+   ],
+   "reason": "Unit test shows normalize_item keeps 'spaghetti and tomatoes' intact.",
+   "unproven": "No test asserts that one WhatsApp message with the conjunction is actually sent."
+  },
+  {
+   "scenario_id": "shopping-list-write/item-is-normalized-before-sending",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_envelope_on_success",
+     "line": 16
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/whatsapp.rs",
+     "test_name": "normalize_strip_courtesy_prefix",
+     "line": 288
+    }
+   ],
+   "reason": "The envelope test posts 'Could you Spaghetti  ' and asserts the bridge message is 'spaghetti'.",
+   "unproven": "The spoken confirmation 'added spaghetti' is not asserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-unreachable-produces-a-spoken-failure",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "say_shopping_list_unreachable_without_sentinel_keeps_generic_reply",
+     "line": 219
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_unreachable_on_bridge_5xx_no_retry",
+     "line": 121
+    }
+   ],
+   "reason": "The /say test asserts 503, kind whatsapp_unreachable and the exact spoken text with no sentinel; the 5xx test asserts exactly one bridge call (no retry)."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-accepts-request-but-whatsapp-send-fails",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_send_failed_on_bridge_success_false",
+     "line": 89
+    }
+   ],
+   "reason": "Asserts HTTP 502 and error.kind whatsapp_send_failed.",
+   "unproven": "The spoken 'WhatsApp didn't accept that, please try again' is not asserted by any test."
+  },
+  {
+   "scenario_id": "shopping-list-write/empty-or-unparseable-item-is-rejected-without-sending",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_validation_for_empty_item",
+     "line": 59
+    }
+   ],
+   "reason": "Empty item gives 400, kind validation, and no bridge call.",
+   "unproven": "The spoken 'I didn't catch what to add' is unasserted, and the whitespace-only item case is not tested at the endpoint."
+  },
+  {
+   "scenario_id": "shopping-list-write/pi-and-utm-target-distinct-groups-via-host-specific-config",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for per-host JID tests; the only coverage is a single configured JID, nothing on two hosts or on the absence of hostname branches."
+  },
+  {
+   "scenario_id": "shopping-list-write/misconfigured-jid-surfaces-on-first-send-not-at-startup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "health_includes_whatsapp_block",
+     "line": 105
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_send_failed_on_bridge_success_false",
+     "line": 89
+    }
+   ],
+   "reason": "Health test asserts whatsapp.reachable true and no group_resolved; the send-failed test asserts whatsapp_send_failed on a bridge error.",
+   "unproven": "The startup log of the configured JID and the bridge's error text being spoken are unasserted."
+  },
+  {
+   "scenario_id": "shopping-list-write/direct-mcp-call-posts-the-message-but-does-not-speak",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "add_to_shopping_list_returns_envelope_on_success",
+     "line": 16
+    }
+   ],
+   "reason": "The direct MCP POST sends one message containing spaghetti and returns the standard envelope.",
+   "unproven": "No test enables TTS and asserts Piper is not invoked."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-unreachable-while-unpaired-speaks-a-re-pair-notice",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "say_shopping_list_unreachable_while_unpaired_speaks_repair_notice",
+     "line": 205
+    }
+   ],
+   "reason": "Asserts 503, kind whatsapp_unreachable and the exact re-pair spoken text with the sentinel present.",
+   "unproven": "The whatsapp.failure=unpaired log marker and no-retry are not asserted in the sentinel case."
+  },
+  {
+   "scenario_id": "shopping-list-write/bridge-unreachable-without-the-sentinel-keeps-the-generic-reply",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_shopping_list.rs",
+     "test_name": "say_shopping_list_unreachable_without_sentinel_keeps_generic_reply",
+     "line": 219
+    }
+   ],
+   "reason": "Asserts the exact generic spoken reply with no sentinel.",
+   "unproven": "The whatsapp.failure=down log marker is not asserted."
+  }
+ ]
+}

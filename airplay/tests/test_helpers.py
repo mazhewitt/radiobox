@@ -52,6 +52,7 @@ def test_status_reads_are_lock_free_while_a_reconnect_holds_the_lock():
     assert vol == 42
 
 
+# spec: speaker-zones/switching-back-to-the-kitchen-restores-the-onkyo-s-input-and-powers-it-off
 def test_session_start_saves_input_switches_to_airplay_then_stop_restores_and_powers_off(monkeypatch):
     """The requested receiver lifecycle, in exact order. START: power on (PWR01),
     read+remember the current input (SLIQSTN→SLI12), switch to AirPlay (SLI2B).

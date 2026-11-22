@@ -1,0 +1,45 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/chime-fires-while-no-audio-is-playing",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/chime.rs:282",
+     "note": "run_fire_sequence POSTs resolve::duck and resolve::restore on every fire with no resolver-state check; best-effort, failures only WARN."
+    },
+    {
+     "kind": "code",
+     "ref": "resolver/src/volume.ts:87",
+     "note": "Resolver owns the gate: duck returns ducked:false with reason mpv_not_running (line 94) or state_<state> (line 103) when nothing is playing, and restore returns no_prior_duck (line 137), so an idle chime is a no-op exchange with nothing audible."
+    },
+    {
+     "kind": "history",
+     "ref": "56136c55",
+     "note": "voice-timers commit added both this scenario and chime.rs; run_fire_sequence was unconditional from day one, so the 'skips the exchanges' clause was never implemented."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/tasks.md:52",
+     "note": "Task 5.2 deliberately 'Confirm the orchestrator still calls duck/restore unconditionally (no chime.rs/ListenWindow change)' and records it verified; the same change's requirement prose (spec.md:278) says the attenuate decision is owned by the resolver."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones/specs/audio-duck-on-wake/spec.md",
+     "note": "The MODIFIED delta rewrote the requirement to the resolver-owned/unconditional model but carried the idle scenario over verbatim, leaving it stale against its own requirement."
+    }
+   ],
+   "reasoning": "The code has never checked resolver state before ducking: since the voice-timers commit that wrote this scenario, chime.rs ducks and restores on every fire, and the resolver answers ducked:false / no_prior_duck when idle. The later pipewire-airplay-zones change made a recorded decision (task 5.2) that the orchestrator calls duck/restore unconditionally and that the resolver owns whether attenuation happens, and the requirement prose now says so. The idle scenario was copied forward unchanged and contradicts that decision. Nothing audible differs, so grade stays minor.",
+   "proposed_spec_text": "#### Scenario: Chime fires while no audio is playing\n\n- **WHEN** a timer fires on the orchestrator\n- **AND** the resolver is in `idle` state\n- **THEN** the orchestrator still POSTs the volume-attenuate request and, when the chime ends, the restore request\n- **AND** the resolver treats both as no-ops (`ducked: false`, no prior duck to restore) and no volume changes\n- **AND** the satellite plays the chime WAV via its dedicated chime sink",
+   "refutation": {
+    "stance": "agrees",
+    "confident": false,
+    "argument": "Opposing (defect) case: the current requirement prose (openspec/specs/audio-duck-on-wake/spec.md:278) says the orchestrator issues duck/restore 'unconditionally WHENEVER CONTENT IS PLAYING' \u2014 a qualifier that leaves the idle case out and is consistent with the carried-forward idle scenario, and pipewire-airplay-zones task 5.2's 'unconditionally' is about the zone gate (kitchen vs living_room), not about idle; so the 'recorded decision' evidence is weaker than the verdict states, and the same delta (a8650c45/4753ec85) re-asserted the skip scenario verbatim. Why it fails: the voice-timers commit 56136c55 that wrote the scenario also wrote the resolver's idle no-op (`mpv_not_running`, now resolver/src/volume.ts:88-103, plus `state_<state>`), and its task 4.5 records the orchestrator wiring as duck\u2192chime\u2192restore with restore 'always attempted' \u2014 the authors built idle handling resolver-side from day one and never implemented an orchestrator state check; nothing in design.md (Decision 3, risks at :149) values skipping the exchange. With no audible difference and the resolver owning the gate in both changes, there is no reason to believe an orchestrator-side skip is the intended behaviour, so `defect` cannot be shown; spec-wrong stands, though the 'whenever content is playing' wording should be reconciled in the proposed text."
+   }
+  }
+ ]
+}

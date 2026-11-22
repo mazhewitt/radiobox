@@ -1,0 +1,73 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-future-date-in-same-year",
+   "confirmed": true,
+   "reason": "Asserts stream name, Thursday and 'the 2nd of July' for Karton from 2026-05-23."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/specific-stream-collection-is-today",
+   "confirmed": true,
+   "reason": "Asserts reply contains 'today' and 'Tuesday' on a collection day."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/next-collection-with-no-stream-specified-municipal-wins",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Test asserts 'refuse' and 'tomorrow' only; no assertion on the date.",
+   "unproven": "The date (ordinal/month) the scenario requires is not asserted; also uses refuse not cardboard."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-mr-green-day-on-monday",
+   "confirmed": true,
+   "reason": "Asserts Yes, weekday and date for a matching upcoming weekday (Saturday fixture, same logic)."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/yes-no-is-mr-green-day-on-tuesday-with-no-match",
+   "confirmed": true,
+   "reason": "Asserts reply starts with No and names the next Mr. Green date 30th."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/karton-absolute-lookup",
+   "confirmed": true,
+   "reason": "2026-05-23 yields 2026-07-02."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/kehricht-skips-holiday",
+   "confirmed": true,
+   "reason": "2026-04-02 skips Karfreitag, returns Tuesday 04-07."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/gr-ngut-winter-biweekly",
+   "confirmed": true,
+   "reason": "2026-01-10 returns 2026-01-21."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/gr-ngut-winter-to-summer-transition",
+   "confirmed": true,
+   "reason": "2026-02-25 returns 2026-03-04, first Wednesday of March."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-de-date-parsing",
+   "confirmed": true,
+   "reason": "Includes '08. Juni 2026' -> 2026-06-08."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-next-date-pick",
+   "confirmed": true,
+   "reason": "With today 2026-05-23 first returned date is 2026-05-30."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/mr-green-en-phrasing",
+   "confirmed": true,
+   "reason": "Intent parses to Next(MrGreen) and e2e turn answers with a Mr. Green date."
+  },
+  {
+   "scenario_id": "waste-collection-schedule/brand-name-less-generic-phrasing-cross-stream",
+   "confirmed": true,
+   "reason": "Asserts 'next pickup' resolves to NextAny and not MrGreen."
+  }
+ ]
+}

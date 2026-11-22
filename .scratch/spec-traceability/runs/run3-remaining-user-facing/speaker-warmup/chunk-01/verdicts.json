@@ -1,0 +1,89 @@
+{
+  "capability": "speaker-warmup",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "speaker-warmup/warm-up-skipped-while-audio-is-already-playing",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "satellite/src/wake_turn.py:80",
+          "note": "warmup.start_warmup(cfg) runs unconditionally at wake, before /listening/start is POSTed."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/wake_turn.py:124",
+          "note": "stop_warmup() kills it when the /listening/start response reports paused:true or chime_ducked:true."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-13-wake-speaker-warmup/design.md:25",
+          "note": "Decision 1: 'Start immediately at wake detect — don't wait for the /listening/start response; if that response reports audio was already playing (paused / chime_ducked), kill the warm-up (it was redundant, and redundant warming is harmless).'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-13-wake-speaker-warmup/tasks.md:12",
+          "note": "Task 2.2 specifies the shipped start-then-kill behaviour as the test: warm-up killed when /listening/start reports paused/chime_ducked."
+        },
+        {
+          "kind": "history",
+          "ref": "b9d7bc44",
+          "note": "Feature commit implemented the design's start-then-kill; spec scenario arrived via archive 113a6cef from the same change and was never literal."
+        }
+      ],
+      "reasoning": "The satellite only learns that content is playing from the /listening/start response, and the requirement itself says the warm-up SHALL start within 250 ms of wake and SHALL NOT delay /listening/start. So 'SHALL NOT start a warm-up' was never implementable as written. The change's own design (Decision 1) and task 2.2 deliberately chose start-immediately-then-kill on paused/chime_ducked, and the risks section accepts a <1 s overlap as inaudible under program material. The code matches that recorded decision; the scenario wording is the stale side. Grade kept minor: the overlap is inaudible and the duck/pause path is unchanged.",
+      "proposed_spec_text": "#### Scenario: Warm-up skipped while audio is already playing\n\n- **WHEN** a wake word is detected while content (radio, podcast, Spotify, chime) is playing\n- **THEN** the satellite stops the warm-up signal as soon as `/listening/start` reports that audio was already playing (`paused` or `chime_ducked`), so at most a brief, inaudible overlap under the program material is emitted (the gate is already open)\n- **AND** the duck/pause path proceeds unchanged, without waiting on the warm-up",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case (defect): the scenario is the change's own archived delta (openspec/changes/archive/2026-07-13-wake-speaker-warmup/specs/speaker-warmup/spec.md:16-19, synced verbatim by 113a6cef), and the requirement prose scopes the warm-up to 'no audio is currently playing', so a strict reading says the satellite must check before starting. That fails: the same change's design.md Decision 1 explicitly chooses 'Start immediately at wake detect - don't wait for the /listening/start response; if that response reports ... paused / chime_ducked, kill the warm-up', the Risks section accepts a <1 s overlap as inaudible, tasks.md 2.2 tests exactly start-then-kill, and the satellite has no local playing-now signal before /listening/start (satellite/src/wake_turn.py:80 vs :124; the requirement itself forbids delaying /listening/start). No later change (git log on wake_turn.py/warmup.py through abe4ffc9 A10 nudge and the wake-warmup-boop-race work) moved toward a pre-check; abe4ffc9 even adds an A10 API nudge on every wake. The spec wording was never literally implementable under its own latency constraint, so spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "speaker-warmup/rapid-follow-up-turn-skips-warm-up",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "satellite/src/warmup.py:71",
+          "note": "start_warmup has no idle/skip-window check; it runs on every wake when enabled."
+        },
+        {
+          "kind": "code",
+          "ref": "satellite/src/windows.py:381",
+          "note": "Follow-up window deliberately warms before dispatch, citing that the gate may have re-armed while the user formed their reply."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/server.rs:160",
+          "note": "The skip window (warmup_skip_secs) exists only in warmup_should_lead_in, the non-wake lead-in path."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-13-wake-speaker-warmup/design.md:44",
+          "note": "Decision 4: the recently-played window 'additionally skips the lead-in on non-wake paths'; the wake path skips only when audio is playing right now. 'Warming an open gate costs nothing audible; a wrongly-skipped warm-up costs a clipped reply — so all defaults err toward warming.'"
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-13-wake-speaker-warmup/design.md:31",
+          "note": "Decision 1: the follow-up window warms the speaker itself before dispatch."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-21-late-boop-gate-wait",
+          "note": "Later change built on wake-path warming running through rapid re-wakes (start stamp preserved so re-wakes do not pay a fresh lead-in), with no move to skip it on the wake path."
+        }
+      ],
+      "reasoning": "The scenario says a voice turn inside the skip window plays no warm-up. The design of the same change (Decision 4) scopes the recently-played skip window to non-wake lead-ins only, and Decision 1 makes the follow-up window warm unconditionally. Task 3.3 put the skip window in the orchestrator only, and the critic-reviewed implementation followed that. The skip window exists to save the up-to-2.5 s lead-in latency on non-wake output, and the wake-path warm-up is non-blocking, so the saving does not apply there. The later late-boop-gate-wait change also assumes rapid re-wakes keep warming. The scenario's 'reply still audible' clause holds; only 'no warm-up signal is played' is false, and it contradicts the recorded scope. The scenario name is itself false under the corrected behaviour, so it is renamed. Grade kept minor: there is no audible effect.",
+      "proposed_spec_text": "#### Scenario: Rapid follow-up voice turn still warms without delay\n\n- **WHEN** a second voice turn begins shortly after a previous turn's reply finished playing\n- **AND** the elapsed idle time is inside the configured skip window\n- **THEN** the satellite may still start its wake-path warm-up (the recently-played skip window applies only to non-wake lead-ins; warming an open gate is harmless and adds no latency because the wake-path warm-up is non-blocking)\n- **AND** the reply is still audible from its first phoneme",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case (defect): the requirement 'Warm-up is skipped inside the amplifier re-arm window' says 'The system SHALL ... skip the warm-up' with no wake/non-wake scoping, the scenario names a 'voice turn', and proposal.md:12 of the same change lists 'recent playback within the A10's measured re-arm window' as a skip reason alongside currently-playing, unscoped. So the proposal plus spec arguably intended a wake-path skip too. Why it does not overturn: design.md Decision 4 (the more specific and later-written artifact of the same change) narrows the recently-played window to 'additionally skips the lead-in on non-wake paths', tasks.md 3.3 implements it in the orchestrator only, and the feature commit b9d7bc44 message describes the skip window only for the orchestrator/piper lead-in. Later evidence also argues against adding a wake-path skip: the A10 can be 'deaf' despite recent signal (abe4ffc9 A10 API nudge on every wake; memory of the cold-late-boop and A10-silent incidents), and wake-warmup-boop-race deliberately preserves warm-up across rapid re-wakes (satellite/src/warmup.py start_warmup comment). The skip only saves latency, which the non-blocking wake warm-up does not cost. Not confident only because proposal.md:12 is genuine counter-evidence of original intent, but the design decision is the recorded resolution, so spec-wrong holds."
+      }
+    }
+  ]
+}

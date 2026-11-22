@@ -1,0 +1,292 @@
+{
+ "capability": "spoken-response",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "spoken-response/text-is-spoken-successfully",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts a successful tts.speak returning duration_ms, voice, audio_out and chars; searched src/tts.rs tests."
+  },
+  {
+   "scenario_id": "spoken-response/tts-service-is-unreachable",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "test_name": "speak_connect_failure_maps_to_tts_unreachable_kind",
+     "line": 405
+    }
+   ],
+   "reason": "Asserts a refused connection yields kind tts_unreachable.",
+   "unproven": "orchestrator process remaining running is not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/tts-service-is-reachable-but-does-not-answer-in-time",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "test_name": "speak_timeout_maps_to_tts_timeout_kind",
+     "line": 386
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/tts.rs",
+     "test_name": "speak_body_stall_maps_to_tts_timeout_kind",
+     "line": 445
+    }
+   ],
+   "reason": "Header-delay and body-stall both map to tts_timeout and message does not say unreachable.",
+   "unproven": "error message identifying the elapsed budget is not asserted; process survival not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/voice-live-radio-command-speaks-concurrently-with-playback-start",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic",
+     "line": 16
+    }
+   ],
+   "reason": "Asserts both tts and resolver play events occur with order explicitly unconstrained.",
+   "unproven": "resolver /play beginning before TTS completes, and wall-clock of max rather than sum, are not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/voice-programme-fallback-speaks-only-after-playback-succeeds",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the programme failure path is tested (no confirmation spoken); no test asserts resolver /play precedes the confirmation on success."
+  },
+  {
+   "scenario_id": "spoken-response/stop-command-speaks-concurrently-with-the-stop-call",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts Stopped. speech running concurrently with the resolver stop call; http_say_playback tests cover chime override only."
+  },
+  {
+   "scenario_id": "spoken-response/voice-failure-still-speaks-a-safe-error-after-a-prior-confirmation-attempt",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_live_radio_failure_speaks_both_confirmation_and_error",
+     "line": 314
+    }
+   ],
+   "reason": "Asserts 404 unknown_entity envelope, safe fixed error utterance spoken last after confirmation, and tts_attempts retaining the confirmation diagnostic."
+  },
+  {
+   "scenario_id": "spoken-response/playback-succeeds-but-confirmation-fails",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_tts_failure_is_diagnostic_not_command_failure",
+     "line": 72
+    }
+   ],
+   "reason": "Asserts ok true, state playing, and tts diagnostic attempted with success false and error kind."
+  },
+  {
+   "scenario_id": "spoken-response/command-fails-after-a-prior-confirmation-attempt-and-reports-both-tts-attempts",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_say.rs",
+     "test_name": "say_live_radio_failure_speaks_both_confirmation_and_error",
+     "line": 314
+    }
+   ],
+   "reason": "Asserts original typed failure, top-level tts diagnostic, and tts_attempts.confirmation and .error."
+  },
+  {
+   "scenario_id": "spoken-response/command-fails-and-error-speech-also-fails",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The ollama_unreachable listen test runs without TTS enabled/unreachable; no test combines it with a failing TTS diagnostic."
+  },
+  {
+   "scenario_id": "spoken-response/mcp-client-starts-playback-without-speaking",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+     "test_name": "direct_mcp_tools_do_not_call_tts_when_enabled",
+     "line": 70
+    }
+   ],
+   "reason": "Asserts no tts key and no TTS events for play_live_radio with TTS enabled and ok envelope.",
+   "unproven": "runs dry_run so delegation to resolver /play is not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/timer-set-ack-carries-a-canned-wav-filename-in-the-response",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_start_timer_dispatches_canned_wav",
+     "line": 23
+    }
+   ],
+   "reason": "Test asserts the canned_ack envelope field is absent and the WAV is dispatched to the satellite instead, opposite of the scenario."
+  },
+  {
+   "scenario_id": "spoken-response/cancel-ack-with-piper-container-down",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_cancel_timer_dispatches_cancelled_wav",
+     "line": 132
+    }
+   ],
+   "reason": "Asserts timer-cancelled canned WAV dispatched and success.",
+   "unproven": "Piper being down, canned_ack in envelope (removed from implementation), and no Piper error logged are not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/how-long-left-query-uses-piper",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_say_timer.rs",
+     "test_name": "say_query_timer_falls_back_to_piper",
+     "line": 262
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/timer/ack.rs",
+     "test_name": "humanise_minutes_and_seconds",
+     "line": 380
+    }
+   ],
+   "reason": "Query goes via Piper and 245s humanises to 4 minutes and 5 seconds.",
+   "unproven": "Piper failure leaving the query successful with TTS diagnostic is not tested; phrase passed to Piper not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/live-radio-confirmation-skips-piper-when-canned-wav-exists",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "canned_match_skips_piper_and_calls_satellite",
+     "line": 563
+    }
+   ],
+   "reason": "Asserts voice canned, Piper not called, satellite got playing_radio_4 (for the text Playing BBC Radio 4).",
+   "unproven": "duration_ms reflecting RPC duration and exact spec phrase not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/stop-confirmation-skips-piper-when-canned-wav-exists",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "test_name": "lookup_resolves_playback_confirmations",
+     "line": 92
+    }
+   ],
+   "reason": "Lookup maps Stopped to stopped.",
+   "unproven": "no test POSTs /play-canned/stopped and asserts Piper uncalled for that phrase"
+  },
+  {
+   "scenario_id": "spoken-response/unknown-canned-id-falls-back-to-piper",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "non_canned_text_calls_piper_directly",
+     "line": 599
+    }
+   ],
+   "reason": "Non-canned text calls Piper once, voice is Piper voice, satellite not called."
+  },
+  {
+   "scenario_id": "spoken-response/satellite-returns-404-and-orchestrator-falls-back-to-piper",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "satellite_404_falls_back_to_piper",
+     "line": 581
+    }
+   ],
+   "reason": "404 falls back to Piper once with Piper voice diagnostic.",
+   "unproven": "tts.canned_fallback warning log with id and reason not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/manifest-drift-is-caught-by-a-build-time-test",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/canned_lookup.rs",
+     "test_name": "tts_canned_lookup_matches_manifest",
+     "line": 109
+    }
+   ],
+   "reason": "Test fails with message naming the id when lookup and manifest drift."
+  },
+  {
+   "scenario_id": "spoken-response/piper-fallback-issues-cancel-ack-before-speaking",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "piper_fallback_path_issues_cancel_ack_before_piper",
+     "line": 622
+    }
+   ],
+   "reason": "Asserts exactly one cancel-ack landing before Piper /speak, no play-canned, Piper success."
+  },
+  {
+   "scenario_id": "spoken-response/piper-fallback-after-canned-404-issues-cancel-ack",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "piper_fallback_after_canned_404_issues_cancel_ack",
+     "line": 664
+    }
+   ],
+   "reason": "Asserts cancel-ack lands before Piper speak after canned 404 with Piper voice.",
+   "unproven": "tts.canned_fallback log not asserted"
+  },
+  {
+   "scenario_id": "spoken-response/successful-canned-short-circuit-does-not-issue-cancel-ack",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "canned_success_path_does_not_issue_cancel_ack",
+     "line": 699
+    }
+   ],
+   "reason": "Asserts voice canned and zero cancel-ack after waiting 200ms."
+  },
+  {
+   "scenario_id": "spoken-response/error-prose-path-also-issues-cancel-ack",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "speak_error_issues_cancel_ack",
+     "line": 726
+    }
+   ],
+   "reason": "speak_error results in one cancel-ack and one Piper call."
+  },
+  {
+   "scenario_id": "spoken-response/cancel-ack-transport-failure-does-not-affect-piper-outcome",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/confirmation.rs",
+     "test_name": "cancel_ack_transport_failure_does_not_affect_piper",
+     "line": 742
+    }
+   ],
+   "reason": "With cancel-ack returning 500, Piper is still called once and diagnostic reflects Piper only.",
+   "unproven": "ack.cancel_failed WARN log not asserted"
+  }
+ ]
+}

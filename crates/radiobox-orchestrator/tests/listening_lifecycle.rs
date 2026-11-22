@@ -201,6 +201,7 @@ async fn listening_start_when_idle_leaves_intent_unchanged() {
     ));
 }
 
+// spec: audio-duck-on-wake/cancel-after-no-speech-bail-releases-the-duck
 #[tokio::test]
 async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
     let (resolver, counts) = spawn_pause_unpause_resolver().await;
@@ -257,6 +258,7 @@ async fn listening_cancel_after_duck_resumes_and_transitions_to_playing() {
     assert_eq!(counts.unpause(), 1, "second cancel must not resume again");
 }
 
+// spec: audio-duck-on-wake/cancel-when-nothing-was-ducked-is-a-no-op
 #[tokio::test]
 async fn listening_cancel_when_idle_is_noop() {
     let (resolver, counts) = spawn_pause_unpause_resolver().await;
@@ -423,6 +425,7 @@ fn pick_from_clarification() -> radiobox_orchestrator::conversation::Clarificati
     }
 }
 
+// spec: audio-duck-on-wake/cancel-when-nothing-was-ducked-is-a-no-op
 #[tokio::test]
 async fn stop_then_listening_cycle_does_not_resume() {
     // Regression: "Jarvis, stop" then any subsequent listen cycle MUST
@@ -588,6 +591,7 @@ async fn spotify_event_paused_is_ignored() {
     );
 }
 
+// spec: audio-duck-on-wake/watchdog-is-cancelled-by-listening-cancel
 #[tokio::test]
 async fn watchdog_is_cancelled_by_listening_cancel() {
     let (resolver, counts) = spawn_pause_unpause_resolver().await;

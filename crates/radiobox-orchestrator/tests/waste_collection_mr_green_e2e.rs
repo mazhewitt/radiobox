@@ -59,6 +59,7 @@ fn registry_with_client(client: E2eFakeMrGreenClient) -> Arc<StreamLoaderRegistr
 // The `/say` handler calls the same router as `/listen`, so the regex
 // is exercised end-to-end including registry → render → SkillOutcome.
 
+// spec: waste-collection-schedule/mr-green-en-phrasing
 #[tokio::test(flavor = "multi_thread")]
 async fn e2e_mr_green_next_day_returns_fake_date() {
     let _guard = env_guard();
@@ -125,6 +126,7 @@ async fn e2e_mr_green_count_month_lists_dates() {
     );
 }
 
+// spec: waste-collection-schedule/mr-green-network-timeout
 #[tokio::test(flavor = "multi_thread")]
 async fn e2e_mr_green_network_failure_uses_brand_message() {
     let _guard = env_guard();
@@ -139,6 +141,7 @@ async fn e2e_mr_green_network_failure_uses_brand_message() {
     assert_eq!(spoken, "I can't reach Mr. Green right now.");
 }
 
+// spec: waste-collection-schedule/failure-isolation-mr-green-down-does-not-break-cardboard-query
 #[tokio::test(flavor = "multi_thread")]
 async fn e2e_cardboard_unaffected_by_mr_green_failure() {
     // Regression: a Mr. Green outage MUST NOT poison municipal answers.

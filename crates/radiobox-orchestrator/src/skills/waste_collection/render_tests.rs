@@ -11,6 +11,7 @@ use crate::waste_schedule::Stream;
 
 // ── Reply templates (Task 6.2 snapshot equivalents) ──
 
+// spec: waste-collection-schedule/specific-stream-future-date-in-same-year
 #[test]
 fn renders_specific_stream_future_date() {
     let reg = yaml_only_registry();
@@ -21,6 +22,7 @@ fn renders_specific_stream_future_date() {
     assert!(prose.contains("the 2nd of July"));
 }
 
+// spec: waste-collection-schedule/specific-stream-collection-is-today
 #[test]
 fn renders_today_when_today_is_collection_day() {
     let reg = yaml_only_registry();

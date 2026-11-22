@@ -358,6 +358,7 @@ mod tests {
     /// librespot re-registers `Radiobox` in its reconnect loop before the
     /// host restart completes. Device-list presence WITHOUT a post-signal
     /// completion stamp must keep polling, not return the zombie.
+    // spec: spotify-speaker-reclaim/the-dying-pre-restart-librespot-cannot-satisfy-the-re-registration-probe
     #[tokio::test]
     async fn zombie_presence_without_stamp_never_satisfies_the_poll() {
         let dir = TempDir::new().unwrap();
@@ -373,6 +374,7 @@ mod tests {
 
     /// A stamp left over from an earlier restart (mtime before this signal)
     /// is not evidence that THIS restart completed.
+    // spec: spotify-speaker-reclaim/the-dying-pre-restart-librespot-cannot-satisfy-the-re-registration-probe
     #[tokio::test]
     async fn stale_stamp_from_an_earlier_restart_is_rejected() {
         let dir = TempDir::new().unwrap();
@@ -388,6 +390,7 @@ mod tests {
 
     /// Stamp + presence together succeed, and the same window can be waited
     /// on again (the transfer-500 retry re-enters the remaining window).
+    // spec: spotify-speaker-reclaim/transfer-failure-on-the-post-reclaim-retry-is-retried-within-the-window
     #[tokio::test]
     async fn restart_wait_is_reentrant_within_the_window() {
         let dir = TempDir::new().unwrap();

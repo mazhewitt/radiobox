@@ -1,0 +1,79 @@
+{
+  "capability": "podcasts",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "podcasts/play-latest-episode-of-a-curated-podcast-via-tier-1-rss-short-circuit",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/mergedSearch.ts:536-538",
+          "note": "mergedAudioSearch starts tier3Search(page, name) (a Chromium searchCandidates call) concurrently with tier1Search, before the short-circuit gate."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/mergedSearch.ts:560-574",
+          "note": "On a HIGH_CONFIDENCE single Tier 1 hit it returns immediately with shortCircuitedTier3: true and never awaits the Tier 3 promise ('Fire-and-forget: don't await Tier 3')."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-unify-play-tools/design.md:54-56",
+          "note": "Decision 2 of the change that introduced this scenario: the entrypoint 'runs Tier 1 ... and Tier 3 (ARIA search) in parallel'; on a deterministic-clear hit 'cancel/ignore the Tier 3 leg'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-06-unify-play-tools/design.md:111",
+          "note": "Risk mitigation explicitly chooses: 'on short-circuit, fire-and-forget the in-flight search ... Don't block the response on Tier 3 cancellation.' The design's 'no Chromium round-trip' (Goals, line 23; Alternatives, line 62) means the response does not wait on Chromium."
+        },
+        {
+          "kind": "history",
+          "ref": "6287a561",
+          "note": "'unify play tools' introduced both the scenario text and the concurrent-launch/fire-and-forget code in the same commit; neither side has moved on this point since."
+        }
+      ],
+      "reasoning": "The code launches the Chromium Tier 3 search up front and only discards its result on a short-circuit, so read literally 'no Chromium / Tier 3 round-trip is performed' is false. The design of the change that wrote the scenario chose exactly this parallel-launch, fire-and-forget behaviour, and the same commit shipped it. In that design 'round-trip' means the response waiting on Chromium, not whether a search starts. So the scenario's last line was never true as written, and the code is the intended behaviour. The fix is to say what actually happens: the response does not wait on Tier 3 and its result is discarded. Grade stays minor: user-visible latency matches the spec's intent.",
+      "proposed_spec_text": "#### Scenario: Play latest episode of a curated podcast via Tier 1 RSS short-circuit\n\n- **WHEN** the user runs `radiobox play audio in-our-time` (or utters \"play in our time\")\n- **AND** the most recent episode has not been heard\n- **THEN** the orchestrator routes to `play_audio` and the resolver's merged on-demand path\n- **AND** the curated catalog produces a deterministic-clear Tier 1 candidate for `b006qykl`\n- **AND** the resolver short-circuits Tier 3 and plays the most recent enclosure from `https://podcasts.files.bbci.co.uk/b006qykl.rss`\n- **AND** the response does not wait on the Tier 3 (Chromium) search: the Tier 3 leg started concurrently is left to finish in the background, its result and any failure are discarded, and it contributes nothing to the response",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case tried: (1) the 2026-09-12 bbc-episode-navigation delta (openspec/changes/archive/2026-09-12-bbc-episode-navigation/specs/podcasts/spec.md:14) re-states 'no Chromium / Tier 3 round-trip is performed', i.e. the line was re-affirmed four months after the code shipped; (2) unify-play-tools design.md:23 Goals say 'no Chromium round-trip and no VPN dependency for the resolver leg', while mergedAudioSearch (resolver/src/mergedSearch.ts:536-538) still calls tier3Search -> searchCandidates(page, name) on the Chromium page for every request, including short-circuited ones, so a browser search (and its VPN traffic) does happen. Why it fails: the 09-12 delta is a MODIFIED requirement carried wholesale for the heard-aware change (commit 6052d41d is about episode memory, its message says nothing about Tier 3), so it restates the old scenario rather than recording a new decision about Tier 3 launch. The same unify-play-tools design that wrote the scenario chose parallel launch with 'cancel/ignore the Tier 3 leg' (design.md:54-56) and, in Risks (design.md:111), explicitly 'fire-and-forget the in-flight search ... Don't block the response on Tier 3 cancellation', and commit 6287a561 shipped the scenario and this code together; the code comment at mergedSearch.ts:517-523 documents the same intent. So 'round-trip' in that design means the response waiting on Chromium, and the spec-wrong verdict holds. Residual note only: the background search still uses the shared page and VPN, which a reworded scenario should not deny."
+      }
+    },
+    {
+      "scenario_id": "podcasts/no-network-and-no-snapshot-degrades-to-tier-3-not-failure",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "resolver/src/catalog/directory.ts:156-158",
+          "note": "On any network failure loadCatalog warns 'catalog directory fetch failed (...); falling back to snapshot'."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/catalog/directory.ts:163-165",
+          "note": "When the snapshot read then fails it warns a second time ('no network and no snapshot; starting with an empty catalog'), so the empty path emits two WARNs. The function's own doc comment (line 140) says 'neither -> WARN once'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-07-catalog-from-podcast-directory/design.md:11",
+          "note": "Design: 'on neither, WARN once and start empty'. Proposal line 17 ('logs one WARN') and tasks.md 1.3 ('on neither, WARN once') say the same."
+        },
+        {
+          "kind": "history",
+          "ref": "262b17c4c",
+          "note": "Both warn calls were introduced together in the original implementation. 14f7d9e3a later changed only the first message's wording (errorMessage refactor). No later commit or change records a decision to log twice."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-07-07-catalog-from-podcast-directory/tasks.md:44",
+          "note": "Counter-evidence, weak: the 7.5 VM verification note records 'catalog loaded: 0 entries (source: empty)' 'with the WARN ladder', which suggests the two warnings were seen and the task was still ticked. It is a verification note, not a decision to change the spec."
+        }
+      ],
+      "reasoning": "There is a concrete code path that breaks the scenario: no network plus no snapshot produces two WARN lines, not one. The spec's 'single WARN' matches the design, the proposal, the tasks and the function's own doc comment, all written by the same change. Nothing later records a decision to log twice. The only hint the other way is the 7.5 'WARN ladder' verification note, which is too weak to count as a positive reason for spec-wrong. So the spec is the intended behaviour and the code is a small defect. Grade stays minor: it is the number of log lines, and degraded-mode behaviour is correct.",
+      "defect_summary": "resolver/src/catalog/directory.ts loadCatalog emits two WARNs on the no-network, no-snapshot path: 'fetch failed; falling back to snapshot' and then 'no network and no snapshot'. The spec and design say a single WARN. Users notice nothing; an operator reading the startup log sees a redundant warning. Fix: defer the fetch-failure warning until the snapshot rung's outcome is known, or fold both into one message on the empty path."
+    }
+  ]
+}
