@@ -1,0 +1,46 @@
+{
+ "capability": "xvf-audio-profile",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "xvf-audio-profile/48k-flash-blocked-until-recovery-proven",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/scripts/tests/test_xvf_flash.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Case 1 asserts flash-48k with no marker exits non-zero and output mentions prove-recovery.",
+   "unproven": "No assertion that the 48 kHz firmware is not written (identity fixture is not checked as unchanged after the refusal)."
+  },
+  {
+   "scenario_id": "xvf-audio-profile/recovery-proof-records-a-green-marker",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/scripts/tests/test_xvf_flash.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Cases 2-3 assert prove-recovery exits 0 and writes a recovery-*.green file, and a later flash-48k proceeds.",
+   "unproven": "Marker contents (unit serial and archived identity) are never asserted; only the file's existence; the Factory-present and sha256 conditions are not individually varied."
+  },
+  {
+   "scenario_id": "xvf-audio-profile/missing-factory-partition-blocks-the-proof",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/scripts/tests/test_xvf_flash.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Case 5 with XVF_DRYRUN_FACTORY_PRESENT=0 asserts non-zero exit, output mentions factory, and no green marker.",
+   "unproven": "No assertion that no firmware is written (identity not checked) and the warning only matches a loose 'factory' regex, not a backstop-missing warning."
+  }
+ ]
+}

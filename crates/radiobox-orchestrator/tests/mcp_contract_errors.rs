@@ -91,6 +91,7 @@ async fn mcp_unknown_entity_returns_404() {
     );
 }
 
+// spec: mcp-tool-surface/ollama-is-unreachable-when-listen-is-called
 #[tokio::test]
 async fn upstream_unreachable_errors_are_typed_and_server_stays_alive() {
     let _guard = lock_env();

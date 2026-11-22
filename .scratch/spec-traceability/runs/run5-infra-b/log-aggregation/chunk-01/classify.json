@@ -1,0 +1,404 @@
+{
+ "capability": "log-aggregation",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "log-aggregation/logs-survive-a-source-host-reboot",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/config.alloy.j2",
+     "line": 20
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/config.alloy.j2",
+     "line": 63
+    }
+   ],
+   "reason": "Alloy tails the persistent /var/log/journal with a persistent WAL volume and Loki stores to disk, but surviving a real reboot is a runtime property; covered only by the deploy-time verify-pi Loki queryable-line check, not by offline reading."
+  },
+  {
+   "scenario_id": "log-aggregation/logs-are-retained-independently-of-source-host-storage",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/loki/loki-config.yml",
+     "line": 55
+    }
+   ],
+   "reason": "Logs are held on the NAS Loki volume with 2160h retention, independent of the Pi SD card; wiping/failing the source host storage is a prod-only event with no offline test."
+  },
+  {
+   "scenario_id": "log-aggregation/a-non-wakeword-unit-s-logs-are-queryable-by-unit",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/config.alloy.j2",
+     "line": 45
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/config.alloy.j2",
+     "line": 57
+    }
+   ],
+   "reason": "config.alloy.j2 promotes __journal__systemd_unit to unit and __journal__hostname to host for the whole journal; verification queries unit=radiobox-orchestrator.service.",
+   "test_surface": "deploy/_lib/tests/ (new textual test of config.alloy.j2 relabel rules)",
+   "unproven": "relabel rules mapping unit/host are not asserted by any test"
+  },
+  {
+   "scenario_id": "log-aggregation/filter-wake-events-by-confidence",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/dashboards/wake-confidence.json",
+     "line": 42
+    },
+    {
+     "file": "satellite/src/wake_turn.py",
+     "line": 69
+    }
+   ],
+   "reason": "The provisioned wake-confidence dashboard regexp-extracts confidence= from the wakeword 'wake detected' line the satellite emits and unwraps it for threshold graphing.",
+   "test_surface": "deploy/_lib/tests/ (assert dashboard regexp matches the satellite log format string)",
+   "unproven": "dashboard regexp matching the emitted log line is untested"
+  },
+  {
+   "scenario_id": "log-aggregation/agent-computes-a-confidence-band-breakdown-with-sql",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/span-export/confidence-bands.sql",
+     "line": 12
+    },
+    {
+     "file": "deploy/nas/loki-grafana/span-export/export-spans.sh",
+     "line": 17
+    }
+   ],
+   "reason": "export-spans.sh writes NDJSON with attrs.wake_confidence and confidence-bands.sql reads it via DuckDB read_json_auto as typed columns.",
+   "test_surface": "scripts/tests/test_export_spans_heartbeat.sh neighbour (DuckDB over a sample archive)",
+   "unproven": "SQL banding over the exported archive is not run by any test"
+  },
+  {
+   "scenario_id": "log-aggregation/logs-older-than-the-retention-window-are-dropped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/loki/loki-config.yml",
+     "line": 46
+    },
+    {
+     "file": "deploy/nas/loki-grafana/loki/loki-config.yml",
+     "line": 55
+    }
+   ],
+   "reason": "Loki compactor has retention_enabled: true and retention_period 2160h (90 days); deletion itself is Loki behaviour.",
+   "test_surface": "deploy/_lib/tests/ (assert retention_enabled true and retention_period)",
+   "unproven": "retention config values are not asserted"
+  },
+  {
+   "scenario_id": "log-aggregation/central-store-temporarily-unreachable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/templates/config.alloy.j2",
+     "line": 24
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-alloy.container.j2",
+     "line": 16
+    }
+   ],
+   "reason": "Alloy loki.write has a bounded WAL (max_segment_age 1h), max_backoff 5m, separate container with Restart=on-failure and StartLimit guard.",
+   "test_surface": "deploy/_lib/tests/ (assert WAL bounds in config.alloy.j2 and Quadlet restart policy)",
+   "unproven": "WAL bound and restart settings are not asserted"
+  },
+  {
+   "scenario_id": "log-aggregation/deploy-verification-confirms-end-to-end-delivery",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 857
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 877
+    }
+   ],
+   "reason": "verification role checks Alloy active, Loki /ready, and a recent orchestrator line queryable in Loki, each failing the play.",
+   "test_surface": "deploy/_lib/tests/ (textual assertion of the verification tasks)",
+   "unproven": "the verify tasks existing and failing the deploy is untested; exercised only by running deploy"
+  },
+  {
+   "scenario_id": "log-aggregation/a-dead-ranker-becomes-visible-within-a-day",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 490
+    }
+   ],
+   "reason": "rank-fallback.yml fires when FA>=3 and FB==0 over 24h on quoted fallback_*/llm_invalid values; level4_http_e2e pins the emitted log lines, but no test evaluates the rule against them.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "rule expression and regex against the emitted lines is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/healthy-operation-does-not-fire",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 128
+    }
+   ],
+   "reason": "Rule requires FB==0; any llm_ranked/llm_none line zeroes the condition.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "FB==0 leg of the math expression is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/low-traffic-does-not-false-positive",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 128
+    }
+   ],
+   "reason": "Condition requires $FA >= 3.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "the 3-outcome floor is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/deterministic-clear-turns-are-excluded",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 63
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 71
+    }
+   ],
+   "reason": "Failure and success regexes name only the five LLM-branch values, so deterministic_clear never matches either side.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "exclusion by regex membership is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/a-quiet-window-s-ranker-health-comes-from-the-liveness-probe",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 75
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml",
+     "line": 1
+    }
+   ],
+   "reason": "/health reports ranker degraded from the cached probe snapshot independent of traffic; ranker_liveness_probe.rs asserts degraded status; the quiet-window silence claim is a statement about the rule.",
+   "test_surface": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs (add a quiet-window scenario comment/test)",
+   "unproven": "degraded report in a zero-traffic window is only implied"
+  },
+  {
+   "scenario_id": "log-aggregation/the-renamed-fallback-label-is-counted-exactly-as-its-predecessor-was",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 66
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json",
+     "line": 56
+    }
+   ],
+   "reason": "Rule and dashboard match fallback_no_opinion; level4_http_e2e asserts the label is emitted and closes the rank_path set; no test runs the rule regex or checks nothing still names fallback_deterministic.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "rule/dashboard regexes matching fallback_no_opinion and absence of the retired label are unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/a-confirmation-on-a-healthy-ranker-does-not-disturb-the-ratio",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 497
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml",
+     "line": 66
+    }
+   ],
+   "reason": "level4_http_e2e asserts llm_ranked with confirm_trigger phonetic and disjoint dimensions; the rule's regexes never reference confirm_trigger, but that is not asserted.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)",
+   "unproven": "rule not reading confirm_trigger is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/stack-redeploy-preserves-the-alert",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/deploy-loki-grafana.sh",
+     "line": 143
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json",
+     "line": 56
+    }
+   ],
+   "reason": "Rule and dashboard live in the provisioning tree rsynced by the deploy script and mounted read-only in compose; test_alert_rules_provisioned asserts file contract for other rules.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py (include rank-fallback and dashboard provisioning in the contract)",
+   "unproven": "rank-fallback file and dashboard being provisioned is unasserted beyond generic checks"
+  },
+  {
+   "scenario_id": "log-aggregation/ollama-is-dead-and-nobody-has-spoken-to-the-box",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml",
+     "line": 95
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "line": 311
+    }
+   ],
+   "reason": "ranker-probe-degraded.yml evaluates every 5m on a 30m window with no traffic dependency and the DEGRADED message text is pinned by a Rust test; rule evaluation itself is only textually tested.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py RankerProbeDegradedRule",
+   "unproven": "firing condition (FA>=1 && FB==0) is not asserted"
+  },
+  {
+   "scenario_id": "log-aggregation/a-healthy-ranker-does-not-fire-the-rule",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml",
+     "line": 78
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml",
+     "line": 150
+    }
+   ],
+   "reason": "noDataState: OK plus NoData-to-0 reduce keeps the rule normal on empty results.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py RankerProbeDegradedRule",
+   "unproven": "noDataState OK and replaceNN reduce are unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/delivery-is-alert-state-until-a-contact-point-exists",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/contact-point-ntfy.yml",
+     "line": 1
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml",
+     "line": 80
+    }
+   ],
+   "reason": "Rule wires no receiver of its own so it inherits the default policy; a ntfy contact point is now configured, so the no-contact-point precondition is not the shipped state but the inheritance holds; test_ntfy asserts no rule wires its own receiver.",
+   "test_surface": "deploy/_lib/tests/test_ntfy_contact_point_provisioned.py (test_no_rule_wires_its_own_receiver)",
+   "unproven": "alert-state visibility without a notifier is not separately asserted"
+  },
+  {
+   "scenario_id": "log-aggregation/a-listener-hits-the-geo-block",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml",
+     "line": 121
+    },
+    {
+     "file": "resolver/src/resolver/cascade.ts",
+     "line": 59
+    }
+   ],
+   "reason": "Impact rule matches resolver.tier spans with vpn_unavailable or degraded:true over 1h and its summary says a user just hit the geo-block; test_impact_rule_matches_the_resolver_skip_spans covers the matching.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule",
+   "unproven": "summary wording and degraded leg partly unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/the-exit-is-blocked-overnight-with-no-listeners",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml",
+     "line": 214
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 220
+    }
+   ],
+   "reason": "Proactive rule counts vpn readiness connected:false lines against connected:true over 15m with no traffic dependence; summary says the exit is not UK-usable.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule",
+   "unproven": "FA>=1 && FB==0 and summary wording are unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/the-exit-recovers",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml",
+     "line": 226
+    },
+    {
+     "file": "resolver/src/vpn.ts",
+     "line": 220
+    }
+   ],
+   "reason": "A connected:true readiness line zeroes the B==0 leg so the rule returns to normal at the next evaluation.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule",
+   "unproven": "recovery via the B leg is unasserted"
+  },
+  {
+   "scenario_id": "log-aggregation/vpn-alert-delivery-is-alert-state-until-a-contact-point-exists",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml",
+     "line": 115
+    },
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml",
+     "line": 180
+    }
+   ],
+   "reason": "Both VPN rules are provisioned with no own receiver and are visible in Grafana; test_no_rule_wires_its_own_receiver covers inheritance.",
+   "test_surface": "deploy/_lib/tests/test_ntfy_contact_point_provisioned.py",
+   "unproven": "firing state visibility without a notifier is not separately asserted"
+  }
+ ]
+}

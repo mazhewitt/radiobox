@@ -1,0 +1,106 @@
+{
+ "capability": "wakeword-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "wakeword-packaging/earcon-plays-on-wake-detection",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/canned.py",
+     "line": 24
+    },
+    {
+     "file": "satellite/Containerfile",
+     "line": 27
+    }
+   ],
+   "reason": "Asset path and play point differ from the scenario; the earcon is the late-boop canned cue.",
+   "spec_says": "The service plays /opt/radiobox/assets/boop.wav via sounddevice, blocking until it finishes before opening the capture window.",
+   "code_does": "The boop is a canned cue resolved from the manifest at /opt/radiobox/canned/boop.wav, played on the late-boop no-speech path (via aplay/pw-play/sounddevice fallback), not a wake-time earcon from /opt/radiobox/assets."
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/canned.py",
+     "line": 24
+    },
+    {
+     "file": "satellite/Containerfile",
+     "line": 27
+    }
+   ],
+   "reason": "Runtime path differs.",
+   "spec_says": "test -f /opt/radiobox/assets/boop.wav exits 0 in the image.",
+   "code_does": "The Containerfile copies sounds/canned/ to /opt/radiobox/canned/; no /opt/radiobox/assets directory is created."
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-path-constant-is-importable-for-tests",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/canned.py",
+     "line": 24
+    }
+   ],
+   "reason": "no implementation found; searched satellite/src for EARCON/boop.wav/assets",
+   "spec_says": "An EARCON_PATH constant equal to /opt/radiobox/assets/boop.wav is exposed.",
+   "code_does": "No EARCON_PATH exists; canned.py exposes CANNED_DIR=/opt/radiobox/canned (env-overridable)."
+  },
+  {
+   "scenario_id": "wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/etc/asound.conf",
+     "line": 59
+    }
+   ],
+   "reason": "Jabra C50 alias is gone; hardware is XVF3800 now.",
+   "spec_says": "PortAudio lists plug_C50 and the loop opens it.",
+   "code_does": "asound.conf defines only XVF3800 aliases (plug_XVF3800, kitchen_capture); no C50 alias is shipped."
+  },
+  {
+   "scenario_id": "wakeword-packaging/alsa-config-is-present-in-the-built-image",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/Containerfile",
+     "line": 19
+    },
+    {
+     "file": "satellite/etc/asound.conf",
+     "line": 27
+    }
+   ],
+   "reason": "Containerfile COPYs asound.conf to /etc and pcm.!default is a plug over hw:0,0; arecord -L output is only checkable in an image.",
+   "test_surface": "new satellite/tests test parsing satellite/etc/asound.conf for pcm.!default -> hw: and the Containerfile COPY line",
+   "unproven": "asound.conf default PCM resolves to hw: and is copied into the image"
+  },
+  {
+   "scenario_id": "wakeword-packaging/capture-device-override-always-wins-over-the-baked-default",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "satellite/src/config.py",
+     "line": 249
+    },
+    {
+     "file": "satellite/src/wakeword.py",
+     "line": 44
+    }
+   ],
+   "reason": "Env value is read verbatim with default 'default' and logged at startup; tests only assert the default.",
+   "test_surface": "satellite/tests config tests: set RADIOBOX_WAKE_CAPTURE_DEVICE and assert cfg.capture_device and the startup log",
+   "unproven": "override value used verbatim and shown in startup log"
+  }
+ ]
+}

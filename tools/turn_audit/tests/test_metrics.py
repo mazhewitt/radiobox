@@ -32,6 +32,7 @@ def test_build_metrics_shape_and_success_rate():
     assert m["loki_truncated"] is False
 
 
+# spec: turn-audit/zero-commands-does-not-divide-by-zero
 def test_build_metrics_zero_commands_no_divide_by_zero():
     classifications = [Classification("non_command", "r"), Classification("non_command", "r")]
     m = build_metrics(date="2026-07-24", classifications=classifications, turn_records=[])

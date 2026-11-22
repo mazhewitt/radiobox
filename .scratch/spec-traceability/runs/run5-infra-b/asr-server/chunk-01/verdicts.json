@@ -1,0 +1,118 @@
+{
+  "capability": "asr-server",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "asr-server/server-rejects-unsupported-audio-formats",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-asr-server/src/lib.rs:193-194",
+          "note": "hound::WavReader::new failure maps to InvalidWav(\"WAV header: {e}\"); for MP3 or garbage bytes the INVALID_ARGUMENT message is the hound error (e.g. no RIFF tag) and never names 16 kHz mono 16-bit PCM. Only the sample-rate/channel/bit-depth branches (lib.rs:196-213) name the expected format."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-asr-server/src/lib.rs:249-256",
+          "note": "rejects_non_wav_bytes asserts only the InvalidWav variant, not the message, so the gap is untested; invalid_wav_maps_to_grpc_invalid_argument checks the message only for the 48 kHz case."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-10-whisper-asr-server/tasks.md:93",
+          "note": "Task 11.2 states the contract as INVALID_ARGUMENT 'with a message naming the expected format' and the scenario explicitly lists MP3 and malformed header as cases; no later change or commit relaxes the message requirement."
+        },
+        {
+          "kind": "history",
+          "ref": "git log -- crates/radiobox-asr-server/src/lib.rs",
+          "note": "decode_wav_to_f32 header handling unchanged since the original landing (218758e5/e1126d0e); the spec scenario was never revised either, so there is no later decision favouring the code."
+        }
+      ],
+      "reasoning": "The code path is concrete: non-WAV input (the scenario's own MP3 and malformed-header examples) yields INVALID_ARGUMENT whose message is only 'WAV header: <hound error>', which does not name the expected format. The status code and no-crash parts hold. The spec is the recorded intent from the original change (task 11.2 restates it) and nothing later changes that, so the code fell short of it rather than the spec drifting. Fixing it means adding the expected-format text to the header-error message. Kept at minor: the only client, the orchestrator, always sends valid WAV, so this affects diagnostics only.",
+      "defect_summary": "crates/radiobox-asr-server/src/lib.rs:193 maps a WAV-header parse failure (MP3, garbage, truncated header) to INVALID_ARGUMENT 'WAV header: <hound error>' without stating the expected 16 kHz mono 16-bit PCM WAV format. A developer or operator who sends the wrong file (e.g. grpcurl with an MP3) gets an opaque parser error instead of being told what format is required. Voice users are not affected."
+    },
+    {
+      "scenario_id": "asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/roles/macstudio_asr_server/tasks/health_check.yml:23",
+          "note": "wait_for timeout: 300, with a comment explaining it as the outer bound for the cold Metal kernel compile."
+        },
+        {
+          "kind": "history",
+          "ref": "e1126d0e",
+          "note": "The first landing of health_check.yml already used timeout: 180, with a comment that the first-run Metal kernel compile takes 60-120 s. The archived whisper-asr-server delta's 10 s wording was never what was deployed."
+        },
+        {
+          "kind": "history",
+          "ref": "d762e325",
+          "note": "The commit message records a deliberate change: 'macstudio_asr_server health_check wait_for: 180s -> 300s for the larger Metal kernel compile budget'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/asr-server/spec.md:56 (Scenario: Cold start tolerates Metal kernel compilation)",
+          "note": "The same spec's cold-start scenario requires the deploy playbook's port wait_for to be 'generous enough to absorb the worst-case cold-compile case (300 s, set in deploy/ansible/roles/macstudio_asr_server/tasks/health_check.yml)'. A 10 s wait would contradict the 240 s cold-start bound."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/bump-asr-to-large-v3/specs/asr-server/spec.md:49",
+          "note": "The open large-v3 delta still carries the stale '10 seconds' line and so would re-impose it on archive. That delta needs the same fix."
+        }
+      ],
+      "reasoning": "Two deliberate commits set and then raised the port wait to absorb the cold kernel compile (180 s in e1126d0e, 300 s in d762e325, with the reason in the commit message). The spec's own cold-start scenario names 300 s in this exact file. The '10 seconds' line comes from the original change delta and was never implemented. A 10 s wait could not meet the spec's own 240 s cold-start allowance, so the code's 300 s is the intended behaviour. The rest of the scenario (idempotency, bootout/bootstrap only on change, changed=0 on rerun) is unaffected.",
+      "proposed_spec_text": "#### Scenario: Ansible deploy is idempotent and verifies the listener\n\n- **WHEN** an operator runs `make deploy-macstudio`\n- **THEN** the playbook installs the binary, model, and plist if any of them differ from the source-of-truth on the controller\n- **AND** triggers `launchctl bootout` + `launchctl bootstrap` only when files actually changed\n- **AND** waits up to 300 seconds for the bound port to accept TCP connections (the outer bound that absorbs a worst-case cold Metal kernel compile; see \"Cold start tolerates Metal kernel compilation\")\n- **AND** exits 0 on success, non-zero with a clear error if the port did not come up\n- **AND** a second consecutive run with no changes makes no service restart and reports `changed=0`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest opposing case: the 10 s line could be read as the intended 'verify the listener' bound for a warm restart (the cold-start scenario says the port binds within ~5 s even on a fresh deploy because the kernel compile is lazy on the first RPC), making 300 s an over-generous defect. It fails: git log -S shows the '10 seconds' text has only ever been copied forward by the whisper-asr-server delta (218758e5/35b51fa8) and later model-bump deltas, never deliberately reasserted, while the code side moved deliberately (e1126d0e 180 s, d762e325 180->300 s with the reason in the message, 1c5a94f2 rewrote the comment and explicitly kept '300 s stays as the outer bound'). The same spec (openspec/specs/asr-server/spec.md, cold-start scenario) names 300 s in health_check.yml, so the spec contradicts itself and the newer, specific statement matches the code. Verdict spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "asr-server/upgrade-swaps-binary-cleanly-without-dropping-in-flight-requests",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/config.rs:368",
+          "note": "RADIOBOX_ASR_FALLBACK='gemma_audio' makes config bail with 'no longer supported; use gemma_text or error'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-18-remove-voice-intent-audio-path",
+          "note": "An archived change deliberately removed the audio intent path and the gemma_audio fallback. tasks.md 4.2 rejects gemma_audio in the env parser; 5.3-5.5 switch the deployed fallback to 'error'. design.md says ASR is now mandatory, with error TTS when it is unavailable."
+        },
+        {
+          "kind": "history",
+          "ref": "d4282e9d",
+          "note": "This commit ('remove audio path and put in Gemma NVFP4') made the config.rs change. The asr-server spec scenario was never updated after it."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/inventory/group_vars/all.yml:358",
+          "note": "The deployed radiobox_asr_fallback is 'error' on all hosts."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/speech-understanding/spec.md:382-389,457-465",
+          "note": "The current speech-understanding spec says that under the error fallback an ASR failure produces the error TTS and a 5xx response, and does not invoke the LLM."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/bump-asr-to-large-v3/specs/asr-server/spec.md:53-58",
+          "note": "The open large-v3 delta still carries the stale gemma_audio line and needs the same correction before it is archived."
+        }
+      ],
+      "reasoning": "The gemma_audio fallback was removed on purpose by the archived remove-voice-intent-audio-path change (commit d4282e9d). That change makes ASR mandatory and has a turn that loses ASR speak an error TTS. The asr-server scenario was left behind, so the code is right and the spec is stale. The copy, bootout and bootstrap ordering and the 5 s recovery are not in dispute and are kept. The name is changed because it is now false: under the deployed error fallback, a turn that hits the swap gap is not absorbed. It ends in the spoken error, and the user retries.",
+      "proposed_spec_text": "#### Scenario: Upgrade swaps binary cleanly with a brief, surfaced gap\n\n- **WHEN** an operator runs `make deploy-macstudio` after the binary has been rebuilt\n- **THEN** Ansible copies the new binary in place, then bootouts the existing service, then bootstraps the new one\n- **AND** the service is back up and accepting requests within 5 seconds of the bootout\n- **AND** a voice turn whose `Transcribe` call lands in that gap is not absorbed by any LLM audio fallback: under the deployed `RADIOBOX_ASR_FALLBACK=error` the orchestrator speaks the ASR-unavailable error TTS and returns 5xx (per the speech-understanding capability), and the user can retry once the service is back",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest opposing case: the scenario's headline promise is 'without dropping in-flight requests', and the surviving gemma_text fallback (config.rs:372) could be argued to be the intended successor, making the deployed 'error' a defect that drops turns. It fails: the archived 2026-05-18-remove-voice-intent-audio-path design deliberately deleted AsrFallback::GemmaAudio, made ASR a hard dependency, flipped the default to 'error', and records gemma_text as low-value (placeholder text -> almost-certain misroute) kept only as a test opt-in (design.md:13,62,95,145). group_vars/all.yml:356-358 re-records the choice of 'error' over 'gemma_text' with a reason. config.rs bails on gemma_audio with an explicit 'no longer supported' message. No later decision restores absorption of the swap gap, so the spec line is stale and spec-wrong holds."
+      }
+    }
+  ]
+}

@@ -208,6 +208,7 @@ mod base_url_tests {
         );
     }
 
+    // spec: spotify-dev-mock/production-default-targets-real-spotify
     #[test]
     fn constructed_client_defaults_to_real_spotify() {
         // No RADIOBOX_SPOTIFY_*_BASE set in the test process → real endpoints,

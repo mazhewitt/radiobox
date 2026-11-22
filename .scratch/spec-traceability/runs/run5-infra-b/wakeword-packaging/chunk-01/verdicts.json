@@ -1,0 +1,137 @@
+{
+ "capability": "wakeword-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "wakeword-packaging/earcon-plays-on-wake-detection",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "history",
+     "ref": "f65048ca",
+     "note": "2026-05-08 'Move ack to satellite, retire wake earcon': the wake-detect boop earcon is deliberately retired ('one cue per real command, never on a phantom wake'). The wakeword-packaging spec was last touched 2026-05-07 (adae6bf8), one day earlier, and never since."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-08-satellite-local-ack/proposal.md:17",
+     "note": "BREAKING: 'The satellite SHALL NOT play any cue on wake detection'. The change shipped a delta only for wake-word-loop, so the wakeword-packaging earcon requirement was left stale."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/specs/wake-word-loop/spec.md:220",
+     "note": "Current wake-word-loop spec: 'The service SHALL NOT play any audio cue between /listening/start resolution and capture-open'; the boop is only the late cue on a first-window no-speech bail (spec.md:408-410)."
+    },
+    {
+     "kind": "code",
+     "ref": "satellite/src/canned.py:213",
+     "note": "The only boop is play_late_boop(), resolved from the canned manifest under CANNED_DIR=/opt/radiobox/canned; there is no wake-time earcon and no /opt/radiobox/assets path."
+    }
+   ],
+   "reasoning": "The code's behaviour (no cue on wake, boop only as the late no-speech cue) was introduced by a deliberate, documented commit and archived change one day after this spec was last written, and the sibling wake-word-loop spec now positively forbids a cue between /listening/start and capture-open. The scenario was never updated, so the spec is stale. The scenario name itself is now false, so it is renamed. The parent requirement ('Satellite container image includes earcon audio asset') is stale as a whole and should be rewritten or removed alongside these scenarios.",
+   "proposed_spec_text": "#### Scenario: No earcon plays on wake detection\n\n- **WHEN** the wakeword service detects a wake word above threshold (in `alsa` mode)\n- **AND** the `/listening/start` POST resolves (acknowledged, `paused:false`, timed out or errored)\n- **THEN** the service opens the VAD-endpointed capture immediately, without playing any audio cue in between\n- **AND** the only boop the satellite plays is the late-boop cue (`/opt/radiobox/canned/boop.wav`, resolved from the canned manifest `[cues]` section), played after a first-window no-speech bail as defined in the `wake-word-loop` capability",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Strongest defect case: f65048ca's 'retire wake earcon' was reversed four days later by eb44d653 (2026-05-12 07:41, archived change 2026-05-12-add-wake-boop-cue), which deliberately reinstated a BLOCKING boop between /listening/start and capture-open, the exact behaviour this scenario describes, so the original verdict's 'retired on 05-08' evidence alone is not decisive. But the same evening 74ffea33 (2026-05-12 23:25, 'Unified barge-in: one-shot capture, late-boop, chime-duck on wake') deliberately removed the pre-capture boop in favour of a preroll ring buffer + immediate capture-open and reframed the boop as the late no-speech cue; `git log -S'SHALL NOT play any audio cue between'` on wake-word-loop/spec.md points to that commit, and later archived changes (2026-07-21-late-boop-gate-wait, 2026-07-25-vad-short-command-endpointing) build on the late-boop design. The 2026-07-13-wake-speaker-warmup change adds a wake-time signal, but its proposal specifies an unobtrusive low-level keep-alive, not an earcon. So the code's no-cue-on-wake behaviour is the latest deliberate decision; spec-wrong stands (74ffea33 is stronger evidence than f65048ca and should be cited)."
+   }
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "history",
+     "ref": "f65048ca",
+     "note": "Retired the wake earcon and moved satellite cues into sounds/canned/, shipped inside the image at /opt/radiobox/canned/ (commit message). Spec last touched 2026-05-07 (adae6bf8)."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-12-add-wake-boop-cue/proposal.md",
+     "note": "The boop asset was re-homed as sounds/canned/boop.wav registered under a [cues] manifest section, picked up by the canned loader; current wake-word-loop spec (spec.md:330) requires /opt/radiobox/canned/ to contain every manifest WAV including [cues] boop."
+    },
+    {
+     "kind": "code",
+     "ref": "satellite/Containerfile:26",
+     "note": "RUN mkdir -p /opt/radiobox/canned ...; COPY sounds/canned/ /opt/radiobox/canned/ \u2014 no /opt/radiobox/assets directory is created."
+    },
+    {
+     "kind": "code",
+     "ref": "sounds/canned/boop.wav",
+     "note": "Committed asset is mono 22050 Hz 16-bit, 8819 frames (~400 ms), 17682 bytes \u2014 not the 16 kHz ~250 ms clip the scenario describes."
+    }
+   ],
+   "reasoning": "The /opt/radiobox/assets path belonged to the retired wake earcon; deliberate later changes (f65048ca, add-wake-boop-cue) moved the boop into the canned-cue set shipped at /opt/radiobox/canned/, which the current wake-word-loop spec already requires. The scenario's path and audio format were never updated. The name ('earcon asset ... at the runtime path') remains true of the boop cue, so it is kept; the WAV-format clause is corrected to what is committed rather than asserting a sample rate.",
+   "proposed_spec_text": "#### Scenario: Earcon asset is present in the built container image at the runtime path\n\n- **WHEN** the wakeword container image is built and inspected at runtime\n- **THEN** running `test -f /opt/radiobox/canned/boop.wav` inside the container exits 0\n- **AND** `boop` is registered under the `[cues]` section of `/opt/radiobox/canned/manifest.toml`\n- **AND** the file is a valid mono 16-bit PCM WAV under 32 KiB\n- **AND** no runtime network request is needed to access it",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Tried: the /opt/radiobox/assets path might still be expected by some deploy/verify path, making the Containerfile the regression. Not so: satellite/Containerfile:26-27 creates only /opt/radiobox/canned and copies sounds/canned/ there; grep finds no '/opt/radiobox/assets' in satellite/src, satellite/Containerfile or deploy/ansible (only stale 'earcon' comments in quadlet templates and asound.conf). The 2026-05-12-add-wake-boop-cue proposal deliberately homes the boop at sounds/canned/boop.wav under a [cues] manifest section, and canned.py:24/82 resolve it from CANNED_DIR. The committed boop.wav is confirmed mono 22050 Hz 16-bit, 8819 frames (~400 ms), contradicting the spec's 16 kHz ~250 ms, so the spec's format clause was never updated either. Spec-wrong holds."
+   }
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-path-constant-is-importable-for-tests",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "history",
+     "ref": "f65048ca",
+     "note": "EARCON_PATH removal: `git log -S'EARCON_PATH' -- satellite` last hit is this commit, which retired the wake earcon deliberately."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-08-satellite-local-ack/proposal.md:35",
+     "note": "'delete earcon-on-wake call'; cue assets moved to the canned directory."
+    },
+    {
+     "kind": "code",
+     "ref": "satellite/src/canned.py:24",
+     "note": "CANNED_DIR = Path(os.environ.get('RADIOBOX_CANNED_DIR', '/opt/radiobox/canned')); cue paths are derived from the manifest under that directory, and loaders take canned_dir as a parameter (tests pass the repo sounds/canned dir, satellite/tests/test_wakeword_canned.py:28)."
+    }
+   ],
+   "reasoning": "EARCON_PATH was removed by the deliberate earcon-retirement commit; the testability need the scenario captures is now met by the env-overridable CANNED_DIR constant and canned_dir parameters. The spec was never updated after that commit. The name ('Earcon path constant') is false since no such constant exists, so it is renamed.",
+   "proposed_spec_text": "#### Scenario: Canned cue directory constant is importable for tests\n\n- **WHEN** a test imports the satellite `canned` module\n- **THEN** a `CANNED_DIR` constant is exposed\n- **AND** it defaults to `/opt/radiobox/canned` (the production runtime path) and is overridable via `RADIOBOX_CANNED_DIR`\n- **AND** tests can point the manifest loaders at a fixture canned directory (e.g. the repository's `sounds/canned/`) so the boop cue resolves without the production image",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Tried: the scenario's real intent (a monkeypatchable production-path constant for tests) could be called unmet, which would make it a defect. It is met in substance: satellite/src/canned.py:24 exposes CANNED_DIR (default /opt/radiobox/canned, env-overridable via RADIOBOX_CANNED_DIR) and loaders take canned_dir as a parameter (canned.py:28,70). EARCON_PATH's removal belongs to the deliberate earcon retirement (f65048ca) and the boop's re-homing into the canned manifest (eb44d653 / add-wake-boop-cue), then 74ffea33 moved the boop to the late cue. No later decision asks for a dedicated EARCON_PATH. Spec-wrong holds."
+   }
+  },
+  {
+   "scenario_id": "wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-17-wire-xvf3800-mic/proposal.md:11",
+     "note": "Deliberate hardware swap from Jabra C50 to XVF3800: adds plug_XVF3800 aliases and switches wake_capture_device off plug_C50, keeping C50 aliases 'for one release as a rollback path'. Its spec delta touched only wake-word-loop."
+    },
+    {
+     "kind": "history",
+     "ref": "6f521b9a",
+     "note": "2026-06-09 pipewire-airplay-zones \u00a73 removes the legacy hw_C50/dmix_C50/plug_C50* blocks from satellite/etc/asound.conf. wakeword-packaging spec last touched 2026-05-07 (adae6bf8)."
+    },
+    {
+     "kind": "code",
+     "ref": "satellite/etc/asound.conf:59",
+     "note": "Only the XVF3800 family (hw_XVF3800, plug_XVF3800*, kitchen_capture of type pipewire) is shipped."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/inventory/host_vars/radiobox-pi.yml:32",
+     "note": "Pi capture device is kitchen_capture (PipeWire) or plug_XVF3800 (rollback); the VM uses kitchen_capture."
+    }
+   ],
+   "reasoning": "The C50 alias was removed by deliberate commits that followed an archived hardware-swap change; the spec predates both and was never updated (the swap change's delta targeted wake-word-loop only). The behaviour the scenario protects (an aliased device enumerated by PortAudio and opened without ValueError) still applies to the current aliases, so the scenario is corrected to the shipped alias rather than removed. The name remains true. The parent requirement prose (hw_C50/plug_C50 examples) is equally stale.",
+   "proposed_spec_text": "#### Scenario: Aliased capture device opens cleanly inside the container\n\n- **WHEN** the wakeword container starts with `RADIOBOX_WAKE_CAPTURE_DEVICE` set to a PCM alias shipped in the image's `/etc/asound.conf` (`kitchen_capture` when PipeWire owns the card, or `plug_XVF3800` on the legacy ALSA rollback path) and `/dev/snd` is mounted with the `audio` GID\n- **THEN** PortAudio enumeration inside the container lists a device matching the configured name\n- **AND** the openwakeword loop opens the capture stream without raising `ValueError: No input device matching ...`",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Tried: the wire-xvf3800-mic change kept the C50 aliases 'for one release as a rollback path', so their absence could be an accidental drop. But 6f521b9a (2026-06-09, pipewire-airplay-zones \u00a73) removed the legacy C50 blocks deliberately, satellite/etc/asound.conf has no C50 entries left, and the Pi's capture device is kitchen_capture/plug_XVF3800 (host_vars/radiobox-pi.yml). The hardware is gone, so the plug_C50 scenario cannot be satisfied by any intended code. The spec was last touched 2026-05-07 (adae6bf8), before both changes. Spec-wrong, rewritten to the current alias, holds."
+   }
+  }
+ ]
+}

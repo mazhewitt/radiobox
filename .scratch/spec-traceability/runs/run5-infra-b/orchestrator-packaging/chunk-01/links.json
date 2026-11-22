@@ -1,0 +1,115 @@
+{
+ "capability": "orchestrator-packaging",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "orchestrator-packaging/image-is-built-and-loaded-on-the-guest",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-does-not-contain-a-rust-toolchain-or-node-chromium",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/quadlet-source-is-present-and-unit-is-generated",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/provisioning-is-idempotent-for-the-orchestrator-quadlet",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-http-port-is-reachable-from-the-lan",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-reaches-resolver-via-root-loopback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-reaches-ollama-on-the-lan",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/env-changes-apply-on-restart-without-rebuilding-the-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-does-not-contain-orchestrator-credentials",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/resolver-restart-does-not-restart-the-orchestrator",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/host-boot-starts-both-units-in-the-right-order",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/upgrade-path-is-image-build-image-load-restart",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-picks-up-the-new-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-after-a-clean-stop",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-with-a-pre-existing-orphan-listener-on-port-8080",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/verifier-passes-after-a-successful-provision",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/verifier-fails-loudly-when-the-orchestrator-is-missing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; searched deploy/_lib/tests, scripts/tests, deploy tests and the orchestrator Quadlet template for orchestrator image/unit/env/ordering assertions and found none. Proof would only be a VM e2e or verify check (deploy/test-all.sh, verify role)."
+  }
+ ]
+}

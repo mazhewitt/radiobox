@@ -1,0 +1,1 @@
+{"capability":"turn-audit","chunk":2,"rows":[{"scenario_id":"turn-audit/a-courtesy-outcome-is-a-non-command-even-when-the-text-heuristic-misses","confirmed":true,"reason":"Test uses ground truth 'Cheers.' (not in COURTESY_PREFIXES) with orch.recv outcome=courtesy and asserts bucket == non_command and 'pre-claim' in reason; a non_command bucket is not a failure bucket."}]}

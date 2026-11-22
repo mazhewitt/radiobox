@@ -67,6 +67,8 @@ fn write_dummy_token(dir: &TempDir) -> std::path::PathBuf {
     p
 }
 
+// spec: spotify-dev-mock/device-lookup-resolves-against-the-mock
+// spec: spotify-dev-mock/each-search-selection-path-resolves-to-a-pick
 #[tokio::test]
 async fn dev_mock_serves_full_play_path_for_every_selection_kind() {
     let (_mock, addr) = spawn_mock();

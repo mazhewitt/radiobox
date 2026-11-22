@@ -1,0 +1,176 @@
+{
+ "capability": "orchestrator-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "orchestrator-packaging/image-is-built-and-loaded-on-the-guest",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "history",
+     "ref": "dea67ed8",
+     "note": "The first orchestrator push script (deploy/satellite/build-and-push-orchestrator.sh) already tagged DEFAULT_IMAGE_TAG=\"debian-bookworm-$(date +%Y%m%d)\" and the Containerfile runtime was debian:bookworm-slim; the 'debian-trixie' prefix in the spec was never true for the orchestrator."
+    },
+    {
+     "kind": "history",
+     "ref": "538dbfcd",
+     "note": "'Ansible deployment' deleted the podman save | ssh podman load push scripts and replaced them with the image_delivery role: podman save -o tarball, ansible copy to /var/cache/radiobox/images, podman load -i in a handler."
+    },
+    {
+     "kind": "history",
+     "ref": "c2bb3238",
+     "note": "Deliberate commit: 'tag images by git short SHA so commits invalidate the build cache' - date tags shipped stale images on a second deploy the same day, so tags became <short-sha>[-dirty-<epoch>]."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-12-pi-deploy-per-service-tags",
+     "note": "Archived change made the rev per service (last commit touching crates/, Cargo.toml, Cargo.lock for the orchestrator); tag orchestrator_image_tag: debian-bookworm-{{ orchestrator_source_rev }}."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/inventory/group_vars/all.yml:52",
+     "note": "orchestrator_image_tag: \"debian-bookworm-{{ orchestrator_source_rev }}\"."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:244",
+     "note": "Build (--platform=linux/arm64), export to .cache tarball, copy to /var/cache/radiobox/images (line 436), load by the 'load orchestrator image' handler (handlers/main.yml:35)."
+    }
+   ],
+   "reasoning": "Both clauses the code contradicts were changed on purpose: the dated tag was replaced by a source-revision tag in c2bb3238 (with a stated bug as the reason) and made per-service by an archived change, and the streamed save|ssh load was replaced by the Ansible tarball copy+load in 538dbfcd. The requirement for the Ansible flow already says 'transfers and loads the orchestrator image archive'. The bookworm prefix has been in the code since the first commit, so 'trixie' was never true. The scenario text is stale.",
+   "proposed_spec_text": "#### Scenario: Image is built and loaded on the guest\n\n- **WHEN** the canonical deployment automation runs the orchestrator image-delivery tasks\n- **THEN** an image tagged `localhost/radiobox-orchestrator:debian-bookworm-<source-rev>` is built locally for `linux/arm64`, where `<source-rev>` is the short SHA of the last commit touching the orchestrator's build inputs (`crates/`, `Cargo.toml`, `Cargo.lock`), suffixed `-dirty-<epoch>` when those paths carry uncommitted changes\n- **AND** the image is exported with `podman save -o` to an archive, copied to `/var/cache/radiobox/images/` on the guest, and loaded there with `podman load -i`\n- **AND** `podman image exists localhost/radiobox-orchestrator:<tag>` returns 0 on the guest",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Strongest opposing case: 538dbfcd ('Ansible deployment', 2026-05-04) hand-edited THIS scenario (rewrote its WHEN to 'canonical deployment automation runs the orchestrator image-delivery tasks') yet deliberately-looking kept both 'debian-trixie-<YYYYMMDD>' and 'podman save | ssh ... podman load', so one could argue the spec was re-affirmed and the code drifted. It fails: (1) the same commit rewrote the sibling requirement to 'transfers and loads the orchestrator image archive' and the scenario 'Upgrade path' to 'via an image archive', and the archived change 2026-05-04-ansible-sops-deployment/design.md:77-79 (Decision 4) records 'export them as archives, and Ansible copies them to targets' - so the retained save|ssh clause was a missed edit, not intent; (2) c2bb3238 (2026-05-06, after the spec edit) deliberately replaced date tags with source-rev tags giving a bug as reason, and group_vars/all.yml:43-52 documents the per-service rev design from 2026-05-12-pi-deploy-per-service-tags; (3) 'trixie' was never true for the orchestrator: Containerfile:2/53 use rust:1-bookworm / debian:bookworm-slim since dea67ed8, while chromium/resolver tags are debian-trixie-* (group_vars/all.yml:50-51), so the spec copied the sibling-service scheme. Code moved last and on purpose; spec-wrong stands."
+   }
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-does-not-contain-a-rust-toolchain-or-node-chromium",
+   "verdict": "unsure",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/Containerfile:44",
+     "note": "Runtime stage is debian:bookworm-slim plus ca-certificates, curl, mpv, openssh-client; builder is multi-stage so cargo/node/chromium are absent (first THEN holds). mpv's dependency tree puts the image far above 80MB."
+    },
+    {
+     "kind": "history",
+     "ref": "dea67ed8",
+     "note": "mpv and openssh-client were in the runtime stage from the first Containerfile (slice 5, for the then-existing VmMpv playback target), so the 80MB target was never met."
+    },
+    {
+     "kind": "history",
+     "ref": "f80eb700",
+     "note": "curl added deliberately for the Quadlet HealthCmd (self-healing epic) - a positive decision against 'only ca-certificates'."
+    },
+    {
+     "kind": "history",
+     "ref": "a2aeaecd",
+     "note": "VmMpv removed post slice 6; no Command::new(\"mpv\") or ssh spawn remains in crates/radiobox-orchestrator/src, so mpv/openssh-client look vestigial."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-04-28-orchestrator-container-on-vm/design.md:131",
+     "note": "Design wanted a ~25MB runtime with only ca-certificates (80MB only if libssl3 were needed)."
+    }
+   ],
+   "reasoning": "The toolchain-absence half holds. The size half fails, but the reason is mpv/openssh-client, which the slice-5 implementation added for VmMpv and which no longer appear to be used. Nothing records a decision to keep them. So the spec's minimal-image intent may still be right, with the code carrying dead packages, or the packages may be kept on purpose. Only curl has a recorded reason. Neither side meets the bar, and measuring the actual size needs a podman inspect, which this read-only pass did not run.",
+   "question": "Image is >80MB because the runtime stage installs mpv + openssh-client (added for VmMpv in dea67ed8; VmMpv removed in a2aeaecd, nothing in the orchestrator spawns mpv/ssh today) plus curl (deliberate, f80eb700): are mpv/openssh-client vestigial (defect: drop them so the image shrinks toward the spec target) or kept on purpose (spec-wrong: drop the 80MB clause and list curl/mpv as allowed runtime deps)? Lean defect; answer triggers either a Containerfile cleanup or a spec edit."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "history",
+     "ref": "c2bb3238",
+     "note": "Deliberate move from dated tags to source-rev tags because the date-keyed `creates:` skip shipped stale images on a same-day redeploy - the exact behaviour this scenario specifies was identified as a bug."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-05-12-pi-deploy-per-service-tags",
+     "note": "Per-service revs so an unchanged service's tarball guard hits and nothing is rebuilt or transferred; summary line reports action=reused."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:254",
+     "note": "Build and export are skipped via `creates:` on .cache/radiobox/images/radiobox-orchestrator-<tag>.tar."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:436",
+     "note": "Copy to the guest is idempotent (unchanged when the archive is already there), and the load handler only fires on a changed copy."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/image_delivery/tasks/main.yml:522",
+     "note": "'Image delivery summary' debug prints `orchestrator tag=<tag> action=reused` when nothing was transferred."
+    }
+   ],
+   "reasoning": "The skip key was changed on purpose from 'same calendar day' to 'same orchestrator source revision', and the commit gives the reason (same-day reruns silently shipped stale code). The scenario's name and its 'dated tag' wording describe the abandoned design, so the name is itself false and is renamed. The code skips the build, keeps the guest copy idempotent and logs action=reused, which matches the corrected text.",
+   "proposed_spec_text": "#### Scenario: Image build is skipped when the orchestrator source revision is unchanged\n\n- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no change to the orchestrator's build inputs (`crates/`, `Cargo.toml`, `Cargo.lock`) since the previous run, so the `debian-bookworm-<source-rev>` tag is unchanged\n- **THEN** the second invocation does not invoke `podman build` or `podman save`, because the cached archive `.cache/radiobox/images/radiobox-orchestrator-<tag>.tar` already exists\n- **AND** the archive copy to the guest reports unchanged and the image is not reloaded (idempotent push)\n- **AND** the image delivery summary logs `orchestrator tag=<tag> action=reused`",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Strongest opposing case: the scenario's WHEN was rewritten for Ansible in 538dbfcd (2026-05-04), i.e. the spec side was touched after the Ansible flow existed, and the THEN 'logs that the local image with the dated tag already exists' is not literally emitted by the code (the build task is silently skipped by `creates:` at deploy/ansible/roles/image_delivery/tasks/main.yml:254), so one could argue a logging defect. It fails: at 2026-05-04 the code still used date tags, so the spec edit was accurate then; two days later c2bb3238 deliberately abandoned date keys precisely because the same-day `creates:` skip shipped stale images, and the per-service-tags archive (2026-05-12) refined the key to the service's source rev. The skip-on-unchanged-input behaviour is kept and announced in the 'Image delivery summary' (tasks/main.yml:522-527, action=reused), which the proposed text adopts instead of the dated-tag log line. A scenario keyed on calendar day describes the design that was removed as a bug, so it cannot be a defect. spec-wrong stands; the rename is warranted."
+   }
+  },
+  {
+   "scenario_id": "orchestrator-packaging/upgrade-path-is-image-build-image-load-restart",
+   "verdict": "unsure",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "crates/radiobox-orchestrator/src/http/status.rs:86",
+     "note": "/health has orchestrator.version = env!(\"CARGO_PKG_VERSION\") (static \"0.1.0\") and orchestrator.started_at (process start time). Neither is a commit SHA or build timestamp. The classifier's claim that there is no orchestrator identity field at all is slightly off."
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/image_delivery/handlers/main.yml:35",
+     "note": "Build/export/copy/load/restart chain is implemented (a)-(c)."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-04-28-orchestrator-container-on-vm/tasks.md:87",
+     "note": "Task 11.3 [x] asked the smoke test to confirm the change surfaces in /health 'commit SHA or build timestamp', yet no such field was ever added - the box was ticked without the feature existing."
+    },
+    {
+     "kind": "history",
+     "ref": "c2bb3238",
+     "note": "The commit SHA now lives in the image tag (debian-bookworm-<sha>), not in /health; no recorded decision either way about surfacing it in /health."
+    }
+   ],
+   "reasoning": "The flow clauses hold. The build-identifier clause does not: /health exposes a constant crate version and a process start time. The sibling scenario 'Restart picks up the new image' only needs the post-upgrade process, which started_at gives. Nothing records a decision to drop the build identifier, and nothing shows it was ever built. Either the spec over-reached and started_at plus the image tag were accepted as enough, or the feature is still owed.",
+   "question": "/health reports only orchestrator.version (constant CARGO_PKG_VERSION) and started_at, never a commit SHA/build timestamp (task 11.3 was ticked without it): is the build identifier still wanted (defect: bake the source rev into the binary and surface it in /health) or is started_at + the SHA-bearing image tag enough (spec-wrong: replace the clause with 'reports a started_at later than the restart')? Lean spec-wrong; answer triggers either a small orchestrator feature or a one-line spec edit."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/verifier-fails-loudly-when-the-orchestrator-is-missing",
+   "verdict": "defect",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/verification/tasks/main.yml:339",
+     "note": "'Check orchestrator service is active' fails via failed_when ActiveState != 'active' with no fail_msg and no journalctl pointer; the Quadlet Image= check (line 447) likewise fails bare."
+    },
+    {
+     "kind": "history",
+     "ref": "8e70a51f",
+     "note": "The split refactor removed verify.sh Probe S, whose failure said 'check: journalctl -u radiobox-orchestrator.service -n 50 --no-pager, podman logs radiobox-orchestrator', and left only the role's bare check. ORCHESTRATOR_LOG_HINT in verify.sh now covers only the LAN /health (Probe T) and ZW4 probes."
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/specs/orchestrator-packaging/spec.md",
+     "note": "The same change's MODIFIED delta restated this scenario unchanged, including 'points at journalctl -u radiobox-orchestrator.service -n 50', while moving the state checks into the verification role. So the journalctl pointer is the newest stated intent."
+    }
+   ],
+   "reasoning": "The spec is the newer side. The 2026-09-30 change deliberately kept the journalctl clause when it moved the unit-active and Quadlet checks into the Ansible role. The refactor that implemented it (8e70a51f) dropped Probe S and its hint, and the role's replacement task has no fail_msg. The loss of the hint was a side effect of removing duplication, not a decision. An inactive unit or missing Quadlet source still exits non-zero, but without the log pointer.",
+   "defect_summary": "When radiobox-orchestrator.service is inactive or its Quadlet source is missing, `make verify-*` fails on a bare Ansible failed_when (deploy/ansible/roles/verification/tasks/main.yml:339, :447) with no pointer to `journalctl -u radiobox-orchestrator.service -n 50`; the hint was lost when 8e70a51f removed verify.sh Probe S. An operator sees a terse 'failed' task and has to know where to look."
+  }
+ ]
+}

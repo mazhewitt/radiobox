@@ -14,6 +14,8 @@ use radiobox_orchestrator::server::ServerState;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+// spec: content-aware-eq/consecutive-same-profile-plays-each-re-apply-the-eq
+// spec: content-aware-eq/eq-re-arms-after-a-speaker-power-cycle
 #[tokio::test]
 async fn a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged() {
     let _guard = env_guard();

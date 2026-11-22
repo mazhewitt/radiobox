@@ -1,0 +1,172 @@
+{
+ "capability": "mcp-tool-surface",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "mcp-tool-surface/play-live-radio-forwards-to-resolver-play-and-returns-no-stream-url",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 897
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/play.rs",
+     "line": 23
+    }
+   ],
+   "reason": "Code forwards the heard station string untouched; no canonicalisation to bbc_radio_fourfm happens before /play, and the existing tracking test asserts name \"Radio 4\". Not audible: resolver does its own station matching.",
+   "spec_says": "The orchestrator resolves \"Radio 4\" to bbc_radio_fourfm, POSTs {kind:live_radio,name:bbc_radio_fourfm} to /play and returns result.station_id bbc_radio_fourfm.",
+   "code_does": "resolve::play POSTs {kind:live_radio,name:\"Radio 4\"} and the result carries station_id = the raw heard name (\"Radio 4\"); canonical id is only used for EQ classification."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-forwards-to-resolver-and-returns-no-stream-url",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 921
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 680
+    }
+   ],
+   "reason": "Result object has no programme_id key; it carries programme (heard name) and, on the ranked path, chosen_programme_id.",
+   "spec_says": "The success envelope result contains programme_id (e.g. b006qykl), tier, state and title.",
+   "code_does": "result is {heard_text,title,tier,source,state,programme[,chosen_programme_id]} with no programme_id field."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-for-a-non-curated-brand-still-resolves-via-tier-3",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 921
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand.rs",
+     "line": 680
+    }
+   ],
+   "reason": "The non-404 delegation to the resolver is implemented, but the clause requiring a non-null result.programme_id is contradicted: the key is never emitted.",
+   "spec_says": "ok:true, tool play_audio and a non-null result.programme_id for a non-curated name.",
+   "code_does": "ok:true and tool play_audio, but result has no programme_id (only programme and chosen_programme_id)."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-searches-and-plays-an-album-or-playlist",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "line": 128
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/search.rs",
+     "line": 288
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/play.rs",
+     "line": 156
+    }
+   ],
+   "reason": "A bare query searches type=artist,album,playlist and picks via the heuristic ladder (artist-exact, sound-alike, Spotify-owned playlist, top album, fallback playlist), not top popularity with playlist tiebreak. Result shape and device lookup otherwise match.",
+   "spec_says": "GET /v1/search?type=album,playlist&q=the+Beatles, pick top by popularity (tiebreak playlist), then play on device Radiobox.",
+   "code_does": "Searches type=artist,album,playlist&limit=5 and resolves the pick via the artist-first fallback heuristic, then device lookup and PUT play."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-with-empty-or-whitespace-only-query",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 170
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/types.rs",
+     "line": 125
+    }
+   ],
+   "reason": "post_tool returns AppError::Validation (400, kind validation, tool play_spotify) when StructuredQuery.is_empty() (trim-aware) before any Spotify call. Tests assert the 400 envelope; none asserts no Spotify API request was issued.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs (extend the empty/whitespace tests with a request-counting Spotify mock)",
+   "unproven": "That no Spotify Web API call is made on an empty query."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-when-spotify-is-unauthorised-returns-a-typed-error",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 102
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 144
+    }
+   ],
+   "reason": "A degraded client raises SkillFailureKind::Internal, which maps to HTTP 500 kind internal; spotify_unauthorised appears only as a log/diagnostic label. The spoken not-authorised message still plays.",
+   "spec_says": "HTTP 503 with error.kind spotify_unauthorised.",
+   "code_does": "HTTP 500 with error.kind internal and a message about Spotify not being authorised."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/playback-control-pauses-an-in-flight-stream",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 36
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/resolve/playback.rs",
+     "line": 12
+    }
+   ],
+   "reason": "Pause calls resolver POST /pause and returns the serialized envelope (state paused). Tracking test asserts 200, ok:true and the /pause hit but not result.state == paused. Code does not gate on current_provider.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs tracking_mcp_tools_to_resolver",
+   "unproven": "result.state == \"paused\" in the envelope."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-returns-canonical-state-from-resolver-state-when-provider-is-bbc",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 106
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 411
+    }
+   ],
+   "reason": "Handler merges resolver /state into local NowPlayingState and renames position/duration; it also queries the resolver regardless of provider.",
+   "spec_says": "Returns the resolver /state body in the envelope with state, title, position_s, duration_s and source.",
+   "code_does": "Returns NowPlayingState with fields state, title, source, tier, media_time and duration (position_s/duration_s are mapped to media_time/duration), merged with local memory."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/validation-failure-returns-http-400-with-a-typed-error",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 50
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 201
+    }
+   ],
+   "reason": "Bad JSON, missing heard_text (required field) and wrong types all yield AppError::Validation, 400, ok:false, tool play_live_radio, result null. The test asserts only status and error.kind.",
+   "test_surface": "crates/radiobox-orchestrator/tests/mcp_contract_errors.rs mcp_validation_errors_return_400",
+   "unproven": "Envelope ok:false, tool field and result null on the 400 response."
+  }
+ ]
+}

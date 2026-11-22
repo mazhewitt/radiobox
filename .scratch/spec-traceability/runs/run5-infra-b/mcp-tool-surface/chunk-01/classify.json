@@ -1,0 +1,162 @@
+{
+ "capability": "mcp-tool-surface",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/tools.rs",
+     "line": 26
+    }
+   ],
+   "reason": "HANDLED_TOOLS lists the seven names and get_tool_schemas filters the shared OpenAI-compat schemas; names and handler parity are tested.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+   "unproven": "Array length of seven and the per-object {type:function, function:{name,description,parameters}} shape are not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-episode",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 45
+    }
+   ],
+   "reason": "The episode description tells the model to pass a topic phrase such as 'about card shuffles' verbatim; only the topic-phrase clause is unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs (play_audio_schema_carries_optional_episode_with_verbatim_rule)",
+   "unproven": "Topic-phrase pass-through wording in the episode description."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/list-episodes-schema-declares-name-and-heard-text",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/bbc_tool_schemas.rs",
+     "line": 92
+    }
+   ],
+   "reason": "Schema declares name and heard_text, both required, nothing else; description names the 'what episodes are there' / 'haven't I heard' questions and 'Never plays anything'.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs, next to the play_audio schema test",
+   "unproven": "Whole scenario: parameter set and description anchors."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-schema-declares-query-and-heard-text",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-common/src/skill_prompts.rs",
+     "line": 435
+    }
+   ],
+   "reason": "No open change under openspec/changes has a mcp-tool-surface delta.",
+   "spec_says": "play_spotify declares query (required) and heard_text (required), and no context_uri/device_id.",
+   "code_does": "play_spotify declares track/album/artist/playlist/show/episode/genre/year/query/heard_text with only heard_text required; query is optional."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/spotify-web-api-is-unreachable",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 120
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 141
+    }
+   ],
+   "reason": "AppError has no spotify kinds; no open change adds them.",
+   "spec_says": "HTTP 503 with error.kind spotify_unreachable.",
+   "code_does": "SpotifyError::Unreachable maps to SkillFailureKind::Internal, so the MCP envelope is HTTP 500 with kind internal (message 'spotify_unreachable'); the spoken error is the same."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/spotify-play-call-fails-with-a-non-401-5xx",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs",
+     "line": 134
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/errors.rs",
+     "line": 143
+    }
+   ],
+   "reason": "AppError has no spotify_play_failed kind; no open change adds it.",
+   "spec_says": "HTTP 502 with error.kind spotify_play_failed.",
+   "code_does": "Rejected (and TransferFailed) map to SkillFailureKind::Internal, giving HTTP 500 kind internal; spotify_play_failed appears only as the message/diagnostic."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/test-fixtures-assert-state-and-source-not-url",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "line": 453
+    }
+   ],
+   "reason": "The contract tests assert no stream_url and that result.state is present, but nothing checks state or source against the enumerated values.",
+   "test_surface": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs and mcp_contract_say.rs",
+   "unproven": "Enumerated-value check on result.state and result.source."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-reflects-an-idle-resolver-when-provider-is-bbc",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 106
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/playback/mod.rs",
+     "line": 607
+    }
+   ],
+   "reason": "No open change touches this handler.",
+   "spec_says": "With an idle resolver the response has result.title: null and result.source: null.",
+   "code_does": "get_now_playing merges the resolver envelope onto remembered state; an absent title/source keeps the previous play's value, and None fields are skipped in serialisation, so they are omitted rather than null."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-reports-spotify-source-when-provider-is-spotify",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/status.rs",
+     "line": 106
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/now_playing.rs",
+     "line": 109
+    }
+   ],
+   "reason": "No open change touches this handler; only the voice skill branches on provider.",
+   "spec_says": "GET /mcp/tools/now_playing with provider Spotify queries Spotify and returns state playing, source spotify and the title.",
+   "code_does": "GET /mcp/tools/now_playing never checks current_provider and always reads the resolver /state; only dispatch_now_playing (the voice path) takes the Spotify branch."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/a-model-that-still-emits-the-retired-tool-takes-the-unknown-tool-path",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "line": 433
+    }
+   ],
+   "reason": "Parsing search_bbc_sounds returns the unknown-tool Err, so no dispatch happens; a test asserts the Err.",
+   "test_surface": "crates/radiobox-voice/src/tools.rs test retired_search_bbc_sounds_is_an_unknown_tool (or an orchestrator voice-path test)",
+   "unproven": "Nothing played end to end is implied, not asserted."
+  }
+ ]
+}

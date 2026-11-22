@@ -1,0 +1,161 @@
+{
+  "capability": "test-harness",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "test-harness/full-laptop-run-executes-layers-in-order",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "09d2f81f",
+          "note": "Deliberate commit 'migrate dev test VM from UTM to VMware Fusion + NAT' renamed *-utm targets and UTM_*/SKIP_UTM_* env to VM_*; updated active docs but not openspec/specs."
+        },
+        {
+          "kind": "history",
+          "ref": "751a9bf6",
+          "note": "Deliberately added the Studio-only corpus-replay leg to test-all between local and VM (.scratch/corpus-replay-per-quant-ci-gating), documented in deploy/TESTING.md."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/test-all.sh:391",
+          "note": "MODE=all runs run_local, run_corpus_replay_leg, run_vm; set -euo pipefail + die exit non-zero on the first failure; no Lima code remains."
+        },
+        {
+          "kind": "history",
+          "ref": "80058f2f",
+          "note": "The original implementation by the introducing change already ran unit and mocked tests as one 'Local isolated and mocked tests' section, so separate ordered unit-then-mocked layers were never implemented."
+        },
+        {
+          "kind": "archive-damage",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider",
+          "note": "This later archive rewrote the test-harness spec but kept the UTM wording, 3.5 months after the Fusion migration."
+        }
+      ],
+      "reasoning": "The harness order and target were changed on purpose: the UTM-to-Fusion migration commit and the corpus-replay commit are both deliberate and documented in TESTING.md. Local unit and mocked tests were one stage from the start. The spec was never updated for either change, so the code reflects the intended behaviour and the spec is stale. The grade stays minor because the layering and fail-fast behaviour still hold.",
+      "proposed_spec_text": "#### Scenario: Full laptop run executes layers in order\n\n- **WHEN** a developer runs `make test-all` on a supported dev host\n- **AND** the documented local toolchains, the developer-managed Fusion dev VM (`radiobox-vm`, or `VM_HOST`), BBC/VPN credentials, BBC session state, and Ollama endpoint are available\n- **THEN** the command first runs the local stage of isolated unit and mocked component tests\n- **AND** then runs the corpus-replay leg, which skips loudly when not on the prod Studio or when Ollama does not answer\n- **AND** then runs the dev-VM-backed full wake-word/audio end-to-end tests\n- **AND** does not create, start, stop, or otherwise contact a Lima instance during `make test-all`\n- **AND** exits non-zero on the first failed layer",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the 2026-09-30 remove-lima-provider archive re-wrote this spec after the Fusion move, so UTM could read as a re-affirmed decision; and the introducing change's design (openspec/changes/archive/2026-05-03-test-harness-layered-ci/design.md:5-6,57-58) explicitly orders 'isolated unit' then 'mocked component', so a single merged stage could be a defect. Both fail. The remove-lima-provider proposal.md:3,8 itself says 'the daily dev VM is VMware Fusion' and repoints targets at 'the existing Fusion dev VM', so its UTM wording is stale carry-forward, not a decision. 09d2f81f (2026-06-14) deliberately renamed UTM->VM with a stated reason (UTM bridged hang on macOS 26). The unit/mocked split was never a separate code layer even in 80058f2f, and today's run_local (deploy/test-all.sh:104-140) is still run before any VM contact, sequential under set -e, so the ordering/fail-fast substance holds. 751a9bf6 deliberately added the corpus-replay leg. No defect path."
+      }
+    },
+    {
+      "scenario_id": "test-harness/partial-run-can-skip-utm-explicitly",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "09d2f81f",
+          "note": "Commit message explicitly renames SKIP_UTM_* to SKIP_VM_* as part of the deliberate UTM-to-Fusion migration."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/test-all.sh:283",
+          "note": "With SKIP_VM_E2E truthy, run_vm prints two PARTIAL RUN lines (skip and did-not-validate-full-e2e) and returns 0."
+        },
+        {
+          "kind": "history",
+          "ref": "751a9bf6",
+          "note": "Corpus-replay leg deliberately added between run_local and run_vm, so a skip-VM run is local plus corpus replay."
+        },
+        {
+          "kind": "intent",
+          "ref": "deploy/TESTING.md:142",
+          "note": "The runbook documents `make test-all SKIP_VM_E2E=1` as the partial-run flag."
+        }
+      ],
+      "reasoning": "The flag was renamed on purpose in the Fusion migration commit, and the corpus-replay leg was added on purpose later. The skip-and-report-partial behaviour the scenario asks for is intact under the new flag name. Only the flag name and the 'local stage only' wording are stale. The scenario name is kept to preserve the ID, even though it still says UTM.",
+      "proposed_spec_text": "#### Scenario: Partial run can skip UTM explicitly\n\n- **WHEN** a developer runs `make test-all SKIP_VM_E2E=1`\n- **THEN** the command runs the local stage and the corpus-replay leg only\n- **AND** skips the Fusion dev VM full e2e stage with an explicit `PARTIAL RUN` message\n- **AND** reports that the run was partial and did not validate full audio/wake-word e2e",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "The flag rename SKIP_UTM_E2E->SKIP_VM_E2E is a deliberate, message-documented change (09d2f81f), so spec-wrong holds for the flag name. Strongest objection, partly standing: the 'runs the local stage only' clause is still asserted by the deliberate docs and code text — deploy/TESTING.md:142,148 ('To run the local stage only...', 'A partial run validates local stages only') and the PARTIAL RUN message at deploy/test-all.sh:285 ('this run validated local stages only') — yet MODE=all runs run_corpus_replay_leg before run_vm (deploy/test-all.sh:393), so with SKIP_VM_E2E=1 on the Studio the corpus-replay leg also runs. 751a9bf6 added the leg but did not update the partial-run wording, so it is not positive evidence that 'local + corpus replay' is the intended partial-run contract rather than an oversight. This does not flip the verdict (the leg skips loudly off-Studio and is arguably part of the local side), but the proposed_spec_text's 'local stage and the corpus-replay leg only' contradicts the runbook; the owner may prefer wording that matches TESTING.md or a doc fix."
+      }
+    },
+    {
+      "scenario_id": "test-harness/developer-reads-laptop-test-runbook",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "09d2f81f",
+          "note": "The Fusion migration deliberately rewrote deploy/TESTING.md from UTM to Fusion VM and SKIP_UTM_E2E to SKIP_VM_E2E."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/TESTING.md:9",
+          "note": "Documents `make test-all` = local + Fusion VM. Also covers: VM never lifecycle-managed (l.62), preconditions incl. VPN/BBC session/Ollama/Chromium/audio (l.86-96), from-scratch = deploy-vm + test-all, only for structural update.yml changes (l.150-156), SKIP_VM_E2E (l.145), podcast live tests (l.58), link to TEST_STRATEGY.md (l.163)."
+        },
+        {
+          "kind": "archive-damage",
+          "ref": "openspec/changes/archive/2026-09-30-remove-lima-provider",
+          "note": "This delta re-asserted 'local + UTM' on 2026-09-30, long after TESTING.md had moved to Fusion, so it carried the stale term forward."
+        }
+      ],
+      "reasoning": "Every clause of the scenario holds in TESTING.md once UTM is read as the Fusion VM and SKIP_UTM_E2E as SKIP_VM_E2E. The rename was a deliberate commit, so the runbook is right and the spec is stale. The local-stage command list being incomplete is not part of this scenario.",
+      "proposed_spec_text": "#### Scenario: Developer reads laptop test runbook\n\n- **WHEN** a developer opens `deploy/TESTING.md`\n- **THEN** it documents `make test-all` as `local + Fusion VM`\n- **AND** documents `make test-from-scratch-deployment` as `make deploy-vm` followed by `make test-all`\n- **AND** lists local, Fusion VM, VPN/BBC, BBC session, Ollama, Chromium, and audio preconditions\n- **AND** states that the Fusion VM must already be running and is never lifecycle-managed by the harness\n- **AND** states that the from-scratch deployment target is only needed for structural bootstrap changes to `update.yml`\n- **AND** documents the explicit `SKIP_VM_E2E=1` flag for skipping the VM full e2e stage\n- **AND** describes podcast live integration tests and their network requirements\n- **AND** links back to `TEST_STRATEGY.md`",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: remove-lima-provider (archived 2026-09-30, the latest change to touch this requirement) re-asserted 'local + UTM' in its delta (specs/test-harness/spec.md:28-33), which could be read as the newest recorded intent with TESTING.md drifting. It fails: the same change's proposal.md:3,8-9 names the dev VM as VMware Fusion and lists deploy/TESTING.md among docs to update, so the UTM text was unedited carry-forward. 09d2f81f deliberately rewrote TESTING.md (34 lines) UTM->Fusion and SKIP_UTM->SKIP_VM. Checked TESTING.md: SKIP_VM_E2E documented at l.140-148, live integration gating at l.56. No evidence the runbook is wrong."
+      }
+    },
+    {
+      "scenario_id": "test-harness/no-ci-workflow-is-changed-for-this-command",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "a4ba414b",
+          "note": ".github/workflows/ci.yml was created 2026-04-20, before the test-harness change (80058f2f, 2026-05-01)."
+        },
+        {
+          "kind": "history",
+          "ref": "89854ada",
+          "note": "The only later edit to ci.yml (2026-06-13) installs protobuf-compiler for asr-client build.rs. It is unrelated to make test-all."
+        },
+        {
+          "kind": "code",
+          "ref": ".github/workflows/ci.yml:18",
+          "note": "CI runs only `cargo test -p radiobox-orchestrator --test level4_e2e` and needs no Lima, UTM, VPN, BBC credentials or Ollama."
+        }
+      ],
+      "reasoning": "The scenario is scoped to 'this change' (the layered test-harness change). That change neither added nor modified ci.yml, and today CI requires none of the listed infrastructure. The scenario holds, so the classifier's out-trade is mistaken. The only real issue is that a change-scoped statement sits in a living spec.",
+      "question": "Not an out-trade: ci.yml predates the harness change (a4ba414b), its only later edit (89854ada) is an unrelated protobuf install, and CI needs no Lima/UTM/VPN/BBC/Ollama. So should this be reclassified as holding (lean), or reworded as a standing invariant such as 'CI does not run make test-all or need VM/VPN/BBC/Ollama' (which would trigger a spec edit)?"
+    },
+    {
+      "scenario_id": "test-harness/pi-parity-remains-future-work",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-07-pi-podman-deployment",
+          "note": "This later archived change deliberately adds the Makefile targets deploy-pi, update-pi, verify-pi and test-pi-connection once the Pi hardware was available. That is the 'future change' the scenario anticipated."
+        },
+        {
+          "kind": "history",
+          "ref": "bbc3ab30",
+          "note": "'Deploy Radiobox Podman/Quadlet stack to Raspberry Pi 5 satellite' introduced test-pi-connection and the Pi targets in Makefile."
+        },
+        {
+          "kind": "code",
+          "ref": "Makefile:52",
+          "note": "Pi deploy and verify targets exist. deploy/test-all.sh targets only VM_HOST (default radiobox-vm) and never contacts the Pi."
+        }
+      ],
+      "reasoning": "'Pi validation remains reserved for a future change once hardware is available' is no longer true. The 2026-05-07 pi-podman-deployment change, archived later, deliberately added Pi validation targets. The part that still holds and is worth keeping is that Pi validation stays outside `make test-all`. The name is now false, so it is renamed.",
+      "proposed_spec_text": "#### Scenario: Pi validation stays outside make test-all\n\n- **WHEN** `make test-all` runs\n- **THEN** it does not deploy to, verify, or otherwise contact the Pi\n- **AND** Pi validation is provided by the separate `make test-pi-connection`, `make verify-pi` and `make verify-pi-full` targets added by the pi-podman-deployment change",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the scenario is scoped 'WHEN this change is implemented' and only appears in the 2026-05-03-test-harness-layered-ci delta; that change indeed added no Pi target (bbc3ab30 / 2026-05-07-pi-podman-deployment did, later), so read literally it still holds and is not an out-trade — the same reasoning that led the sibling no-ci-workflow-is-changed-for-this-command row to 'unsure'. A defect verdict is untenable (nobody intends Pi targets to be removed). The 'not an out-trade' reading also fails for the second clause: 'Pi validation remains reserved for a future change once hardware is available' is false as a living statement, and the later archived pi-podman-deployment change is positive, deliberate evidence. spec-wrong stands; the only weakness is inconsistency with how the no-ci sibling was handled."
+      }
+    }
+  ]
+}

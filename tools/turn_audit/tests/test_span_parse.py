@@ -1,6 +1,7 @@
 import span_parse
 
 
+# spec: turn-audit/bare-json-span-line-parses
 def test_parses_bare_satellite_span_json():
     line = (
         '{"ts": "2026-07-24T18:06:03.851490380Z", "schema": "radiobox.span/v1", '
@@ -37,6 +38,7 @@ def test_parses_bare_orchestrator_span_json():
     assert span.attrs["skill"] == "bbc"
 
 
+# spec: turn-audit/prefixed-and-ansi-coded-span-line-parses-the-same-way
 def test_parses_orchestrator_span_with_tracing_prefix_and_ansi():
     # A raw terminal capture of a tracing line: level colour codes + a
     # `target:` prefix ahead of the JSON payload.
@@ -49,6 +51,7 @@ def test_parses_orchestrator_span_with_tracing_prefix_and_ansi():
     assert span.attrs["skill"] == "bbc"
 
 
+# spec: turn-audit/non-span-line-returns-no-span
 def test_non_span_line_returns_none():
     assert span_parse.parse_span_line("not json at all") is None
     assert span_parse.parse_span_line('{"schema": "something.else"}') is None

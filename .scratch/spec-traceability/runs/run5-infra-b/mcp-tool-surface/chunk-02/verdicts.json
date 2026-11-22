@@ -1,0 +1,220 @@
+{
+  "capability": "mcp-tool-surface",
+  "chunk": 2,
+  "rows": [
+    {
+      "scenario_id": "mcp-tool-surface/play-live-radio-forwards-to-resolver-play-and-returns-no-stream-url",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/tools.rs:63",
+          "note": "The MCP play_live_radio arm passes args.station straight to execute_resolve_and_play; no canonicalisation."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:908",
+          "note": "resolve::play is called with the raw name; result.station_id is the raw name; resolve_station is used only to classify EQ."
+        },
+        {
+          "kind": "code",
+          "ref": "resolver/src/playRoute.ts:30",
+          "note": "The resolver normalises the station itself (resolveStationId in resolver/src/catalog.ts:47), so a raw 'Radio 4' plays correctly."
+        },
+        {
+          "kind": "history",
+          "ref": "4f77d57e",
+          "note": "'Slice 5 complete' (the commit that implemented the resolver-owns-playback forwarding) adds tracking_mcp_tools_to_resolver, which asserts req[\"name\"] == \"Radio 4\". The test deliberately pins raw forwarding and survives today at crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs:226."
+        },
+        {
+          "kind": "history",
+          "ref": "91ee70ce",
+          "note": "The MCP handler forwarded the raw station before the scenario was written, and no version since has canonicalised. Archived changes since 2026-04-28 copied the scenario forward unchanged in MODIFIED-requirement deltas."
+        }
+      ],
+      "reasoning": "The code has never canonicalised on the MCP path. The commit that implemented the forwarding added a test asserting that the raw name 'Radio 4' reaches /play, and station matching sits in the resolver (resolveStationId), which plays the raw name correctly. The scenario's canonicalisation step was never true: archived changes carried it forward as MODIFIED-requirement boilerplate without anyone revisiting it. The voice path canonicalises before dispatch (ResolvedPlayable::LiveStation), but that is a different entry point. Kept the classifier's grade, minor: nothing audible differs.",
+      "proposed_spec_text": "#### Scenario: play_live_radio forwards to resolver /play and returns no stream_url\n\n- **WHEN** an MCP client POSTs `{ \"station\": \"Radio 4\", \"heard_text\": \"play radio four\" }` to `/mcp/tools/play_live_radio`\n- **THEN** the orchestrator POSTs `{ \"kind\": \"live_radio\", \"name\": \"Radio 4\" }` to the resolver's `/play` endpoint, forwarding the station name as given (the resolver resolves it to the canonical station, here `bbc_radio_fourfm`)\n- **AND** returns `{ \"ok\": true, \"tool\": \"play_live_radio\", \"result\": { \"station_id\": \"Radio 4\", \"tier\": ..., \"source\": \"tier2\", \"state\": \"playing\", \"title\": \"Radio 4\", \"heard_text\": \"play radio four\", ... }, \"error\": null }` with HTTP 200, where `station_id` echoes the requested station name\n- **AND** no field at any nesting level of the envelope contains a stream URL",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: design/DESIGN.md:136 says 'Entity resolution (name -> canonical ID) happens on the Pi in Rust against radiobox-common mappings', and the original slice-5 scenario (dea67ed8, 'play_live_radio resolves a station and starts playback') already demanded canonical bbc_radio_fourfm, so canonicalisation looks like long-standing intent the code dropped. It fails: the MCP handler at dea67ed8 (http.rs:182-193) already passed args.station raw into execute_resolve_and_play, so the MCP path never canonicalised, even before resolver-owns-playback. That change's own tasks (openspec/changes/archive/2026-04-28-resolver-owns-playback/tasks.md 7.3) smoke-test /play with a non-canonical name ('radio4'), which treats the resolver as the station normaliser (resolver/src/catalog.ts:47 resolveStationId). The same-day test tracking_mcp_tools_to_resolver (mcp_resolver_contract.rs:226) pins name == 'Radio 4'. DESIGN:136 describes the voice/LLM path (ResolvedPlayable::LiveStation), not the MCP HTTP entry point. spec-wrong holds."
+      }
+    },
+    {
+      "scenario_id": "mcp-tool-surface/play-audio-forwards-to-resolver-and-returns-no-stream-url",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/on_demand.rs:683",
+          "note": "The ranked path's result is {heard_text,title,tier,source,state,programme,chosen_programme_id}; there is no programme_id key."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/bbc.rs:925",
+          "note": "The unranked path's result has programme (the heard name) and no PID."
+        },
+        {
+          "kind": "history",
+          "ref": "6287a561",
+          "note": "'unify play tools' wrote this scenario with result.programme_id. In the same commit, on_demand::execute already returned 'programme' + 'chosen_programme_id', a shape that dates from 70ea2da7 (2026-05-05). The scenario was never true."
+        },
+        {
+          "kind": "history",
+          "ref": "2bb424ac",
+          "note": "A deliberate MCP test (level4_http_e2e.rs:1024, ranking_deterministic_clear_still_plays_immediately_and_asks_nothing) asserts body.result.chosen_programme_id on /mcp/tools/play_audio, and http_listen_follow_up.rs:1114 does the same."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/main.rs:391",
+          "note": "The CLI eval reads the play_audio entity from result.programme, the key the code emits."
+        },
+        {
+          "kind": "code",
+          "ref": "deploy/ansible/inventory/group_vars/all.yml:328",
+          "note": "radiobox_on_demand_ranking is 'on' in deployed config, so the ranked shape is the live one; ci_vms.yml turns it off."
+        }
+      ],
+      "reasoning": "The PID field has been named chosen_programme_id since before the scenario was written, and later tests deliberately assert that name on the MCP play_audio envelope. The scenario's programme_id was never emitted under any configuration, which makes it a naming error in the spec, not a regression. Kept the classifier's grade, minor: no user-audible effect.",
+      "proposed_spec_text": "#### Scenario: play_audio forwards to resolver and returns no stream_url\n\n- **WHEN** an MCP client POSTs `{ \"name\": \"in our time\", \"heard_text\": \"play in our time\" }` to `/mcp/tools/play_audio`\n- **THEN** the orchestrator POSTs `{ \"kind\": \"audio\", \"name\": \"in our time\" }` to the resolver's `/play` endpoint (or the equivalent unified resolve+play flow)\n- **AND** returns `{ \"ok\": true, \"tool\": \"play_audio\", \"result\": { \"programme\": \"in our time\", \"tier\": ..., \"source\": \"tier1\"|\"tier3\", \"state\": \"playing\", \"title\": ..., ... }, \"error\": null }` with HTTP 200\n- **AND** when on-demand ranking is enabled, `result.chosen_programme_id` carries the played programme's PID (e.g. `b006qykl`)\n- **AND** no field at any nesting level of the envelope contains a stream URL",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: the PID is intended to be in the MCP result (the unify-play-tools design is built around programme_id as the candidate key), so a missing PID is a defect. On the unranked path (ranking off, as in ci_vms) no PID is emitted at all, which supports that reading. It fails on naming and history: at 6287a561, the commit that wrote this scenario, on_demand.rs:114-115 already emitted 'programme' + 'chosen_programme_id'. git log -S'\"programme_id\":' on crates/radiobox-orchestrator/src finds only resolver-DTO and episode-listing uses (ranking.rs, resolve/episodes.rs) and never an MCP result key. No consumer in crates/ reads result.programme_id, while level4_http_e2e.rs:1024/1129/1176/1247 deliberately assert chosen_programme_id. The spec names a field that never existed, so spec-wrong holds. The proposed text correctly makes the PID conditional on ranking being enabled."
+      }
+    },
+    {
+      "scenario_id": "mcp-tool-surface/play-audio-for-a-non-curated-brand-still-resolves-via-tier-3",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/on_demand.rs:683",
+          "note": "The ranked result carries chosen_programme_id (always set from the chosen candidate) and has no programme_id key."
+        },
+        {
+          "kind": "history",
+          "ref": "6287a561",
+          "note": "The commit that introduced this scenario already had on_demand::execute returning 'programme' + 'chosen_programme_id'; result.programme_id never existed."
+        },
+        {
+          "kind": "history",
+          "ref": "2bb424ac",
+          "note": "MCP play_audio tests deliberately assert result.chosen_programme_id (tests/level4_http_e2e.rs:1024)."
+        }
+      ],
+      "reasoning": "The scenario's real claim, delegating to the resolver instead of returning 404 for a non-curated name, holds. Only the field name is wrong, and the code's name, chosen_programme_id, predates the scenario and is pinned by later deliberate tests. The PID is present only on the ranked path, which is enabled in deployed config. Kept the classifier's grade, minor.",
+      "proposed_spec_text": "#### Scenario: play_audio for a non-curated brand still resolves via Tier 3\n\n- **WHEN** an MCP client POSTs `{ \"name\": \"the kitchen cabinet\", \"heard_text\": \"play the kitchen cabinet\" }` to `/mcp/tools/play_audio`\n- **AND** \"the kitchen cabinet\" is not in the curated catalog\n- **THEN** the orchestrator delegates to the resolver, which runs the merged Tier 1 + Tier 3 path\n- **AND** the response envelope has `ok: true` with `tool: \"play_audio\"`, and when on-demand ranking is enabled a non-null `result.chosen_programme_id`\n- **AND** the response is NOT HTTP 404 `unknown_entity` solely because the name is missing from the curated catalog",
+      "refutation": {
+        "stance": "agrees",
+        "confident": false,
+        "argument": "Opposing case: the scenario's purpose is that a non-curated name yields an identified programme (non-null PID). With radiobox_on_demand_ranking off, execute_resolve_and_play (skills/bbc.rs, unranked arm) returns only 'programme' (the heard name) and no PID under any name. That configuration is what the CI VMs run, so the clause fails outright there, not just by name. This does not reach defect: the deployed config enables ranking (group_vars/all.yml:328), the ranked arm always sets chosen_programme_id (on_demand.rs:691), the field name predates the scenario (6287a561), and nothing records an intent for the unranked path to carry a PID. The proposed text's 'when on-demand ranking is enabled' qualifier covers this. Not confident only because the ranking-off gap is a judgement about scope, not a recorded decision."
+      }
+    },
+    {
+      "scenario_id": "mcp-tool-surface/play-spotify-searches-and-plays-an-album-or-playlist",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/spotify/search.rs:288",
+          "note": "resolve_outcome: with no structured fields it uses the fallback heuristic (artist-exact, then artist sound-alike, then Spotify-owned playlist, then top album, then fallback playlist) over a type=artist,album,playlist search (search.rs:196 adds limit=5)."
+        },
+        {
+          "kind": "history",
+          "ref": "718057aa",
+          "note": "2026-05-15 'spotify: artist-exact-match shortcut + LLM-rerank fallback' deliberately added artists to the search, one day after the add-spotify-playback scenario was drafted (60651385)."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-16-spotify-search-field-filters",
+          "note": "A later archived change made type=artist,album,playlist with the artist-first heuristic the specified no-fields fallback."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spotify-playback/spec.md:9",
+          "note": "The current spotify-playback requirement (also amended by 2026-09-28-spotify-soundalike-artist-match) specifies a freeform search against type=artist,album,playlist with the artist exact-match, sound-alike and playlist/album ladder; spotify-playback/spec.md:56 has 'the Beatles' searched as type=artist,album,playlist with the artist exact-match winning."
+        }
+      ],
+      "reasoning": "Several later archived changes replaced the 'type=album,playlist, top by popularity, tiebreak playlist' algorithm from add-spotify-playback (2026-05-15). The owning spotify-playback spec now specifies the artist-first ladder that the code implements. This mcp-tool-surface scenario is a stale copy. With that ladder, 'the Beatles' resolves to an exact artist match, so context_type can be 'artist'. Kept the classifier's grade, minor.",
+      "proposed_spec_text": "#### Scenario: play_spotify searches and plays an album or playlist\n\n- **WHEN** an MCP client POSTs `{ \"query\": \"the Beatles\", \"heard_text\": \"play the Beatles on Spotify\" }` to `/mcp/tools/play_spotify`\n- **THEN** the orchestrator calls `GET /v1/search?type=artist,album,playlist&limit=5&q=the%20Beatles` against the Spotify Web API (the no-structured-fields freeform search)\n- **AND** picks via the fallback heuristic specified in `spotify-playback` (artist exact-match → artist sound-alike → Spotify-owned playlist → top album → fallback playlist), here the exact artist match \"The Beatles\"\n- **AND** looks up the librespot device by `name == \"Radiobox\"` via `GET /v1/me/player/devices`\n- **AND** issues `PUT /v1/me/player/play` with the chosen `context_uri` and the resolved `device_id`\n- **AND** returns `{ \"ok\": true, \"tool\": \"play_spotify\", \"result\": { \"context_type\": \"artist\"|\"album\"|\"playlist\", \"context_uri\": \"spotify:...\", \"context_name\": \"<artist, album or playlist name>\", \"device_name\": \"Radiobox\", \"state\": \"playing\", \"heard_text\": \"play the Beatles on Spotify\" }, \"error\": null }` with HTTP 200\n- **AND** no field at any nesting level of the envelope contains a stream URL",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: mcp-tool-surface is a separate contract for MCP clients, and its copy was re-carried in later MODIFIED deltas (3fa9bc60, dc73c22c, a33690b3, 3c36ad48), which could be read as reaffirming album/playlist-by-popularity for the MCP tool. It fails: those carries are boilerplate copies, and the owning spotify-playback spec (line 9, amended by 2026-05-16-spotify-search-field-filters and 2026-09-28-spotify-soundalike-artist-match) specifies the type=artist,album,playlist fallback ladder. Commit 718057aa deliberately added artists one day after the scenario was drafted, so spec-wrong holds. One correction to the PROPOSED TEXT, not the verdict: for a freeform `query` the code skips the sound-alike rung (search.rs:420-430 builds phonetic keys only when q.artist is set: 'a freeform query must not swap its playlist for a sound-alike'), and spotify-playback:9 also limits sound-alike to artist-only requests. The proposed ladder 'artist exact-match -> artist sound-alike -> ...' should drop the sound-alike step for this MCP freeform query."
+      }
+    },
+    {
+      "scenario_id": "mcp-tool-surface/play-spotify-when-spotify-is-unauthorised-returns-a-typed-error",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs:102",
+          "note": "SpotifyError::Degraded becomes SkillFailureKind::Internal; 'spotify_unauthorised' survives only as a diagnostic log label."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/errors.rs:144",
+          "note": "skill_failure_to_app_error turns Internal into AppError::Internal, which serves HTTP 500 with kind 'internal'. AppError has no spotify_* variants."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/tasks.md:73",
+          "note": "Task 8.4 names 'degraded → 503 spotify_unauthorised' as the target and records the gap: 'today maps Internal→500. Promoting Spotify-specific kinds to 502/503 is a follow-up ... tracked in §13.' Section 13 has no such item, so the follow-up was never filed."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/mcp-tool-surface/spec.md:55",
+          "note": "The 'Upstream failures return typed errors' table still lists spotify_unauthorised → 503 (and spotify_unreachable 503, spotify_play_failed 502)."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "The original S4 implementation shipped Degraded → Internal knowingly. Its contract test (tests/mcp_spotify_contract.rs:110) deliberately avoids asserting the status and notes the 500."
+        }
+      ],
+      "reasoning": "The implementing change recorded the 503/spotify_unauthorised mapping as the intended behaviour and the 500/internal mapping as a known gap left for a follow-up. That is positive evidence the spec is right. The follow-up was dropped and never filed, and no later decision reversed the intent. The code path from Degraded through Internal to a 500 'internal' response is concrete. Kept the classifier's grade, minor: voice users still hear 'Spotify isn't authorised'. Only MCP/HTTP callers get the untyped 500.",
+      "defect_summary": "In play_spotify, a degraded (unauthorised) Spotify client maps to SkillFailureKind::Internal (skills/spotify/failure.rs:102), and http/errors.rs maps that to HTTP 500 with error.kind 'internal' instead of 503 'spotify_unauthorised'. AppError has no Spotify variants. Voice users still hear the not-authorised message. MCP/HTTP clients and monitoring cannot tell a Spotify re-auth problem from an orchestrator bug. The same gap affects spotify_unreachable (503) and spotify_play_failed (502)."
+    },
+    {
+      "scenario_id": "mcp-tool-surface/now-playing-returns-canonical-state-from-resolver-state-when-provider-is-bbc",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/status.rs:106",
+          "note": "get_now_playing GETs resolver /state, overlays state/title/source/tier on the in-memory NowPlayingState, and renames position_s→media_time and duration_s→duration."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/server.rs:411",
+          "note": "NowPlayingState serialises state, media_time, duration, source, tool, title, tier, playback_target."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "'Post Slice 6' added both the spec text ('position_s, duration_s') and the position_s→media_time mapping. The two sides disagreed from the first commit, so history does not show which one moved."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback/proposal.md:19",
+          "note": "The proposal says the orchestrator 'maps the body into the existing MCP envelope', which supports the code. Design Q4 (design.md:149) left the field naming to be 'resolved during the orchestrator-side rewrite'."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-04-28-resolver-owns-playback/tasks.md:88",
+          "note": "Task 9.3 says 'return the body in the MCP envelope', which supports the spec. The sibling change orchestrator-container-on-vm (same date) specified media_time/duration/source/tool."
+        }
+      ],
+      "reasoning": "The scenario's request side holds: the orchestrator GETs /state, returns state, title and source, and carries no stream_url. The disagreement is the position/duration field names and verbatim-versus-merged body. The recorded intent points both ways: the proposal says map into the existing envelope (media_time/duration), while task 9.3 and the spec say pass the resolver body through (position_s/duration_s). A single commit created both sides, so there is no later decision to break the tie. I lean spec-wrong, because the media_time/duration naming is used consistently on every now_playing path (status.rs, skills/now_playing.rs, playback_memory.rs) and nothing consumes position_s from this envelope. That is not a recorded decision, though. Kept the classifier's grade, minor.",
+      "question": "Should GET /mcp/tools/now_playing return position and duration as `position_s`/`duration_s`, passing the resolver body through as the spec and resolver-owns-playback task 9.3 say, or as `media_time`/`duration` merged into the orchestrator's NowPlayingState, which the code has done since a2aeaecd and the change's proposal ('maps the body into the existing MCP envelope') supports? I lean the code. Code → rewrite the scenario to list media_time/duration/tier/tool; spec → rename the NowPlayingState fields (or forward the resolver body), a small breaking change for MCP consumers."
+    }
+  ]
+}

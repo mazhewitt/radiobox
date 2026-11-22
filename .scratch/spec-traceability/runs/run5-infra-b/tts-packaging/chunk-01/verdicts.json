@@ -1,0 +1,103 @@
+{
+ "capability": "tts-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "tts-packaging/alsa-guest-configures-real-audio-output",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/env_rendering/tasks/main.yml:114-124",
+     "note": "_radiobox_audio_out is 'pipewire' whenever pipewire_enabled; the alsa/null /dev/snd/controlC0 detection applies only when PipeWire is off, with a comment citing pipewire-airplay-zones \u00a73.1 saying it MUST render pipewire"
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2:20-41",
+     "note": "under pipewire_enabled the Piper Quadlet mounts the PipeWire socket volume and deliberately omits AddDevice; AddDevice=/dev/snd only on the pipewire_enabled=false rollback path"
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+     "note": "tasks.md 3.3: piper gains a pipewire audio-out (pw-play --media-role Notification) and the Quadlet drops --ipc=host/AddDevice under pipewire_enabled; Pi-validated 2026-06-11. This change had no tts-packaging delta, so the spec was never updated"
+    },
+    {
+     "kind": "history",
+     "ref": "6f521b9a",
+     "note": "feat(pipewire-airplay-zones): migrate producers onto PipeWire (\u00a73) \u2014 deliberate commit adding the pipewire branch to the Piper Quadlet"
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/specs/tts-packaging/spec.md",
+     "note": "newer delta already says the verifier checks 'the /dev/snd passthrough or PipeWire socket mount', acknowledging the pipewire backend"
+    }
+   ],
+   "reasoning": "The scenario predates the PipeWire cutover. pipewire-airplay-zones deliberately made Piper a PipeWire client on pipewire_enabled hosts (the Pi and laptop VMs), rendering RADIOBOX_TTS_AUDIO_OUT=pipewire with no /dev/snd passthrough even when controlC0 exists; that change never touched the tts-packaging spec. The alsa outcome still holds on hosts with PipeWire off (ci_vms, the all.yml default), so the scenario is incomplete rather than never true: it needs the PipeWire-off precondition. The requirement prose ('SHALL include AddDevice=/dev/snd', 'alsa|null') is equally stale and should gain the pipewire mode when this is corrected. Grade kept minor.",
+   "proposed_spec_text": "#### Scenario: ALSA guest configures real audio output\n\n- **WHEN** the guest exposes `/dev/snd/controlC0`\n- **AND** PipeWire is not enabled for the host (`pipewire_enabled` is false)\n- **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`\n- **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=alsa`\n- **AND** `podman inspect radiobox-piper` shows `/dev/snd` passed into the container\n- **AND** when PipeWire is enabled for the host the env file instead contains `RADIOBOX_TTS_AUDIO_OUT=pipewire`, the Quadlet omits `AddDevice=/dev/snd`, and `podman inspect radiobox-piper` shows the `radiobox-pipewire-socket` volume mounted",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case (defect): the spec is the newer statement of intent because openspec/changes/archive/2026-09-30-verify-state-behaviour-split (archived 8b26a83c, after the June PipeWire cutover) touched tts-packaging, so the owner could be said to have re-affirmed the alsa/null passthrough requirement. It fails: that delta MODIFIES only 'TTS deployment is covered by verifier probes' and there explicitly adds 'the /dev/snd passthrough or PipeWire socket mount'; it never restates the 'explicit audio device passthrough' requirement, so the only spec text for this scenario dates from adae6bf8 (2026-05-07). The code moved last and deliberately: 1cd0bae3 (2026-06-09) introduced the pipewire-first branch in env_rendering/tasks/main.yml:116-124 with a comment saying it MUST render pipewire; 6f521b9a (2026-06-09) gated the Piper Quadlet so AddDevice is omitted under pipewire_enabled (radiobox-piper.container.j2:20-29); pipewire-airplay-zones tasks.md 3.3 records this as Pi-validated, and that change has no tts-packaging delta. pipewire_enabled is true on the Pi (host_vars/radiobox-pi.yml:56) and laptop_vms (group_vars/laptop_vms.yml:78), false only by the all.yml:270 default, so the alsa outcome still holds only with PipeWire off. No evidence the PipeWire branch is unintended; spec-wrong stands."
+   }
+  },
+  {
+   "scenario_id": "tts-packaging/non-alsa-guest-configures-null-audio-output",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/env_rendering/tasks/main.yml:120-124",
+     "note": "'pipewire' if pipewire_enabled else ('alsa' if controlC0 exists else 'null'): null only when PipeWire is off and controlC0 is absent"
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-06-11-pipewire-airplay-zones",
+     "note": "design/tasks 3.1/3.3 deliberately route every producer, piper included, through PipeWire when pipewire_enabled; the tts-packaging spec was not updated by that change"
+    },
+    {
+     "kind": "history",
+     "ref": "1cd0bae3",
+     "note": "feat(pipewire-airplay-zones): producer cutover \u2014 introduced the pipewire-first branch in the rendered audio-out mode"
+    }
+   ],
+   "reasoning": "Same root as the ALSA scenario: the PipeWire cutover deliberately inserted a pipewire mode that takes precedence over the controlC0 detection. On PipeWire-off hosts without controlC0 the code still renders null exactly as written, so the scenario only lacks the PipeWire-off precondition. The archived change and the code comment are the positive record of intent. Grade kept minor.",
+   "proposed_spec_text": "#### Scenario: Non-ALSA guest configures null audio output\n\n- **WHEN** the guest does not expose `/dev/snd/controlC0`\n- **AND** PipeWire is not enabled for the host (`pipewire_enabled` is false)\n- **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`\n- **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=null`\n- **AND** synthesis can still be smoke-tested without audible output",
+   "refutation": {
+    "stance": "agrees",
+    "confident": true,
+    "argument": "Opposing case (defect): a pipewire_enabled host with no /dev/snd/controlC0 renders RADIOBOX_TTS_AUDIO_OUT=pipewire and pw-play would have no device, so 'null' might be the safer intended mode. It fails: on pipewire_enabled hosts Piper never touches /dev/snd at all - it talks to the radiobox-pipewire engine over the shared socket volume (pipewire-airplay-zones design.md Decision 1, tasks.md 3.3), so controlC0 in the Piper guest is irrelevant to whether output works; the env_rendering comment (tasks/main.yml:116-121) explicitly says the alsa/null detection applies only when PipeWire is off. The spec text last changed at adae6bf8 (2026-05-07), before the deliberate cutover commits 1cd0bae3/6f521b9a (2026-06-09), and the later 2026-09-30 verify-state-behaviour-split delta did not restate this requirement while acknowledging the PipeWire socket mount elsewhere. On PipeWire-off hosts without controlC0 the code renders null exactly as specified. spec-wrong (missing precondition) stands."
+   }
+  },
+  {
+   "scenario_id": "tts-packaging/verifier-passes-on-null-audio-guest",
+   "verdict": "defect",
+   "grade": "minor",
+   "evidence": [
+    {
+     "kind": "code",
+     "ref": "deploy/ansible/roles/verification/tasks/main.yml:621-634",
+     "note": "Probe Z6 in the role has an alsa task and a pipewire task only; on a null backend nothing runs and nothing is reported"
+    },
+    {
+     "kind": "code",
+     "ref": "deploy/satellite/verify.sh:438-447",
+     "note": "Z7 reports only 'Piper /speak smoke completed (<latency>)' or the invasive-disabled skip; no null-audio message anywhere"
+    },
+    {
+     "kind": "history",
+     "ref": "8e70a51f",
+     "note": "before this commit verify.sh Z6 had an else branch: 'PASS Probe Z6: no ALSA backend detected; Piper null-audio validation skips audible /dev/snd playback'. The state/behaviour split moved Z6 to the role and the null branch was not carried over"
+    },
+    {
+     "kind": "intent",
+     "ref": "openspec/changes/archive/2026-09-30-verify-state-behaviour-split/proposal.md",
+     "note": "the change's explicit 'the following are deleted' list does not include the null-audio report, and the same change's tts-packaging delta restated this scenario unchanged, although the commit notes it used REMOVED+ADDED elsewhere to drop scenarios"
+    }
+   ],
+   "reasoning": "The behaviour existed (verify.sh Z6 null branch) until 8e70a51f, a refactor whose stated intent was to move state checks, not remove them; its explicit deletion list omits this, and its own spec delta reasserted the scenario. The dropped message is therefore an unintended loss in the move, so spec is the intended behaviour and the code is wrong. Impact is small: no current inventory host is null-audio (Pi and laptop VMs run PipeWire), only ci_vms with PipeWire off would hit it, and the smoke itself still passes. Grade kept minor.",
+   "defect_summary": "On a null-audio guest the verifier no longer says audible validation was skipped: the verification role's Probe Z6 (roles/verification/tasks/main.yml:621-634) only has alsa and pipewire branches, and the old verify.sh null-branch PASS line was dropped in 8e70a51f. An operator verifying a null-audio CI guest sees no Z6 line at all instead of an explicit 'no ALSA backend; audible validation skipped' report."
+  }
+ ]
+}

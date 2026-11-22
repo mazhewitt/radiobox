@@ -1,0 +1,156 @@
+{
+ "capability": "content-aware-eq",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "content-aware-eq/playing-a-music-station-selects-the-music-preset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 793
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 128
+    }
+   ],
+   "reason": "apply_content_eq spawns apply_eq_recording with the Music profile, preset default Dance; classification and default asserted separately.",
+   "test_surface": "crates/radiobox-orchestrator/src/eq.rs tests (wiremock) or tests/a10_reachability_health.rs: drive apply_content_eq(Music) in kitchen zone and assert EQLoad:Dance",
+   "unproven": "End-to-end music play to Dance EQLoad (composition of tested parts)"
+  },
+  {
+   "scenario_id": "content-aware-eq/playing-a-speech-station-selects-the-speech-preset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 793
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 128
+    }
+   ],
+   "reason": "apply_content_eq applies Voice -> Spoken Word; the apply itself is tested.",
+   "test_surface": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs: kitchen-zone apply_content_eq(Voice)",
+   "unproven": "Play-to-apply wiring in kitchen zone"
+  },
+  {
+   "scenario_id": "content-aware-eq/no-eq-command-is-sent-when-content-is-on-the-living-room",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 813
+    }
+   ],
+   "reason": "Living-room zone returns early before any A10 call; the play path is untouched because apply is spawned.",
+   "test_surface": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+   "unproven": "Onkyo playback unaffected (nothing in EQ path touches it)"
+  },
+  {
+   "scenario_id": "content-aware-eq/unreachable-speaker-does-not-break-playback",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 793
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 211
+    }
+   ],
+   "reason": "apply is tokio::spawn fire-and-forget; failures log tracing::warn at eq.rs:211 and the next play retries.",
+   "test_surface": "crates/radiobox-orchestrator/src/eq.rs tests",
+   "unproven": "Play turn completing normally and warn-level log of the per-attempt failure"
+  },
+  {
+   "scenario_id": "content-aware-eq/applying-a-profile-enables-eq-then-loads-the-preset",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 199
+    }
+   ],
+   "reason": "Loop sends EQOn, and only on success EQLoad:<preset> sequentially.",
+   "test_surface": "crates/radiobox-orchestrator/src/eq.rs apply_eq_sends_eqon_then_eqload: assert received_requests order",
+   "unproven": "EQOn-before-EQLoad ordering"
+  },
+  {
+   "scenario_id": "content-aware-eq/https-is-preferred-with-http-fallback",
+   "class": "test-gap",
+   "grade": "major",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 143
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 187
+    }
+   ],
+   "reason": "EQ_SCHEMES tries https first, danger_accept_invalid_certs(true), http only if EQOn fails; scheme reused for EQLoad. No test serves HTTPS.",
+   "test_surface": "crates/radiobox-orchestrator/src/eq.rs tests: self-signed TLS server (rcgen+tokio-rustls) asserting no HTTP request",
+   "unproven": "HTTPS-first with self-signed cert and no fallback; this is the only path the prod A10 serves"
+  },
+  {
+   "scenario_id": "content-aware-eq/disabled-or-host-less-configuration-is-a-no-op",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 793
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 104
+    }
+   ],
+   "reason": "apply_content_eq returns before spawning when cfg.active() is false; apply_eq_recording also returns false.",
+   "test_surface": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs: disabled config, assert zero mock requests",
+   "unproven": "No request reaches a speaker on a play when disabled"
+  },
+  {
+   "scenario_id": "content-aware-eq/configured-presets-are-used-verbatim",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 125
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 195
+    }
+   ],
+   "reason": "preset_for returns configured strings unmodified (only percent-encoded on the wire).",
+   "test_surface": "crates/radiobox-orchestrator/src/eq.rs: configure music preset, apply Music, assert EQLoad query",
+   "unproven": "Configured music preset on the wire"
+  },
+  {
+   "scenario_id": "content-aware-eq/a-successful-apply-resets-the-signal",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "line": 283
+    }
+   ],
+   "reason": "record_success zeroes count, sets last_ok_at, clears last_error and logs info 'A10 reachable again' if previously warned.",
+   "test_surface": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+   "unproven": "last_error null and the reachable-again log line"
+  }
+ ]
+}

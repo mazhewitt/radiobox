@@ -1,0 +1,76 @@
+{
+ "capability": "spotify-dev-mock",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-dev-mock/configured-bases-redirect-every-spotify-request",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/http_client.rs",
+     "line": 42
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/token.rs",
+     "line": 198
+    }
+   ],
+   "reason": "Every API request is built from self.api_base and token refresh from self.accounts_base; no hardcoded Spotify hosts remain in non-test code.",
+   "test_surface": "crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: extend with transfer, pause, resume, seek and token refresh against the mock",
+   "unproven": "Transfer, pause, resume, seek and explicit token refresh not asserted against the mock; request-shape parity not compared."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/voice-style-play-succeeds-on-the-dev-vm-with-no-real-spotify",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/spotify/playback.rs",
+     "line": 47
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/mock_spotify.rs",
+     "line": 151
+    }
+   ],
+   "reason": "Play path searches, looks up the device, transfers then plays; the mock serves these. The e2e test proves search, device and play succeed; only the tool-level dispatch and transfer are unasserted.",
+   "test_surface": "crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: dispatch via the play_spotify tool",
+   "unproven": "Not dispatched as play_spotify through the tool; transfer not asserted."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/what-s-playing-reflects-the-last-mocked-play",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/mock_spotify.rs",
+     "line": 154
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/bin/mock_spotify.rs",
+     "line": 187
+    }
+   ],
+   "reason": "Mock stores the last play body as now-playing and currently-playing returns it; the e2e test asserts Playing with a title but not which item.",
+   "test_surface": "crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: play two different items and assert the second is reported",
+   "unproven": "That the reported item is the most recently played one is not asserted."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/dev-vm-has-no-real-connect-receiver",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/inventory/group_vars/laptop_vms.yml",
+     "line": 61
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 10
+    }
+   ],
+   "reason": "Config sets librespot_enabled false and asserts it is exclusive with the mock, and the manifest test checks the unit list; actual deployed state on the dev VM and prod stream non-interference are deployment-time, covered by verify-vm's unit checks (deploy/ansible/roles/verification)."
+  }
+ ]
+}

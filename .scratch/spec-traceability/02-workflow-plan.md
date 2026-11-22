@@ -227,3 +227,67 @@ and test were not; the audit stage samples those.
 
 Decision: link on Sonnet. The two Sonnet errors were corrected by hand in
 `links.json` (marked `corrected_by`) before the rest of the pilot ran.
+
+### 2026-11-22 — HAND-OFF: run 5 is applied but NOT committed (usage limit reached mid-Part C)
+
+Runs 0 to 4 are committed on `main` (last: `22bb35e5`). Run 5
+(`runs/run5-infra-b/`, the last 13 capabilities, 200 scenarios) has finished
+its workflow and is partly through Part C. Everything below is in the working
+copy, uncommitted:
+
+Done for run 5:
+- Recounted from files: 42 verified, 103 test gaps (1 major), 36 out-trades
+  (21 spec-wrong, 10 minor defects, 5 unsure), 19 cannot be checked, 0 major
+  out-trades.
+- The 21 spec corrections were reviewed and applied
+  (`tools/apply_spec_corrections.py ... apply`), including the
+  `bump-asr-to-large-v3` delta. `openspec validate --specs`: 49 pass.
+- The 42 audited links were applied and promoted; `scan` shows 423 verified,
+  12 claimed, 0 suspect/dangling/orphan/untracked. Size gate green.
+- A `doc-updater` agent was started to align requirement prose with the 21
+  corrections, and `make test-local` was started. Neither result has been
+  read. Check the prose with
+  `git diff -U0 HEAD -- openspec/specs | grep -vE '^[-+]- \*\*|^[-+]#### '`
+  and re-run `make test-local` (redirect to a file, read `$?`).
+
+Still to do for run 5:
+1. Read the prose edits; re-run `make test-local`; commit `openspec` (spec
+   corrections, message listing them as in runs 1 to 4), then the rest.
+2. Ticket the 10 minor defects (list them with
+   `python3 .scratch/spec-traceability/tools/outtrades.py .scratch/spec-traceability/runs/run5-infra-b`):
+   activations-buffer x2, asr-server x1, mcp-tool-surface x5 (Spotify error
+   kinds on the MCP path, `now_playing` ignoring the provider and keeping a
+   stale title), orchestrator-packaging x1, tts-packaging x1.
+3. Append the 5 unsure rows to `PARKED.md`.
+4. Write the test-gap work order for the 13 capabilities and regenerate
+   `TEST-GAPS.md` (`tools/gen_test_gaps.py`).
+5. Write `REPORT-2026-11-22-run5-infra-b.md` and move `main`.
+
+After run 5, to finish the programme:
+- A final summary across all runs.
+- Link the scenarios that only a verify check can prove (`verify-pi:<check>`
+  ledger rows); run 4's report explains why this was not done.
+- Audit the 12 pilot links still marked `claimed`.
+- Create `traceability/baseline.txt` (`spec_trace.py scan --update-baseline --accept-new`)
+  and wire `spec_trace.py scan --gate` into `make test-local`. Ask Maz first:
+  once on, any new scenario must be linked or added to the baseline, and
+  editing a linked scenario turns the gate red until the link is re-confirmed.
+- The "left for a later pass" lists in each run report.
+
+### 2026-11-22 — HAND-OFF update: run 5's spec corrections and tags are committed
+
+Since the note above: `make test-local` passed with run 5's tags in place
+(`TEST_LOCAL_EXIT=0`); the prose-alignment agent finished (prose only, 49 specs
+validate; its report was read, its diff was not read line by line); the 21
+spec corrections are committed (`aec89df7`); the tags, ledger, run files and
+regenerated `TEST-GAPS.md` are committed and `main` moved.
+
+Step 1 of "Still to do for run 5" is done. Steps 2 to 5 (ticket the 10 minor
+defects, park the 5 unsure rows, write the test-gap work order, write the run 5
+report) and the "to finish the programme" list are still open.
+
+The prose agent also flagged, outside its remit: `activations-buffer` schema
+prose still describes an audio-to-Gemma fallback that no longer exists;
+`wakeword-packaging` describes the boop as 16 kHz / ~250 ms where the asset is
+22.05 kHz / ~0.4 s; and `test-harness` still says UTM or Lima in its Purpose,
+two requirements and several uncorrected scenarios, so that spec is now mixed.

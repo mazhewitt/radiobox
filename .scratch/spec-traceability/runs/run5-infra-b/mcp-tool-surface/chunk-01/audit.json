@@ -1,0 +1,33 @@
+{
+ "capability": "mcp-tool-surface",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "mcp-tool-surface/schemas-served-match-the-schemas-shipped-to-gemma",
+   "confirmed": true,
+   "reason": "String equality of served JSON vs default_intent_tools filtered to handled names; fails on any schema difference."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-episode",
+   "confirmed": false,
+   "reason": "Asserts types, required, episode optional and VERBATIM/'the'/'episode'/'one'/UNSET anchors, but nothing about the topic-phrase pass-through clause.",
+   "revised_verdict": "partial",
+   "unproven": "The AND clause that a topic phrase (\"about card shuffles\") is passed through as the selector is not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/ollama-is-unreachable-when-listen-is-called",
+   "confirmed": true,
+   "reason": "Asserts 503, error.kind ollama_unreachable on /listen, and server still answers /mcp/tools and /health."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/the-retired-search-endpoint-answers-as-an-unknown-tool",
+   "confirmed": true,
+   "reason": "Compares status and error kind with unknown tool do_homework, asserts ok false and that the resolver saw no requests."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/bbc-prompts-route-find-and-search-requests-to-play-audio",
+   "confirmed": true,
+   "reason": "Asserts scoped/aggregator prompts and aggregator tools (superset of bbc_tools) omit search_bbc_sounds and both prompts contain the find-or-search -> play_audio sentence."
+  }
+ ]
+}

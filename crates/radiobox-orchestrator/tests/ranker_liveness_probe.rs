@@ -266,6 +266,7 @@ async fn spawn_chat_stub(content: &'static str) -> TestServer {
     spawn_server(app).await
 }
 
+// spec: log-aggregation/a-recovered-ranker-clears-the-alert-at-the-first-healthy-probe
 #[tokio::test]
 async fn a_passing_probe_logs_one_info_line_the_alert_rule_can_count() {
     let _ = log_capture();

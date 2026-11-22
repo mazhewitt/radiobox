@@ -1,0 +1,255 @@
+{
+ "capability": "log-aggregation",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "log-aggregation/logs-survive-a-source-host-reboot",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; the behaviour lives in Alloy/Loki/Grafana config and is only exercised on the live NAS stack. Searched deploy/_lib/tests, scripts/tests, deploy/test-all.sh for alloy/loki/retention."
+  },
+  {
+   "scenario_id": "log-aggregation/logs-are-retained-independently-of-source-host-storage",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; the behaviour lives in Alloy/Loki/Grafana config and is only exercised on the live NAS stack. Searched deploy/_lib/tests, scripts/tests, deploy/test-all.sh for alloy/loki/retention."
+  },
+  {
+   "scenario_id": "log-aggregation/a-non-wakeword-unit-s-logs-are-queryable-by-unit",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts this; the behaviour lives in Alloy/Loki/Grafana config and is only exercised on the live NAS stack. Searched deploy/_lib/tests, scripts/tests, deploy/test-all.sh for alloy/loki/retention. Only test_verify_manifest lists radiobox-alloy as a unit name."
+  },
+  {
+   "scenario_id": "log-aggregation/filter-wake-events-by-confidence",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Wake-confidence extraction is Grafana dashboard JSON / LogQL; no test asserts it."
+  },
+  {
+   "scenario_id": "log-aggregation/agent-computes-a-confidence-band-breakdown-with-sql",
+   "verdict": "none",
+   "tests": [],
+   "reason": "confidence-bands.sql and export-spans.sh exist but no test runs the SQL over typed columns (grep found none)."
+  },
+  {
+   "scenario_id": "log-aggregation/logs-older-than-the-retention-window-are-dropped",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Loki retention config is untested; no test references loki-config.yml or retention."
+  },
+  {
+   "scenario_id": "log-aggregation/central-store-temporarily-unreachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Alloy buffering/retry behaviour is untested; no test references config.alloy.j2 buffering limits."
+  },
+  {
+   "scenario_id": "log-aggregation/deploy-verification-confirms-end-to-end-delivery",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The only proof is the Ansible verification role (deploy/ansible/roles/verification/tasks/main.yml: radiobox-alloy active, loki /ready, recent line queryable), i.e. a verify check, not a test."
+  },
+  {
+   "scenario_id": "log-aggregation/a-dead-ranker-becomes-visible-within-a-day",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test evaluates rank-fallback.yml (24h window, >=3 failures); level4 test only pins emitted rank_path labels. Alert firing is verified only by the README fire drill."
+  },
+  {
+   "scenario_id": "log-aggregation/healthy-operation-does-not-fire",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test evaluates the rank-fallback rule's success-leg condition; only fire-drill in README."
+  },
+  {
+   "scenario_id": "log-aggregation/low-traffic-does-not-false-positive",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test evaluates the rank-fallback rule's 3-outcome floor."
+  },
+  {
+   "scenario_id": "log-aggregation/deterministic-clear-turns-are-excluded",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test evaluates the rank-fallback rule; the regex excluding deterministic_clear is not asserted by any test."
+  },
+  {
+   "scenario_id": "log-aggregation/a-quiet-window-s-ranker-health-comes-from-the-liveness-probe",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "degraded_ranker_does_not_flip_health_status",
+     "line": 114
+    }
+   ],
+   "reason": "Asserts the health endpoint reports ranker.status degraded when a degraded probe result is recorded.",
+   "unproven": "Uses a recorded result rather than a genuinely dead ranker under a quiet window; the 'silence of the alert is not evidence' clause is prose and untested."
+  },
+  {
+   "scenario_id": "log-aggregation/the-renamed-fallback-label-is-counted-exactly-as-its-predecessor-was",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1436
+    }
+   ],
+   "reason": "Pins that the orchestrator emits rank_path=\"fallback_no_opinion\" and no other unknown label.",
+   "unproven": "That the alert rule fires on 3 fallback_no_opinion outcomes, and that no query/panel/fixture matches only fallback_deterministic, is not asserted by any test (only deploy-loki-grafana.sh warns)."
+  },
+  {
+   "scenario_id": "log-aggregation/a-confirmation-on-a-healthy-ranker-does-not-disturb-the-ratio",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/level4_http_e2e.rs",
+     "test_name": "on_demand_rank_path_log_contract_is_unchanged",
+     "line": 1436
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it",
+     "line": 236
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/on_demand_tests.rs",
+     "test_name": "confirm_trigger_is_orthogonal_to_rank_path",
+     "line": 341
+    }
+   ],
+   "reason": "Together they assert a phonetic confirm logs rank_path llm_ranked with confirm_trigger=\"phonetic\" and the trigger set is disjoint from rank_path values.",
+   "unproven": "The alert rule counting it as a success and not reading confirm_trigger is not asserted against rank-fallback.yml."
+  },
+  {
+   "scenario_id": "log-aggregation/stack-redeploy-preserves-the-alert",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_every_rule_file_declares_apiversion_1",
+     "line": 70
+    },
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_every_group_is_in_the_radiobox_folder",
+     "line": 79
+    },
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_no_rule_is_provisioned_paused",
+     "line": 109
+    }
+   ],
+   "reason": "Assert every provisioned rule file is valid declarative provisioning in the Radiobox folder and not paused.",
+   "unproven": "No test tears down and re-provisions the stack, and none asserts the rank-fallback rule or the rank_path dashboard panel exist."
+  },
+  {
+   "scenario_id": "log-aggregation/ollama-is-dead-and-nobody-has-spoken-to-the-box",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_matches_the_degraded_probe_line_the_orchestrator_emits",
+     "line": 121
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "the_degraded_message_text_the_alert_rule_matches_is_unchanged",
+     "line": 311
+    }
+   ],
+   "reason": "The rule query matches the DEGRADED line and the orchestrator emits that exact text from the background probe.",
+   "unproven": "Firing state within one probe interval is not evaluated; only the query text and emitted line are matched."
+  },
+  {
+   "scenario_id": "log-aggregation/a-healthy-ranker-does-not-fire-the-rule",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test checks the ranker-probe rule's noDataState/empty-result behaviour; searched test_alert_rules_provisioned.py for the ranker rule, only query-text tests exist."
+  },
+  {
+   "scenario_id": "log-aggregation/a-recovered-ranker-clears-the-alert-at-the-first-healthy-probe",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_matches_both_probe_outcomes_so_the_alert_clears_on_recovery",
+     "line": 129
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs",
+     "test_name": "a_passing_probe_logs_one_info_line_the_alert_rule_can_count",
+     "line": 270
+    }
+   ],
+   "reason": "The rule must require zero healthy probes (regex on $FA>=1 && $FB==0) and the probe emits exactly one INFO 'ranker liveness probe ok' line per pass, so the rule clears on the first healthy probe."
+  },
+  {
+   "scenario_id": "log-aggregation/delivery-is-alert-state-until-a-contact-point-exists",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts Grafana alert-state visibility or default notification policy inheritance for the ranker rule."
+  },
+  {
+   "scenario_id": "log-aggregation/a-listener-hits-the-geo-block",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_impact_rule_matches_the_resolver_skip_spans",
+     "line": 160
+    }
+   ],
+   "reason": "Asserts the impact rule's LogQL contains vpn_unavailable, the resolver unit and resolver.tier.",
+   "unproven": "Degraded live-radio leg, firing state, and the summary text saying a user hit the geo-block are not asserted."
+  },
+  {
+   "scenario_id": "log-aggregation/the-exit-is-blocked-overnight-with-no-listeners",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_proactive_rule_matches_the_periodic_readiness_line",
+     "line": 166
+    }
+   ],
+   "reason": "Asserts the proactive rule matches the vpn readiness line with connected false/true.",
+   "unproven": "Firing regardless of turns, the window semantics and the 'not UK-usable' summary are not asserted."
+  },
+  {
+   "scenario_id": "log-aggregation/the-exit-recovers",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_proactive_rule_matches_the_periodic_readiness_line",
+     "line": 166
+    }
+   ],
+   "reason": "Asserts the query includes the connected:true literal.",
+   "unproven": "Return to normal at next evaluation is not evaluated."
+  },
+  {
+   "scenario_id": "log-aggregation/vpn-alert-delivery-is-alert-state-until-a-contact-point-exists",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_file_provisions_both_an_impact_and_a_proactive_rule",
+     "line": 172
+    },
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_no_rule_is_provisioned_paused",
+     "line": 109
+    }
+   ],
+   "reason": "Both VPN rules are provisioned and not paused, so they are not dropped for lack of a notifier.",
+   "unproven": "Visibility of firing state in Grafana without a contact point is not asserted."
+  }
+ ]
+}

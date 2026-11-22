@@ -73,6 +73,7 @@ async fn mcp_playback_control_volume_returns_bbc_response() {
 /// Next and Previous are now wired: when the current provider is BBC (the
 /// default), they return a graceful refusal envelope with ok:true and
 /// `result.status = "not_supported_for_provider"`. HTTP 200, no 502.
+// spec: mcp-tool-surface/playback-control-accepts-the-next-action
 #[tokio::test]
 async fn mcp_playback_control_skip_returns_bbc_refusal() {
     let _guard = lock_env();
@@ -127,6 +128,7 @@ async fn mcp_playback_control_skip_returns_bbc_refusal() {
 }
 
 /// Should-address 2(a): MCP restart path for BBC on-demand content.
+// spec: mcp-tool-surface/playback-control-accepts-the-restart-action
 #[tokio::test]
 async fn mcp_playback_control_restart_bbc_on_demand_returns_ok() {
     let _guard = lock_env();
@@ -175,6 +177,7 @@ async fn mcp_playback_control_restart_bbc_on_demand_returns_ok() {
 }
 
 /// Should-address 2(b): MCP volume_up path for BBC content.
+// spec: mcp-tool-surface/playback-control-accepts-the-volume-up-action
 #[tokio::test]
 async fn mcp_playback_control_volume_up_bbc_returns_resolver_volume() {
     let _guard = lock_env();

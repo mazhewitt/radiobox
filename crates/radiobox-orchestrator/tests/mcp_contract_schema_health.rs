@@ -10,6 +10,7 @@ use mcp_contract_common::{
     json_get, lock_env, spawn_ollama_stub, spawn_orchestrator, spawn_resolver_stub, EnvGuard,
 };
 
+// spec: mcp-tool-surface/schemas-served-match-the-schemas-shipped-to-gemma
 // spec: speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface
 #[tokio::test]
 async fn mcp_tools_schema_matches_common_source() {

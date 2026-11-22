@@ -348,6 +348,7 @@ VM_LAYERS = [ALL_YML, INVENTORY / "group_vars/laptop_vms.yml", INVENTORY / "host
 
 
 class GroupVarsUnitListTests(unittest.TestCase):
+    # spec: spotify-dev-mock/production-deployment-is-unchanged
     def test_pi_resolves_base_plus_librespot_alloy_pipewire_airplay(self):
         self.assertEqual(
             evaluate_guarded_units(PI_LAYERS),

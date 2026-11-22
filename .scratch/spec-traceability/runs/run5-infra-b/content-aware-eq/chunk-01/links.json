@@ -1,0 +1,267 @@
+{
+ "capability": "content-aware-eq",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "content-aware-eq/playing-a-music-station-selects-the-music-preset",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_music_stations_classify_music",
+     "line": 395
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/config/subsystems.rs",
+     "test_name": "defaults_when_every_moved_variable_is_unset",
+     "line": 176
+    }
+   ],
+   "reason": "Classification of music stations and the default Dance preset are asserted.",
+   "unproven": "No test drives a successful play in the kitchen zone through to a Dance EQLoad being sent."
+  },
+  {
+   "scenario_id": "content-aware-eq/playing-a-speech-station-selects-the-speech-preset",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_speech_stations_classify_voice",
+     "line": 413
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "apply_eq_sends_eqon_then_eqload",
+     "line": 481
+    }
+   ],
+   "reason": "Talk stations classify as voice and a Voice apply sends EQLoad:Spoken Word.",
+   "unproven": "No test covers a successful play in the kitchen zone triggering the apply end to end."
+  },
+  {
+   "scenario_id": "content-aware-eq/no-eq-command-is-sent-when-content-is-on-the-living-room",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "living_room_zone_sends_no_eq_commands_and_never_records_a_failure",
+     "line": 229
+    }
+   ],
+   "reason": "With zone living_room the A10 mock receives zero requests.",
+   "unproven": "Playback on the Onkyo being unaffected is not asserted."
+  },
+  {
+   "scenario_id": "content-aware-eq/each-bbc-music-station-classifies-as-music",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_music_stations_classify_music",
+     "line": 395
+    }
+   ],
+   "reason": "Asserts all six music station ids classify Music."
+  },
+  {
+   "scenario_id": "content-aware-eq/each-bbc-talk-station-classifies-as-speech",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_speech_stations_classify_voice",
+     "line": 413
+    }
+   ],
+   "reason": "Asserts Radio 4, 4 Extra, 5 Live and World Service ids classify Voice."
+  },
+  {
+   "scenario_id": "content-aware-eq/bbc-on-demand-always-classifies-as-speech",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_on_demand_is_always_voice",
+     "line": 430
+    }
+   ],
+   "reason": "Music-station on-demand (bbc_radio_one) classifies Voice."
+  },
+  {
+   "scenario_id": "content-aware-eq/spotify-podcasts-are-speech-music-otherwise",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "spotify_podcasts_are_voice_music_otherwise",
+     "line": 439
+    }
+   ],
+   "reason": "Show/Episode are Voice; Track/Album/Playlist/Artist are Music."
+  },
+  {
+   "scenario_id": "content-aware-eq/unknown-live-station-defaults-to-speech",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "bbc_speech_stations_classify_voice",
+     "line": 413
+    }
+   ],
+   "reason": "Includes something_unknown asserted as Voice for live."
+  },
+  {
+   "scenario_id": "content-aware-eq/consecutive-same-profile-plays-each-re-apply-the-eq",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+     "test_name": "a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged",
+     "line": 18
+    }
+   ],
+   "reason": "Two Voice applies in succession each put EQOn+EQLoad on the wire (2 then 4 requests)."
+  },
+  {
+   "scenario_id": "content-aware-eq/eq-re-arms-after-a-speaker-power-cycle",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs",
+     "test_name": "a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged",
+     "line": 18
+    }
+   ],
+   "reason": "Same-class second play still sends EQOn+EQLoad; the power-cycle is modelled as an unchanged-profile replay, which is the outcome the scenario states."
+  },
+  {
+   "scenario_id": "content-aware-eq/unreachable-speaker-does-not-break-playback",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "apply_eq_unreachable_host_returns_false_not_panic",
+     "line": 528
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets",
+     "line": 160
+    }
+   ],
+   "reason": "Unreachable host returns false without panic, and repeated plays keep retrying and counting.",
+   "unproven": "That the play turn itself completes normally and the per-attempt warning is logged at warning level are not asserted."
+  },
+  {
+   "scenario_id": "content-aware-eq/applying-a-profile-enables-eq-then-loads-the-preset",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "apply_eq_sends_eqon_then_eqload",
+     "line": 481
+    }
+   ],
+   "reason": "Both EQOn and EQLoad:Spoken Word hit /httpapi.asp exactly once for Voice.",
+   "unproven": "The EQOn-before-EQLoad order is not asserted by the mocks."
+  },
+  {
+   "scenario_id": "content-aware-eq/https-is-preferred-with-http-fallback",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only the HTTP fallback path is exercised (wiremock is plain HTTP); no test serves a self-signed HTTPS endpoint and asserts HTTPS is used without fallback."
+  },
+  {
+   "scenario_id": "content-aware-eq/disabled-or-host-less-configuration-is-a-no-op",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "inactive_when_disabled_or_no_host",
+     "line": 466
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "apply_eq_inactive_is_noop",
+     "line": 508
+    }
+   ],
+   "reason": "Disabled, host-less and default configs are inactive and apply returns false.",
+   "unproven": "No test asserts no request reaches a speaker on a play when disabled, nor that playback is unaffected."
+  },
+  {
+   "scenario_id": "content-aware-eq/configured-presets-are-used-verbatim",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config/subsystems.rs",
+     "test_name": "table_every_moved_variable_is_read_into_its_field",
+     "line": 127
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "apply_eq_sends_eqon_then_eqload",
+     "line": 481
+    }
+   ],
+   "reason": "Configured preset names are read verbatim (including whitespace) and the speech default is loaded on the wire.",
+   "unproven": "A configured music preset being loaded on a music play is not asserted on the wire."
+  },
+  {
+   "scenario_id": "content-aware-eq/three-consecutive-failures-mark-the-speaker-unreachable-with-one-warning",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets",
+     "line": 160
+    }
+   ],
+   "reason": "Asserts reachable false, consecutive_failures 3, non-empty last_error, exactly one warn at N, none at N+1, and /health stays 200."
+  },
+  {
+   "scenario_id": "content-aware-eq/a-successful-apply-resets-the-signal",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets",
+     "line": 160
+    }
+   ],
+   "reason": "After recovery asserts consecutive_failures 0, reachable true and last_ok_at set.",
+   "unproven": "last_error being null and the informational reachable-again log line are not asserted."
+  },
+  {
+   "scenario_id": "content-aware-eq/a-skipped-apply-is-not-evidence",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "living_room_zone_sends_no_eq_commands_and_never_records_a_failure",
+     "line": 229
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/eq.rs",
+     "test_name": "inactive_config_never_records_a_failure",
+     "line": 515
+    }
+   ],
+   "reason": "Living-room zone sends nothing and leaves failures at 0; disabled config records no failure."
+  },
+  {
+   "scenario_id": "content-aware-eq/before-the-first-attempt-the-speaker-reads-as-reachable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/a10_reachability_health.rs",
+     "test_name": "health_reports_a10_unknown_as_reachable_before_any_attempt",
+     "line": 145
+    }
+   ],
+   "reason": "Asserts reachable true, failures 0, last_ok_at and last_error null on a fresh /health."
+  }
+ ]
+}

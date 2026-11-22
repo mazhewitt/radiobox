@@ -51,6 +51,7 @@ def test_fetch_day_lines_truncated_at_limit(monkeypatch, capsys):
     assert "truncated" in err.lower()
 
 
+# spec: turn-audit/a-failing-date-does-not-abort-the-rest-of-a-backfill
 def test_run_dates_continues_past_a_failing_date(monkeypatch, tmp_path):
     calls = []
 
@@ -95,6 +96,7 @@ def test_run_dates_all_succeed_returns_empty_failed_list(monkeypatch, tmp_path):
     assert loki.pushes == []
 
 
+# spec: turn-audit/a-failing-date-does-not-abort-the-rest-of-a-backfill
 def test_main_returns_nonzero_and_summarizes_failed_dates(monkeypatch, tmp_path, capsys):
     def fake_run_date(date, **kwargs):
         if date == "2026-07-21":
@@ -145,6 +147,7 @@ class _RecordingLoki:
 
 # --- B. preflight on external binaries ------------------------------------
 
+# spec: turn-audit/missing-external-binary-aborts-before-any-date-is-attempted
 def test_preflight_binaries_names_the_missing_binary_and_its_purpose():
     missing = cli.MissingBinaryError
     try:
@@ -163,6 +166,7 @@ def test_preflight_binaries_passes_when_every_binary_resolves():
     cli.preflight_binaries(which=lambda name: f"/opt/homebrew/bin/{name}")
 
 
+# spec: turn-audit/missing-external-binary-aborts-before-any-date-is-attempted
 def test_main_fails_before_any_date_when_a_binary_is_missing(monkeypatch, tmp_path, capsys):
     calls = []
     monkeypatch.setattr(cli, "run_date", lambda date, **kw: calls.append(date))

@@ -126,6 +126,7 @@ class RankerProbeDegradedRule(unittest.TestCase):
         self.assertIn("ranker liveness probe DEGRADED", text)
         self.assertIn('{unit="radiobox-orchestrator.service"}', text)
 
+    # spec: log-aggregation/a-recovered-ranker-clears-the-alert-at-the-first-healthy-probe
     def test_matches_both_probe_outcomes_so_the_alert_clears_on_recovery(self) -> None:
         # The rule is `>= 1 degraded AND 0 ok` over one window (same shape as
         # rank-fallback.yml). Without the healthy-probe leg it can only clear

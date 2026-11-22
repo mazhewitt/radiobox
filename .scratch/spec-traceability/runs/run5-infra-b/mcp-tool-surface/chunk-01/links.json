@@ -1,0 +1,147 @@
+{
+ "capability": "mcp-tool-surface",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "get_tool_schemas_returns_contract_names",
+     "line": 15
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "every_advertised_tool_has_a_handler",
+     "line": 334
+    }
+   ],
+   "reason": "Asserts HTTP 200, exact seven names in order, and advertised==handled set (forward/inverse).",
+   "unproven": "Per-object OpenAI-compat {type:function, function:{name,description,parameters}} shape and array length are not asserted directly."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/schemas-served-match-the-schemas-shipped-to-gemma",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_schema_health.rs",
+     "test_name": "mcp_tools_schema_matches_common_source",
+     "line": 15
+    }
+   ],
+   "reason": "Compares served /mcp/tools JSON to default_intent_tools() filtered to handled names, string-equal."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-episode",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_tool_schemas.rs",
+     "test_name": "play_audio_schema_carries_optional_episode_with_verbatim_rule",
+     "line": 268
+    }
+   ],
+   "reason": "Asserts name/heard_text string+required, episode string optional, description anchors for verbatim rule."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/list-episodes-schema-declares-name-and-heard-text",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched for list_episodes schema assertions; only name presence in the list and prompt tests found, no params/required/description assertions."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-schema-declares-query-and-heard-text",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs",
+     "test_name": "mcp_tools_lists_play_spotify_schema",
+     "line": 48
+    }
+   ],
+   "reason": "Only asserts play_spotify appears in /mcp/tools names.",
+   "unproven": "Parameters query/heard_text required and absence of context_uri/device_id are not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/ollama-is-unreachable-when-listen-is-called",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_errors.rs",
+     "test_name": "upstream_unreachable_errors_are_typed_and_server_stays_alive",
+     "line": 95
+    }
+   ],
+   "reason": "POST /listen with Ollama down asserts 503, error.kind ollama_unreachable, and server still answers /mcp/tools and /health."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/spotify-web-api-is-unreachable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Found spotify_unreachable only in skill-level unit tests/failure mapping; no MCP POST play_spotify test asserting 503 envelope with spotify_unreachable."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/spotify-play-call-fails-with-a-non-401-5xx",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives PUT /v1/me/player/play 5xx through POST /mcp/tools/play_spotify asserting 502 spotify_play_failed."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/test-fixtures-assert-state-and-source-not-url",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Meta-scenario about test-suite assertion style; no test enforces it (now_playing happy path only asserts ok/tool)."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-reflects-an-idle-resolver-when-provider-is-bbc",
+   "verdict": "none",
+   "tests": [],
+   "reason": "GET /mcp/tools/now_playing tests assert ok/tool only; none asserts state idle with null title/source for BBC provider."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-reports-spotify-source-when-provider-is-spotify",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only unit tests of should_suppress_spotify_tts; no HTTP test of Spotify-provider now_playing asserting state playing, title, source spotify, no stream_url."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/the-retired-search-endpoint-answers-as-an-unknown-tool",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "retired_search_bbc_sounds_endpoint_is_an_unknown_tool",
+     "line": 284
+    }
+   ],
+   "reason": "Asserts same status and error kind as another unknown tool, message unknown MCP tool, and resolver received no requests."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/a-model-that-still-emits-the-retired-tool-takes-the-unknown-tool-path",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-voice/src/tools.rs",
+     "test_name": "retired_search_bbc_sounds_is_an_unknown_tool",
+     "line": 437
+    }
+   ],
+   "reason": "Parsing fails with unknown-tool error.",
+   "unproven": "'Nothing is played' is implied by the parse Err but not asserted end to end."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/bbc-prompts-route-find-and-search-requests-to-play-audio",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc_tests.rs",
+     "test_name": "bbc_prompts_do_not_offer_retired_search_tool",
+     "line": 789
+    }
+   ],
+   "reason": "Asserts scoped and aggregator prompts and tools omit search_bbc_sounds and both prompts contain the find-or-search-is-play_audio sentence."
+  }
+ ]
+}

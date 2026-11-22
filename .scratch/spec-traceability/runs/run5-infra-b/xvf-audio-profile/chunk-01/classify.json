@@ -1,0 +1,14 @@
+{"capability":"xvf-audio-profile","chunk":1,"rows":[
+{"scenario_id":"xvf-audio-profile/48k-flash-blocked-until-recovery-proven","class":"test-gap","grade":"minor",
+ "code":[{"file":"deploy/scripts/xvf_flash.sh","line":291},{"file":"deploy/scripts/xvf_flash.sh","line":303}],
+ "reason":"cmd_flash_48k die()s at the missing-marker check (message says to run prove-recovery) before dfu_flash is reached, so nothing is written; the test checks exit and message but not that the identity fixture stays unchanged.",
+ "test_surface":"deploy/scripts/tests/test_xvf_flash.sh case 1","unproven":"identity fixture unchanged (no firmware written) after the refusal"},
+{"scenario_id":"xvf-audio-profile/recovery-proof-records-a-green-marker","class":"test-gap","grade":"minor",
+ "code":[{"file":"deploy/scripts/xvf_flash.sh","line":268},{"file":"deploy/scripts/xvf_flash.sh","line":209}],
+ "reason":"prove-recovery writes recovery-<serial fingerprint>.green containing FINGERPRINT, FACTORY_PARTITION and the archived identity incl. SERIAL; flash-48k then finds it. Tests assert only that a marker file exists and flash then proceeds.",
+ "test_surface":"deploy/scripts/tests/test_xvf_flash.sh case 2 (add a SERIAL fixture line and grep marker contents)","unproven":"marker contents reference unit serial and archived identity"},
+{"scenario_id":"xvf-audio-profile/missing-factory-partition-blocks-the-proof","class":"test-gap","grade":"minor",
+ "code":[{"file":"deploy/scripts/xvf_flash.sh","line":241}],
+ "reason":"prove-recovery dies with 'RECOVERY BACKSTOP MISSING' before archive/dfu_flash and writes no marker; test matches only a loose 'factory' regex and does not check nothing was flashed.",
+ "test_surface":"deploy/scripts/tests/test_xvf_flash.sh case 5","unproven":"no firmware written (identity unchanged) and the backstop-missing warning wording"}
+]}

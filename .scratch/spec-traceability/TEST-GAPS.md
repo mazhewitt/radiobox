@@ -9,7 +9,88 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 778 gaps, 130 major.
+Total: 873 gaps, 131 major.
+
+## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `activations-buffer/asr-regex-fast-path-record-carries-asr-per-skill-intent`
+  - Unproven: the whole scenario (no test found). Record fields for a regex play-radio-four turn with ASR enabled.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/listen/asr.rs:161`, `crates/radiobox-orchestrator/src/skills/bbc.rs:715`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs (needs ASR stub)
+  - Why it is a gap, not an out-trade: ASR info is lowercased/trimmed with engine and dur_ms; bbc live-station dispatch via regex sets station id; activation records via record_listen_activation. (run `run5-infra-b`)
+- **minor** `activations-buffer/bbc-fallthrough-llm-record-carries-per-skill-intent`
+  - Unproven: the whole scenario (no test found). Written record for a BBC LLM-path turn.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/bbc.rs:439`, `crates/radiobox-orchestrator/src/skills/bbc.rs:715`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs
+  - Why it is a gap, not an out-trade: BBC LLM path dispatches with IntentVia::Llm and attributed_skill bbc. (run `run5-infra-b`)
+- **minor** `activations-buffer/enabled-by-default`
+  - Unproven: the whole scenario (no test found). Default-true env parsing is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/config.rs:386`, `crates/radiobox-orchestrator/src/config.rs:394`
+  - Test goes in: crates/radiobox-orchestrator/src/config.rs tests (env-var parse test)
+  - Why it is a gap, not an out-trade: Config::from_env defaults enabled to true and dir to /var/lib/radiobox/activations. (run `run5-infra-b`)
+- **minor** `activations-buffer/maths-parser-hit-record-carries-intent-via-regex`
+  - Unproven: the whole scenario (no test found). Listen-level record for the parser-hit path.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:140`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Parser hit dispatches with IntentVia::Regex; parser unit test proves (20/100)*80. (run `run5-infra-b`)
+- **minor** `activations-buffer/no-http-read-surface`
+  - Unproven: the whole scenario (no test found). Absence of any activation-reading route.
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:482`
+  - Test goes in: crates/radiobox-orchestrator/tests (route-table assertion)
+  - Why it is a gap, not an out-trade: No route in the orchestrator references activations; only the writer is wired. (run `run5-infra-b`)
+- **minor** `activations-buffer/playback-control-regex-record-carries-per-skill-intent`
+  - Unproven: the whole scenario (no test found). Written record for a pause regex turn.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:287`, `crates/radiobox-orchestrator/src/skills/shared.rs:88`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Regex path dispatches with IntentVia::Regex, tool playback_control, args action pause. (run `run5-infra-b`)
+- **minor** `activations-buffer/pre-s2-record-is-still-readable`
+  - Unproven: the whole scenario (no test found). No test feeds a monolithic-skill record to the readers.
+  - Implemented at: `crates/radiobox-orchestrator/examples/train_picker.rs:195`, `crates/radiobox-orchestrator/examples/eval_picker_on_activations.rs:164`
+  - Test goes in: crates/radiobox-orchestrator/examples (no test home; add loader test)
+  - Why it is a gap, not an out-trade: Replay examples read records by command and do not filter on intent.skill. (run `run5-infra-b`)
+- **minor** `activations-buffer/timer-regex-record-carries-per-skill-intent`
+  - Unproven: the whole scenario (no test found). Written record for the regex timer path (300 secs).
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/timer.rs:103`, `crates/radiobox-orchestrator/src/skills/shared.rs:113`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs
+  - Why it is a gap, not an out-trade: Timer regex yields StartTimer; activation_args gives duration_secs; skill id timer; via Regex. (run `run5-infra-b`)
+- **minor** `activations-buffer/cap-is-configurable-at-startup`
+  - Unproven: Env parsing and the cap+1 boundary.
+  - Implemented at: `crates/radiobox-orchestrator/src/config.rs:397`
+  - Test goes in: crates/radiobox-orchestrator/src/config.rs tests
+  - Why it is a gap, not an out-trade: RADIOBOX_ACTIVATIONS_CAP parsed to usize, default 100, passed to writer. (run `run5-infra-b`)
+- **minor** `activations-buffer/eviction-enforces-the-cap`
+  - Unproven: Oldest-removed and both-files-intact for remaining stems.
+  - Implemented at: `crates/radiobox-orchestrator/src/activations.rs:263`, `crates/radiobox-orchestrator/src/activations.rs:278`
+  - Test goes in: crates/radiobox-orchestrator/src/activations.rs tests
+  - Why it is a gap, not an out-trade: evict sorts stems by name ascending in a BTreeMap and removes all files of the oldest stems beyond cap. (run `run5-infra-b`)
+- **minor** `activations-buffer/maths-fallback-template-record-carries-outcome-refused`
+  - Unproven: Parser-miss plus empty Gemma path; the refused mapping is asserted via unsupported-unit.
+  - Implemented at: `crates/radiobox-orchestrator/src/skills/maths/skill.rs:186`, `crates/radiobox-orchestrator/src/skills/maths/skill.rs:414`, `crates/radiobox-orchestrator/src/http/listen/activation.rs:34`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs
+  - Why it is a gap, not an out-trade: fallback_template uses via Llm and state fallback_template, mapped to Outcome::Refused with no error. (run `run5-infra-b`)
+- **minor** `activations-buffer/oversized-wav-is-silently-skipped`
+  - Unproven: Info log content and unchanged response.
+  - Implemented at: `crates/radiobox-orchestrator/src/activations.rs:121`, `crates/radiobox-orchestrator/src/activations.rs:125`
+  - Test goes in: crates/radiobox-orchestrator/src/activations.rs tests (log capture in own binary)
+  - Why it is a gap, not an out-trade: record() returns after info log with turn_id and wav_bytes before spawning; response is unaffected. (run `run5-infra-b`)
+- **minor** `activations-buffer/per-host-opt-out-disables-writes`
+  - Unproven: Env parsing of RADIOBOX_ACTIVATIONS_ENABLED=false and the startup log line.
+  - Implemented at: `crates/radiobox-orchestrator/src/config.rs:386`, `crates/radiobox-orchestrator/src/activations.rs:121`
+  - Test goes in: crates/radiobox-orchestrator/src/config.rs tests
+  - Why it is a gap, not an out-trade: false/0/no/off parse to disabled; record() returns early; startup logs 'activations buffer disabled'. (run `run5-infra-b`)
+
+## asr-server (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `asr-server/model-swap-downloads-and-checksum-verifies-the-new-weights`
+  - Unproven: the whole scenario (no test found). No test renders the role or checks checksum-fail and plist model vars.
+  - Implemented at: `deploy/ansible/roles/macstudio_asr_server/tasks/install_model.yml:14`, `deploy/ansible/roles/macstudio_asr_server/templates/co.radiobox.asr-server.plist.j2:22`
+  - Test goes in: deploy-lib / ansible role render test under scripts/tests
+  - Why it is a gap, not an out-trade: get_url with sha256 checksum, plist env from group_vars, reload on change, no model GC. (run `run5-infra-b`)
+- **minor** `asr-server/server-returns-a-transcript-for-a-valid-wav`
+  - Unproven: dur_ms and model_id are only asserted in the env-gated client test.
+  - Implemented at: `crates/radiobox-asr-server/src/lib.rs:135`, `crates/radiobox-asr-server/src/lib.rs:185`
+  - Test goes in: crates/radiobox-asr-server/src/lib.rs tests: assert dur_ms and model_id on the gRPC response
+  - Why it is a gap, not an out-trade: transcribe_wav lowercases, measures dur_ms and the response carries model_id; transcript content is asserted by the env-gated live-model tests. (run `run5-infra-b`)
 
 ## audio-duck-on-wake (29 gaps, 3 major, of which 3 have no test at all)
 
@@ -379,6 +460,54 @@ Total: 778 gaps, 130 major.
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2:12`
   - Test goes in: deploy/_lib/tests/test_verify_manifest.py or a new template test
   - Why it is a gap, not an out-trade: All guarded templates set 300s and burst 10 in [Unit] and verification asserts effective systemctl values; only the placement is tested offline. (run `run4-keepalive-and-infra-a`)
+
+## content-aware-eq (9 gaps, 1 major, of which 1 have no test at all)
+
+- **major** `content-aware-eq/https-is-preferred-with-http-fallback`
+  - Unproven: the whole scenario (no test found). HTTPS-first with self-signed cert and no fallback; this is the only path the prod A10 serves
+  - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:143`, `crates/radiobox-orchestrator/src/eq.rs:187`
+  - Test goes in: crates/radiobox-orchestrator/src/eq.rs tests: self-signed TLS server (rcgen+tokio-rustls) asserting no HTTP request
+  - Why it is a gap, not an out-trade: EQ_SCHEMES tries https first, danger_accept_invalid_certs(true), http only if EQOn fails; scheme reused for EQLoad. No test serves HTTPS. (run `run5-infra-b`)
+- **minor** `content-aware-eq/a-successful-apply-resets-the-signal`
+  - Unproven: last_error null and the reachable-again log line
+  - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:283`
+  - Test goes in: crates/radiobox-orchestrator/tests/a10_reachability_health.rs
+  - Why it is a gap, not an out-trade: record_success zeroes count, sets last_ok_at, clears last_error and logs info 'A10 reachable again' if previously warned. (run `run5-infra-b`)
+- **minor** `content-aware-eq/applying-a-profile-enables-eq-then-loads-the-preset`
+  - Unproven: EQOn-before-EQLoad ordering
+  - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:199`
+  - Test goes in: crates/radiobox-orchestrator/src/eq.rs apply_eq_sends_eqon_then_eqload: assert received_requests order
+  - Why it is a gap, not an out-trade: Loop sends EQOn, and only on success EQLoad:<preset> sequentially. (run `run5-infra-b`)
+- **minor** `content-aware-eq/configured-presets-are-used-verbatim`
+  - Unproven: Configured music preset on the wire
+  - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:125`, `crates/radiobox-orchestrator/src/eq.rs:195`
+  - Test goes in: crates/radiobox-orchestrator/src/eq.rs: configure music preset, apply Music, assert EQLoad query
+  - Why it is a gap, not an out-trade: preset_for returns configured strings unmodified (only percent-encoded on the wire). (run `run5-infra-b`)
+- **minor** `content-aware-eq/disabled-or-host-less-configuration-is-a-no-op`
+  - Unproven: No request reaches a speaker on a play when disabled
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:793`, `crates/radiobox-orchestrator/src/eq.rs:104`
+  - Test goes in: crates/radiobox-orchestrator/tests/a10_reachability_health.rs: disabled config, assert zero mock requests
+  - Why it is a gap, not an out-trade: apply_content_eq returns before spawning when cfg.active() is false; apply_eq_recording also returns false. (run `run5-infra-b`)
+- **minor** `content-aware-eq/no-eq-command-is-sent-when-content-is-on-the-living-room`
+  - Unproven: Onkyo playback unaffected (nothing in EQ path touches it)
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:813`
+  - Test goes in: crates/radiobox-orchestrator/tests/a10_reachability_health.rs
+  - Why it is a gap, not an out-trade: Living-room zone returns early before any A10 call; the play path is untouched because apply is spawned. (run `run5-infra-b`)
+- **minor** `content-aware-eq/playing-a-music-station-selects-the-music-preset`
+  - Unproven: End-to-end music play to Dance EQLoad (composition of tested parts)
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:793`, `crates/radiobox-orchestrator/src/eq.rs:128`
+  - Test goes in: crates/radiobox-orchestrator/src/eq.rs tests (wiremock) or tests/a10_reachability_health.rs: drive apply_content_eq(Music) in kitchen zone and assert EQLoad:Dance
+  - Why it is a gap, not an out-trade: apply_content_eq spawns apply_eq_recording with the Music profile, preset default Dance; classification and default asserted separately. (run `run5-infra-b`)
+- **minor** `content-aware-eq/playing-a-speech-station-selects-the-speech-preset`
+  - Unproven: Play-to-apply wiring in kitchen zone
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:793`, `crates/radiobox-orchestrator/src/eq.rs:128`
+  - Test goes in: crates/radiobox-orchestrator/tests/a10_reachability_health.rs: kitchen-zone apply_content_eq(Voice)
+  - Why it is a gap, not an out-trade: apply_content_eq applies Voice -> Spoken Word; the apply itself is tested. (run `run5-infra-b`)
+- **minor** `content-aware-eq/unreachable-speaker-does-not-break-playback`
+  - Unproven: Play turn completing normally and warn-level log of the per-attempt failure
+  - Implemented at: `crates/radiobox-orchestrator/src/server.rs:793`, `crates/radiobox-orchestrator/src/eq.rs:211`
+  - Test goes in: crates/radiobox-orchestrator/src/eq.rs tests
+  - Why it is a gap, not an out-trade: apply is tokio::spawn fire-and-forget; failures log tracing::warn at eq.rs:211 and the next play retries. (run `run5-infra-b`)
 
 ## content-resolution (36 gaps, 0 major, of which 0 have no test at all)
 
@@ -1352,6 +1481,144 @@ Total: 778 gaps, 130 major.
   - Test goes in: resolver/tests/unit/playRoute.test.ts
   - Why it is a gap, not an out-trade: Only the timeout_recent_gb basis triggers the WW replay, so a positive-GB UK play that fails surfaces as error state with no fallback. (run `pilot-live-radio`)
 
+## log-aggregation (27 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `log-aggregation/a-dead-ranker-becomes-visible-within-a-day`
+  - Unproven: the whole scenario (no test found). rule expression and regex against the emitted lines is unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:128`, `crates/radiobox-orchestrator/src/on_demand.rs:490`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: rank-fallback.yml fires when FA>=3 and FB==0 over 24h on quoted fallback_*/llm_invalid values; level4_http_e2e pins the emitted log lines, but no test evaluates the rule against them. (run `run5-infra-b`)
+- **minor** `log-aggregation/a-healthy-ranker-does-not-fire-the-rule`
+  - Unproven: the whole scenario (no test found). noDataState OK and replaceNN reduce are unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml:78`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml:150`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py RankerProbeDegradedRule
+  - Why it is a gap, not an out-trade: noDataState: OK plus NoData-to-0 reduce keeps the rule normal on empty results. (run `run5-infra-b`)
+- **minor** `log-aggregation/a-non-wakeword-unit-s-logs-are-queryable-by-unit`
+  - Unproven: the whole scenario (no test found). relabel rules mapping unit/host are not asserted by any test
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/config.alloy.j2:45`, `deploy/ansible/roles/env_rendering/templates/config.alloy.j2:57`
+  - Test goes in: deploy/_lib/tests/ (new textual test of config.alloy.j2 relabel rules)
+  - Why it is a gap, not an out-trade: config.alloy.j2 promotes __journal__systemd_unit to unit and __journal__hostname to host for the whole journal; verification queries unit=radiobox-orchestrator.service. (run `run5-infra-b`)
+- **minor** `log-aggregation/agent-computes-a-confidence-band-breakdown-with-sql`
+  - Unproven: the whole scenario (no test found). SQL banding over the exported archive is not run by any test
+  - Implemented at: `deploy/nas/loki-grafana/span-export/confidence-bands.sql:12`, `deploy/nas/loki-grafana/span-export/export-spans.sh:17`
+  - Test goes in: scripts/tests/test_export_spans_heartbeat.sh neighbour (DuckDB over a sample archive)
+  - Why it is a gap, not an out-trade: export-spans.sh writes NDJSON with attrs.wake_confidence and confidence-bands.sql reads it via DuckDB read_json_auto as typed columns. (run `run5-infra-b`)
+- **minor** `log-aggregation/archive-freshness-alert-delivery-is-alert-state-until-a-contact-point-exists`
+  - Unproven: the whole scenario (no test found). No test asserts rules are unpaused independent of the contact point.
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml:53`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py
+  - Why it is a gap, not an out-trade: Rules are provisioned with isPaused false and independent of any contact point, so firing state shows in Grafana. (run `run5-infra-b`)
+- **minor** `log-aggregation/central-store-temporarily-unreachable`
+  - Unproven: the whole scenario (no test found). WAL bound and restart settings are not asserted
+  - Implemented at: `deploy/ansible/roles/env_rendering/templates/config.alloy.j2:24`, `deploy/ansible/roles/quadlet_install/templates/radiobox-alloy.container.j2:16`
+  - Test goes in: deploy/_lib/tests/ (assert WAL bounds in config.alloy.j2 and Quadlet restart policy)
+  - Why it is a gap, not an out-trade: Alloy loki.write has a bounded WAL (max_segment_age 1h), max_backoff 5m, separate container with Restart=on-failure and StartLimit guard. (run `run5-infra-b`)
+- **minor** `log-aggregation/delivery-is-alert-state-until-a-contact-point-exists`
+  - Unproven: the whole scenario (no test found). alert-state visibility without a notifier is not separately asserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/contact-point-ntfy.yml:1`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml:80`
+  - Test goes in: deploy/_lib/tests/test_ntfy_contact_point_provisioned.py (test_no_rule_wires_its_own_receiver)
+  - Why it is a gap, not an out-trade: Rule wires no receiver of its own so it inherits the default policy; a ntfy contact point is now configured, so the no-contact-point precondition is not the shipped state but the inheritance holds; test_ntfy asserts no rule wires its own receiver. (run `run5-infra-b`)
+- **minor** `log-aggregation/deploy-verification-confirms-end-to-end-delivery`
+  - Unproven: the whole scenario (no test found). the verify tasks existing and failing the deploy is untested; exercised only by running deploy
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:857`, `deploy/ansible/roles/verification/tasks/main.yml:877`
+  - Test goes in: deploy/_lib/tests/ (textual assertion of the verification tasks)
+  - Why it is a gap, not an out-trade: verification role checks Alloy active, Loki /ready, and a recent orchestrator line queryable in Loki, each failing the play. (run `run5-infra-b`)
+- **minor** `log-aggregation/deterministic-clear-turns-are-excluded`
+  - Unproven: the whole scenario (no test found). exclusion by regex membership is unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:63`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:71`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: Failure and success regexes name only the five LLM-branch values, so deterministic_clear never matches either side. (run `run5-infra-b`)
+- **minor** `log-aggregation/filter-wake-events-by-confidence`
+  - Unproven: the whole scenario (no test found). dashboard regexp matching the emitted log line is untested
+  - Implemented at: `deploy/nas/loki-grafana/grafana/dashboards/wake-confidence.json:42`, `satellite/src/wake_turn.py:69`
+  - Test goes in: deploy/_lib/tests/ (assert dashboard regexp matches the satellite log format string)
+  - Why it is a gap, not an out-trade: The provisioned wake-confidence dashboard regexp-extracts confidence= from the wakeword 'wake detected' line the satellite emits and unwraps it for threshold graphing. (run `run5-infra-b`)
+- **minor** `log-aggregation/healthy-operation-does-not-fire`
+  - Unproven: the whole scenario (no test found). FB==0 leg of the math expression is unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:128`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: Rule requires FB==0; any llm_ranked/llm_none line zeroes the condition. (run `run5-infra-b`)
+- **minor** `log-aggregation/logs-older-than-the-retention-window-are-dropped`
+  - Unproven: the whole scenario (no test found). retention config values are not asserted
+  - Implemented at: `deploy/nas/loki-grafana/loki/loki-config.yml:46`, `deploy/nas/loki-grafana/loki/loki-config.yml:55`
+  - Test goes in: deploy/_lib/tests/ (assert retention_enabled true and retention_period)
+  - Why it is a gap, not an out-trade: Loki compactor has retention_enabled: true and retention_period 2160h (90 days); deletion itself is Loki behaviour. (run `run5-infra-b`)
+- **minor** `log-aggregation/low-traffic-does-not-false-positive`
+  - Unproven: the whole scenario (no test found). the 3-outcome floor is unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:128`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: Condition requires $FA >= 3. (run `run5-infra-b`)
+- **minor** `log-aggregation/a-confirmation-on-a-healthy-ranker-does-not-disturb-the-ratio`
+  - Unproven: rule not reading confirm_trigger is unasserted
+  - Implemented at: `crates/radiobox-orchestrator/src/on_demand.rs:497`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:66`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: level4_http_e2e asserts llm_ranked with confirm_trigger phonetic and disjoint dimensions; the rule's regexes never reference confirm_trigger, but that is not asserted. (run `run5-infra-b`)
+- **minor** `log-aggregation/a-listener-hits-the-geo-block`
+  - Unproven: summary wording and degraded leg partly unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml:121`, `resolver/src/resolver/cascade.ts:59`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule
+  - Why it is a gap, not an out-trade: Impact rule matches resolver.tier spans with vpn_unavailable or degraded:true over 1h and its summary says a user just hit the geo-block; test_impact_rule_matches_the_resolver_skip_spans covers the matching. (run `run5-infra-b`)
+- **minor** `log-aggregation/a-quiet-window-s-ranker-health-comes-from-the-liveness-probe`
+  - Unproven: degraded report in a zero-traffic window is only implied
+  - Implemented at: `crates/radiobox-orchestrator/src/http/status.rs:75`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml:1`
+  - Test goes in: crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs (add a quiet-window scenario comment/test)
+  - Why it is a gap, not an out-trade: /health reports ranker degraded from the cached probe snapshot independent of traffic; ranker_liveness_probe.rs asserts degraded status; the quiet-window silence claim is a statement about the rule. (run `run5-infra-b`)
+- **minor** `log-aggregation/exporter-alive-but-exporting-nothing`
+  - Unproven: Rule evaluation against heartbeat data is not simulated.
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml:105`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py
+  - Why it is a gap, not an out-trade: Rule unwraps newest_span_age_s and fires when > 129600 s (36h). (run `run5-infra-b`)
+- **minor** `log-aggregation/exporter-container-reports-unhealthy-when-its-loop-hangs`
+  - Unproven: Healthcheck is not run against a stale file.
+  - Implemented at: `deploy/nas/loki-grafana/compose.yml:108`
+  - Test goes in: scripts/tests/test_export_spans_heartbeat.sh
+  - Why it is a gap, not an out-trade: Healthcheck exits 1 unless the liveness file was modified within 15 min; loop touches it each tick. (run `run5-infra-b`)
+- **minor** `log-aggregation/exporter-hung`
+  - Unproven: Rule evaluation is not simulated; only rule text checked.
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml:47`, `deploy/nas/loki-grafana/span-export/export-spans.sh:195`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py
+  - Why it is a gap, not an out-trade: Rule counts heartbeats over 1h with NoData replaced by 0 and fires on $FA == 0, for 0s. (run `run5-infra-b`)
+- **minor** `log-aggregation/healthy-archive-does-not-fire`
+  - Unproven: No test evaluates all three rules on healthy data.
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml:105`, `deploy/nas/loki-grafana/span-export/export-spans.sh:195`
+  - Test goes in: scripts/tests/test_export_spans_heartbeat.sh
+  - Why it is a gap, not an out-trade: Heartbeat each tick, -1 age before first export is not > 129600, nonzero counts are not == 0. (run `run5-infra-b`)
+- **minor** `log-aggregation/ollama-is-dead-and-nobody-has-spoken-to-the-box`
+  - Unproven: firing condition (FA>=1 && FB==0) is not asserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/ranker-probe-degraded.yml:95`, `crates/radiobox-orchestrator/tests/ranker_liveness_probe.rs:311`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py RankerProbeDegradedRule
+  - Why it is a gap, not an out-trade: ranker-probe-degraded.yml evaluates every 5m on a 30m window with no traffic dependency and the DEGRADED message text is pinned by a Rust test; rule evaluation itself is only textually tested. (run `run5-infra-b`)
+- **minor** `log-aggregation/stack-redeploy-preserves-the-alert`
+  - Unproven: rank-fallback file and dashboard being provisioned is unasserted beyond generic checks
+  - Implemented at: `deploy/nas/deploy-loki-grafana.sh:143`, `deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json:56`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (include rank-fallback and dashboard provisioning in the contract)
+  - Why it is a gap, not an out-trade: Rule and dashboard live in the provisioning tree rsynced by the deploy script and mounted read-only in compose; test_alert_rules_provisioned asserts file contract for other rules. (run `run5-infra-b`)
+- **minor** `log-aggregation/the-exit-is-blocked-overnight-with-no-listeners`
+  - Unproven: FA>=1 && FB==0 and summary wording are unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml:214`, `resolver/src/vpn.ts:220`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule
+  - Why it is a gap, not an out-trade: Proactive rule counts vpn readiness connected:false lines against connected:true over 15m with no traffic dependence; summary says the exit is not UK-usable. (run `run5-infra-b`)
+- **minor** `log-aggregation/the-exit-recovers`
+  - Unproven: recovery via the B leg is unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml:226`, `resolver/src/vpn.ts:220`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py VpnGeoBlockedRule
+  - Why it is a gap, not an out-trade: A connected:true readiness line zeroes the B==0 leg so the rule returns to normal at the next evaluation. (run `run5-infra-b`)
+- **minor** `log-aggregation/the-renamed-fallback-label-is-counted-exactly-as-its-predecessor-was`
+  - Unproven: rule/dashboard regexes matching fallback_no_opinion and absence of the retired label are unasserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/rank-fallback.yml:66`, `deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json:56`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py (new RankFallbackRule class)
+  - Why it is a gap, not an out-trade: Rule and dashboard match fallback_no_opinion; level4_http_e2e asserts the label is emitted and closes the rank_path set; no test runs the rule regex or checks nothing still names fallback_deterministic. (run `run5-infra-b`)
+- **minor** `log-aggregation/vpn-alert-delivery-is-alert-state-until-a-contact-point-exists`
+  - Unproven: firing state visibility without a notifier is not separately asserted
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml:115`, `deploy/nas/loki-grafana/grafana/provisioning/alerting/vpn-geo-blocked.yml:180`
+  - Test goes in: deploy/_lib/tests/test_ntfy_contact_point_provisioned.py
+  - Why it is a gap, not an out-trade: Both VPN rules are provisioned with no own receiver and are visible in Grafana; test_no_rule_wires_its_own_receiver covers inheritance. (run `run5-infra-b`)
+- **minor** `log-aggregation/wake-clips-stopped-arriving`
+  - Unproven: Rule firing not evaluated.
+  - Implemented at: `deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml:150`
+  - Test goes in: deploy/_lib/tests/test_alert_rules_provisioned.py
+  - Why it is a gap, not an out-trade: Rule counts wake_clips.uploaded over 48h with NoData->0 and fires on $FA == 0. (run `run5-infra-b`)
+
 ## maths-and-conversions (21 gaps, 0 major, of which 0 have no test at all)
 
 - **minor** `maths-and-conversions/currency-conversion-request-polite-template`
@@ -1460,6 +1727,49 @@ Total: 778 gaps, 130 major.
   - Test goes in: skill.rs tests or tests/http_listen_maths_activation_buffer.rs
   - Why it is a gap, not an out-trade: dispatch_convert's catch-all Err arm yields state unsupported_unit and speaks "I can't convert cup to g."; units layer refusal is tested. (run `run3-remaining-user-facing`)
 
+## mcp-tool-surface (8 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `mcp-tool-surface/list-episodes-schema-declares-name-and-heard-text`
+  - Unproven: the whole scenario (no test found). Whole scenario: parameter set and description anchors.
+  - Implemented at: `crates/radiobox-common/src/bbc_tool_schemas.rs:92`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs, next to the play_audio schema test
+  - Why it is a gap, not an out-trade: Schema declares name and heard_text, both required, nothing else; description names the 'what episodes are there' / 'haven't I heard' questions and 'Never plays anything'. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/test-fixtures-assert-state-and-source-not-url`
+  - Unproven: the whole scenario (no test found). Enumerated-value check on result.state and result.source.
+  - Implemented at: `crates/radiobox-orchestrator/tests/level4_http_e2e.rs:453`
+  - Test goes in: crates/radiobox-orchestrator/tests/level4_http_e2e.rs and mcp_contract_say.rs
+  - Why it is a gap, not an out-trade: The contract tests assert no stream_url and that result.state is present, but nothing checks state or source against the enumerated values. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/a-model-that-still-emits-the-retired-tool-takes-the-unknown-tool-path`
+  - Unproven: Nothing played end to end is implied, not asserted.
+  - Implemented at: `crates/radiobox-voice/src/tools.rs:433`
+  - Test goes in: crates/radiobox-voice/src/tools.rs test retired_search_bbc_sounds_is_an_unknown_tool (or an orchestrator voice-path test)
+  - Why it is a gap, not an out-trade: Parsing search_bbc_sounds returns the unknown-tool Err, so no dispatch happens; a test asserts the Err. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas`
+  - Unproven: Array length of seven and the per-object {type:function, function:{name,description,parameters}} shape are not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:26`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs
+  - Why it is a gap, not an out-trade: HANDLED_TOOLS lists the seven names and get_tool_schemas filters the shared OpenAI-compat schemas; names and handler parity are tested. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-episode`
+  - Unproven: Topic-phrase pass-through wording in the episode description.
+  - Implemented at: `crates/radiobox-common/src/bbc_tool_schemas.rs:45`
+  - Test goes in: crates/radiobox-orchestrator/tests/http_tool_schemas.rs (play_audio_schema_carries_optional_episode_with_verbatim_rule)
+  - Why it is a gap, not an out-trade: The episode description tells the model to pass a topic phrase such as 'about card shuffles' verbatim; only the topic-phrase clause is unasserted. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-spotify-with-empty-or-whitespace-only-query`
+  - Unproven: That no Spotify Web API call is made on an empty query.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:170`, `crates/radiobox-orchestrator/src/spotify/types.rs:125`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs (extend the empty/whitespace tests with a request-counting Spotify mock)
+  - Why it is a gap, not an out-trade: post_tool returns AppError::Validation (400, kind validation, tool play_spotify) when StructuredQuery.is_empty() (trim-aware) before any Spotify call. Tests assert the 400 envelope; none asserts no Spotify API request was issued. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/playback-control-pauses-an-in-flight-stream`
+  - Unproven: result.state == "paused" in the envelope.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/playback/mod.rs:36`, `crates/radiobox-orchestrator/src/resolve/playback.rs:12`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs tracking_mcp_tools_to_resolver
+  - Why it is a gap, not an out-trade: Pause calls resolver POST /pause and returns the serialized envelope (state paused). Tracking test asserts 200, ok:true and the /pause hit but not result.state == paused. Code does not gate on current_provider. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/validation-failure-returns-http-400-with-a-typed-error`
+  - Unproven: Envelope ok:false, tool field and result null on the 400 response.
+  - Implemented at: `crates/radiobox-orchestrator/src/http/tools.rs:50`, `crates/radiobox-orchestrator/src/http/errors.rs:201`
+  - Test goes in: crates/radiobox-orchestrator/tests/mcp_contract_errors.rs mcp_validation_errors_return_400
+  - Why it is a gap, not an out-trade: Bad JSON, missing heard_text (required field) and wrong types all yield AppError::Validation, 400, ok:false, tool play_live_radio, result null. The test asserts only status and error.kind. (run `run5-infra-b`)
+
 ## network-isolation (11 gaps, 0 major, of which 0 have no test at all)
 
 - **minor** `network-isolation/a-vpn-exit-bbc-has-flagged-fails-the-probe`
@@ -1517,6 +1827,39 @@ Total: 778 gaps, 130 major.
   - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:469`, `deploy/ansible/roles/verification/tasks/main.yml:769`
   - Test goes in: deploy/_lib/tests (static ordering assertion over verification/tasks/main.yml)
   - Why it is a gap, not an out-trade: The role's netns check (task at 469) runs before the verify.sh bridge (769) and fails the play non-zero. (run `run4-keepalive-and-infra-a`)
+
+## orchestrator-packaging (6 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `orchestrator-packaging/env-changes-apply-on-restart-without-rebuilding-the-image`
+  - Unproven: the whole scenario (no test found). That the env file is referenced via EnvironmentFile= and re-read on restart with the image tag unchanged.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:16`, `deploy/ansible/roles/env_rendering/tasks/main.yml:243`
+  - Test goes in: deploy/ansible tests or a Quadlet-render assertion near the verification role
+  - Why it is a gap, not an out-trade: Quadlet uses EnvironmentFile=/etc/radiobox/orchestrator.env and the env task is mode 0640 with a restart notify. (run `run5-infra-b`)
+- **minor** `orchestrator-packaging/host-boot-starts-both-units-in-the-right-order`
+  - Unproven: the whole scenario (no test found). Resolver-before-orchestrator ordering and WantedBy=multi-user.target.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:6`, `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:7`, `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:48`
+  - Test goes in: Quadlet render assertion alongside the verification role
+  - Why it is a gap, not an out-trade: After=/Wants= resolver plus WantedBy=multi-user.target and Restart=on-failure. (run `run5-infra-b`)
+- **minor** `orchestrator-packaging/image-does-not-contain-orchestrator-credentials`
+  - Unproven: the whole scenario (no test found). No env file in the image and the env file's mode/ownership (root:root 0640).
+  - Implemented at: `crates/radiobox-orchestrator/Containerfile:67`, `deploy/ansible/roles/env_rendering/tasks/main.yml:243`
+  - Test goes in: a check of crates/radiobox-orchestrator/.dockerignore plus the env task mode
+  - Why it is a gap, not an out-trade: Containerfile copies only the binaries and picker weights; env file is rendered root:root 0640 on the host. (run `run5-infra-b`)
+- **minor** `orchestrator-packaging/resolver-restart-does-not-restart-the-orchestrator`
+  - Unproven: the whole scenario (no test found). Absence of BindsTo=/PartOf= and that a resolver restart leaves the orchestrator running.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:6`, `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:7`
+  - Test goes in: Quadlet render assertion for After=/Wants= and absence of BindsTo=/PartOf=
+  - Why it is a gap, not an out-trade: Unit has After=/Wants= on resolver (and piper) with no BindsTo/PartOf. (run `run5-infra-b`)
+- **minor** `orchestrator-packaging/restart-after-a-clean-stop`
+  - Unproven: the whole scenario (no test found). That a restart leaves exactly one container and binds 8080 first try.
+  - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:50`, `deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2:53`
+  - Test goes in: Quadlet render assertion for --replace and ExecStartPre podman rm -f
+  - Why it is a gap, not an out-trade: PodmanArgs=--replace and ExecStartPre=-podman rm -f radiobox-orchestrator remove the prior container. (run `run5-infra-b`)
+- **minor** `orchestrator-packaging/verifier-passes-after-a-successful-provision`
+  - Unproven: the whole scenario (no test found). Probes are implemented, but no test runs them against a rendered guest.
+  - Implemented at: `deploy/ansible/roles/verification/tasks/main.yml:449`, `deploy/ansible/roles/verification/tasks/main.yml:386`, `deploy/ansible/roles/verification/tasks/main.yml:460`, `deploy/satellite/verify.sh:389`
+  - Test goes in: deploy/ansible verification role / verify-vm run
+  - Why it is a gap, not an out-trade: Probe M (Quadlet Image= ref), Probe N (generator output) and /health shape asserts exist. (run `run5-infra-b`)
 
 ## pi-deployment (30 gaps, 1 major, of which 1 have no test at all)
 
@@ -2942,6 +3285,24 @@ Total: 778 gaps, 130 major.
   - Test goes in: crates/radiobox-orchestrator/src/forcestop.rs tests (assert sentinel absent after second signal) and deploy/_lib/tests/test_forcestop_units.py (behavioural cooldown run)
   - Why it is a gap, not an out-trade: signal() returns Cooldown without writing within the window; host script skips restart within COOLDOWN_SECS. Cooldown outcome is tested. (run `run3-remaining-user-facing`)
 
+## spotify-dev-mock (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `spotify-dev-mock/configured-bases-redirect-every-spotify-request`
+  - Unproven: Transfer, pause, resume, seek and explicit token refresh not asserted against the mock; request-shape parity not compared.
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/http_client.rs:42`, `crates/radiobox-orchestrator/src/spotify/token.rs:198`
+  - Test goes in: crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: extend with transfer, pause, resume, seek and token refresh against the mock
+  - Why it is a gap, not an out-trade: Every API request is built from self.api_base and token refresh from self.accounts_base; no hardcoded Spotify hosts remain in non-test code. (run `run5-infra-b`)
+- **minor** `spotify-dev-mock/voice-style-play-succeeds-on-the-dev-vm-with-no-real-spotify`
+  - Unproven: Not dispatched as play_spotify through the tool; transfer not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/spotify/playback.rs:47`, `crates/radiobox-orchestrator/src/bin/mock_spotify.rs:151`
+  - Test goes in: crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: dispatch via the play_spotify tool
+  - Why it is a gap, not an out-trade: Play path searches, looks up the device, transfers then plays; the mock serves these. The e2e test proves search, device and play succeed; only the tool-level dispatch and transfer are unasserted. (run `run5-infra-b`)
+- **minor** `spotify-dev-mock/what-s-playing-reflects-the-last-mocked-play`
+  - Unproven: That the reported item is the most recently played one is not asserted.
+  - Implemented at: `crates/radiobox-orchestrator/src/bin/mock_spotify.rs:154`, `crates/radiobox-orchestrator/src/bin/mock_spotify.rs:187`
+  - Test goes in: crates/radiobox-orchestrator/tests/spotify_mock_e2e.rs: play two different items and assert the second is reported
+  - Why it is a gap, not an out-trade: Mock stores the last play body as now-playing and currently-playing returns it; the e2e test asserts Playing with a title but not which item. (run `run5-infra-b`)
+
 ## spotify-playback (44 gaps, 6 major, of which 1 have no test at all)
 
 - **major** `spotify-playback/episode-selection-is-identical-on-the-aggregator-path`
@@ -3208,18 +3569,159 @@ Total: 778 gaps, 130 major.
   - Test goes in: crates/radiobox-orchestrator/tests/reclaim_voice_command.rs
   - Why it is a gap, not an out-trade: On no device, dispatch speaks SPOTIFY_SPEAKER_OFFLINE via speak_error and returns a silent reclaim_speaker_offline failure. (run `run3-remaining-user-facing`)
 
-## turn-audit (2 gaps, 0 major, of which 0 have no test at all)
+## test-harness (11 gaps, 0 major, of which 0 have no test at all)
 
+- **minor** `test-harness/from-scratch-target-is-not-invoked-by-make-test-all`
+  - Unproven: the whole scenario (no test found). No test asserts test-all does not invoke the from-scratch target.
+  - Implemented at: `Makefile:10`, `deploy/test-all.sh:391`
+  - Test goes in: scripts/tests grep guard on Makefile/test-all.sh
+  - Why it is a gap, not an out-trade: test-all and test-all.sh never reference test-from-scratch-deployment. (run `run5-infra-b`)
+- **minor** `test-harness/local-layers-do-not-require-vm-infrastructure`
+  - Unproven: the whole scenario (no test found). No test asserts run_local precedes any VM contact or needs no VM/VPN/resolver.
+  - Implemented at: `deploy/test-all.sh:391`, `deploy/test-all.sh:104`
+  - Test goes in: scripts/tests (shell test for test-all.sh ordering) or deploy/_lib/tests
+  - Why it is a gap, not an out-trade: run_local runs first and is fully offline; only wording says UTM instead of VM. (run `run5-infra-b`)
+- **minor** `test-harness/missing-utm-preconditions-fail-clearly`
+  - Unproven: the whole scenario (no test found). No test asserts the precondition messages or non-zero exit.
+  - Implemented at: `deploy/test-all.sh:298`, `deploy/test-all.sh:304`
+  - Test goes in: scripts/tests shell test of test-all.sh vm with unset VM_HOST / unreachable host
+  - Why it is a gap, not an out-trade: Missing VM_HOST/VM_USER and an unreachable guest each die with an actionable message. (run `run5-infra-b`)
+- **minor** `test-harness/podcast-fixture-skipped-when-wav-files-missing`
+  - Unproven: the whole scenario (no test found). No test asserts exit 0 on missing WAVs.
+  - Implemented at: `deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh:33`
+  - Test goes in: scripts/tests shell test running the fixture script with a missing sounds/ file
+  - Why it is a gap, not an out-trade: Script prints skip and exits 0 when any WAV is missing, so the stage proceeds to the next fixture. (run `run5-infra-b`)
+- **minor** `test-harness/resolver-default-test-command-is-offline`
+  - Unproven: the whole scenario (no test found). No test asserts npm test excludes the integration directory or that each live file gates on the env flag.
+  - Implemented at: `resolver/package.json:19`, `resolver/tests/integration/resolver.integration.test.ts:3`
+  - Test goes in: resolver/tests (a vitest guard on package.json scripts / gate pattern)
+  - Why it is a gap, not an out-trade: npm test = test:offline which excludes tests/integration; the integration files also gate on RADIOBOX_LIVE_INTEGRATION. (run `run5-infra-b`)
+- **minor** `test-harness/top-level-harness-opts-into-live-resolver-tests`
+  - Unproven: the whole scenario (no test found). No test asserts the env vars and explicit invocation (only podcast file is run, not the other two).
+  - Implemented at: `deploy/test-all.sh:384`
+  - Test goes in: scripts/tests shell test over deploy/test-all.sh
+  - Why it is a gap, not an out-trade: run_vm sets RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL (tunnel) and runs the podcast integration file explicitly. (run `run5-infra-b`)
+- **minor** `test-harness/utm-full-e2e-uses-existing-target`
+  - Unproven: the whole scenario (no test found). No test asserts a failing e2e script fails the run.
+  - Implemented at: `deploy/test-all.sh:277`, `deploy/test-all.sh:357`
+  - Test goes in: scripts/tests shell test driving test-all.sh vm with stubs
+  - Why it is a gap, not an out-trade: run_vm connects to the developer-managed VM via VM_HOST/VM_PROVIDER ssh abstraction and runs e2e scripts under set -e; naming is VM not UTM. (run `run5-infra-b`)
+- **minor** `test-harness/utm-is-not-mutated-by-harness-lifecycle`
+  - Unproven: the whole scenario (no test found). No test asserts the harness never manages the VM lifecycle.
+  - Implemented at: `deploy/test-all.sh:277`
+  - Test goes in: scripts/tests: grep-style guard that test-all.sh/lib never call a VM lifecycle command
+  - Why it is a gap, not an out-trade: No vmrun/utmctl calls anywhere in test-all.sh or deploy/lib; heals only act inside the guest (services, /tmp mode, env). (run `run5-infra-b`)
+- **minor** `test-harness/utm-stage-runs-podcast-fixture-e2e`
+  - Unproven: the whole scenario (no test found). No test asserts the podcast fixture is invoked or its result gates the stage.
+  - Implemented at: `deploy/test-all.sh:357`
+  - Test goes in: scripts/tests shell test over test-all.sh vm
+  - Why it is a gap, not an out-trade: run_vm invokes play-stop-podcast-fixture-e2e.sh under set -e so its failure fails the stage. (run `run5-infra-b`)
+- **minor** `test-harness/from-scratch-target-deploys-then-runs-the-full-suite`
+  - Unproven: No test asserts ordering and that a failed deploy skips test-all.
+  - Implemented at: `Makefile:27`
+  - Test goes in: scripts/tests (make -n / stub make check)
+  - Why it is a gap, not an out-trade: Recipe runs $(MAKE) deploy-vm then $(MAKE) test-all; make stops on the first failing recipe line. (run `run5-infra-b`)
+- **minor** `test-harness/utm-deploys-without-lima-env-override-indirection`
+  - Unproven: No test asserts the inventory has no Lima override vars.
+  - Implemented at: `deploy/ansible/inventory/hosts.yml:9`, `deploy/ansible/inventory/host_vars/radiobox-vm.yml:1`
+  - Test goes in: deploy/_lib/tests (inventory assertion)
+  - Why it is a gap, not an out-trade: Inventory has a radiobox-vm entry with technology-neutral host_vars; no RADIOBOX_LIMA_* override needed. (run `run5-infra-b`)
+
+## tts-packaging (6 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `tts-packaging/alsa-config-is-present-in-the-built-image`
+  - Unproven: the whole scenario (no test found). /etc/asound.conf present in the built image and aplay -L listing default and hw:.
+  - Implemented at: `tts/Containerfile:56`, `tts/etc/asound.conf:19`
+  - Test goes in: static test of tts/Containerfile + tts/etc/asound.conf, or a verify-pi in-container check
+  - Why it is a gap, not an out-trade: Containerfile COPYs etc/asound.conf, which defines pcm.!default over hw:0,0. (run `run5-infra-b`)
+- **minor** `tts-packaging/missing-model-fails-fast`
+  - Unproven: the whole scenario (no test found). Non-zero exit and the missing-model error message.
+  - Implemented at: `tts/src/main.rs:92`
+  - Test goes in: tts/ integration test spawning the binary with PIPER_MODEL_PATH set to a missing file (or extract the check into a testable fn in tts/src/main.rs)
+  - Why it is a gap, not an out-trade: main() prints 'Piper model not found at <path>' to stderr and exits 1 before serving. (run `run5-infra-b`)
+- **minor** `tts-packaging/output-device-override-is-honored`
+  - Unproven: the whole scenario (no test found). aplay -D target and the device name in the 5xx body.
+  - Implemented at: `tts/src/main.rs:78`, `tts/src/main.rs:280`, `tts/src/main.rs:291`
+  - Test goes in: tts/src/main.rs unit tests using a stub aplay on PATH
+  - Why it is a gap, not an out-trade: alsa mode passes -D <RADIOBOX_TTS_OUTPUT_DEVICE> to aplay and a failure returns 500 naming the device; alsa is the rollback path only. (run `run5-infra-b`)
+- **minor** `tts-packaging/image-contains-piper-runtime-and-voice-model`
+  - Unproven: Image contents (runnable piper, model at PIPER_MODEL_PATH) are not asserted by any offline test.
+  - Implemented at: `tts/Containerfile:67`, `tts/Containerfile:75`, `tts/src/main.rs:116`
+  - Test goes in: deploy/_lib/tests/test_verify_state_behaviour_split.py (extend) or a Containerfile static-content test
+  - Why it is a gap, not an out-trade: Containerfile installs piper, downloads the pinned model and asserts it with test -s; /health returns voice and model_path. (run `run5-infra-b`)
+- **minor** `tts-packaging/read-only-verify-does-not-speak`
+  - Unproven: Piper state checks passing in the bare run (partly covered by test_role_no_longer_speaks).
+  - Implemented at: `deploy/satellite/verify.sh:440`, `deploy/satellite/verify.sh:441`
+  - Test goes in: deploy/_lib/tests/test_verify_invasive_flag.py
+  - Why it is a gap, not an out-trade: Bare run emits the skipped PASS line and does not call /speak. (run `run5-infra-b`)
+- **minor** `tts-packaging/verifier-passes-on-alsa-guest`
+  - Unproven: The printed latency text and that Piper unit health/passthrough PASS in the same run.
+  - Implemented at: `deploy/satellite/verify.sh:438`, `deploy/satellite/verify.sh:447`, `deploy/ansible/roles/verification/tasks/main.yml:42`
+  - Test goes in: deploy/_lib/tests/test_verify_invasive_flag.py
+  - Why it is a gap, not an out-trade: Z7 under invasive mode POSTs /speak and prints latency; unit health and passthrough are role checks. (run `run5-infra-b`)
+
+## turn-audit (12 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `turn-audit/backfill-runs-are-labelled-distinctly-from-nightly-runs`
+  - Unproven: the whole scenario (no test found). source label on pushed line.
+  - Implemented at: `tools/turn_audit/src/cli.py:235`, `tools/turn_audit/src/cli.py:281`
+  - Test goes in: tools/turn_audit/tests/test_cli.py: assert loki push labels
+  - Why it is a gap, not an out-trade: run_date adds labels['source'] when source_label is given. (run `run5-infra-b`)
 - **minor** `turn-audit/launchdaemon-plist-shape`
   - Unproven: the whole scenario (no test found). RunAtLoad false, calendar interval, UserName, transcripts-cache flag and log paths are not asserted; deploy-config shape, not a spoken command
   - Implemented at: `deploy/ansible/roles/macstudio_turn_audit/templates/co.radiobox.turn-audit.plist.j2:47`
   - Test goes in: extend deploy/_lib/tests/test_turn_audit_plist_path.py to render the plist and assert the keys
   - Why it is a gap, not an out-trade: Template sets RunAtLoad false, StartCalendarInterval hour/minute, UserName, --transcripts-cache and log paths from log_dir. (run `run5-infra-b`)
+- **minor** `turn-audit/no-transcript-text-reaches-the-loki-metrics-stream`
+  - Unproven: the whole scenario (no test found). Absence of ground_truth/raw_transcript keys.
+  - Implemented at: `tools/turn_audit/src/metrics.py:128`
+  - Test goes in: tools/turn_audit/tests/test_metrics.py
+  - Why it is a gap, not an out-trade: build_metrics returns only counts, rates and latency aggregates; no free-text field. (run `run5-infra-b`)
 - **minor** `turn-audit/role-is-idempotent`
   - Unproven: the whole scenario (no test found). no test that a no-change second run skips bootout/bootstrap; internal tooling
   - Implemented at: `deploy/ansible/roles/macstudio_turn_audit/tasks/reload_service.yml:6`
   - Test goes in: a deploy/_lib test asserting the end_play guard conditions in reload_service.yml
   - Why it is a gap, not an out-trade: reload_service ends play when neither package nor plist changed, skipping bootout/bootstrap; template task is idempotent. (run `run5-infra-b`)
+- **minor** `turn-audit/single-date-run`
+  - Unproven: the whole scenario (no test found). Whole-flow wiring in one test.
+  - Implemented at: `tools/turn_audit/src/cli.py:168`
+  - Test goes in: tools/turn_audit/tests/test_cli.py: drive run_date with fakes
+  - Why it is a gap, not an out-trade: run_date does pull, transcribe, Loki join, classify, report, NAS push and metrics push in that order. (run `run5-infra-b`)
+- **minor** `turn-audit/a-failed-date-is-visible-in-loki-not-only-on-stderr`
+  - Unproven: Push-failure path exit code and success line unchanged.
+  - Implemented at: `tools/turn_audit/src/cli.py:75`, `tools/turn_audit/src/cli.py:318`
+  - Test goes in: tools/turn_audit/tests/test_cli.py
+  - Why it is a gap, not an out-trade: run_dates pushes failure line, push_failure_line swallows its own errors, failed list and exit code unaffected. (run `run5-infra-b`)
+- **minor** `turn-audit/a-truncated-loki-query-is-flagged-not-silently-trusted`
+  - Unproven: Pushed line carries loki_truncated=true.
+  - Implemented at: `tools/turn_audit/src/cli.py:139`, `tools/turn_audit/src/cli.py:188`, `tools/turn_audit/src/cli.py:220`
+  - Test goes in: tools/turn_audit/tests/test_cli.py
+  - Why it is a gap, not an out-trade: fetch_day_lines warns and returns truncated, which flows into build_metrics loki_truncated and the pushed line. (run `run5-infra-b`)
+- **minor** `turn-audit/asr-divergence-is-not-checked-across-a-bail-then-recapture-boundary`
+  - Unproven: Bail exemption independent of clean-outcome override.
+  - Implemented at: `tools/turn_audit/src/classify.py:224`
+  - Test goes in: tools/turn_audit/tests/test_classify.py: use a non-clean recv
+  - Why it is a gap, not an out-trade: Divergence check requires not w1_bailed. (run `run5-infra-b`)
+- **minor** `turn-audit/backfill-run-recovers-a-gap-with-no-special-casing`
+  - Unproven: Inclusive range order.
+  - Implemented at: `tools/turn_audit/src/cli.py:244`, `tools/turn_audit/src/cli.py:334`
+  - Test goes in: tools/turn_audit/tests/test_cli.py
+  - Why it is a gap, not an out-trade: _date_range is inclusive and ordered; run_dates iterates in order. (run `run5-infra-b`)
+- **minor** `turn-audit/clip-pull-uses-tar-over-ssh`
+  - Unproven: Literal command line and sentinel withheld on failed pull.
+  - Implemented at: `tools/turn_audit/src/nas_transport.py:37`, `tools/turn_audit/src/clips.py:139`
+  - Test goes in: tools/turn_audit/tests/test_nas_transport.py and test_clips.py
+  - Why it is a gap, not an out-trade: pull_dir runs ssh 'cd root && tar cf - date=..' piped to tar xf -; sentinel written after pull_dir returns (raises on failure). (run `run5-infra-b`)
+- **minor** `turn-audit/daily-metrics-line-shape`
+  - Unproven: Scenario's numbers and the pushed JSON line.
+  - Implemented at: `tools/turn_audit/src/metrics.py:77`, `tools/turn_audit/src/cli.py:238`
+  - Test goes in: tools/turn_audit/tests/test_metrics.py with the 30-turn numbers
+  - Why it is a gap, not an out-trade: build_metrics emits all quoted fields (plus extras); the spec says 'includes', so it holds. (run `run5-infra-b`)
+- **minor** `turn-audit/report-files-land-under-a-dated-nas-directory`
+  - Unproven: Wiring to the NAS path.
+  - Implemented at: `tools/turn_audit/src/report.py:119`, `tools/turn_audit/src/report.py:138`, `tools/turn_audit/src/nas_transport.py:15`
+  - Test goes in: tools/turn_audit/tests/test_report.py
+  - Why it is a gap, not an out-trade: write_report writes under date=<date>; push_report_to_nas uses REPORTS_ROOT=/volume1/docker/radiobox-logs/turn-audit-reports with date=<date>. (run `run5-infra-b`)
 
 ## vm-service-health (4 gaps, 0 major, of which 0 have no test at all)
 

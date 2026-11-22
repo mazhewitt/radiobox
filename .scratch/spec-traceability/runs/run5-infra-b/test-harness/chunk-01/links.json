@@ -1,0 +1,129 @@
+{
+ "capability": "test-harness",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "test-harness/full-laptop-run-executes-layers-in-order",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_test_harness.py",
+     "test_name": "test_removed_vm_provider_is_gone_everywhere",
+     "line": 21
+    }
+   ],
+   "reason": "Only the no-Lima guard is asserted (the old VM provider string is absent from deploy/, docs/, Makefile, CLAUDE.md). Nothing checks the layer order or the fail-on-first-layer behaviour of deploy/test-all.sh.",
+   "unproven": "Layer ordering (local unit, mocked component, VM e2e) and non-zero exit on the first failed layer."
+  },
+  {
+   "scenario_id": "test-harness/local-layers-do-not-require-vm-infrastructure",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test checks that run_local in deploy/test-all.sh runs before the VM is contacted or that it needs no VM/VPN/BBC. test_local_stage_does_not_reference_removed_vm_tests only checks one removed path string."
+  },
+  {
+   "scenario_id": "test-harness/resolver-default-test-command-is-offline",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The live integration files gate themselves with describe.skip on RADIOBOX_LIVE_INTEGRATION, but no test asserts that npm test skips them or runs offline. These are the gated suites, not tests of the gate."
+  },
+  {
+   "scenario_id": "test-harness/top-level-harness-opts-into-live-resolver-tests",
+   "verdict": "none",
+   "tests": [],
+   "reason": "deploy/test-all.sh sets RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL for the podcast integration run, but no test asserts it."
+  },
+  {
+   "scenario_id": "test-harness/utm-full-e2e-uses-existing-target",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The VM stage in test-all.sh is not asserted by any unit test. The scenario names UTM, the code now uses a Fusion VM over ssh, and the proof would be a VM e2e run."
+  },
+  {
+   "scenario_id": "test-harness/utm-is-not-mutated-by-harness-lifecycle",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts that test-all.sh never starts, stops or snapshots the VM."
+  },
+  {
+   "scenario_id": "test-harness/missing-utm-preconditions-fail-clearly",
+   "verdict": "none",
+   "tests": [],
+   "reason": "require_guest_answers preflight with a die message exists in test-all.sh. deploy/_lib/tests/test_env_failure_preflight.py covers the helper only, not the make test-all failure message, and no test asserts it."
+  },
+  {
+   "scenario_id": "test-harness/partial-run-can-skip-utm-explicitly",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The flag is now SKIP_VM_E2E, not SKIP_UTM_E2E. No test in scripts/tests or deploy/_lib/tests exercises it or its PARTIAL RUN messages."
+  },
+  {
+   "scenario_id": "test-harness/developer-reads-laptop-test-runbook",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test checks the content of deploy/TESTING.md."
+  },
+  {
+   "scenario_id": "test-harness/utm-deploys-without-lima-env-override-indirection",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_test_harness.py",
+     "test_name": "test_removed_vm_provider_is_gone_everywhere",
+     "line": 21
+    },
+    {
+     "file": "deploy/_lib/tests/test_test_harness.py",
+     "test_name": "test_vm_deploy_wrapper_targets_vm_inventory",
+     "line": 67
+    }
+   ],
+   "reason": "One test asserts that the old VM provider name is absent everywhere in deploy/ and docs/, and another that the deploy wrapper targets the radiobox-vm inventory. Neither proves that the RADIOBOX_LIMA_SSH_* variables are not required, nor that the inventory entry is UTM-named.",
+   "unproven": "Absence of the Lima env-override requirement, and the UTM-named direct inventory entry (the code now has a technology-neutral VM entry)."
+  },
+  {
+   "scenario_id": "test-harness/no-ci-workflow-is-changed-for-this-command",
+   "verdict": "none",
+   "tests": [],
+   "reason": "A change-time constraint on workflows. No test asserts the contents of .github/workflows/ci.yml."
+  },
+  {
+   "scenario_id": "test-harness/pi-parity-remains-future-work",
+   "verdict": "none",
+   "tests": [],
+   "reason": "A change-time constraint. No test asserts the absence of a Pi parity target."
+  },
+  {
+   "scenario_id": "test-harness/utm-stage-runs-podcast-fixture-e2e",
+   "verdict": "none",
+   "tests": [],
+   "reason": "test-all.sh runs deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh. Only a VM e2e run proves it, and no unit test asserts the invocation."
+  },
+  {
+   "scenario_id": "test-harness/podcast-fixture-skipped-when-wav-files-missing",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The fixture script has a skip branch for missing WAVs, but no test exercises it."
+  },
+  {
+   "scenario_id": "test-harness/from-scratch-target-deploys-then-runs-the-full-suite",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_test_harness.py",
+     "test_name": "test_from_scratch_target_is_deploy_vm_then_test_all",
+     "line": 41
+    }
+   ],
+   "reason": "test_from_scratch_target_is_deploy_vm_then_test_all asserts the Makefile recipe contains deploy-vm and test-all and no longer uses the old script. It does not assert the order, nor that test-all is skipped after a failed deploy.",
+   "unproven": "Ordering (deploy-vm before test-all) and non-zero exit with no test-all after a failed deploy."
+  },
+  {
+   "scenario_id": "test-harness/from-scratch-target-is-not-invoked-by-make-test-all",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts that test-all (Makefile or deploy/test-all.sh) never invokes test-from-scratch-deployment."
+  }
+ ]
+}

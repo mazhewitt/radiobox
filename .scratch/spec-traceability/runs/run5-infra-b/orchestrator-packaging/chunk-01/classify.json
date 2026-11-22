@@ -1,0 +1,320 @@
+{
+ "capability": "orchestrator-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "orchestrator-packaging/image-is-built-and-loaded-on-the-guest",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 244
+    },
+    {
+     "file": "deploy/ansible/inventory/group_vars/all.yml",
+     "line": 52
+    }
+   ],
+   "reason": "Code contradicts a clause of the scenario.",
+   "spec_says": "Image is tagged debian-trixie-<YYYYMMDD> and loaded via podman save | ssh podman load.",
+   "code_does": "Image is tagged debian-bookworm-<source-rev> (last-touch commit sha, with -dirty-<epoch>), built from a bookworm Containerfile, and shipped as a tarball copied to /var/cache/radiobox/images then podman load by a handler."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-does-not-contain-a-rust-toolchain-or-node-chromium",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/Containerfile",
+     "line": 44
+    }
+   ],
+   "reason": "Code contradicts a clause of the scenario.",
+   "spec_says": "Runtime image has no cargo/node/chromium and compressed size is well under 80MB.",
+   "code_does": "Multi-stage build drops cargo/node/chromium, but the runtime layer adds mpv, curl and openssh-client on debian:bookworm-slim, so the size is far above 80MB."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-build-is-skipped-if-the-dated-tag-already-exists-locally",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 244
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 254
+    }
+   ],
+   "reason": "Code contradicts a clause of the scenario.",
+   "spec_says": "A same-day rerun logs that the dated local image exists and skips podman build.",
+   "code_does": "Tag is source-rev based, not dated; build is skipped via ansible `creates:` on the tarball, with no log line saying the image exists."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/quadlet-source-is-present-and-unit-is-generated",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 70
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 339
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 460
+    }
+   ],
+   "reason": "Needs a deployed guest; verification role checks unit active and generator output (verify-vm / verify-pi Probe N)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/provisioning-is-idempotent-for-the-orchestrator-quadlet",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/tasks/main.yml",
+     "line": 70
+    }
+   ],
+   "reason": "Template task with notify-on-change restart is idempotent by construction, but container creation timestamp can only be seen on a deployed guest."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-http-port-is-reachable-from-the-lan",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 114
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 389
+    }
+   ],
+   "reason": "Network reachability from the laptop; covered by verify.sh Probe T."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-reaches-resolver-via-root-loopback",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 15
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 527
+    }
+   ],
+   "reason": "Runtime networking between host-network containers; verify checks Network=host and /health resolver.reachable."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/orchestrator-reaches-ollama-on-the-lan",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 15
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 386
+    }
+   ],
+   "reason": "Needs live LAN Ollama; verify checks /health ollama.reachable and the ranker probe."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/env-changes-apply-on-restart-without-rebuilding-the-image",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 16
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 243
+    }
+   ],
+   "reason": "Quadlet uses EnvironmentFile=/etc/radiobox/orchestrator.env and the env task is mode 0640 with a restart notify.",
+   "test_surface": "deploy/ansible tests or a Quadlet-render assertion near the verification role",
+   "unproven": "That the env file is referenced via EnvironmentFile= and re-read on restart with the image tag unchanged."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/image-does-not-contain-orchestrator-credentials",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/Containerfile",
+     "line": 67
+    },
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 243
+    }
+   ],
+   "reason": "Containerfile copies only the binaries and picker weights; env file is rendered root:root 0640 on the host.",
+   "test_surface": "a check of crates/radiobox-orchestrator/.dockerignore plus the env task mode",
+   "unproven": "No env file in the image and the env file's mode/ownership (root:root 0640)."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/resolver-restart-does-not-restart-the-orchestrator",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 6
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 7
+    }
+   ],
+   "reason": "Unit has After=/Wants= on resolver (and piper) with no BindsTo/PartOf.",
+   "test_surface": "Quadlet render assertion for After=/Wants= and absence of BindsTo=/PartOf=",
+   "unproven": "Absence of BindsTo=/PartOf= and that a resolver restart leaves the orchestrator running."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/host-boot-starts-both-units-in-the-right-order",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 6
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 7
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 48
+    }
+   ],
+   "reason": "After=/Wants= resolver plus WantedBy=multi-user.target and Restart=on-failure.",
+   "test_surface": "Quadlet render assertion alongside the verification role",
+   "unproven": "Resolver-before-orchestrator ordering and WantedBy=multi-user.target."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/upgrade-path-is-image-build-image-load-restart",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/tasks/main.yml",
+     "line": 244
+    },
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 35
+    }
+   ],
+   "reason": "Code contradicts a clause of the scenario.",
+   "spec_says": "Post-restart /health reports the new build identifier (commit SHA or build timestamp).",
+   "code_does": "Build, copy and load, restart are implemented, but the orchestrator /health shape (orchestrator.running, ollama, resolver, tts, spotify, ranker) has no build identifier."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-picks-up-the-new-image",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/image_delivery/handlers/main.yml",
+     "line": 35
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 13
+    }
+   ],
+   "reason": "Needs a real deploy; new tag in the Quadlet Image= plus the load handler restart makes it so."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-after-a-clean-stop",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 50
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 53
+    }
+   ],
+   "reason": "PodmanArgs=--replace and ExecStartPre=-podman rm -f radiobox-orchestrator remove the prior container.",
+   "test_surface": "Quadlet render assertion for --replace and ExecStartPre podman rm -f",
+   "unproven": "That a restart leaves exactly one container and binds 8080 first try."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/restart-with-a-pre-existing-orphan-listener-on-port-8080",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 53
+    }
+   ],
+   "reason": "Orphan host-netns listener needs a live guest; code removes the old container, a bind failure would exit and show in journalctl."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/verifier-passes-after-a-successful-provision",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 449
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 386
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 460
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 389
+    }
+   ],
+   "reason": "Probe M (Quadlet Image= ref), Probe N (generator output) and /health shape asserts exist.",
+   "test_surface": "deploy/ansible verification role / verify-vm run",
+   "unproven": "Probes are implemented, but no test runs them against a rendered guest."
+  },
+  {
+   "scenario_id": "orchestrator-packaging/verifier-fails-loudly-when-the-orchestrator-is-missing",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 339
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 17
+    }
+   ],
+   "reason": "Code contradicts a clause of the scenario.",
+   "spec_says": "Failing probe points at journalctl -u radiobox-orchestrator.service -n 50.",
+   "code_does": "Ansible active-state and /health checks fail with a bare assertion and no journalctl hint; only verify.sh orchestrator probes carry the hint."
+  }
+ ]
+}

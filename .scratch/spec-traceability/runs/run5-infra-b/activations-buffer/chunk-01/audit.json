@@ -1,0 +1,4 @@
+{"capability":"activations-buffer","chunk":1,"rows":[
+{"scenario_id":"activations-buffer/weather-llm-record-carries-per-skill-intent","confirmed":true,"reason":"Test asserts intent.skill=weather, via=llm with prose call present, command=weather_query, horizon=today, location=Küsnacht, outcome=success on the written record."},
+{"scenario_id":"activations-buffer/maths-gemma-fallback-record-carries-intent-via-llm","confirmed":true,"reason":"Test asserts skill=maths, via=llm, command=calculate and expression from Gemma tool call in the written record; ASR disabled so parser cannot match, Gemma path is exercised."}
+]}

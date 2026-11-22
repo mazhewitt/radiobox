@@ -1,0 +1,198 @@
+{
+ "capability": "activations-buffer",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "activations-buffer/enabled-by-default",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test builds Config from env with no RADIOBOX_ACTIVATIONS_* vars and asserts the default; test_default.rs sets enabled=false for tests."
+  },
+  {
+   "scenario_id": "activations-buffer/per-host-opt-out-disables-writes",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "disabled_is_noop",
+     "line": 397
+    }
+   ],
+   "reason": "disabled_is_noop asserts a writer with enabled=false writes nothing.",
+   "unproven": "Env var RADIOBOX_ACTIVATIONS_ENABLED=false parsing and the absence of a startup log line claiming capture."
+  },
+  {
+   "scenario_id": "activations-buffer/enabled-host-writes-a-record-per-listen",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "record_writes_pair",
+     "line": 359
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs",
+     "test_name": "listen_writes_activation_record_for_successful_turn",
+     "line": 14
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "filename_stem_format_is_sortable",
+     "line": 486
+    }
+   ],
+   "reason": "Writer test and /listen test assert a .wav and .json stem appear; stem format test checks prefix/suffix.",
+   "unproven": "Exactly-one-stem on error turns, wav content equals request bytes, full YYYY-MM-DDTHH-MM-SS-mmmZ pattern."
+  },
+  {
+   "scenario_id": "activations-buffer/writer-failure-does-not-break-listen",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test makes the activations dir read-only/full and checks response and warn log."
+  },
+  {
+   "scenario_id": "activations-buffer/asr-regex-fast-path-record-carries-asr-per-skill-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Activation /listen tests run with ASR disabled and drive the LLM path; none asserts asr.transcript with a regex play-radio-four record."
+  },
+  {
+   "scenario_id": "activations-buffer/timer-regex-record-carries-per-skill-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "The only timer activation test goes via Gemma (via=llm) with 60s, not the regex path with 300 seconds."
+  },
+  {
+   "scenario_id": "activations-buffer/playback-control-regex-record-carries-per-skill-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No activation-record test for a pause regex turn."
+  },
+  {
+   "scenario_id": "activations-buffer/bbc-fallthrough-llm-record-carries-per-skill-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No activation record test for a BBC LLM fallthrough turn."
+  },
+  {
+   "scenario_id": "activations-buffer/weather-llm-record-carries-per-skill-intent",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs",
+     "test_name": "weather_listen_writes_activation_record_with_per_skill_intent",
+     "line": 49
+    }
+   ],
+   "reason": "Asserts skill=weather, via=llm (after the prose call), command=weather_query, horizon and location, outcome success."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-parser-hit-record-carries-intent-via-regex",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Maths activation test with the same expression runs with ASR disabled and asserts via=llm; no test exercises the deterministic parser path recording via=regex."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-gemma-fallback-record-carries-intent-via-llm",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+     "test_name": "maths_calculate_listen_writes_activation_record",
+     "line": 48
+    }
+   ],
+   "reason": "Asserts skill=maths, via=llm, command=calculate, and expression from the Gemma tool call."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-fallback-template-record-carries-outcome-refused",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+     "test_name": "maths_unsupported_unit_listen_writes_outcome_refused",
+     "line": 154
+    }
+   ],
+   "reason": "Asserts skill=maths, via=llm, outcome=refused and no error for an unsupported-unit refusal.",
+   "unproven": "The parser-miss plus empty/invalid Gemma polite-fallback path is not exercised."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-convert-record-carries-from-to-units",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+     "test_name": "maths_convert_with_ingredient_listen_writes_activation_record",
+     "line": 98
+    }
+   ],
+   "reason": "Asserts command=convert with value/from_unit/to_unit args for a Gemma-routed 1 cup to g turn.",
+   "unproven": "500 ml to cups values and the parser-match path."
+  },
+  {
+   "scenario_id": "activations-buffer/validation-failure-record-carries-outcome-error-and-no-intent",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test sends a malformed multipart body and checks the activation record (turn_endings tests cover ASR-unavailable and routed errors only)."
+  },
+  {
+   "scenario_id": "activations-buffer/pre-s2-record-is-still-readable",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No replay-tooling reader test accepts intent.skill=monolithic."
+  },
+  {
+   "scenario_id": "activations-buffer/eviction-enforces-the-cap",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "evict_caps_at_n",
+     "line": 371
+    }
+   ],
+   "reason": "Writes cap+5 records and asserts exactly cap stems remain.",
+   "unproven": "That the oldest are the ones removed and every remaining stem keeps both files."
+  },
+  {
+   "scenario_id": "activations-buffer/cap-is-configurable-at-startup",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "evict_caps_at_n",
+     "line": 371
+    }
+   ],
+   "reason": "Writer honours a non-default cap (5).",
+   "unproven": "RADIOBOX_ACTIVATIONS_CAP env parsing and the 21st-write boundary."
+  },
+  {
+   "scenario_id": "activations-buffer/oversized-wav-is-silently-skipped",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "test_name": "oversized_wav_dropped",
+     "line": 388
+    }
+   ],
+   "reason": "Asserts an oversized wav produces no stems.",
+   "unproven": "Info log with byte count and turn id, and unchanged /listen response."
+  },
+  {
+   "scenario_id": "activations-buffer/container-deploy-mounts-the-named-volume",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only Quadlet templates/verify checks (radiobox-activations.volume.j2) cover this; no in-tree test asserts it."
+  },
+  {
+   "scenario_id": "activations-buffer/no-http-read-surface",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts absence of an activations read route."
+  }
+ ]
+}

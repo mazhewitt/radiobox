@@ -1,0 +1,43 @@
+{
+ "capability": "wakeword-packaging",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "wakeword-packaging/earcon-plays-on-wake-detection",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Earcon now plays via canned-cue tests that monkeypatch _CANNED_BY_ID; none assert /opt/radiobox/assets/boop.wav via sounddevice with block-before-capture under this scenario's wording."
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only test_committed_tick_wav checks boop.wav duration/centre against tick; no test checks the container path, format, or 32 KiB bound."
+  },
+  {
+   "scenario_id": "wakeword-packaging/earcon-path-constant-is-importable-for-tests",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No EARCON_PATH constant exists in satellite/src; grep found none in tests."
+  },
+  {
+   "scenario_id": "wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Needs a container with PortAudio enumeration; only VM/verify checks could cover it. No unit test found."
+  },
+  {
+   "scenario_id": "wakeword-packaging/alsa-config-is-present-in-the-built-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test references /etc/asound.conf or arecord -L; image-level check only."
+  },
+  {
+   "scenario_id": "wakeword-packaging/capture-device-override-always-wins-over-the-baked-default",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Tests only assert default capture_device and env template key presence; none assert override is used or logged."
+  }
+ ]
+}

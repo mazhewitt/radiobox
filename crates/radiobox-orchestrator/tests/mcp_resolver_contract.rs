@@ -280,6 +280,7 @@ async fn tracking_mcp_tools_to_resolver() {
 /// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`):
 /// its endpoint answers exactly like any other unknown MCP tool, and nothing
 /// reaches the resolver.
+// spec: mcp-tool-surface/the-retired-search-endpoint-answers-as-an-unknown-tool
 #[tokio::test]
 async fn retired_search_bbc_sounds_endpoint_is_an_unknown_tool() {
     let (resolver, state) = spawn_tracking_resolver().await;

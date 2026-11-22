@@ -1,0 +1,90 @@
+{
+ "capability": "asr-server",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "asr-server/server-returns-a-transcript-for-a-valid-wav",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "test_name": "transcribes_play_radio_4_when_model_available",
+     "line": 391
+    },
+    {
+     "file": "crates/radiobox-asr-client/tests/transcribe_against_real_server.rs",
+     "test_name": "transcribes_play_radio_1_when_server_available",
+     "line": 14
+    }
+   ],
+   "reason": "Live-model tests assert transcript content, dur_ms > 0 and non-empty model_id, but both return early (pass) unless an env var/model/server is present, so they do not fail in the normal suite.",
+   "unproven": "Server-measured dur_ms and model_id are only asserted in the env-gated client test (not the server test); neither runs by default."
+  },
+  {
+   "scenario_id": "asr-server/server-rejects-unsupported-audio-formats",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "test_name": "rejects_wrong_sample_rate",
+     "line": 226
+    },
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "test_name": "rejects_non_wav_bytes",
+     "line": 249
+    },
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "test_name": "invalid_wav_maps_to_grpc_invalid_argument",
+     "line": 304
+    }
+   ],
+   "reason": "Decoder rejection of 48 kHz, garbage bytes, 8-bit, stereo, float is asserted and InvalidWav maps to INVALID_ARGUMENT with a message containing 16000.",
+   "unproven": "No end-to-end RPC test of the status for a bad WAV (message tested on a hand-built error), no MP3 case, and no assertion that the server does not crash or hold the model busy."
+  },
+  {
+   "scenario_id": "asr-server/warm-p50-stays-within-budget",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched asr-server and asr-client tests and deploy for p50/p95 latency assertions; only eval tooling measures it, no test asserts the 1100/1400 ms bounds."
+  },
+  {
+   "scenario_id": "asr-server/cold-start-tolerates-metal-kernel-compilation",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test covers cold-start port timing or the 300 s wait_for in health_check.yml; at most a deploy/verify-time behaviour."
+  },
+  {
+   "scenario_id": "asr-server/server-starts-at-boot-and-restarts-on-crash",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test of launchd boot start or KeepAlive restart timing; plist template deploy/ansible/roles/macstudio_asr_server only exercised by deploy, not by a test."
+  },
+  {
+   "scenario_id": "asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts macstudio_asr_server role idempotence, changed=0 or the port wait; only make deploy-macstudio itself exercises it."
+  },
+  {
+   "scenario_id": "asr-server/upgrade-swaps-binary-cleanly-without-dropping-in-flight-requests",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test covers the bootout/bootstrap swap timing; orchestrator ASR-fallback tests in http_listen.rs cover fallback on unreachable ASR generally, not this swap scenario."
+  },
+  {
+   "scenario_id": "asr-server/model-swap-downloads-and-checksum-verifies-the-new-weights",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test covers the model download, sha256 failure, env update or retained prior models in the macstudio_asr_server role."
+  },
+  {
+   "scenario_id": "asr-server/orchestrator-restart-does-not-affect-asr-server",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test restarts the orchestrator and checks the ASR server PID or next RPC."
+  }
+ ]
+}

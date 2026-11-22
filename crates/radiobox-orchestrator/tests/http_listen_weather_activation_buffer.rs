@@ -45,6 +45,7 @@ async fn await_activation_stem(dir: &std::path::Path) -> String {
     panic!("activation stem never written");
 }
 
+// spec: activations-buffer/weather-llm-record-carries-per-skill-intent
 #[tokio::test]
 async fn weather_listen_writes_activation_record_with_per_skill_intent() {
     let _guard = env_guard();

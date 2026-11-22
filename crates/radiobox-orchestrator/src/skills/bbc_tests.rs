@@ -785,6 +785,7 @@ fn bbc_scoped_prompt_excludes_cross_skill_rules() {
 /// `search_bbc_sounds` was retired (`.scratch/bbc-search-endpoint-missing/01`):
 /// neither the scoped BBC prompt nor the aggregator may offer it, and both
 /// route a find/search request for a programme to `play_audio` instead.
+// spec: mcp-tool-surface/bbc-prompts-route-find-and-search-requests-to-play-audio
 #[test]
 fn bbc_prompts_do_not_offer_retired_search_tool() {
     let aggregator = radiobox_common::skill_prompts::default_intent_prompt();

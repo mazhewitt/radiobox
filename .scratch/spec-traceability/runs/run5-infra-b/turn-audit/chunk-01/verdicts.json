@@ -1,0 +1,40 @@
+{
+  "capability": "turn-audit",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "turn-audit/cache-miss-transcribes-and-updates-the-cache",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "60ab7bda",
+          "note": "Deliberate commit (2026-08-09, after the spec was created in bb5b34a0 on 2026-07-25): 'Also pins language=\"en\" on both mlx-whisper call sites. Radiobox is English-only, and auto-detect was flipping short or noisy clips into other languages (TV bleed transcribed as Welsh, near-silence as \"Gracias.\")'."
+        },
+        {
+          "kind": "code",
+          "ref": "tools/turn_audit/src/transcribe.py:27",
+          "note": "LANGUAGE = \"en\" with a comment recording the reason; line 36 calls mlx_whisper.transcribe(path, path_or_hf_repo=model, language=LANGUAGE), model defaulting to mlx-community/whisper-large-v3-mlx."
+        },
+        {
+          "kind": "code",
+          "ref": "tools/turn_audit/tests/test_transcribe.py:20",
+          "note": "Test added in the same commit asserts language == \"en\", so the pin is intended behaviour."
+        },
+        {
+          "kind": "history",
+          "ref": "openspec/specs/turn-audit/spec.md",
+          "note": "The only spec commit after 60ab7bda (d1367621) archives unrelated capabilities; the scenario text predates the language pin and was never updated."
+        }
+      ],
+      "reasoning": "The spec's call signature was written when the capability was archived (bb5b34a0, 2026-07-25). Two weeks later commit 60ab7bda deliberately added language=\"en\" with a stated reason (auto-detect mistranscribing English clips) and a test pinning it. The code moved last, on purpose, so the scenario is stale rather than the code being wrong. Cache write-back and the large-v3 model are unchanged and still match. Grade kept as minor: the gap is an extra argument, not a change in what the user sees from the audit.",
+      "proposed_spec_text": "#### Scenario: Cache miss transcribes and updates the cache\n\n- **WHEN** a clip's filename is not in the transcripts cache\n- **THEN** the tool transcribes it via `mlx_whisper.transcribe(path,\n  path_or_hf_repo=\"mlx-community/whisper-large-v3-mlx\", language=\"en\")`\n  (language pinned to English so short or noisy clips cannot be\n  auto-detected as another language) and writes the result back into the\n  cache file",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Opposing case tried: 'defect' -- the spec's exact call (no language kwarg) is the intended contract and the pin is drift. It fails: 60ab7bda (2026-08-09) adds language=\"en\" deliberately with a recorded reason in both the commit message and the comment at tools/turn_audit/src/transcribe.py:23-27, plus a test, and no spec commit since (only d1367621, unrelated archive) or open change revisits it; the requirement prose ('mlx-whisper large-v3 via the Python API, not the CLI') is about API-vs-CLI and model, both still true. So code moved last on purpose: spec-wrong holds. One thing the verdict did not weigh, which does not flip it but makes the proposed_spec_text incomplete: 247a0df7 (2026-11-11, .scratch/satellite-post-wake-endpointing/01) made transcribe_clips cut tail-bearing clips to preroll+window 1 by default (_transcribe_window1, transcribe.py:86 and :95-106), so on a cache miss mlx_whisper.transcribe receives a temp window-1 WAV, not the clip's own path, unless include_tail. That too is a deliberate, newer commit, so the corrected scenario should also say a clip carrying a window1_end marker is transcribed as preroll + window 1 only."
+      }
+    }
+  ]
+}

@@ -47,6 +47,7 @@ def test_pull_day_clips_skips_pull_when_sentinel_present(tmp_path, monkeypatch):
     assert calls == []  # no pull attempted -- sentinel says it's already complete
 
 
+# spec: turn-audit/a-partial-prior-pull-is-retried-not-trusted
 def test_pull_day_clips_repulls_partial_extraction_missing_sentinel(tmp_path, monkeypatch):
     # A directory with *.wav files but no sentinel represents a partial
     # pull (network drop mid-tar-stream, killed process) -- it must NOT

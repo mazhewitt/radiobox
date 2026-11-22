@@ -48,6 +48,7 @@ describe('periodic VPN readiness log line', () => {
     vi.useRealTimers()
   })
 
+  // spec: log-aggregation/two-intervals-elapse
   it('emits one structured line per interval', async () => {
     const log = makeLog()
     const handle = startVpnReadinessLog(log, { intervalMs: 60_000, getReadiness: async () => UK })
@@ -69,6 +70,7 @@ describe('periodic VPN readiness log line', () => {
     expect(log.lines).toHaveLength(2)
   })
 
+  // spec: log-aggregation/the-two-failure-modes-are-distinguishable
   it('distinguishes a blacklisted UK exit from a dead tunnel', async () => {
     const log = makeLog()
     const readings = [BLACKLISTED, TUNNEL_DOWN]
@@ -94,6 +96,7 @@ describe('periodic VPN readiness log line', () => {
     expect(log.lines[0]).not.toEqual(log.lines[1])
   })
 
+  // spec: log-aggregation/the-emitter-is-disabled
   it('starts no timer when the interval is 0', async () => {
     const log = makeLog()
     const handle = startVpnReadinessLog(log, { intervalMs: 0, getReadiness: async () => UK })

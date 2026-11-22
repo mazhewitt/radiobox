@@ -141,6 +141,7 @@ async fn mount_ok(server: &MockServer) {
 
 // ── tests ───────────────────────────────────────────────────────────────────
 
+// spec: content-aware-eq/before-the-first-attempt-the-speaker-reads-as-reachable
 #[tokio::test]
 async fn health_reports_a10_unknown_as_reachable_before_any_attempt() {
     let state = ServerState::new(test_config()).expect("server state");
@@ -156,6 +157,7 @@ async fn health_reports_a10_unknown_as_reachable_before_any_attempt() {
     assert_eq!(json["a10"]["last_error"], Value::Null);
 }
 
+// spec: content-aware-eq/three-consecutive-failures-mark-the-speaker-unreachable-with-one-warning
 #[tokio::test]
 async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets() {
     let _capture = log_capture();
@@ -225,6 +227,7 @@ async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_reset
     );
 }
 
+// spec: content-aware-eq/a-skipped-apply-is-not-evidence
 #[tokio::test]
 async fn living_room_zone_sends_no_eq_commands_and_never_records_a_failure() {
     // The critic's noted gap: the spec's living_room scenario was unverified.

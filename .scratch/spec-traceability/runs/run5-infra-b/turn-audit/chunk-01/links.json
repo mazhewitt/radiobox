@@ -1,0 +1,334 @@
+{
+ "capability": "turn-audit",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "turn-audit/missing-external-binary-aborts-before-any-date-is-attempted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_main_fails_before_any_date_when_a_binary_is_missing",
+     "line": 166
+    },
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_preflight_binaries_names_the_missing_binary_and_its_purpose",
+     "line": 148
+    }
+   ],
+   "reason": "Asserts dedicated EXIT_PREFLIGHT_FAILED (not 0/1/2), run_date never called, error names ffmpeg and its purpose, and a failure line is pushed to Loki."
+  },
+  {
+   "scenario_id": "turn-audit/a-failed-date-is-visible-in-loki-not-only-on-stderr",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_run_dates_pushes_a_failure_line_for_a_failed_date",
+     "line": 201
+    },
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_failure_line_push_error_does_not_mask_the_original_failure",
+     "line": 229
+    }
+   ],
+   "reason": "Failure line with date/error pushed; when push raises, failed list, stderr error and remaining dates still attempted. Unchanged success line is only implied by the no-push-on-success test."
+  },
+  {
+   "scenario_id": "turn-audit/single-date-run",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives run_date end to end (pull, transcribe, Loki join, classify, report, metrics push); only pieces are tested separately."
+  },
+  {
+   "scenario_id": "turn-audit/backfill-run-recovers-a-gap-with-no-special-casing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_main_returns_nonzero_and_summarizes_failed_dates",
+     "line": 98
+    },
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_run_dates_continues_past_a_failing_date",
+     "line": 54
+    }
+   ],
+   "reason": "main --backfill 07-20..07-22 yields 3 dates (1/3) and run_dates attempts in list order.",
+   "unproven": "Order of dates produced by the inclusive range expansion from main is not asserted directly."
+  },
+  {
+   "scenario_id": "turn-audit/a-failing-date-does-not-abort-the-rest-of-a-backfill",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_run_dates_continues_past_a_failing_date",
+     "line": 54
+    },
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_main_returns_nonzero_and_summarizes_failed_dates",
+     "line": 98
+    }
+   ],
+   "reason": "All three dates attempted, rc==1, and stderr names the failed date 2026-07-21 (1/3)."
+  },
+  {
+   "scenario_id": "turn-audit/clip-pull-uses-tar-over-ssh",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_nas_transport.py",
+     "test_name": "test_pull_dir_extracts_remote_subdir",
+     "line": 25
+    },
+    {
+     "file": "tools/turn_audit/tests/test_clips.py",
+     "test_name": "test_pull_day_clips_writes_sentinel_after_successful_pull",
+     "line": 71
+    }
+   ],
+   "reason": "Pull via a fake ssh extracts the remote subdir locally, and sentinel is written after a successful pull.",
+   "unproven": "The literal ssh/tar command line is not asserted, nor that the sentinel is withheld when the pull fails."
+  },
+  {
+   "scenario_id": "turn-audit/a-partial-prior-pull-is-retried-not-trusted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_clips.py",
+     "test_name": "test_pull_day_clips_repulls_partial_extraction_missing_sentinel",
+     "line": 50
+    }
+   ],
+   "reason": "wav present with no sentinel still triggers pull_dir once."
+  },
+  {
+   "scenario_id": "turn-audit/cache-hit-skips-transcription",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_transcribe.py",
+     "test_name": "test_transcribe_clips_uses_cache_and_skips_transcribe_fn",
+     "line": 23
+    }
+   ],
+   "reason": "Cached key returns cached text and the transcribe fn is never called."
+  },
+  {
+   "scenario_id": "turn-audit/cache-miss-transcribes-and-updates-the-cache",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_transcribe.py",
+     "test_name": "test_transcribe_clips_calls_fn_for_cache_misses_and_updates_cache",
+     "line": 39
+    }
+   ],
+   "reason": "Miss calls transcribe fn and writes the result back to the cache file.",
+   "unproven": "The mlx_whisper.transcribe call with path_or_hf_repo=mlx-community/whisper-large-v3-mlx is not asserted."
+  },
+  {
+   "scenario_id": "turn-audit/bare-json-span-line-parses",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_span_parse.py",
+     "test_name": "test_parses_bare_satellite_span_json",
+     "line": 4
+    }
+   ],
+   "reason": "Bare JSON span parses with turn_id asserted."
+  },
+  {
+   "scenario_id": "turn-audit/prefixed-and-ansi-coded-span-line-parses-the-same-way",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_span_parse.py",
+     "test_name": "test_parses_orchestrator_span_with_tracing_prefix_and_ansi",
+     "line": 40
+    }
+   ],
+   "reason": "Line with timestamp, ANSI codes and target prefix parses to the correct stage/turn_id/attrs."
+  },
+  {
+   "scenario_id": "turn-audit/non-span-line-returns-no-span",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_span_parse.py",
+     "test_name": "test_non_span_line_returns_none",
+     "line": 52
+    }
+   ],
+   "reason": "Asserts None for no-brace text, wrong schema, and empty line, without raising."
+  },
+  {
+   "scenario_id": "turn-audit/text-log-line-attaches-to-the-nearest-turn-by-span-timestamp",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_turns.py",
+     "test_name": "test_multiple_turns_text_line_attaches_to_nearest",
+     "line": 61
+    },
+    {
+     "file": "tools/turn_audit/tests/test_turns.py",
+     "test_name": "test_build_turn_records_joins_clip_spans_and_text_lines",
+     "line": 21
+    }
+   ],
+   "reason": "Text line near a turn's voice.asr span attaches to that turn and not the other."
+  },
+  {
+   "scenario_id": "turn-audit/text-log-line-outside-every-turn-s-window-attaches-to-nothing",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_turns.py",
+     "test_name": "test_text_line_far_outside_window_is_not_attached",
+     "line": 48
+    }
+   ],
+   "reason": "Line 60s away leaves post_asr None."
+  },
+  {
+   "scenario_id": "turn-audit/vad-bail-failure-requires-audible-speech-in-the-clip",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_classify.py",
+     "test_name": "test_vad_bail_both_windows_with_audible_speech_is_failure",
+     "line": 44
+    }
+   ],
+   "reason": "Both windows bailed plus non-empty ground truth gives failure:vad-bail."
+  },
+  {
+   "scenario_id": "turn-audit/both-windows-bail-with-no-audible-speech-is-a-non-command",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_classify.py",
+     "test_name": "test_vad_bail_both_windows_but_no_audible_speech_is_non_command",
+     "line": 56
+    }
+   ],
+   "reason": "Both bail with empty ground truth gives non_command."
+  },
+  {
+   "scenario_id": "turn-audit/asr-divergence-is-not-checked-across-a-bail-then-recapture-boundary",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_classify.py",
+     "test_name": "test_asr_divergence_not_checked_when_window1_bailed",
+     "line": 97
+    }
+   ],
+   "reason": "Window 1 bailed, window 2 recaptured, divergent transcripts: bucket is not failure:asr-divergence."
+  },
+  {
+   "scenario_id": "turn-audit/a-clean-routed-outcome-overrides-an-asr-divergence-signal",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_classify.py",
+     "test_name": "test_asr_divergence_not_flagged_when_turn_cleanly_succeeded",
+     "line": 114
+    }
+   ],
+   "reason": "Divergent transcripts with orch.recv ok=true and no outcome classify as success."
+  },
+  {
+   "scenario_id": "turn-audit/misroute-flags-a-keyword-skill-mismatch",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_classify.py",
+     "test_name": "test_misroute_keyword_mismatch",
+     "line": 131
+    }
+   ],
+   "reason": "Volume keyword routed to bbc gives failure:misroute."
+  },
+  {
+   "scenario_id": "turn-audit/daily-metrics-line-shape",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_metrics.py",
+     "test_name": "test_build_metrics_shape_and_success_rate",
+     "line": 7
+    }
+   ],
+   "reason": "build_metrics dict asserted for the field names, rate and failure_buckets keys, with different counts (9 turns).",
+   "unproven": "The scenario's 30-turn numbers and the pushed JSON line (not the dict) are not asserted."
+  },
+  {
+   "scenario_id": "turn-audit/zero-commands-does-not-divide-by-zero",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_metrics.py",
+     "test_name": "test_build_metrics_zero_commands_no_divide_by_zero",
+     "line": 35
+    }
+   ],
+   "reason": "All non-commands gives commands 0 and success_rate 0.0."
+  },
+  {
+   "scenario_id": "turn-audit/backfill-runs-are-labelled-distinctly-from-nightly-runs",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Grepped tests for source/source_label; no test asserts a source label on the pushed metrics."
+  },
+  {
+   "scenario_id": "turn-audit/a-truncated-loki-query-is-flagged-not-silently-trusted",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_cli.py",
+     "test_name": "test_fetch_day_lines_truncated_at_limit",
+     "line": 43
+    },
+    {
+     "file": "tools/turn_audit/tests/test_metrics.py",
+     "test_name": "test_build_metrics_loki_truncated_flag_propagates",
+     "line": 49
+    }
+   ],
+   "reason": "At the cap fetch_day_lines warns on stderr and returns truncated=True; build_metrics carries loki_truncated true."
+  },
+  {
+   "scenario_id": "turn-audit/report-files-land-under-a-dated-nas-directory",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "tools/turn_audit/tests/test_report.py",
+     "test_name": "test_write_report_creates_dated_subdir",
+     "line": 78
+    },
+    {
+     "file": "tools/turn_audit/tests/test_nas_transport.py",
+     "test_name": "test_push_files_lands_in_remote_subdir",
+     "line": 45
+    }
+   ],
+   "reason": "Local date=<date>/turns.ndjson and report.md are created; push_files lands files in a remote subdir.",
+   "unproven": "The wiring from run_date to the /volume1/docker/radiobox-logs/turn-audit-reports path is not asserted."
+  },
+  {
+   "scenario_id": "turn-audit/no-transcript-text-reaches-the-loki-metrics-stream",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts that the metrics dict/line lacks ground_truth/raw_transcript or free text."
+  }
+ ]
+}

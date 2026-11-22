@@ -1,0 +1,220 @@
+{
+ "capability": "tts-packaging",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "tts-packaging/piper-quadlet-is-installed-and-active",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 1
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 42
+    }
+   ],
+   "reason": "Needs a provisioned host; verification role 'Check Piper service is active' and image/Quadlet probes (verify-vm / verify-pi) cover it."
+  },
+  {
+   "scenario_id": "tts-packaging/piper-is-not-exposed-on-the-lan",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 422
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 56
+    }
+   ],
+   "reason": "Needs a live host; verify.sh Probe Z3 probes the guest LAN address and piper.env pins RADIOBOX_TTS_LISTEN=127.0.0.1:8091."
+  },
+  {
+   "scenario_id": "tts-packaging/alsa-guest-configures-real-audio-output",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 123
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-piper.container.j2",
+     "line": 34
+    }
+   ],
+   "reason": "On pipewire_enabled hosts (the Pi and laptop VMs) the mode is pipewire and no /dev/snd is passed.",
+   "spec_says": "A guest exposing /dev/snd/controlC0 gets RADIOBOX_TTS_AUDIO_OUT=alsa and /dev/snd passed into the container.",
+   "code_does": "_radiobox_audio_out is 'pipewire' whenever pipewire_enabled is true, regardless of controlC0, and the Quadlet then omits AddDevice (alsa only when pipewire is off)."
+  },
+  {
+   "scenario_id": "tts-packaging/non-alsa-guest-configures-null-audio-output",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/env_rendering/tasks/main.yml",
+     "line": 123
+    }
+   ],
+   "reason": "pipewire_enabled hosts without controlC0 render pipewire, not null.",
+   "spec_says": "A guest without /dev/snd/controlC0 gets RADIOBOX_TTS_AUDIO_OUT=null.",
+   "code_does": "With pipewire_enabled true the env renders 'pipewire' even without controlC0; null only when pipewire is off and controlC0 is absent."
+  },
+  {
+   "scenario_id": "tts-packaging/image-contains-piper-runtime-and-voice-model",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tts/Containerfile",
+     "line": 67
+    },
+    {
+     "file": "tts/Containerfile",
+     "line": 75
+    },
+    {
+     "file": "tts/src/main.rs",
+     "line": 116
+    }
+   ],
+   "reason": "Containerfile installs piper, downloads the pinned model and asserts it with test -s; /health returns voice and model_path.",
+   "test_surface": "deploy/_lib/tests/test_verify_state_behaviour_split.py (extend) or a Containerfile static-content test",
+   "unproven": "Image contents (runnable piper, model at PIPER_MODEL_PATH) are not asserted by any offline test."
+  },
+  {
+   "scenario_id": "tts-packaging/missing-model-fails-fast",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tts/src/main.rs",
+     "line": 92
+    }
+   ],
+   "reason": "main() prints 'Piper model not found at <path>' to stderr and exits 1 before serving.",
+   "test_surface": "tts/ integration test spawning the binary with PIPER_MODEL_PATH set to a missing file (or extract the check into a testable fn in tts/src/main.rs)",
+   "unproven": "Non-zero exit and the missing-model error message."
+  },
+  {
+   "scenario_id": "tts-packaging/verifier-passes-on-alsa-guest",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 438
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 447
+    },
+    {
+     "file": "deploy/ansible/roles/verification/tasks/main.yml",
+     "line": 42
+    }
+   ],
+   "reason": "Z7 under invasive mode POSTs /speak and prints latency; unit health and passthrough are role checks.",
+   "test_surface": "deploy/_lib/tests/test_verify_invasive_flag.py",
+   "unproven": "The printed latency text and that Piper unit health/passthrough PASS in the same run."
+  },
+  {
+   "scenario_id": "tts-packaging/read-only-verify-does-not-speak",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 440
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 441
+    }
+   ],
+   "reason": "Bare run emits the skipped PASS line and does not call /speak.",
+   "test_surface": "deploy/_lib/tests/test_verify_invasive_flag.py",
+   "unproven": "Piper state checks passing in the bare run (partly covered by test_role_no_longer_speaks)."
+  },
+  {
+   "scenario_id": "tts-packaging/verifier-passes-on-null-audio-guest",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 438
+    },
+    {
+     "file": "deploy/satellite/verify.sh",
+     "line": 447
+    }
+   ],
+   "reason": "Verifier has no null-audio-specific report.",
+   "spec_says": "On a null-audio guest the verifier accepts the smoke and reports that audible validation was skipped because no ALSA backend is present.",
+   "code_does": "Z7 prints only 'Piper /speak smoke completed (<latency>)' (or the invasive-disabled skip); it never mentions skipped audible validation for null audio."
+  },
+  {
+   "scenario_id": "tts-packaging/speak-plays-cleanly-through-the-usb-output-device",
+   "class": "offline-unverifiable",
+   "grade": "major",
+   "code": [
+    {
+     "file": "tts/etc/asound.conf",
+     "line": 19
+    },
+    {
+     "file": "tts/src/main.rs",
+     "line": 279
+    }
+   ],
+   "reason": "Needs a live ALSA host, the journal and an operator listening; the image maps default to hw:0,0 (no dmix) and verify-pi checks a windowed journal scan."
+  },
+  {
+   "scenario_id": "tts-packaging/output-device-override-is-honored",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tts/src/main.rs",
+     "line": 78
+    },
+    {
+     "file": "tts/src/main.rs",
+     "line": 280
+    },
+    {
+     "file": "tts/src/main.rs",
+     "line": 291
+    }
+   ],
+   "reason": "alsa mode passes -D <RADIOBOX_TTS_OUTPUT_DEVICE> to aplay and a failure returns 500 naming the device; alsa is the rollback path only.",
+   "test_surface": "tts/src/main.rs unit tests using a stub aplay on PATH",
+   "unproven": "aplay -D target and the device name in the 5xx body."
+  },
+  {
+   "scenario_id": "tts-packaging/alsa-config-is-present-in-the-built-image",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tts/Containerfile",
+     "line": 56
+    },
+    {
+     "file": "tts/etc/asound.conf",
+     "line": 19
+    }
+   ],
+   "reason": "Containerfile COPYs etc/asound.conf, which defines pcm.!default over hw:0,0.",
+   "test_surface": "static test of tts/Containerfile + tts/etc/asound.conf, or a verify-pi in-container check",
+   "unproven": "/etc/asound.conf present in the built image and aplay -L listing default and hw:."
+  }
+ ]
+}

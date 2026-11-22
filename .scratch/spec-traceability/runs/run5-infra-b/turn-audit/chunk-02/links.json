@@ -1,0 +1,6 @@
+{"capability":"turn-audit","chunk":2,"model":"sonnet","rows":[
+{"scenario_id":"turn-audit/launchdaemon-plist-shape","verdict":"none","tests":[],"reason":"The only plist tests (deploy/_lib/tests/test_turn_audit_plist_path.py) assert the PATH export, XML validity and ffmpeg var; none assert RunAtLoad false, StartCalendarInterval, UserName, --transcripts-cache or log paths."},
+{"scenario_id":"turn-audit/ssh-access-is-verified-at-deploy-time-not-assumed","verdict":"none","tests":[],"reason":"Operator kickstart and NAS pull/push confirmation is a manual deploy-time step; no automated test or verify check asserts it."},
+{"scenario_id":"turn-audit/role-is-idempotent","verdict":"none","tests":[],"reason":"Searched deploy tests for idempotence of macstudio_turn_audit (bootout/bootstrap skip on no change); none found, only the role's reload_service.yml."},
+{"scenario_id":"turn-audit/a-courtesy-outcome-is-a-non-command-even-when-the-text-heuristic-misses","verdict":"linked","tests":[{"file":"tools/turn_audit/tests/test_classify.py","test_name":"test_courtesy_outcome_on_recv_is_non_command_by_the_pre_claim","line":238}],"reason":"Uses ground truth 'Cheers.' (not in the text heuristic) with orch.recv outcome=courtesy and asserts bucket == non_command with pre-claim reason, so not a failure bucket."}
+]}

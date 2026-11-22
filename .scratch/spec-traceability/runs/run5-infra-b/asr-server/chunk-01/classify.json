@@ -1,0 +1,132 @@
+{
+ "capability": "asr-server",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "asr-server/server-returns-a-transcript-for-a-valid-wav",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "line": 135
+    },
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "line": 185
+    }
+   ],
+   "reason": "transcribe_wav lowercases, measures dur_ms and the response carries model_id; transcript content is asserted by the env-gated live-model tests.",
+   "test_surface": "crates/radiobox-asr-server/src/lib.rs tests: assert dur_ms and model_id on the gRPC response",
+   "unproven": "dur_ms and model_id are only asserted in the env-gated client test."
+  },
+  {
+   "scenario_id": "asr-server/server-rejects-unsupported-audio-formats",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-asr-server/src/lib.rs",
+     "line": 193
+    }
+   ],
+   "reason": "Malformed or non-WAV bytes (garbage, MP3) fail at the WAV header with a message that does not name the expected format; only rate/channels/bit-depth failures name it.",
+   "spec_says": "Any invalid input (MP3, 48 kHz, malformed header) yields INVALID_ARGUMENT with a message naming the expected format.",
+   "code_does": "Malformed header yields INVALID_ARGUMENT 'WAV header: <hound error>' with no expected-format text; only sample-rate/channel/bit-depth errors name the format."
+  },
+  {
+   "scenario_id": "asr-server/warm-p50-stays-within-budget",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-asr-server/src/bin/eval_asr.rs",
+     "line": 1
+    }
+   ],
+   "reason": "Latency on Mac Studio hardware; measured with eval-asr on the deployment box, not readable from the repo."
+  },
+  {
+   "scenario_id": "asr-server/cold-start-tolerates-metal-kernel-compilation",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/macstudio_asr_server/tasks/health_check.yml",
+     "line": 23
+    }
+   ],
+   "reason": "Metal kernel compile time needs a fresh Mac Studio deploy; the 300 s wait_for the scenario cites is in place."
+  },
+  {
+   "scenario_id": "asr-server/server-starts-at-boot-and-restarts-on-crash",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/macstudio_asr_server/templates/co.radiobox.asr-server.plist.j2",
+     "line": 28
+    }
+   ],
+   "reason": "Plist sets RunAtLoad and KeepAlive; boot timing and crash restart need a real Mac Studio reboot/kill."
+  },
+  {
+   "scenario_id": "asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/macstudio_asr_server/tasks/health_check.yml",
+     "line": 23
+    }
+   ],
+   "reason": "Idempotency and bootout/bootstrap-on-change are implemented, but the port wait differs; the open large-v3 delta keeps the 10 s wording so it does not fix it.",
+   "spec_says": "The playbook waits up to 10 seconds for the bound port.",
+   "code_does": "wait_for uses timeout: 300 seconds."
+  },
+  {
+   "scenario_id": "asr-server/upgrade-swaps-binary-cleanly-without-dropping-in-flight-requests",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 368
+    }
+   ],
+   "reason": "Copy, bootout, bootstrap order is implemented, but the gemma_audio fallback no longer exists.",
+   "spec_says": "The orchestrator with RADIOBOX_ASR_FALLBACK=gemma_audio absorbs the gap by falling back to gemma.",
+   "code_does": "Config bails: RADIOBOX_ASR_FALLBACK='gemma_audio' is no longer supported."
+  },
+  {
+   "scenario_id": "asr-server/model-swap-downloads-and-checksum-verifies-the-new-weights",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/macstudio_asr_server/tasks/install_model.yml",
+     "line": 14
+    },
+    {
+     "file": "deploy/ansible/roles/macstudio_asr_server/templates/co.radiobox.asr-server.plist.j2",
+     "line": 22
+    }
+   ],
+   "reason": "get_url with sha256 checksum, plist env from group_vars, reload on change, no model GC.",
+   "test_surface": "deploy-lib / ansible role render test under scripts/tests",
+   "unproven": "No test renders the role or checks checksum-fail and plist model vars."
+  },
+  {
+   "scenario_id": "asr-server/orchestrator-restart-does-not-affect-asr-server",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-asr-server/src/bin/server.rs",
+     "line": 41
+    }
+   ],
+   "reason": "Server is a standalone LaunchDaemon with no orchestrator dependency; PID stability needs a live deploy check."
+  }
+ ]
+}

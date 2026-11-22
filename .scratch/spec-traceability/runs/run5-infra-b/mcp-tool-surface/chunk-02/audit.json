@@ -1,0 +1,5 @@
+{"capability":"mcp-tool-surface","chunk":2,"rows":[
+{"scenario_id":"mcp-tool-surface/playback-control-accepts-the-next-action","confirmed":true,"reason":"Test posts next (and previous) and asserts HTTP 200 (not 400) and body.tool == playback_control, covering both THEN/AND clauses."},
+{"scenario_id":"mcp-tool-surface/playback-control-accepts-the-restart-action","confirmed":true,"reason":"Test posts restart and asserts 200, tool playback_control and result.action == restart."},
+{"scenario_id":"mcp-tool-surface/playback-control-accepts-the-volume-up-action","confirmed":true,"reason":"Test posts volume_up and asserts 200 and result.action == volume_up (plus provider, volume_percent, clamped)."}
+]}

@@ -41,6 +41,7 @@ def test_no_orchestrator_activity_and_no_bail_is_non_command():
     assert result.bucket == "non_command"
 
 
+# spec: turn-audit/vad-bail-failure-requires-audible-speech-in-the-clip
 def test_vad_bail_both_windows_with_audible_speech_is_failure():
     rec = _record(
         ground_truth="this regime.",  # garbled "jarvis resume", real speech
@@ -53,6 +54,7 @@ def test_vad_bail_both_windows_with_audible_speech_is_failure():
     assert result.bucket == "failure:vad-bail"
 
 
+# spec: turn-audit/both-windows-bail-with-no-audible-speech-is-a-non-command
 def test_vad_bail_both_windows_but_no_audible_speech_is_non_command():
     rec = _record(
         ground_truth="",
@@ -111,6 +113,7 @@ def test_asr_divergence_not_checked_when_window1_bailed():
     assert result.bucket != "failure:asr-divergence"
 
 
+# spec: turn-audit/a-clean-routed-outcome-overrides-an-asr-divergence-signal
 def test_asr_divergence_not_flagged_when_turn_cleanly_succeeded():
     # Clip ground truth can diverge sharply from prod's own transcript of
     # the same audio (large-v3 vs small.en word-level variance) even when
@@ -128,6 +131,7 @@ def test_asr_divergence_not_flagged_when_turn_cleanly_succeeded():
     assert result.bucket == "success"
 
 
+# spec: turn-audit/misroute-flags-a-keyword-skill-mismatch
 def test_misroute_keyword_mismatch():
     rec = _record(
         ground_truth="Jarvis increase volume.",
@@ -233,6 +237,7 @@ def test_salvaged_but_misrouted_turn_still_buckets_as_misroute():
     assert result.bucket == "failure:misroute"
 
 
+# spec: turn-audit/a-courtesy-outcome-is-a-non-command-even-when-the-text-heuristic-misses
 def test_courtesy_outcome_on_recv_is_non_command_by_the_pre_claim():
     # The orchestrator now terminates a courtesy turn in the claim phase and
     # stamps `outcome=courtesy` on orch.recv (.scratch/archive/courtesy-phrase-turns/

@@ -1,0 +1,316 @@
+{
+ "capability": "activations-buffer",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "activations-buffer/enabled-by-default",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 386
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 394
+    }
+   ],
+   "reason": "Config::from_env defaults enabled to true and dir to /var/lib/radiobox/activations.",
+   "test_surface": "crates/radiobox-orchestrator/src/config.rs tests (env-var parse test)",
+   "unproven": "Default-true env parsing is not asserted."
+  },
+  {
+   "scenario_id": "activations-buffer/per-host-opt-out-disables-writes",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 386
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 121
+    }
+   ],
+   "reason": "false/0/no/off parse to disabled; record() returns early; startup logs 'activations buffer disabled'.",
+   "test_surface": "crates/radiobox-orchestrator/src/config.rs tests",
+   "unproven": "Env parsing of RADIOBOX_ACTIVATIONS_ENABLED=false and the startup log line."
+  },
+  {
+   "scenario_id": "activations-buffer/enabled-host-writes-a-record-per-listen",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/mod.rs",
+     "line": 528
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/activation.rs",
+     "line": 66
+    }
+   ],
+   "reason": "Coalesced re-ask turns pass wav=None to record_listen_activation so no stem is written for a completed /listen.",
+   "spec_says": "Every completed /listen (success or error) yields exactly one stem.",
+   "code_does": "A coalesced /listen (re-ask of a still-resolving turn) returns early with wav None and writes no stem."
+  },
+  {
+   "scenario_id": "activations-buffer/writer-failure-does-not-break-listen",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 127
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 131
+    }
+   ],
+   "reason": "Failure is warn-logged with turn_id and the io error, not the file name.",
+   "spec_says": "A warn log line names the file that failed to write.",
+   "code_does": "Warn line carries turn_id and error text only; no path field (tokio fs errors do not embed the path). Response is unaffected since the write is spawned."
+  },
+  {
+   "scenario_id": "activations-buffer/asr-regex-fast-path-record-carries-asr-per-skill-intent",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/asr.rs",
+     "line": 161
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 715
+    }
+   ],
+   "reason": "ASR info is lowercased/trimmed with engine and dur_ms; bbc live-station dispatch via regex sets station id; activation records via record_listen_activation.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs (needs ASR stub)",
+   "unproven": "Record fields for a regex play-radio-four turn with ASR enabled."
+  },
+  {
+   "scenario_id": "activations-buffer/timer-regex-record-carries-per-skill-intent",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/timer.rs",
+     "line": 103
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 113
+    }
+   ],
+   "reason": "Timer regex yields StartTimer; activation_args gives duration_secs; skill id timer; via Regex.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs",
+   "unproven": "Written record for the regex timer path (300 secs)."
+  },
+  {
+   "scenario_id": "activations-buffer/playback-control-regex-record-carries-per-skill-intent",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/playback_control/mod.rs",
+     "line": 287
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/shared.rs",
+     "line": 88
+    }
+   ],
+   "reason": "Regex path dispatches with IntentVia::Regex, tool playback_control, args action pause.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs",
+   "unproven": "Written record for a pause regex turn."
+  },
+  {
+   "scenario_id": "activations-buffer/bbc-fallthrough-llm-record-carries-per-skill-intent",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 439
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/bbc.rs",
+     "line": 715
+    }
+   ],
+   "reason": "BBC LLM path dispatches with IntentVia::Llm and attributed_skill bbc.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_activation_buffer.rs",
+   "unproven": "Written record for a BBC LLM-path turn."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-parser-hit-record-carries-intent-via-regex",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 140
+    }
+   ],
+   "reason": "Parser hit dispatches with IntentVia::Regex; parser unit test proves (20/100)*80.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "Listen-level record for the parser-hit path."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-fallback-template-record-carries-outcome-refused",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 186
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/skill.rs",
+     "line": 414
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/activation.rs",
+     "line": 34
+    }
+   ],
+   "reason": "fallback_template uses via Llm and state fallback_template, mapped to Outcome::Refused with no error.",
+   "test_surface": "crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs",
+   "unproven": "Parser-miss plus empty Gemma path; the refused mapping is asserted via unsupported-unit."
+  },
+  {
+   "scenario_id": "activations-buffer/maths-convert-record-carries-from-to-units",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/skills/maths/parser.rs",
+     "line": 854
+    }
+   ],
+   "reason": "Parser canonicalises 'cups' to 'cup', so intent.args.to_unit is 'cup'.",
+   "spec_says": "intent.args.to_unit equals \"cups\".",
+   "code_does": "to_unit is \"cup\" (parser test asserts \"cup\")."
+  },
+  {
+   "scenario_id": "activations-buffer/validation-failure-record-carries-outcome-error-and-no-intent",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/activation.rs",
+     "line": 87
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/http/listen/endings.rs",
+     "line": 50
+    }
+   ],
+   "reason": "skill None is mapped to the string \"monolithic\", not null.",
+   "spec_says": "intent.skill is null (and via none).",
+   "code_does": "intent.skill serialises as \"monolithic\" (via none, command/args null, outcome error); wav is an empty vec."
+  },
+  {
+   "scenario_id": "activations-buffer/pre-s2-record-is-still-readable",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/examples/train_picker.rs",
+     "line": 195
+    },
+    {
+     "file": "crates/radiobox-orchestrator/examples/eval_picker_on_activations.rs",
+     "line": 164
+    }
+   ],
+   "reason": "Replay examples read records by command and do not filter on intent.skill.",
+   "test_surface": "crates/radiobox-orchestrator/examples (no test home; add loader test)",
+   "unproven": "No test feeds a monolithic-skill record to the readers."
+  },
+  {
+   "scenario_id": "activations-buffer/eviction-enforces-the-cap",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 263
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 278
+    }
+   ],
+   "reason": "evict sorts stems by name ascending in a BTreeMap and removes all files of the oldest stems beyond cap.",
+   "test_surface": "crates/radiobox-orchestrator/src/activations.rs tests",
+   "unproven": "Oldest-removed and both-files-intact for remaining stems."
+  },
+  {
+   "scenario_id": "activations-buffer/cap-is-configurable-at-startup",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/config.rs",
+     "line": 397
+    }
+   ],
+   "reason": "RADIOBOX_ACTIVATIONS_CAP parsed to usize, default 100, passed to writer.",
+   "test_surface": "crates/radiobox-orchestrator/src/config.rs tests",
+   "unproven": "Env parsing and the cap+1 boundary."
+  },
+  {
+   "scenario_id": "activations-buffer/oversized-wav-is-silently-skipped",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 121
+    },
+    {
+     "file": "crates/radiobox-orchestrator/src/activations.rs",
+     "line": 125
+    }
+   ],
+   "reason": "record() returns after info log with turn_id and wav_bytes before spawning; response is unaffected.",
+   "test_surface": "crates/radiobox-orchestrator/src/activations.rs tests (log capture in own binary)",
+   "unproven": "Info log content and unchanged response."
+  },
+  {
+   "scenario_id": "activations-buffer/container-deploy-mounts-the-named-volume",
+   "class": "offline-unverifiable",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-orchestrator.container.j2",
+     "line": 21
+    },
+    {
+     "file": "deploy/ansible/roles/quadlet_install/templates/radiobox-activations.volume.j2",
+     "line": 13
+    }
+   ],
+   "reason": "Quadlet mounts radiobox-activations at /var/lib/radiobox/activations; writability and persistence across restart are deployment-time facts."
+  },
+  {
+   "scenario_id": "activations-buffer/no-http-read-surface",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "crates/radiobox-orchestrator/src/server.rs",
+     "line": 482
+    }
+   ],
+   "reason": "No route in the orchestrator references activations; only the writer is wired.",
+   "test_surface": "crates/radiobox-orchestrator/tests (route-table assertion)",
+   "unproven": "Absence of any activation-reading route."
+  }
+ ]
+}

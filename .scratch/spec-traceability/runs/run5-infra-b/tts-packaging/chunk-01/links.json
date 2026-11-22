@@ -1,0 +1,119 @@
+{
+ "capability": "tts-packaging",
+ "chunk": 1,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "tts-packaging/piper-quadlet-is-installed-and-active",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the Quadlet file install or active service; only verify-vm/verify-pi checks (verification role unit-active tasks) cover it."
+  },
+  {
+   "scenario_id": "tts-packaging/piper-is-not-exposed-on-the-lan",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Only verify.sh Probe Z3 (loopback-only vs VM_HOST) proves this on a live host; no offline test asserts it."
+  },
+  {
+   "scenario_id": "tts-packaging/alsa-guest-configures-real-audio-output",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_ansible_sops_setup.py",
+     "test_name": "test_env_rendering_uses_detected_audio_backend_for_service_envs",
+     "line": 199
+    }
+   ],
+   "reason": "Asserts piper.env.j2 renders RADIOBOX_TTS_AUDIO_OUT from the /dev/snd/controlC0-detected variable.",
+   "unproven": "Does not assert the value is alsa when controlC0 exists, nor that /dev/snd is passed into the container (podman inspect)."
+  },
+  {
+   "scenario_id": "tts-packaging/non-alsa-guest-configures-null-audio-output",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_ansible_sops_setup.py",
+     "test_name": "test_env_rendering_uses_detected_audio_backend_for_service_envs",
+     "line": 199
+    }
+   ],
+   "reason": "Asserts the env template renders the detected audio-out variable.",
+   "unproven": "Does not assert the null value when controlC0 is absent, nor the null-smoke behaviour."
+  },
+  {
+   "scenario_id": "tts-packaging/image-contains-piper-runtime-and-voice-model",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_verify_state_behaviour_split.py",
+     "test_name": "test_health_shapes_moved_in",
+     "line": 115
+    }
+   ],
+   "reason": "Role task asserts the Piper /health shape fields (voice, model_path, ready) are checked.",
+   "unproven": "Image contents (runnable binary, model file at PIPER_MODEL_PATH) are not tested; Rust health_response_shape uses a nonexistent model."
+  },
+  {
+   "scenario_id": "tts-packaging/missing-model-fails-fast",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Startup model-exists check is in tts/src/main.rs main() but no test exercises it (no test for process exit or journal error)."
+  },
+  {
+   "scenario_id": "tts-packaging/verifier-passes-on-alsa-guest",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_flag_set_fires_the_side_effect",
+     "line": 293
+    }
+   ],
+   "reason": "Invasive run reaches PASS for Z7 /speak smoke with stubbed success response.",
+   "unproven": "Unit-health/audio-passthrough PASS and printed latency are not asserted; no real ALSA guest."
+  },
+  {
+   "scenario_id": "tts-packaging/read-only-verify-does-not-speak",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_flag_unset_skips_and_touches_nothing_on_the_target",
+     "line": 285
+    },
+    {
+     "file": "deploy/_lib/tests/test_verify_invasive_flag.py",
+     "test_name": "test_role_no_longer_speaks",
+     "line": 321
+    }
+   ],
+   "reason": "Bare run emits 'PASS: Probe Z7: skipped \u2014 invasive probes disabled (set RADIOBOX_VERIFY_INVASIVE=1)' and touches nothing; role contains no /speak.",
+   "unproven": "That Piper state checks run and must pass in a bare verify is not exercised."
+  },
+  {
+   "scenario_id": "tts-packaging/verifier-passes-on-null-audio-guest",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test asserts the null-audio smoke acceptance or an 'audible validation skipped' report; verify.sh/role only have audio-out-matches-backend state checks."
+  },
+  {
+   "scenario_id": "tts-packaging/speak-plays-cleanly-through-the-usb-output-device",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Needs live ALSA host and journal; Rust speak tests do not cover alsa playback or the pcm_dmix error absence (role has a windowed journal scan only, string-checked)."
+  },
+  {
+   "scenario_id": "tts-packaging/output-device-override-is-honored",
+   "verdict": "none",
+   "tests": [],
+   "reason": "main.rs passes output_device to aplay -D and names the device in the error, but no test asserts either."
+  },
+  {
+   "scenario_id": "tts-packaging/alsa-config-is-present-in-the-built-image",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Containerfile COPYs tts/etc/asound.conf but no test inspects the built image or runs aplay -L."
+  }
+ ]
+}

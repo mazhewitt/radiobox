@@ -1,0 +1,162 @@
+{
+ "capability": "mcp-tool-surface",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "mcp-tool-surface/play-live-radio-forwards-to-resolver-play-and-returns-no-stream-url",
+   "verdict": "contradicts",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "tracking_mcp_tools_to_resolver asserts the resolver /play body for play_live_radio has name \"Radio 4\", not the canonical bbc_radio_fourfm the scenario requires; no test asserts the envelope has no nested stream_url at the MCP endpoint."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-forwards-to-resolver-and-returns-no-stream-url",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+     "test_name": "mcp_tool_happy_paths_return_ok_envelopes",
+     "line": 15
+    }
+   ],
+   "reason": "Tracking test asserts POST /play {kind:audio,name} forwarded and ok:true envelope with tool play_audio.",
+   "unproven": "result fields (programme_id, tier, state, title) and the absence of a stream URL at any nesting level are not asserted at this endpoint."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-audio-for-a-non-curated-brand-still-resolves-via-tier-3",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+     "test_name": "play_audio_non_curated_brand_resolves_via_tier3",
+     "line": 112
+    }
+   ],
+   "reason": "Asserts HTTP 200, ok:true, tool play_audio for a non-catalog name against a resolver stub.",
+   "unproven": "Non-null result.programme_id and the merged Tier1+Tier3 path are not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-searches-and-plays-an-album-or-playlist",
+   "verdict": "none",
+   "tests": [],
+   "reason": "No test drives POST /mcp/tools/play_spotify to a successful play with search, device lookup, PUT play and envelope; spotify_mock_e2e tests the client search only, with artist,album,playlist types."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-with-empty-or-whitespace-only-query",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs",
+     "test_name": "play_spotify_empty_query_returns_400_validation",
+     "line": 69
+    },
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs",
+     "test_name": "play_spotify_whitespace_query_returns_400_validation",
+     "line": 84
+    }
+   ],
+   "reason": "Assert HTTP 400, ok:false, error.kind validation and tool play_spotify for empty and whitespace queries.",
+   "unproven": "result null and that no Spotify Web API call is issued are not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/play-spotify-when-spotify-is-unauthorised-returns-a-typed-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_spotify_contract.rs",
+     "test_name": "play_spotify_degraded_client_returns_spoken_error",
+     "line": 110
+    }
+   ],
+   "reason": "With a degraded client asserts ok:false, tool play_spotify and a spotify-mentioning message.",
+   "unproven": "HTTP 503 and error.kind spotify_unauthorised are not asserted; the test comment says the actual mapping is 500 internal."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/playback-control-pauses-an-in-flight-stream",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_resolver_contract.rs",
+     "test_name": "tracking_mcp_tools_to_resolver",
+     "line": 202
+    }
+   ],
+   "reason": "Asserts pause returns 200 ok:true and hits resolver /pause.",
+   "unproven": "result.state == paused is not asserted, nor the current_provider==Bbc condition explicitly."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/playback-control-accepts-the-next-action",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_skip_returns_bbc_refusal",
+     "line": 77
+    }
+   ],
+   "reason": "Posts next and previous, asserts 200, not validation, tool playback_control."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/playback-control-accepts-the-restart-action",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_restart_bbc_on_demand_returns_ok",
+     "line": 131
+    }
+   ],
+   "reason": "Asserts 200, tool playback_control and result.action restart."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/playback-control-accepts-the-volume-up-action",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_playback.rs",
+     "test_name": "mcp_playback_control_volume_up_bbc_returns_resolver_volume",
+     "line": 179
+    }
+   ],
+   "reason": "Asserts 200 and result.action volume_up."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/now-playing-returns-canonical-state-from-resolver-state-when-provider-is-bbc",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_happy_paths.rs",
+     "test_name": "mcp_tool_happy_paths_return_ok_envelopes",
+     "line": 15
+    }
+   ],
+   "reason": "GET /mcp/tools/now_playing asserts 200, ok:true, tool now_playing.",
+   "unproven": "Resolver /state body passthrough, state/title/position fields and absence of stream_url are not asserted."
+  },
+  {
+   "scenario_id": "mcp-tool-surface/validation-failure-returns-http-400-with-a-typed-error",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "crates/radiobox-orchestrator/tests/mcp_contract_errors.rs",
+     "test_name": "mcp_validation_errors_return_400",
+     "line": 15
+    }
+   ],
+   "reason": "Empty body, missing heard_text and wrong type all give 400 with error.kind validation.",
+   "unproven": "ok:false, tool name and result null in the envelope are not asserted."
+  }
+ ]
+}

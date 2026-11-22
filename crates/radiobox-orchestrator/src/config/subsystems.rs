@@ -172,6 +172,8 @@ mod tests {
 
     /// With nothing set, every field is its shipped literal default —
     /// asserted against literals, never against `test_default()`.
+    // spec: spotify-dev-mock/production-default-targets-real-spotify
+    // spec: spotify-dev-mock/production-deployment-is-unchanged
     #[test]
     fn defaults_when_every_moved_variable_is_unset() {
         let c = parse(&[]);

@@ -1,0 +1,114 @@
+{
+ "capability": "log-aggregation",
+ "chunk": 2,
+ "model": "sonnet",
+ "rows": [
+  {
+   "scenario_id": "log-aggregation/two-intervals-elapse",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/vpnReadinessLog.test.ts",
+     "test_name": "emits one structured line per interval",
+     "line": 51
+    }
+   ],
+   "reason": "Fake timers advance two 60s intervals and assert 1 then 2 lines, none before, none after stop."
+  },
+  {
+   "scenario_id": "log-aggregation/the-two-failure-modes-are-distinguishable",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/vpnReadinessLog.test.ts",
+     "test_name": "distinguishes a blacklisted UK exit from a dead tunnel",
+     "line": 72
+    }
+   ],
+   "reason": "Asserts blacklisted line has detected_country GB and tunnel-down line has null plus reason check_failed, and the lines differ."
+  },
+  {
+   "scenario_id": "log-aggregation/the-emitter-is-disabled",
+   "verdict": "linked",
+   "tests": [
+    {
+     "file": "resolver/tests/unit/vpnReadinessLog.test.ts",
+     "test_name": "starts no timer when the interval is 0",
+     "line": 97
+    }
+   ],
+   "reason": "Interval 0 returns null handle and no lines after 600s."
+  },
+  {
+   "scenario_id": "log-aggregation/exporter-hung",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_heartbeat_rule_selects_what_the_exporter_pushes",
+     "line": 220
+    }
+   ],
+   "reason": "Static text check of the rule: count_over_time over [1h] of the exporter's labels with $FA == 0.",
+   "unproven": "The rule is never evaluated; no test shows it fires after 1h without heartbeats."
+  },
+  {
+   "scenario_id": "log-aggregation/exporter-alive-but-exporting-nothing",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_stale_rule_unwraps_the_heartbeat_age_field",
+     "line": 230
+    }
+   ],
+   "reason": "Static check that the rule unwraps newest_span_age_s and compares > 129600 (36h).",
+   "unproven": "The rule is never evaluated against heartbeat data."
+  },
+  {
+   "scenario_id": "log-aggregation/wake-clips-stopped-arriving",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+     "test_name": "test_wake_clips_rule_matches_the_pi_upload_line",
+     "line": 238
+    }
+   ],
+   "reason": "Static check of the selector, 48h window and zero-replace expression, and that the Pi source emits the line.",
+   "unproven": "Rule firing is not evaluated; only its text."
+  },
+  {
+   "scenario_id": "log-aggregation/healthy-archive-does-not-fire",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "scripts/tests/test_export_spans_heartbeat.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Shell test runs the exporter tick and asserts newest_span_age_s=-1 before first export; stale rule text uses > 129600 so -1 is not stale.",
+   "unproven": "No test evaluates all three rules against healthy data; the no-fire outcome is inferred from rule text."
+  },
+  {
+   "scenario_id": "log-aggregation/exporter-container-reports-unhealthy-when-its-loop-hangs",
+   "verdict": "partial",
+   "tests": [
+    {
+     "file": "scripts/tests/test_export_spans_heartbeat.sh",
+     "test_name": "",
+     "line": 1
+    }
+   ],
+   "reason": "Checks the compose healthcheck references the liveness file with mmin -15 and that the loop touches it each tick.",
+   "unproven": "Text only; no run showing the healthcheck exits non-zero when the file is stale."
+  },
+  {
+   "scenario_id": "log-aggregation/archive-freshness-alert-delivery-is-alert-state-until-a-contact-point-exists",
+   "verdict": "none",
+   "tests": [],
+   "reason": "Searched alert and contact-point tests; they assert the ntfy contact point exists and rules are unpaused, but nothing about firing state staying visible without a contact point."
+  }
+ ]
+}

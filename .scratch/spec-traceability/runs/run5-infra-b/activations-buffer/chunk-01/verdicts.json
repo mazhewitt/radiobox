@@ -1,0 +1,127 @@
+{
+  "capability": "activations-buffer",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "activations-buffer/enabled-host-writes-a-record-per-listen",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/mod.rs:528",
+          "note": "The coalesced re-ask branch calls record_listen_activation with wav=None, while every other /listen exit (mod.rs:116, 309, 366, 393, 419, 571, 698) passes wav_for_record, which is still in scope here."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/activation.rs:77",
+          "note": "wav=None makes record_listen_activation return early, so the coalesced call (which carries asr_info, Outcome::Success and wake_confidence) is a guaranteed no-op and no stem is written."
+        },
+        {
+          "kind": "history",
+          "ref": "91f98dc2",
+          "note": "The coalesce guard (reify-conversation-entity, 2026-06-17) was added with this None argument; its commit message and the change's design/tasks say nothing about exempting coalesced captures from the activations buffer."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/turn_decision.rs:379",
+          "note": "The 2026-09-24 refactor still gives TurnEndingKind::Coalesced an activation outcome (Outcome::Success), so the code's own model expects a record."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-11-activations-buffer",
+          "note": "The requirement says a record is written for every /listen request, success and failure. No later change narrows this."
+        }
+      ],
+      "reasoning": "A coalesced /listen returns 200 {coalesced:true} and writes no stem, because it is the only exit that passes wav=None. The call site fills in ASR info, an outcome and the wake confidence, and turn_decision defines an activation outcome for Coalesced, so the author meant to record the turn. The None looks like an oversight, not a decision, and nothing recorded says to exempt these captures. The spec's 'every /listen' requirement still stands. Grade stays minor: it only affects the capture corpus, not the user-facing reply.",
+      "defect_summary": "In the coalesce branch of post_listen (crates/radiobox-orchestrator/src/http/listen/mod.rs:528), record_listen_activation receives wav=None instead of wav_for_record, so re-ask captures are never written to the activations buffer. Nobody notices at the speaker. Replay and eval tooling quietly lose exactly the turns where the user had to repeat themselves."
+    },
+    {
+      "scenario_id": "activations-buffer/writer-failure-does-not-break-listen",
+      "verdict": "unsure",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/activations.rs:127",
+          "note": "The write is spawned and any error is logged as warn with turn_id and error only ('[activations] write failed'). There is no path field, and tokio::fs io errors do not include the path. The /listen response is unaffected, as the scenario requires."
+        },
+        {
+          "kind": "history",
+          "ref": "0752a838",
+          "note": "The scenario and the warn log arrived in the same landing commit (2026-05-11). The file name was never logged."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-11-activations-buffer/tasks.md",
+          "note": "Task 1.5 only asks to 'log any error at warn!'. The requirement prose only says 'logged at warn level'. Only the scenario adds 'names the file'."
+        }
+      ],
+      "reasoning": "The response-unchanged half holds. The log-content half does not: the warn line carries the turn id and error, not the file name. Both sides date from the same commit, and the task list and requirement prose ask only for a warn log. That is not a positive decision to leave the path out, so spec-wrong is not shown. Nor is there a reason to think 'names the file' was more than scenario wording, so defect is not shown either.",
+      "question": "Should the activations write-failure warn name the file? Reading A, defect: the scenario's 'names the file' is the intended diagnostic, and the fix adds a path field to the warn at activations.rs:127. Reading B, spec-wrong: the requirement and task 1.5 only ask for a warn log, and turn_id identifies the stem, so the scenario should say the warn carries the turn id and the io error. Both date from 0752a838 with no recorded decision. I lean A, because naming the path is a one-line fix and helps diagnose a full or read-only dir. A triggers a small code fix; B triggers a spec rewording."
+    },
+    {
+      "scenario_id": "activations-buffer/maths-convert-record-carries-from-to-units",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/units.rs:35",
+          "note": "Unit normalisation maps \"cup\" | \"cups\" to the canonical id \"cup\". dispatch_convert writes that canonical to_unit into the intent args (skill.rs:339)."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/maths/parser.rs:854",
+          "note": "The parser unit test how_many_cups_in_500_ml asserts to == \"cup\"."
+        },
+        {
+          "kind": "history",
+          "ref": "b9fb87aa",
+          "note": "The scenario text ('to_unit equals \"cups\"'), the cup/cups -> cup canonicalisation and the parser test asserting \"cup\" all landed in this one commit (S6 maths skill). The code side was a deliberate, tested choice from day one."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill",
+          "note": "The same change's maths-and-conversions delta lists Volume as `ml` (canonical), `l`, `cup` ... with alias `cups`. Its speech-understanding delta lists `cup` among the accepted canonical ids. The change itself defines \"cups\" as an alias, not an emitted unit id."
+        }
+      ],
+      "reasoning": "The S6 change defined `cup` as the canonical unit id and `cups` only as an accepted alias. The code canonicalises to \"cup\" and a test in the same commit asserts it. A to_unit of \"cups\" contradicts the change's own unit table, so the scenario was never true as written. Unit ids in the record are canonical by design, so the code is right and the scenario's expected value is stale.",
+      "proposed_spec_text": "#### Scenario: Maths convert record carries from/to units\n\n- **WHEN** a `/listen` for `\"how many cups in 500 ml\"` is picker-routed to `maths` and the parser matches\n- **THEN** `intent.command` equals `\"convert\"`\n- **AND** `intent.args.value` equals `500`\n- **AND** `intent.args.from_unit` equals `\"ml\"`\n- **AND** `intent.args.to_unit` equals `\"cup\"` (the canonical unit id; the spoken plural `\"cups\"` is an alias)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest case for `defect`: the S6 change (openspec/changes/archive/2026-05-21-add-maths-and-conversions-skill) used \"cups\" as the emitted to_unit in three places, not one: the activations-buffer delta (line 118), the maths-and-conversions parser scenario (still on main at openspec/specs/maths-and-conversions/spec.md:65, 'parser emits Command::Convert { ... to_unit: \"cups\" ... }') and the speech-understanding decoder scenario (main spec line 863). So the change's prose was not consistent with its own unit table. The change's unit table is also not followed exactly elsewhere: it names `C`/`F` as canonical temperature ids, but units.rs:47-48 canonicalises to \"celsius\"/\"fahrenheit\". That weakens the verdict's 'the code follows the change's unit table' argument. Why this fails: every one of those spec texts landed in the same commit b9fb87aa as units.rs:35 (\"cup\" | \"cups\" => \"cup\") and the parser test how_many_cups_in_500_ml (parser.rs:847-854), which asserts to == \"cup\". No later commit or change moved either side. The parser is deterministic and was tested to emit \"cup\" from the start. The \"cups\" wording is the spoken surface form copied into the scenarios, not a separate design decision. Nothing records an intent to emit plural ids, and the table lists `cups` explicitly as an alias. spec-wrong holds. Follow-up: the sibling scenario at maths-and-conversions/spec.md:65 makes the same stale claim and should be corrected consistently (the decoder scenario at speech-understanding:863 is a decoder pass-through of LLM args, so it may legitimately carry \"cups\")."
+      }
+    },
+    {
+      "scenario_id": "activations-buffer/validation-failure-record-carries-outcome-error-and-no-intent",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/endings.rs:53",
+          "note": "validation_failure records an activation with skill=None (and an empty wav), via none, command/args None and outcome error."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/listen/activation.rs:87",
+          "note": "skill.unwrap_or(\"monolithic\") turns that None into the string \"monolithic\", so the record carries intent.skill=\"monolithic\", not null."
+        },
+        {
+          "kind": "history",
+          "ref": "f1fbf6cc",
+          "note": "The S2 rewire added the Option<&str> skill parameter and the unwrap_or(\"monolithic\") fallback. Its doc comment (activation.rs:51) says None is 'only used for pre-router errors like multipart validation failures', which is the null case the spec describes. The commit records no decision to reuse the legacy label."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-12-skills-router/design.md:128",
+          "note": "The design reserves intent.skill \"monolithic\" for records produced BEFORE S2. The same change's activations-buffer delta wrote the 'intent.skill is null' scenario, and the later weather and maths changes carried it forward unchanged."
+        }
+      ],
+      "reasoning": "The skills-router change says two things: post-S2 validation failures carry intent.skill null, and \"monolithic\" marks pre-S2 records only. The code stamps \"monolithic\" on post-S2 validation failures, which makes them look like pre-router records to replay tooling. The fallback looks like an expedient way to keep IntentInfo.skill a plain String, not a recorded change of intent, and three successive changes kept the null scenario. Grade stays minor: only the offline record is affected.",
+      "defect_summary": "record_listen_activation (crates/radiobox-orchestrator/src/http/listen/activation.rs:87) maps a None skill to \"monolithic\", so multipart-validation-failure records written by validation_failure (endings.rs:53) carry intent.skill=\"monolithic\" instead of null. Users notice nothing. Replay and eval tooling misreads these post-S2 error records as pre-skills-router records."
+    }
+  ]
+}

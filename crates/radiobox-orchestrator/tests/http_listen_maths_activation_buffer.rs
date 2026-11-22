@@ -44,6 +44,7 @@ async fn await_activation_stem(dir: &std::path::Path) -> String {
     panic!("activation stem never written");
 }
 
+// spec: activations-buffer/maths-gemma-fallback-record-carries-intent-via-llm
 #[tokio::test]
 async fn maths_calculate_listen_writes_activation_record() {
     let _guard = env_guard();

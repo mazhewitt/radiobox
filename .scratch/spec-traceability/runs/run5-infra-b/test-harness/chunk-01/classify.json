@@ -1,0 +1,262 @@
+{
+ "capability": "test-harness",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "test-harness/full-laptop-run-executes-layers-in-order",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 391
+    },
+    {
+     "file": "Makefile",
+     "line": 10
+    }
+   ],
+   "reason": "Spec is written for UTM; harness now targets the Fusion VM and has an extra corpus-replay leg between local and VM.",
+   "spec_says": "Local unit, then mocked component, then UTM full e2e, exits non-zero on first failure.",
+   "code_does": "Runs one run_local stage, then run_corpus_replay_leg, then run_vm against the Fusion dev VM (VM_HOST=radiobox-vm); no UTM, no separate mocked-component stage."
+  },
+  {
+   "scenario_id": "test-harness/local-layers-do-not-require-vm-infrastructure",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 391
+    },
+    {
+     "file": "deploy/test-all.sh",
+     "line": 104
+    }
+   ],
+   "reason": "run_local runs first and is fully offline; only wording says UTM instead of VM.",
+   "test_surface": "scripts/tests (shell test for test-all.sh ordering) or deploy/_lib/tests",
+   "unproven": "No test asserts run_local precedes any VM contact or needs no VM/VPN/resolver."
+  },
+  {
+   "scenario_id": "test-harness/resolver-default-test-command-is-offline",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "resolver/package.json",
+     "line": 19
+    },
+    {
+     "file": "resolver/tests/integration/resolver.integration.test.ts",
+     "line": 3
+    }
+   ],
+   "reason": "npm test = test:offline which excludes tests/integration; the integration files also gate on RADIOBOX_LIVE_INTEGRATION.",
+   "test_surface": "resolver/tests (a vitest guard on package.json scripts / gate pattern)",
+   "unproven": "No test asserts npm test excludes the integration directory or that each live file gates on the env flag."
+  },
+  {
+   "scenario_id": "test-harness/top-level-harness-opts-into-live-resolver-tests",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 384
+    }
+   ],
+   "reason": "run_vm sets RADIOBOX_LIVE_INTEGRATION=1 and RESOLVER_URL (tunnel) and runs the podcast integration file explicitly.",
+   "test_surface": "scripts/tests shell test over deploy/test-all.sh",
+   "unproven": "No test asserts the env vars and explicit invocation (only podcast file is run, not the other two)."
+  },
+  {
+   "scenario_id": "test-harness/utm-full-e2e-uses-existing-target",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 277
+    },
+    {
+     "file": "deploy/test-all.sh",
+     "line": 357
+    }
+   ],
+   "reason": "run_vm connects to the developer-managed VM via VM_HOST/VM_PROVIDER ssh abstraction and runs e2e scripts under set -e; naming is VM not UTM.",
+   "test_surface": "scripts/tests shell test driving test-all.sh vm with stubs",
+   "unproven": "No test asserts a failing e2e script fails the run."
+  },
+  {
+   "scenario_id": "test-harness/utm-is-not-mutated-by-harness-lifecycle",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 277
+    }
+   ],
+   "reason": "No vmrun/utmctl calls anywhere in test-all.sh or deploy/lib; heals only act inside the guest (services, /tmp mode, env).",
+   "test_surface": "scripts/tests: grep-style guard that test-all.sh/lib never call a VM lifecycle command",
+   "unproven": "No test asserts the harness never manages the VM lifecycle."
+  },
+  {
+   "scenario_id": "test-harness/missing-utm-preconditions-fail-clearly",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 298
+    },
+    {
+     "file": "deploy/test-all.sh",
+     "line": 304
+    }
+   ],
+   "reason": "Missing VM_HOST/VM_USER and an unreachable guest each die with an actionable message.",
+   "test_surface": "scripts/tests shell test of test-all.sh vm with unset VM_HOST / unreachable host",
+   "unproven": "No test asserts the precondition messages or non-zero exit."
+  },
+  {
+   "scenario_id": "test-harness/partial-run-can-skip-utm-explicitly",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 16
+    },
+    {
+     "file": "deploy/test-all.sh",
+     "line": 283
+    }
+   ],
+   "reason": "Flag is SKIP_VM_E2E not SKIP_UTM_E2E, and with it set test-all still runs the corpus-replay leg, not only local.",
+   "spec_says": "make test-all SKIP_UTM_E2E=1 runs local stage only, skips UTM with an explicit message and reports partial run.",
+   "code_does": "SKIP_VM_E2E=1 skips the VM stage with PARTIAL RUN messages, after local and corpus replay; SKIP_UTM_E2E is ignored."
+  },
+  {
+   "scenario_id": "test-harness/developer-reads-laptop-test-runbook",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/TESTING.md",
+     "line": 8
+    }
+   ],
+   "reason": "TESTING.md documents local + Fusion VM, not UTM, and its local-stage list is not the full set; UTM-specific statements and SKIP_UTM_E2E flag are absent.",
+   "spec_says": "TESTING.md documents make test-all as local + UTM, UTM never lifecycle-managed, explicit UTM-skip flag.",
+   "code_does": "TESTING.md says local + Fusion VM and describes the Fusion VM stage."
+  },
+  {
+   "scenario_id": "test-harness/utm-deploys-without-lima-env-override-indirection",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/ansible/inventory/hosts.yml",
+     "line": 9
+    },
+    {
+     "file": "deploy/ansible/inventory/host_vars/radiobox-vm.yml",
+     "line": 1
+    }
+   ],
+   "reason": "Inventory has a radiobox-vm entry with technology-neutral host_vars; no RADIOBOX_LIMA_* override needed.",
+   "test_surface": "deploy/_lib/tests (inventory assertion)",
+   "unproven": "No test asserts the inventory has no Lima override vars."
+  },
+  {
+   "scenario_id": "test-harness/no-ci-workflow-is-changed-for-this-command",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": ".github/workflows/ci.yml",
+     "line": 1
+    }
+   ],
+   "reason": "A GitHub Actions workflow now exists and has been modified since; the scenario is a statement about one past change.",
+   "spec_says": "This change does not add or modify GitHub Actions workflows.",
+   "code_does": "ci.yml exists (orchestrator level-4 offline e2e) and was edited later; it needs no Lima/UTM/VPN/Ollama."
+  },
+  {
+   "scenario_id": "test-harness/pi-parity-remains-future-work",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "Makefile",
+     "line": 52
+    }
+   ],
+   "reason": "Pi targets (deploy-pi, update-pi, verify-pi, test-pi-connection) now exist.",
+   "spec_says": "No Pi hardware-parity target, workflow or stub is added.",
+   "code_does": "Makefile carries full Pi deploy and verify targets."
+  },
+  {
+   "scenario_id": "test-harness/utm-stage-runs-podcast-fixture-e2e",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/test-all.sh",
+     "line": 357
+    }
+   ],
+   "reason": "run_vm invokes play-stop-podcast-fixture-e2e.sh under set -e so its failure fails the stage.",
+   "test_surface": "scripts/tests shell test over test-all.sh vm",
+   "unproven": "No test asserts the podcast fixture is invoked or its result gates the stage."
+  },
+  {
+   "scenario_id": "test-harness/podcast-fixture-skipped-when-wav-files-missing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/satellite/tests/play-stop-podcast-fixture-e2e.sh",
+     "line": 33
+    }
+   ],
+   "reason": "Script prints skip and exits 0 when any WAV is missing, so the stage proceeds to the next fixture.",
+   "test_surface": "scripts/tests shell test running the fixture script with a missing sounds/ file",
+   "unproven": "No test asserts exit 0 on missing WAVs."
+  },
+  {
+   "scenario_id": "test-harness/from-scratch-target-deploys-then-runs-the-full-suite",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "Makefile",
+     "line": 27
+    }
+   ],
+   "reason": "Recipe runs $(MAKE) deploy-vm then $(MAKE) test-all; make stops on the first failing recipe line.",
+   "test_surface": "scripts/tests (make -n / stub make check)",
+   "unproven": "No test asserts ordering and that a failed deploy skips test-all."
+  },
+  {
+   "scenario_id": "test-harness/from-scratch-target-is-not-invoked-by-make-test-all",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "Makefile",
+     "line": 10
+    },
+    {
+     "file": "deploy/test-all.sh",
+     "line": 391
+    }
+   ],
+   "reason": "test-all and test-all.sh never reference test-from-scratch-deployment.",
+   "test_surface": "scripts/tests grep guard on Makefile/test-all.sh",
+   "unproven": "No test asserts test-all does not invoke the from-scratch target."
+  }
+ ]
+}

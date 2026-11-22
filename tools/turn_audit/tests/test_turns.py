@@ -18,6 +18,7 @@ def _span(turn_id, stage, component="orchestrator", t_start=1_000_000_000, dur_m
     )
 
 
+# spec: turn-audit/text-log-line-attaches-to-the-nearest-turn-by-span-timestamp
 def test_build_turn_records_joins_clip_spans_and_text_lines():
     clip = ClipInfo(path=Path("20260724T175646Z_911ce25a-5cbe-48e5-ad64-f5c6e0247371_c0.9868.wav"), turn_id="911ce25a-5cbe-48e5-ad64-f5c6e0247371", ts="20260724T175646Z", confidence=0.9868)
     spans = [
@@ -45,6 +46,7 @@ def test_build_turn_records_joins_clip_spans_and_text_lines():
     assert rec.post_asr["raw_transcript"] == "resume"
 
 
+# spec: turn-audit/text-log-line-outside-every-turn-s-window-attaches-to-nothing
 def test_text_line_far_outside_window_is_not_attached():
     spans = [
         _span("t1", "wake.capture", component="satellite", t_start=1_000_000_000),
@@ -58,6 +60,7 @@ def test_text_line_far_outside_window_is_not_attached():
     assert records["t1"].post_asr is None
 
 
+# spec: turn-audit/text-log-line-attaches-to-the-nearest-turn-by-span-timestamp
 def test_multiple_turns_text_line_attaches_to_nearest():
     spans = [
         _span("t1", "wake.capture", component="satellite", t_start=1_000_000_000),

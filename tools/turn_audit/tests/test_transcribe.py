@@ -20,6 +20,7 @@ def test_mlx_transcribe_pins_english(monkeypatch):
     assert calls["language"] == "en"
 
 
+# spec: turn-audit/cache-hit-skips-transcription
 def test_transcribe_clips_uses_cache_and_skips_transcribe_fn(tmp_path):
     cache_path = tmp_path / "cache.json"
     cache_path.write_text('{"a.wav": "cached text"}')

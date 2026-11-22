@@ -1,0 +1,196 @@
+{
+ "capability": "turn-audit",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "turn-audit/single-date-run",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 168
+    }
+   ],
+   "reason": "run_date does pull, transcribe, Loki join, classify, report, NAS push and metrics push in that order.",
+   "test_surface": "tools/turn_audit/tests/test_cli.py: drive run_date with fakes",
+   "unproven": "Whole-flow wiring in one test."
+  },
+  {
+   "scenario_id": "turn-audit/backfill-run-recovers-a-gap-with-no-special-casing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 244
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 334
+    }
+   ],
+   "reason": "_date_range is inclusive and ordered; run_dates iterates in order.",
+   "test_surface": "tools/turn_audit/tests/test_cli.py",
+   "unproven": "Inclusive range order."
+  },
+  {
+   "scenario_id": "turn-audit/clip-pull-uses-tar-over-ssh",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/nas_transport.py",
+     "line": 37
+    },
+    {
+     "file": "tools/turn_audit/src/clips.py",
+     "line": 139
+    }
+   ],
+   "reason": "pull_dir runs ssh 'cd root && tar cf - date=..' piped to tar xf -; sentinel written after pull_dir returns (raises on failure).",
+   "test_surface": "tools/turn_audit/tests/test_nas_transport.py and test_clips.py",
+   "unproven": "Literal command line and sentinel withheld on failed pull."
+  },
+  {
+   "scenario_id": "turn-audit/cache-miss-transcribes-and-updates-the-cache",
+   "class": "out-trade",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/transcribe.py",
+     "line": 36
+    }
+   ],
+   "reason": "Code also passes language=LANGUAGE to mlx_whisper.transcribe.",
+   "spec_says": "The call is mlx_whisper.transcribe(path, path_or_hf_repo=\"mlx-community/whisper-large-v3-mlx\").",
+   "code_does": "mlx_whisper.transcribe(path, path_or_hf_repo=model, language=LANGUAGE) with an extra language argument (model default is that repo)."
+  },
+  {
+   "scenario_id": "turn-audit/daily-metrics-line-shape",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/metrics.py",
+     "line": 77
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 238
+    }
+   ],
+   "reason": "build_metrics emits all quoted fields (plus extras); the spec says 'includes', so it holds.",
+   "test_surface": "tools/turn_audit/tests/test_metrics.py with the 30-turn numbers",
+   "unproven": "Scenario's numbers and the pushed JSON line."
+  },
+  {
+   "scenario_id": "turn-audit/backfill-runs-are-labelled-distinctly-from-nightly-runs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 235
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 281
+    }
+   ],
+   "reason": "run_date adds labels['source'] when source_label is given.",
+   "test_surface": "tools/turn_audit/tests/test_cli.py: assert loki push labels",
+   "unproven": "source label on pushed line."
+  },
+  {
+   "scenario_id": "turn-audit/report-files-land-under-a-dated-nas-directory",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/report.py",
+     "line": 119
+    },
+    {
+     "file": "tools/turn_audit/src/report.py",
+     "line": 138
+    },
+    {
+     "file": "tools/turn_audit/src/nas_transport.py",
+     "line": 15
+    }
+   ],
+   "reason": "write_report writes under date=<date>; push_report_to_nas uses REPORTS_ROOT=/volume1/docker/radiobox-logs/turn-audit-reports with date=<date>.",
+   "test_surface": "tools/turn_audit/tests/test_report.py",
+   "unproven": "Wiring to the NAS path."
+  },
+  {
+   "scenario_id": "turn-audit/no-transcript-text-reaches-the-loki-metrics-stream",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/metrics.py",
+     "line": 128
+    }
+   ],
+   "reason": "build_metrics returns only counts, rates and latency aggregates; no free-text field.",
+   "test_surface": "tools/turn_audit/tests/test_metrics.py",
+   "unproven": "Absence of ground_truth/raw_transcript keys."
+  },
+  {
+   "scenario_id": "turn-audit/a-failed-date-is-visible-in-loki-not-only-on-stderr",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 75
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 318
+    }
+   ],
+   "reason": "run_dates pushes failure line, push_failure_line swallows its own errors, failed list and exit code unaffected.",
+   "test_surface": "tools/turn_audit/tests/test_cli.py",
+   "unproven": "Push-failure path exit code and success line unchanged."
+  },
+  {
+   "scenario_id": "turn-audit/asr-divergence-is-not-checked-across-a-bail-then-recapture-boundary",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/classify.py",
+     "line": 224
+    }
+   ],
+   "reason": "Divergence check requires not w1_bailed.",
+   "test_surface": "tools/turn_audit/tests/test_classify.py: use a non-clean recv",
+   "unproven": "Bail exemption independent of clean-outcome override."
+  },
+  {
+   "scenario_id": "turn-audit/a-truncated-loki-query-is-flagged-not-silently-trusted",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 139
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 188
+    },
+    {
+     "file": "tools/turn_audit/src/cli.py",
+     "line": 220
+    }
+   ],
+   "reason": "fetch_day_lines warns and returns truncated, which flows into build_metrics loki_truncated and the pushed line.",
+   "test_surface": "tools/turn_audit/tests/test_cli.py",
+   "unproven": "Pushed line carries loki_truncated=true."
+  }
+ ]
+}

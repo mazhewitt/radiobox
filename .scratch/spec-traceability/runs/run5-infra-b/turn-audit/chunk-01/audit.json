@@ -1,0 +1,97 @@
+{
+ "capability": "turn-audit",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "turn-audit/missing-external-binary-aborts-before-any-date-is-attempted",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/a-failed-date-is-visible-in-loki-not-only-on-stderr",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "The daily metrics line for a successful date is unchanged is not asserted by the linked tests, and the unchanged exit code after a failed push is only implied through the failed list.",
+   "unproven": "The unchanged success metrics line and the exit code when the failure push itself fails."
+  },
+  {
+   "scenario_id": "turn-audit/a-failing-date-does-not-abort-the-rest-of-a-backfill",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/a-partial-prior-pull-is-retried-not-trusted",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/cache-hit-skips-transcription",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/bare-json-span-line-parses",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/prefixed-and-ansi-coded-span-line-parses-the-same-way",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/non-span-line-returns-no-span",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/text-log-line-attaches-to-the-nearest-turn-by-span-timestamp",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/text-log-line-outside-every-turn-s-window-attaches-to-nothing",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/vad-bail-failure-requires-audible-speech-in-the-clip",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/both-windows-bail-with-no-audible-speech-is-a-non-command",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/asr-divergence-is-not-checked-across-a-bail-then-recapture-boundary",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "The test's orch.recv span is ok=true with no outcome, so the clean-routed override would also keep it out of asr-divergence; removing the window-1-bail exemption would not fail the test.",
+   "unproven": "That the bail exemption itself (not the clean-outcome override) suppresses the asr-divergence check."
+  },
+  {
+   "scenario_id": "turn-audit/a-clean-routed-outcome-overrides-an-asr-divergence-signal",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/misroute-flags-a-keyword-skill-mismatch",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/zero-commands-does-not-divide-by-zero",
+   "confirmed": true,
+   "reason": "Linked tests assert each THEN/AND clause of the scenario."
+  },
+  {
+   "scenario_id": "turn-audit/a-truncated-loki-query-is-flagged-not-silently-trusted",
+   "confirmed": false,
+   "revised_verdict": "partial",
+   "reason": "Stderr warning and truncated flag are asserted, but the pushed metrics line's loki_truncated is only tested at build_metrics level, not the cli wiring from fetch to the pushed line.",
+   "unproven": "That the pushed line carries loki_truncated=true after a truncated fetch."
+  }
+ ]
+}

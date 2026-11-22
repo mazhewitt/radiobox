@@ -1,0 +1,26 @@
+{
+ "capability": "spotify-dev-mock",
+ "chunk": 1,
+ "rows": [
+  {
+   "scenario_id": "spotify-dev-mock/production-default-targets-real-spotify",
+   "confirmed": true,
+   "reason": "Literal-value assertions in the named tests cover every THEN/AND clause: Config defaults assert both literal Spotify base URLs when unset, and the constructed client's accounts_base/api_base equal the real endpoints."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/device-lookup-resolves-against-the-mock",
+   "confirmed": true,
+   "reason": "Literal-value assertions in the named tests cover every THEN/AND clause: lookup_device_by_name(\"Radiobox\") is expected Ok and Some against the real mock binary for every case."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/each-search-selection-path-resolves-to-a-pick",
+   "confirmed": true,
+   "reason": "Literal-value assertions in the named tests cover every THEN/AND clause: Track, album, playlist, artist and show queries each must yield SearchOutcome::Pick with the expected kind, otherwise the test panics."
+  },
+  {
+   "scenario_id": "spotify-dev-mock/production-deployment-is-unchanged",
+   "confirmed": true,
+   "reason": "Literal-value assertions in the named tests cover every THEN/AND clause: Pi unit list includes librespot and excludes spotify-mock; Spotify base URLs default to real Spotify when unset."
+  }
+ ]
+}

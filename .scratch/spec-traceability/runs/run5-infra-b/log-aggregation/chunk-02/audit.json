@@ -1,0 +1,5 @@
+{"capability":"log-aggregation","chunk":2,"rows":[
+{"scenario_id":"log-aggregation/two-intervals-elapse","confirmed":true,"reason":"Fake timers advance 60s twice and assert 1 then 2 lines with msg 'vpn readiness'; none before the first interval."},
+{"scenario_id":"log-aggregation/the-two-failure-modes-are-distinguishable","confirmed":true,"reason":"Asserts blacklisted line has detected_country GB and tunnel-down line has detected_country null with reason check_failed, and the lines are not equal."},
+{"scenario_id":"log-aggregation/the-emitter-is-disabled","confirmed":true,"reason":"intervalMs 0 yields null handle and zero lines after 600s of fake time."}
+]}

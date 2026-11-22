@@ -391,6 +391,7 @@ mod tests {
         uri.trim_start_matches("http://").to_string()
     }
 
+    // spec: content-aware-eq/each-bbc-music-station-classifies-as-music
     #[test]
     fn bbc_music_stations_classify_music() {
         for id in [
@@ -409,6 +410,8 @@ mod tests {
         }
     }
 
+    // spec: content-aware-eq/each-bbc-talk-station-classifies-as-speech
+    // spec: content-aware-eq/unknown-live-station-defaults-to-speech
     #[test]
     fn bbc_speech_stations_classify_voice() {
         for id in [
@@ -426,6 +429,7 @@ mod tests {
         }
     }
 
+    // spec: content-aware-eq/bbc-on-demand-always-classifies-as-speech
     #[test]
     fn bbc_on_demand_is_always_voice() {
         // Even a music-station on-demand item defaults to speech.
@@ -435,6 +439,7 @@ mod tests {
         );
     }
 
+    // spec: content-aware-eq/spotify-podcasts-are-speech-music-otherwise
     #[test]
     fn spotify_podcasts_are_voice_music_otherwise() {
         assert_eq!(classify_spotify(&ContextKind::Show), EqProfile::Voice);
@@ -511,6 +516,7 @@ mod tests {
         assert!(!ok);
     }
 
+    // spec: content-aware-eq/a-skipped-apply-is-not-evidence
     #[tokio::test]
     async fn inactive_config_never_records_a_failure() {
         // A play we never attempted says nothing about the speaker's

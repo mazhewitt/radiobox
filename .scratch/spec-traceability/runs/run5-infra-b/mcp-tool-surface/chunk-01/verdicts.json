@@ -1,0 +1,161 @@
+{
+  "capability": "mcp-tool-surface",
+  "chunk": 1,
+  "rows": [
+    {
+      "scenario_id": "mcp-tool-surface/play-spotify-schema-declares-query-and-heard-text",
+      "verdict": "spec-wrong",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "history",
+          "ref": "c20066ff",
+          "note": "Deliberate commit 'parse Spotify utterances into structured search fields' (2026-05-16) replaced the required freeform query with structured track/album/artist/playlist/genre/year fields, query becoming the fallback."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-16-spotify-search-field-filters/specs/spotify-playback/spec.md:5",
+          "note": "Archived change makes structured fields primary and query a fallback ('When the LLM emits no structured fields...'); it carried no mcp-tool-surface delta, so this scenario (from add-spotify-playback 2026-05-15) was never updated."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/spotify-playback/spec.md:181",
+          "note": "Bare-play-resume scenario: play_spotify with no structured fields and an EMPTY query is valid, not a validation error, so query cannot be required."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-common/src/skill_prompts.rs:435",
+          "note": "play_spotify_schema declares track, album, artist, playlist, show, episode, genre, year, query, heard_text; required = [heard_text]; no context_uri/device_id."
+        }
+      ],
+      "reasoning": "The scenario predates the 2026-05-16 structured-fields change, which deliberately made query an optional fallback, and the later bare-play-resume change makes an empty query a valid request. Those changes only updated spotify-playback, leaving this mcp-tool-surface scenario stale. The 'no Spotify-internal parameters' clause still holds. The name stays accurate because the schema still declares both query and heard_text.",
+      "proposed_spec_text": "#### Scenario: play_spotify schema declares query and heard_text\n\n- **WHEN** the canonical tool-schema array contains the `play_spotify` entry\n- **THEN** its `function.parameters` declares `heard_text: string` (required) and the optional string fields `track`, `album`, `artist`, `playlist`, `show`, `episode`, `genre`, `year` and `query`\n- **AND** `heard_text` is the only required parameter, and `query` is described as a freeform fallback for when no structured field applies\n- **AND** it does NOT declare a `context_uri`, `device_id`, or other Spotify-internal parameter (those are computed server-side)",
+      "refutation": {
+        "stance": "agrees",
+        "confident": true,
+        "argument": "Strongest defect case: the 'query: string (required)' scenario was re-asserted verbatim AFTER c20066ff in four later archived MODIFIED deltas of this requirement (2026-09-12-bbc-episode-stepping, 2026-09-13-bbc-episode-topic-and-list, 2026-09-22-mcp-advertise-only-handled-tools, 2026-10-03-retire-search-bbc-sounds), which could read as a renewed decision that query is required. It fails: those are wholesale copies of the requirement made to edit other scenarios (BBC tools, advertised-tool filtering, search_bbc_sounds removal); none of their proposals/designs discuss play_spotify's query (2026-09-22 proposal only lists play_spotify in a tool union, line 25). The code side moved deliberately: c20066ff ('parse Spotify utterances into structured search fields') made query a fallback, and no commit since has made query required again (git log -S on skill_prompts.rs shows no later play_spotify change restoring it); crates/radiobox-common/src/skill_prompts.rs play_spotify_schema keeps required=[heard_text] and its description calls query a 'freeform fallback'. The spotify-playback bare-play-resume scenario (empty query valid) also contradicts a required query. Spec-wrong stands."
+      }
+    },
+    {
+      "scenario_id": "mcp-tool-surface/spotify-web-api-is-unreachable",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs:132",
+          "note": "SpotifyError::Unreachable maps to SkillFailureKind::Internal (message 'spotify_unreachable')."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/errors.rs:215",
+          "note": "skill_failure_to_app_error maps Internal to AppError::Internal, so the status is 500 and kind is 'internal'; AppError has no spotify_* variants."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "Original implementation ticked task 8.4 with the note 'Promoting Spotify-specific kinds to 502/503 is a follow-up since AppError has no Spotify* variants', which acknowledges the spec's 503/spotify_unreachable as the target."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/tasks.md",
+          "note": "Task 8.4 states the intended mapping 'Web API 503 \u2192 503 spotify_unreachable'. The follow-up was never filed in \u00a713 or .scratch, and no later change drops the spotify rows from the requirement's kind table."
+        }
+      ],
+      "reasoning": "The code path is concrete: an unreachable Spotify API yields HTTP 500 with kind 'internal', with 'spotify_unreachable' only in the message. The implementer recorded this as a gap against the spec, to be promoted later. No later decision reversed the requirement's kind/status table. So the spec is the intended behaviour and the code is incomplete. Graded minor because only MCP HTTP clients see this. Voice users hear the same spoken error.",
+      "defect_summary": "POST /mcp/tools/play_spotify with Spotify unreachable returns HTTP 500 {kind:'internal', message:'spotify_unreachable'} instead of HTTP 503 kind 'spotify_unreachable', because AppError has no Spotify kinds (skills/spotify/failure.rs:132 \u2192 http/errors.rs:215). MCP clients cannot tell a Spotify outage from an internal bug by kind/status. Voice users are unaffected."
+    },
+    {
+      "scenario_id": "mcp-tool-surface/spotify-play-call-fails-with-a-non-401-5xx",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/spotify/playback.rs:122",
+          "note": "A 5xx on PUT /v1/me/player/play becomes SpotifyError::Unreachable (not Rejected, as the classifier said). A 5xx on the preceding transfer becomes TransferFailed."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/spotify/failure.rs:132",
+          "note": "Unreachable, TransferFailed and Rejected all map to SkillFailureKind::Internal, which becomes HTTP 500 kind 'internal' via http/errors.rs:215. A play 5xx carries the message 'spotify_unreachable', not 'spotify_play_failed'."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "Task 8.4 note: Web API 5xx \u2192 502 spotify_play_failed was deferred as a follow-up because AppError lacks Spotify variants. This records the spec as the intended target."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/tasks.md",
+          "note": "Task 8.4 states 'Web API 5xx \u2192 502 spotify_play_failed'. No later change removed it from the requirement table."
+        }
+      ],
+      "reasoning": "The code path is concrete: a 5xx on the play call returns HTTP 500 with kind 'internal', not 502 with 'spotify_play_failed'. The original implementer recorded this as a deferred follow-up rather than a design change, and nothing since reverses the requirement. Correction to the classifier: a play 5xx goes through Unreachable, not Rejected, but the outcome is the same mismatch. Graded minor because it is MCP-HTTP-only and the spoken error is unchanged.",
+      "defect_summary": "When Spotify returns 5xx to PUT /v1/me/player/play, POST /mcp/tools/play_spotify returns HTTP 500 {kind:'internal', message:'spotify_unreachable'} instead of HTTP 502 kind 'spotify_play_failed' (spotify/playback.rs:122 \u2192 skills/spotify/failure.rs:132 \u2192 http/errors.rs:215). Only MCP clients notice. Voice users are unaffected."
+    },
+    {
+      "scenario_id": "mcp-tool-surface/now-playing-reflects-an-idle-resolver-when-provider-is-bbc",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/status.rs:106",
+          "note": "get_now_playing starts from the remembered last_playback state and overwrites title/source only when the resolver envelope carries them. contracts/resolver/state/idle.json is just {state:'idle'}, so a previous play's title/source survive."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/playback/mod.rs:603",
+          "note": "update_state_from_envelope (used after stop/pause over MCP) keeps title and source via or_else, so stopping does not clear them."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/server.rs:411",
+          "note": "NowPlayingState skips None title/source in serialisation, so even on a fresh boot they are omitted rather than null."
+        },
+        {
+          "kind": "history",
+          "ref": "a2aeaecd",
+          "note": "The scenario and this merge-onto-remembered-state handler were written in the same commit (2026-04-28). No later commit or change records a decision to report the last title while idle."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/specs/mcp-tool-surface/spec.md",
+          "note": "Requirement prose: result.source SHALL be tier1/tier2/tier3/spotify 'or null if no playback is active'. The requirement itself, not just the scenario, says idle means no source."
+        }
+      ],
+      "reasoning": "After any play followed by stop, or the stream ending, an idle resolver yields state 'idle' alongside the stale title and source. That contradicts both the scenario and the requirement's 'null if no playback is active'. Nothing records the retention as intended; it falls out of a merge written in the same commit as the scenario. The omitted-versus-null part on a fresh boot is cosmetic. The stale values are the real divergence. Graded minor because the voice now_playing has its own path and this is the MCP surface.",
+      "defect_summary": "GET /mcp/tools/now_playing with an idle resolver returns state 'idle' but keeps the previous play's title and source, because http/status.rs:106 merges onto remembered state and http/playback/mod.rs:603 retains title/source on stop. On a fresh boot the fields are omitted rather than null (server.rs:411). An MCP client sees 'idle' paired with a stale programme title and tier."
+    },
+    {
+      "scenario_id": "mcp-tool-surface/now-playing-reports-spotify-source-when-provider-is-spotify",
+      "verdict": "defect",
+      "grade": "minor",
+      "evidence": [
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/http/status.rs:106",
+          "note": "get_now_playing never reads current_provider. It always queries the resolver /state, so with Spotify playing it reports the resolver's (idle) state and no 'spotify' source."
+        },
+        {
+          "kind": "code",
+          "ref": "crates/radiobox-orchestrator/src/skills/now_playing.rs:109",
+          "note": "Only the voice path dispatch_now_playing branches on Provider::Spotify, citing add-spotify-playback design D6."
+        },
+        {
+          "kind": "intent",
+          "ref": "openspec/changes/archive/2026-05-15-add-spotify-playback/design.md",
+          "note": "D6 'Provider-aware playback_control and now_playing' says both branch on current_provider. Task 7.1 'Modify now_playing handler to branch on current_provider' is ticked."
+        },
+        {
+          "kind": "history",
+          "ref": "89e3b7c6",
+          "note": "The Spotify implementation added the provider branch to the voice skill only. git log -S'get_now_playing' shows no commit that ever added a provider branch to the HTTP handler."
+        }
+      ],
+      "reasoning": "The design and requirement say now_playing sources from Spotify when the provider is Spotify, and the task list claims it was done. However, only the voice skill branches; the HTTP handler was missed. No recorded decision limits the Spotify branch to voice. So the spec is intended and the HTTP path is incomplete. Graded minor because the voice 'what's playing' answer is correct and only MCP clients see the wrong data.",
+      "defect_summary": "GET /mcp/tools/now_playing ignores current_provider and always reads the resolver /state (http/status.rs:106). While Spotify is playing, an MCP client gets the resolver's idle/stale BBC state instead of state 'playing', source 'spotify' and the track title. The voice path (skills/now_playing.rs:109) is correct."
+    }
+  ]
+}

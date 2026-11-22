@@ -1,0 +1,98 @@
+{
+ "capability": "log-aggregation",
+ "chunk": 2,
+ "rows": [
+  {
+   "scenario_id": "log-aggregation/exporter-hung",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml",
+     "line": 47
+    },
+    {
+     "file": "deploy/nas/loki-grafana/span-export/export-spans.sh",
+     "line": 195
+    }
+   ],
+   "reason": "Rule counts heartbeats over 1h with NoData replaced by 0 and fires on $FA == 0, for 0s.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+   "unproven": "Rule evaluation is not simulated; only rule text checked."
+  },
+  {
+   "scenario_id": "log-aggregation/exporter-alive-but-exporting-nothing",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml",
+     "line": 105
+    }
+   ],
+   "reason": "Rule unwraps newest_span_age_s and fires when > 129600 s (36h).",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+   "unproven": "Rule evaluation against heartbeat data is not simulated."
+  },
+  {
+   "scenario_id": "log-aggregation/wake-clips-stopped-arriving",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml",
+     "line": 150
+    }
+   ],
+   "reason": "Rule counts wake_clips.uploaded over 48h with NoData->0 and fires on $FA == 0.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+   "unproven": "Rule firing not evaluated."
+  },
+  {
+   "scenario_id": "log-aggregation/healthy-archive-does-not-fire",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml",
+     "line": 105
+    },
+    {
+     "file": "deploy/nas/loki-grafana/span-export/export-spans.sh",
+     "line": 195
+    }
+   ],
+   "reason": "Heartbeat each tick, -1 age before first export is not > 129600, nonzero counts are not == 0.",
+   "test_surface": "scripts/tests/test_export_spans_heartbeat.sh",
+   "unproven": "No test evaluates all three rules on healthy data."
+  },
+  {
+   "scenario_id": "log-aggregation/exporter-container-reports-unhealthy-when-its-loop-hangs",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/compose.yml",
+     "line": 108
+    }
+   ],
+   "reason": "Healthcheck exits 1 unless the liveness file was modified within 15 min; loop touches it each tick.",
+   "test_surface": "scripts/tests/test_export_spans_heartbeat.sh",
+   "unproven": "Healthcheck is not run against a stale file."
+  },
+  {
+   "scenario_id": "log-aggregation/archive-freshness-alert-delivery-is-alert-state-until-a-contact-point-exists",
+   "class": "test-gap",
+   "grade": "minor",
+   "code": [
+    {
+     "file": "deploy/nas/loki-grafana/grafana/provisioning/alerting/nas-archive-freshness.yml",
+     "line": 53
+    }
+   ],
+   "reason": "Rules are provisioned with isPaused false and independent of any contact point, so firing state shows in Grafana.",
+   "test_surface": "deploy/_lib/tests/test_alert_rules_provisioned.py",
+   "unproven": "No test asserts rules are unpaused independent of the contact point."
+  }
+ ]
+}
