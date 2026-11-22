@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 851 gaps, 109 major.
+Total: 850 gaps, 108 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3147,13 +3147,8 @@ Total: 851 gaps, 109 major.
   - Test goes in: deploy/_lib/tests/test_librespot_driftwatch.py (live-stream restart test with the reconnect-loop fixture)
   - Why it is a gap, not an out-trade: Signature A matcher and restart loop implemented; matcher fires on the capture and the restart path is proven via the stranded signature. (run `run3-remaining-user-facing`)
 
-## spotify-degraded-stop (5 gaps, 1 major, of which 1 have no test at all)
+## spotify-degraded-stop (4 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `spotify-degraded-stop/background-ducking-pause-does-not-force-stop`
-  - Unproven: the whole scenario (no test found). No test asserts a ducking pause under Degraded leaves the sentinel unwritten; a regression would restart librespot on every wake.
-  - Implemented at: `crates/radiobox-orchestrator/src/http/listening.rs:112`
-  - Test goes in: crates/radiobox-orchestrator/src/http/listening.rs tests (listening_start with degraded Spotify client and forcestop enabled; assert no sentinel, paused:false)
-  - Why it is a gap, not an out-trade: listening_start ducking pause calls spotify_client.pause() directly, logs a warn on failure and never references forcestop, so it cannot signal it. (run `run3-remaining-user-facing`)
 - **minor** `spotify-degraded-stop/degraded-play-still-speaks-the-authorisation-error-unchanged`
   - Unproven: A 'play X on Spotify' utterance under Degraded speaking the authorisation text; only resume is covered.
   - Implemented at: `crates/radiobox-orchestrator/src/skills/spotify/failure.rs:202`, `crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs:226`

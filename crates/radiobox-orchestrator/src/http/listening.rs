@@ -264,3 +264,90 @@ pub(super) async fn finalize_listen_error(
     state.conversation.complete(state, None).await;
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use axum::extract::State;
+    use axum::response::IntoResponse;
+
+    use super::post_listening_start;
+    use crate::config::Config;
+    use crate::server::ServerState;
+    use crate::spotify::Provider;
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+    impl Write for Capture {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
+        type Writer = Capture;
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    // spec: spotify-degraded-stop/background-ducking-pause-does-not-force-stop
+    #[tokio::test]
+    async fn degraded_ducking_pause_fails_best_effort_and_does_not_force_stop() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let sentinel = dir.path().join("reclaim/forcestop.request");
+        let cfg = Config {
+            dry_run: false,
+            spotify_token_path: dir.path().join("no-token.json"),
+            forcestop_enabled: true,
+            forcestop_sentinel_path: sentinel.clone(),
+            forcestop_cooldown_ms: 30_000,
+            ..Config::test_default()
+        };
+        let base = ServerState::new(cfg).expect("state");
+        let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("sole Arc"));
+        inner.playback.seed_provider_for_test(Provider::Spotify);
+        let state = Arc::new(inner);
+        // GIVEN the Spotify client is Degraded and force-stop is enabled.
+        assert!(state.spotify_client.is_degraded().await.is_some());
+        assert!(state.forcestop.enabled());
+
+        let buf = Capture::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buf.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .finish();
+        // WHEN a wake fires and the ducking pause is issued.
+        let resp = {
+            let _guard = tracing::subscriber::set_default(subscriber);
+            post_listening_start(State(state.clone()))
+                .await
+                .expect("listening/start must not fail on a pause failure")
+                .into_response()
+        };
+
+        // THEN the pause fails best-effort (paused:false, capture proceeds)...
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(v["result"]["paused"], false, "{v}");
+        assert_eq!(v["result"]["source"], "spotify", "{v}");
+        // ...and is logged.
+        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            logs.contains("spotify pause failed"),
+            "ducking pause failure must be logged: {logs}"
+        );
+        // AND no force-stop is signalled.
+        assert!(!sentinel.exists(), "ducking pause must not write the sentinel");
+        assert!(state.forcestop.last_signal_wall().await.is_none());
+    }
+}

@@ -873,7 +873,6 @@ spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up
 spotify-connect-drift-recovery/ducking-calls-do-not-trigger-drift-recovery
 spotify-connect-drift-recovery/stamp-is-written-after-the-restart-completes
 spotify-connect-drift-recovery/wedged-reconnect-loop-is-recovered-before-a-user-turn
-spotify-degraded-stop/background-ducking-pause-does-not-force-stop
 spotify-degraded-stop/degraded-play-still-speaks-the-authorisation-error-unchanged
 spotify-degraded-stop/degraded-stop-force-stops-the-speaker
 spotify-degraded-stop/force-stop-and-reclaim-are-independent-triggers

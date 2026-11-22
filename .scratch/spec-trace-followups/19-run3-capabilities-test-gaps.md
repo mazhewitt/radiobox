@@ -83,6 +83,12 @@ Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
 
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-degraded-stop/background-ducking-pause-does-not-force-stop (U21)
+
+Linked spotify-degraded-stop/background-ducking-pause-does-not-force-stop with `degraded_ducking_pause_fails_best_effort_and_does_not_force_stop` in a new #[cfg(test)] mod in crates/radiobox-orchestrator/src/http/listening.rs. No production code, visibility or test seam changed. Degraded Spotify client (token file missing), force-stop on via a temp sentinel file, provider Spotify; calls the /listening/start handler directly. Asserts 200 with paused=false and source=spotify, the "spotify pause failed" WARN logged, no sentinel file written, and forcestop.last_signal_wall() None. Logs captured with a thread-local tracing subscriber; if it flakes alongside other tests, move it to its own test binary.
+
+Mutations: forcestop.signal() in the pause-failure branch -> red; changed log message -> red; each restored byte-for-byte, green. Traceability: apply, promote --method mutation, scan --update-baseline, gen_test_gaps run; scan --gate exit 0. Gate: make test-local exit 0. No scenario set aside; nothing deferred.
+
 ### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit: spotify-connect-drift-recovery/cooldown-bounds-restart-frequency (U20)
 
 Linked spotify-connect-drift-recovery/cooldown-bounds-restart-frequency with `test_second_detection_inside_the_cooldown_does_not_restart_again` (DriftwatchLiveStreamTests in deploy/_lib/tests/test_librespot_driftwatch.py, spec tag at line 516). Cooldown set to 10s; stub journal plays three stranded episodes (closes at 0s, 4s, 16s). Asserts exactly two `restart radiobox-librespot.service` calls, one "within cooldown" skip, and the decision order restarting, within cooldown, restarting. Polls with `_wait_for` against a bounded deadline (no fixed sleep); curl is stubbed as a no-op bash function in this test only.
