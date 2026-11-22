@@ -743,7 +743,6 @@ speaker-warmup/warm-up-stops-when-the-turn-produces-no-spoken-output
 speaker-warmup/whatsapp-initiated-reply-after-idle-is-audible-from-the-first-phoneme
 speaker-zones/a-failed-session-start-aborts-the-switch
 speaker-zones/a-producer-play-does-not-hang-on-a-contended-card
-speaker-zones/a-voice-zone-switch-resumes-after-the-reply
 speaker-zones/both-zone-sinks-are-present-after-deploy
 speaker-zones/chime-and-earcon-stay-local-regardless-of-zone
 speaker-zones/kitchen-audio-works-after-a-reboot

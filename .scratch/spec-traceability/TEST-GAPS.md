@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 863 gaps, 121 major.
+Total: 862 gaps, 120 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -2615,13 +2615,8 @@ Total: 863 gaps, 121 major.
   - Test goes in: crates/radiobox-orchestrator/src/whatsapp_inbound.rs tests: assert a WhatsApp turn sends warmup_lead_in=true
   - Why it is a gap, not an out-trade: WhatsApp dispatch is wrapped in with_warmup_eligible, and the lead-in flag is idle/playing gated; lead-in flag and decision are tested separately. (run `run3-remaining-user-facing`)
 
-## speaker-zones (11 gaps, 1 major, of which 1 have no test at all)
+## speaker-zones (10 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `speaker-zones/a-voice-zone-switch-resumes-after-the-reply`
-  - Unproven: the whole scenario (no test found). After a voice zone switch during the listen window, the end-of-listen resume starts the content playing on the living_room sink.
-  - Implemented at: `resolver/src/pauseResume.ts:114`, `crates/radiobox-orchestrator/src/conversation.rs:294`
-  - Test goes in: crates/radiobox-orchestrator/tests/listening_lifecycle.rs or resolver zone tests extended with an end-of-listen unpause
-  - Why it is a gap, not an out-trade: Resolver reroutes a paused session with a paused respawn (row G) and the orchestrator's owed end-of-listen resume is independent of the zone switch, but no test composes wake, zone-switch command and end-of-listen resume. (run `run3-remaining-user-facing`)
 - **minor** `speaker-zones/living-room-sink-address-comes-from-configuration`
   - Unproven: the whole scenario (no test found). onkyo_host flows into the unit env
   - Implemented at: `deploy/ansible/roles/quadlet_install/templates/radiobox-airplay.container.j2:39`, `airplay/src/airplay_sidecar.py:120`

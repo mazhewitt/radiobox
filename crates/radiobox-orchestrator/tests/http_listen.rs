@@ -936,3 +936,184 @@ async fn listen_wakeword_fuzzy_strip_reaches_playback_regex_not_raw_transcript()
         std::env::remove_var("OLLAMA_BASE_URL");
     }
 }
+
+/// Stateful resolver stub for the voice zone switch: `GET /output/zone`
+/// reports whichever zone the last `POST /output/zone` chose (kitchen to start
+/// with), and every call is logged in order. `/pause` and `/unpause` answer
+/// with the generated contract bodies. The same server stands in for Piper
+/// (`/speak`) so the spoken reply lands in the same ordered log.
+async fn spawn_zone_switch_resolver() -> (TestServer, Arc<Mutex<Vec<String>>>) {
+    use axum::routing::get;
+    use radiobox_orchestrator::resolve::contracts::contract;
+
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let zone = Arc::new(Mutex::new("kitchen".to_string()));
+    let (l1, l2, l3, l4, l5) = (
+        log.clone(),
+        log.clone(),
+        log.clone(),
+        log.clone(),
+        log.clone(),
+    );
+    let (z1, z2) = (zone.clone(), zone.clone());
+
+    let router = Router::new()
+        .route(
+            "/output/zone",
+            get(move || {
+                let (log, zone) = (l1.clone(), z1.clone());
+                async move {
+                    let z = zone.lock().unwrap().clone();
+                    log.lock().unwrap().push(format!("get_zone({z})"));
+                    Json(json!({ "zone": z, "preference": z, "active": true }))
+                }
+            })
+            .post(move |Json(body): Json<Value>| {
+                let (log, zone) = (l2.clone(), z2.clone());
+                async move {
+                    let z = body["zone"].as_str().unwrap_or_default().to_string();
+                    *zone.lock().unwrap() = z.clone();
+                    log.lock().unwrap().push(format!("set_zone({z})"));
+                    Json(json!({ "ok": true, "zone": z }))
+                }
+            }),
+        )
+        .route(
+            "/pause",
+            post(move || {
+                let log = l3.clone();
+                async move {
+                    log.lock().unwrap().push("pause".to_string());
+                    Json(contract("state/paused"))
+                }
+            }),
+        )
+        .route(
+            "/unpause",
+            post(move || {
+                let log = l4.clone();
+                async move {
+                    log.lock().unwrap().push("unpause".to_string());
+                    Json(contract("unpause/playing"))
+                }
+            }),
+        )
+        .route(
+            "/speak",
+            post(move |Json(body): Json<Value>| {
+                let log = l5.clone();
+                async move {
+                    let text = body["text"].as_str().unwrap_or_default().to_string();
+                    log.lock().unwrap().push(format!("speak({text})"));
+                    Json(json!({
+                        "success": true,
+                        "duration_ms": 1234,
+                        "audio_out": "default",
+                        "voice": "en_GB-test",
+                        "chars": 64,
+                    }))
+                }
+            }),
+        );
+
+    (spawn_server(router).await, log)
+}
+
+/// Wake (`/listening/start`) pauses kitchen BBC Radio 4; the user says "set
+/// the speaker to the living room" (`/listen`); the zone switch reaches the
+/// resolver while the content is still paused, the reply confirms the living
+/// room, and only then does the end-of-listen resume fire `/unpause` — with
+/// the resolver's zone already `living_room`. The resolver half (a paused
+/// session respawned paused on the living_room sink, resumed in place by
+/// `/unpause`) is proven by the row G live-radio test in
+/// resolver/tests/unit/playback-behaviour/rowG-zone-reroute-keeps-pause.test.ts.
+// spec: speaker-zones/a-voice-zone-switch-resumes-after-the-reply
+#[tokio::test]
+async fn listen_voice_zone_switch_resumes_on_the_living_room_after_the_reply() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    // The zone skill is a deterministic regex claim; no LLM is needed.
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (resolver, log) = spawn_zone_switch_resolver().await;
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.asr_url = spawn_asr_stub("set the speaker to the living room").await;
+    cfg.tts_enabled = true;
+    cfg.tts_url = resolver.base_url.clone();
+
+    let state = ServerState::new(cfg).expect("server state");
+    // BBC Radio 4 is playing (on the kitchen zone, per the stub).
+    state
+        .conversation
+        .note_provider_playing(radiobox_orchestrator::spotify::Provider::Bbc)
+        .await;
+    let app = router(state.clone());
+
+    // The user wakes the box.
+    let start = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/listening/start")
+                .body(Body::empty())
+                .expect("listening/start request"),
+        )
+        .await
+        .expect("listening/start response");
+    assert_eq!(start.status(), StatusCode::OK);
+    assert_eq!(
+        log.lock().unwrap().as_slice(),
+        ["get_zone(kitchen)", "pause"],
+        "the wake pauses the kitchen content"
+    );
+
+    // ... and says "set the speaker to the living room".
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-boundary-zone-switch",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.88"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listen body");
+    let json: Value = serde_json::from_slice(&body).expect("listen JSON");
+    assert_eq!(status, StatusCode::OK, "zone switch should succeed: {json}");
+    assert_eq!(json["ok"], Value::Bool(true), "{json}");
+    assert_eq!(json["result"]["zone"], "living_room", "{json}");
+
+    // The move happened while still paused (no unpause before it), the reply
+    // was spoken, and only then did the end-of-listen resume fire — onto the
+    // living_room zone the resolver now reports.
+    assert_eq!(
+        log.lock().unwrap().as_slice(),
+        [
+            "get_zone(kitchen)",
+            "pause",
+            "set_zone(living_room)",
+            "speak(OK, playing in the living room.)",
+            "unpause"
+        ],
+        "expected pause, the zone move while paused, the spoken reply, then the end-of-listen resume"
+    );
+    assert_eq!(
+        state.conversation.intent().await,
+        radiobox_orchestrator::conversation::PlaybackIntent::Playing,
+        "end-of-listen resume leaves the content playing"
+    );
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}

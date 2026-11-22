@@ -291,6 +291,7 @@ describe('an explicit zone switch while paused', () => {
     expect(resolver.resolveContent).not.toHaveBeenCalled()
   })
 
+  // spec: speaker-zones/a-voice-zone-switch-resumes-after-the-reply
   it('live radio: respawns the station paused on the living-room sink at the live edge, with no audio; /unpause resumes it in place', async () => {
     const first = await playAt(LIVE, 300)
     await pause(first)
