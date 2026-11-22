@@ -1,6 +1,6 @@
 # Run 5 capabilities: write the missing tests (103 gaps across the last 13 capabilities)
 
-Status: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: unit U06 (content-aware-eq https-is-preferred-with-http-fallback) landed 2026-11-22; remaining: other units still in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (the 1 major gap), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5)
@@ -75,3 +75,11 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) unit U06: content-aware-eq
+
+Linked: content-aware-eq/https-is-preferred-with-http-fallback by eq::tests::self_signed_https_speaker_is_used_without_http_fallback (crates/radiobox-orchestrator/src/eq.rs:544, spec tag at :542). The test starts a real self-signed TLS listener on loopback serving both schemes on one port, peeks the first byte of each connection to count plaintext ones, and asserts apply_eq returns true, zero plaintext connections, exactly two TLS requests, in order EQOn then EQLoad.
+Mutation checks (0 mutations inside the diff left green): http-first scheme order turned it red; danger_accept_invalid_certs(false) turned it red; both restored, green.
+Files: eq.rs, orchestrator Cargo.toml (dev-deps tokio-rustls 0.26 ring, rustls-pki-types 1), Cargo.lock, committed cert/key fixtures in crates/radiobox-orchestrator/tests/fixtures/tls/ (rcgen not in lockfile), traceability ledger (verified/mutation) + baseline, regenerated TEST-GAPS.md. No production code changed.
+Gate: make test-local exit 0; all 11 eq tests pass; scan --gate exit 0.
+Deferred: proves HTTPS-without-fallback against a loopback self-signed server, not the real A10.

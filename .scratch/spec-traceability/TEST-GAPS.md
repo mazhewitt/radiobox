@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 870 gaps, 128 major.
+Total: 869 gaps, 127 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -446,13 +446,8 @@ Total: 870 gaps, 128 major.
   - Test goes in: deploy/_lib/tests/test_verify_manifest.py or a new template test
   - Why it is a gap, not an out-trade: All guarded templates set 300s and burst 10 in [Unit] and verification asserts effective systemctl values; only the placement is tested offline. (run `run4-keepalive-and-infra-a`)
 
-## content-aware-eq (9 gaps, 1 major, of which 1 have no test at all)
+## content-aware-eq (8 gaps, 0 major, of which 0 have no test at all)
 
-- **major** `content-aware-eq/https-is-preferred-with-http-fallback`
-  - Unproven: the whole scenario (no test found). HTTPS-first with self-signed cert and no fallback; this is the only path the prod A10 serves
-  - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:143`, `crates/radiobox-orchestrator/src/eq.rs:187`
-  - Test goes in: crates/radiobox-orchestrator/src/eq.rs tests: self-signed TLS server (rcgen+tokio-rustls) asserting no HTTP request
-  - Why it is a gap, not an out-trade: EQ_SCHEMES tries https first, danger_accept_invalid_certs(true), http only if EQOn fails; scheme reused for EQLoad. No test serves HTTPS. (run `run5-infra-b`)
 - **minor** `content-aware-eq/a-successful-apply-resets-the-signal`
   - Unproven: last_error null and the reachable-again log line
   - Implemented at: `crates/radiobox-orchestrator/src/eq.rs:283`

@@ -71,6 +71,9 @@ uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 tokio = { version = "1", features = ["full", "test-util"] }
 wiremock = "0.6"
+# Self-signed HTTPS server for the A10 EQ https-first test (eq.rs).
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+rustls-pki-types = "1"
 # In-process tonic ASR stub for tests/http_listen_follow_up.rs (mirrors
 # radiobox-asr-client/tests/channel_reuse.rs).
 tonic = "0.12"

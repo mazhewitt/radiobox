@@ -23,6 +23,7 @@ content-aware-eq/consecutive-same-profile-plays-each-re-apply-the-eq	test:crates
 content-aware-eq/each-bbc-music-station-classifies-as-music	test:crates/radiobox-orchestrator/src/eq.rs::bbc_music_stations_classify_music	verified	critic	sonnet	2026-11-22	730fca301896
 content-aware-eq/each-bbc-talk-station-classifies-as-speech	test:crates/radiobox-orchestrator/src/eq.rs::bbc_speech_stations_classify_voice	verified	critic	sonnet	2026-11-22	a9a551524bfc
 content-aware-eq/eq-re-arms-after-a-speaker-power-cycle	test:crates/radiobox-orchestrator/tests/a10_eq_reapply_after_power_cycle.rs::a10_eq_is_reapplied_on_every_play_even_when_profile_is_unchanged	verified	critic	sonnet	2026-11-22	c4997832d75a
+content-aware-eq/https-is-preferred-with-http-fallback	test:crates/radiobox-orchestrator/src/eq.rs::self_signed_https_speaker_is_used_without_http_fallback	verified	mutation	opus	2026-11-22	61d4fd375015
 content-aware-eq/spotify-podcasts-are-speech-music-otherwise	test:crates/radiobox-orchestrator/src/eq.rs::spotify_podcasts_are_voice_music_otherwise	verified	critic	sonnet	2026-11-22	0628b93b428b
 content-aware-eq/three-consecutive-failures-mark-the-speaker-unreachable-with-one-warning	test:crates/radiobox-orchestrator/tests/a10_reachability_health.rs::consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets	verified	critic	sonnet	2026-11-22	b519b977e184
 content-aware-eq/unknown-live-station-defaults-to-speech	test:crates/radiobox-orchestrator/src/eq.rs::bbc_speech_stations_classify_voice	verified	critic	sonnet	2026-11-22	da1417333cf9

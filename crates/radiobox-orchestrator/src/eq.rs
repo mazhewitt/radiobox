@@ -538,4 +538,77 @@ mod tests {
         let ok = apply_eq(&cfg, EqProfile::Music).await;
         assert!(!ok);
     }
+
+    // spec: content-aware-eq/https-is-preferred-with-http-fallback
+    #[tokio::test]
+    async fn self_signed_https_speaker_is_used_without_http_fallback() {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio_rustls::rustls::pki_types::pem::PemObject;
+        use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use tokio_rustls::rustls::ServerConfig;
+        use tokio_rustls::TlsAcceptor;
+
+        let certs: Vec<CertificateDer<'static>> =
+            CertificateDer::pem_slice_iter(include_bytes!("../tests/fixtures/tls/self-signed-cert.pem"))
+                .collect::<Result<_, _>>()
+                .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!(
+            "../tests/fixtures/tls/self-signed-key.pem"
+        ))
+        .unwrap();
+        let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+        let tls_cfg = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Request lines served over TLS, and count of connections that were
+        // NOT a TLS handshake (i.e. a plain-HTTP fallback attempt).
+        let tls_requests: Arc<Mutex<Vec<String>>> = Arc::default();
+        let plain_conns: Arc<Mutex<u32>> = Arc::default();
+        let (reqs, plain) = (tls_requests.clone(), plain_conns.clone());
+        tokio::spawn(async move {
+            loop {
+                let Ok((sock, _)) = listener.accept().await else { break };
+                let (acceptor, reqs, plain) = (acceptor.clone(), reqs.clone(), plain.clone());
+                tokio::spawn(async move {
+                    let mut first = [0u8; 1];
+                    if sock.peek(&mut first).await.ok() != Some(1) {
+                        return;
+                    }
+                    if first[0] != 0x16 {
+                        *plain.lock().unwrap() += 1;
+                        return;
+                    }
+                    let Ok(mut tls) = acceptor.accept(sock).await else { return };
+                    let mut buf = vec![0u8; 4096];
+                    let n = tls.read(&mut buf).await.unwrap_or(0);
+                    let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                    if let Some(line) = text.lines().next() {
+                        reqs.lock().unwrap().push(line.to_string());
+                    }
+                    let _ = tls
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
+                        .await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+
+        let cfg = cfg_for(addr.to_string());
+        let ok = apply_eq(&cfg, EqProfile::Voice).await;
+
+        assert!(ok, "apply over self-signed HTTPS must succeed");
+        assert_eq!(*plain_conns.lock().unwrap(), 0, "must not fall back to HTTP");
+        let reqs = tls_requests.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2, "{reqs:?}");
+        assert!(reqs[0].contains("command=EQOn"), "{reqs:?}");
+        assert!(reqs[1].contains("command=EQLoad:"), "{reqs:?}");
+    }
 }

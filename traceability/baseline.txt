@@ -141,7 +141,6 @@ content-aware-eq/a-successful-apply-resets-the-signal
 content-aware-eq/applying-a-profile-enables-eq-then-loads-the-preset
 content-aware-eq/configured-presets-are-used-verbatim
 content-aware-eq/disabled-or-host-less-configuration-is-a-no-op
-content-aware-eq/https-is-preferred-with-http-fallback
 content-aware-eq/no-eq-command-is-sent-when-content-is-on-the-living-room
 content-aware-eq/playing-a-music-station-selects-the-music-preset
 content-aware-eq/playing-a-speech-station-selects-the-speech-preset
