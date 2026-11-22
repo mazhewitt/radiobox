@@ -13,10 +13,12 @@ use axum::routing::post;
 use axum::{Json, Router};
 use radiobox_voice::skill::IntentVia;
 use radiobox_voice::VoiceConfig;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::channel_fixtures::{test_config, weather_today_command};
-use super::channel_mocks::{canned_today_body, spawn, spawn_open_meteo, spawn_satellite_202};
+use super::channel_mocks::{
+    canned_today_body, spawn, spawn_open_meteo, spawn_piper, spawn_satellite_202,
+};
 use super::dispatch::dispatch_weather;
 use crate::server::ServerState;
 use crate::skills::{Channel, OrchestratorContext};
@@ -37,28 +39,6 @@ async fn spawn_hanging_ollama() -> String {
         }),
     );
     spawn(router).await
-}
-
-/// Piper stub: records every `/speak` text, answers success.
-async fn spawn_piper() -> (String, Arc<Mutex<Vec<String>>>) {
-    let spoken = Arc::new(Mutex::new(Vec::<String>::new()));
-    let tracked = spoken.clone();
-    let router = Router::new().route(
-        "/speak",
-        post(move |Json(body): Json<Value>| {
-            let tracked = tracked.clone();
-            async move {
-                let text = body["text"].as_str().unwrap_or_default().to_string();
-                let chars = text.chars().count();
-                tracked.lock().unwrap().push(text);
-                Json(json!({
-                    "success": true, "duration_ms": 1, "audio_out": "test",
-                    "voice": "test", "chars": chars
-                }))
-            }
-        }),
-    );
-    (spawn(router).await, spoken)
 }
 
 #[derive(Clone)]

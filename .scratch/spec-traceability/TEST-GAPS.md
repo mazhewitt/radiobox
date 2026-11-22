@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 843 gaps, 101 major.
+Total: 842 gaps, 100 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -4109,13 +4109,8 @@ Total: 843 gaps, 101 major.
   - Test goes in: crates/radiobox-orchestrator/src/skills/waste_collection/render_tests.rs
   - Why it is a gap, not an out-trade: IsToday/IsTomorrow give yes/no, and no includes the next date. (run `run3-remaining-user-facing`)
 
-## weather-forecast (30 gaps, 2 major, of which 1 have no test at all)
+## weather-forecast (29 gaps, 1 major, of which 0 have no test at all)
 
-- **major** `weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none`
-  - Unproven: the whole scenario (no test found). that the forecast is spoken via dispatch_confirmation exactly once and confirmation is None
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:221`, `crates/radiobox-orchestrator/src/skills/weather/outcome.rs:54`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/weather/channel_dispatch_tests.rs (assert TTS dispatch recorded and outcome.confirmation None)
-  - Why it is a gap, not an out-trade: On Voice the prose goes through dispatch_confirmation and outcome sets confirmation: None; no test asserts the prose is spoken once or that confirmation is None. (run `run2-content-and-skills`)
 - **major** `weather-forecast/two-consecutive-http-failures-speak-the-not-found-template`
   - Unproven: dispatch_weather with a 503ing geocoder: spoken, no open-meteo call, WARN chain
   - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/dispatch.rs:77`

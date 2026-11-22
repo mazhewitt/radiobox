@@ -166,3 +166,92 @@ async fn satellite_404_does_not_block_the_fetch() {
     assert_eq!(outcome.result["state"], "ok");
     assert!(outcome.result["spoken"].is_string());
 }
+
+/// Ollama stub whose `/api/chat` answers at once with `content`.
+async fn spawn_ollama_answering(content: &'static str) -> String {
+    use axum::routing::post;
+    use axum::{Json, Router};
+    let router = Router::new().route(
+        "/api/chat",
+        post(move || async move {
+            Json(serde_json::json!({
+                "message": {"role": "assistant", "content": content}
+            }))
+        }),
+    );
+    super::channel_mocks::spawn(router).await
+}
+
+/// Ollama stub whose `/api/chat` fails at once (500), forcing the template.
+async fn spawn_ollama_failing() -> String {
+    use axum::http::StatusCode;
+    use axum::routing::post;
+    use axum::Router;
+    let router = Router::new().route(
+        "/api/chat",
+        post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "boom") }),
+    );
+    super::channel_mocks::spawn(router).await
+}
+
+/// Drives a Voice-channel weather turn with Gemma at `ollama_url` and TTS
+/// pointed at a recording Piper stub; returns the outcome, the texts Piper
+/// was asked to speak, and the household location name.
+async fn voice_turn_with_ollama(
+    ollama_url: String,
+) -> (crate::skills::SkillOutcome, Vec<String>, String) {
+    use super::channel_fixtures::test_config;
+    use super::channel_mocks::spawn_piper;
+    use crate::server::ServerState;
+    use radiobox_voice::VoiceConfig;
+    use std::sync::Arc;
+
+    let (sat_url, _sat_calls) = spawn_satellite_202().await;
+    let (om_url, _om_count) = spawn_open_meteo(canned_today_body()).await;
+    let (piper_url, piper_spoken) = spawn_piper().await;
+
+    let mut cfg = test_config(sat_url);
+    cfg.subsystems.open_meteo_base_url = om_url;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    let mut state = ServerState::new(cfg).unwrap();
+    Arc::get_mut(&mut state)
+        .expect("fresh ServerState has a single owner")
+        .voice_config = Arc::new(VoiceConfig {
+        ollama_base_url: ollama_url,
+        ..VoiceConfig::default()
+    });
+    let location = state.preferences.weather.location.name.clone();
+
+    let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+    let outcome = dispatch_weather(&ctx, &weather_today_command(), IntentVia::Llm)
+        .await
+        .expect("dispatch_weather succeeds");
+    let spoken = piper_spoken.lock().unwrap().clone();
+    (outcome, spoken, location)
+}
+
+/// Voice turn, for both prose sources (Gemma-composed and template): the
+/// prose is spoken exactly once via `dispatch_confirmation` (Piper
+/// `/speak`) and the outcome carries `confirmation: None`, so the router —
+/// which speaks only `outcome.confirmation` — renders nothing a second time.
+// spec: weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none
+#[tokio::test]
+async fn voice_prose_is_spoken_once_via_dispatch_confirmation_and_confirmation_is_none() {
+    // Gemma-composed prose.
+    const GEMMA: &str = "Gemma says: a bright, mild day ahead with plenty of sun.";
+    let (outcome, spoken, _) = voice_turn_with_ollama(spawn_ollama_answering(GEMMA).await).await;
+    assert_eq!(outcome.result["state"], "ok");
+    assert_eq!(outcome.result["spoken"].as_str(), Some(GEMMA));
+    assert_eq!(spoken, vec![GEMMA.to_string()], "Gemma prose spoken exactly once");
+    assert!(outcome.confirmation.is_none(), "Gemma path: confirmation must be None");
+
+    // Template prose (Gemma fails).
+    let (outcome, spoken, location) = voice_turn_with_ollama(spawn_ollama_failing().await).await;
+    let template =
+        format!("In {location} today, the high is 19 degrees, low 9, with mostly sunny.");
+    assert_eq!(outcome.result["state"], "ok");
+    assert_eq!(outcome.result["spoken"].as_str(), Some(template.as_str()));
+    assert_eq!(spoken, vec![template], "template prose spoken exactly once");
+    assert!(outcome.confirmation.is_none(), "template path: confirmation must be None");
+}

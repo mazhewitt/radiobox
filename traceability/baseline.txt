@@ -1135,7 +1135,6 @@ weather-forecast/partially-populated-preferences-file-falls-back-to-defaults
 weather-forecast/radio-resumes-after-the-weather-response-when-playback-was-ducked
 weather-forecast/radio-stays-stopped-after-the-weather-response-when-user-previously-stopped
 weather-forecast/satellite-404-on-the-interstitial-does-not-block-the-forecast
-weather-forecast/skill-speaks-via-dispatch-confirmation-and-returns-confirmation-none
 weather-forecast/successful-gemma-prose-is-spoken-verbatim
 weather-forecast/successful-per-query-override-records-canonical-name
 weather-forecast/the-prose-call-carries-no-tools

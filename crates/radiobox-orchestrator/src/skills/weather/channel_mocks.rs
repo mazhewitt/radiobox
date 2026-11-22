@@ -197,3 +197,25 @@ pub(super) async fn spawn_open_meteo_outside_icon_ch2(
     );
     (spawn(router).await, queries)
 }
+
+/// Piper stub: records every `/speak` text, answers success.
+pub(super) async fn spawn_piper() -> (String, Arc<Mutex<Vec<String>>>) {
+    let spoken = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tracked = spoken.clone();
+    let router = Router::new().route(
+        "/speak",
+        post(move |Json(body): Json<Value>| {
+            let tracked = tracked.clone();
+            async move {
+                let text = body["text"].as_str().unwrap_or_default().to_string();
+                let chars = text.chars().count();
+                tracked.lock().unwrap().push(text);
+                Json(json!({
+                    "success": true, "duration_ms": 1, "audio_out": "test",
+                    "voice": "test", "chars": chars
+                }))
+            }
+        }),
+    );
+    (spawn(router).await, spoken)
+}
