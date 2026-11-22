@@ -8,15 +8,15 @@ Defines how the Radiobox test suite is structured and executed from a developer 
 
 ### Requirement: Single laptop test command
 
-The repository SHALL provide a single top-level laptop command that runs the layered Radiobox test suite in dependency order across local processes and UTM.
+The repository SHALL provide a single top-level laptop command that runs the layered Radiobox test suite in dependency order across local processes and the developer-managed Fusion dev VM.
 
 #### Scenario: Full laptop run executes layers in order
 
-- **WHEN** a developer runs `make test-all` on a supported laptop
-- **AND** the documented local toolchains, UTM target, BBC/VPN credentials, BBC session state, and Ollama endpoint are available
-- **THEN** the command first runs local isolated unit tests
-- **AND** then runs local mocked component tests
-- **AND** then runs UTM-backed full wake-word/audio end-to-end tests
+- **WHEN** a developer runs `make test-all` on a supported dev host
+- **AND** the documented local toolchains, the developer-managed Fusion dev VM (`radiobox-vm`, or `VM_HOST`), BBC/VPN credentials, BBC session state, and Ollama endpoint are available
+- **THEN** the command first runs the local stage of isolated unit and mocked component tests
+- **AND** then runs the corpus-replay leg, which skips loudly when not on the prod Studio or when Ollama does not answer
+- **AND** then runs the dev-VM-backed full wake-word/audio end-to-end tests
 - **AND** does not create, start, stop, or otherwise contact a Lima instance during `make test-all`
 - **AND** exits non-zero on the first failed layer
 
@@ -48,7 +48,7 @@ Resolver live integration tests SHALL be skipped by default and SHALL execute on
 
 ### Requirement: UTM-backed full e2e is developer-managed
 
-The laptop test harness SHALL run full audio and wake-word end-to-end checks against an already-running developer-managed UTM target, and SHALL NOT manage the UTM VM lifecycle.
+The laptop test harness SHALL run full audio and wake-word end-to-end checks against an already-running developer-managed Fusion dev VM, and SHALL NOT manage the VM lifecycle.
 
 #### Scenario: UTM full e2e uses existing target
 
@@ -73,24 +73,24 @@ The laptop test harness SHALL run full audio and wake-word end-to-end checks aga
 
 #### Scenario: Partial run can skip UTM explicitly
 
-- **WHEN** a developer runs `make test-all SKIP_UTM_E2E=1`
-- **THEN** the command runs the local stage only
-- **AND** skips UTM-backed full e2e with an explicit message
+- **WHEN** a developer runs `make test-all SKIP_VM_E2E=1`
+- **THEN** the command runs the local stage and the corpus-replay leg only
+- **AND** skips the Fusion dev VM full e2e stage with an explicit `PARTIAL RUN` message
 - **AND** reports that the run was partial and did not validate full audio/wake-word e2e
 
 ### Requirement: Test documentation describes target ownership
 
-The repository SHALL document how to run the single laptop test command, the from-scratch deployment target, the local prerequisites, UTM ownership rules, and partial-run flags.
+The repository SHALL document how to run the single laptop test command, the from-scratch deployment target, the local prerequisites, Fusion dev VM ownership rules, and partial-run flags.
 
 #### Scenario: Developer reads laptop test runbook
 
 - **WHEN** a developer opens `deploy/TESTING.md`
-- **THEN** it documents `make test-all` as `local + UTM`
+- **THEN** it documents `make test-all` as `local + Fusion VM`
 - **AND** documents `make test-from-scratch-deployment` as `make deploy-vm` followed by `make test-all`
-- **AND** lists local, UTM, VPN/BBC, BBC session, Ollama, Chromium, and audio preconditions
-- **AND** states that UTM must already be running and is never lifecycle-managed by the harness
+- **AND** lists local, Fusion VM, VPN/BBC, BBC session, Ollama, Chromium, and audio preconditions
+- **AND** states that the Fusion VM must already be running and is never lifecycle-managed by the harness
 - **AND** states that the from-scratch deployment target is only needed for structural bootstrap changes to `update.yml`
-- **AND** documents the explicit flag for skipping UTM full e2e
+- **AND** documents the explicit `SKIP_VM_E2E=1` flag for skipping the VM full e2e stage
 - **AND** describes podcast live integration tests and their network requirements
 - **AND** links back to `TEST_STRATEGY.md`
 
@@ -115,11 +115,11 @@ The test harness change SHALL NOT add CI workflow wiring or Pi hardware-parity a
 - **THEN** it does not add or modify GitHub Actions workflows
 - **AND** it does not require CI runners to have Lima, UTM, VPN credentials, BBC credentials, or Ollama
 
-#### Scenario: Pi parity remains future work
+#### Scenario: Pi validation stays outside make test-all
 
-- **WHEN** this change is implemented
-- **THEN** no Pi hardware-parity target, workflow, or stub is added
-- **AND** Pi validation remains reserved for a future change once hardware is available
+- **WHEN** `make test-all` runs
+- **THEN** it does not deploy to, verify, or otherwise contact the Pi
+- **AND** Pi validation is provided by the separate `make test-pi-connection`, `make verify-pi` and `make verify-pi-full` targets added by the pi-podman-deployment change
 
 ### Requirement: Podcast fixture e2e runs in UTM stage
 The UTM e2e stage SHALL execute a podcast-specific fixture script that verifies full-stack podcast playback through the orchestrator voice pipeline.

@@ -46,16 +46,16 @@ The model URL and sha256 SHALL be pinned in `deploy/ansible/inventory/group_vars
 - **WHEN** an operator runs `make deploy-macstudio`
 - **THEN** the playbook installs the binary, model, and plist if any of them differ from the source-of-truth on the controller
 - **AND** triggers `launchctl bootout` + `launchctl bootstrap` only when files actually changed
-- **AND** waits up to 10 seconds for the bound port to accept TCP connections
+- **AND** waits up to 300 seconds for the bound port to accept TCP connections (the outer bound that absorbs a worst-case cold Metal kernel compile; see "Cold start tolerates Metal kernel compilation")
 - **AND** exits 0 on success, non-zero with a clear error if the port did not come up
 - **AND** a second consecutive run with no changes makes no service restart and reports `changed=0`
 
-#### Scenario: Upgrade swaps binary cleanly without dropping in-flight requests
+#### Scenario: Upgrade swaps binary cleanly with a brief, surfaced gap
 
 - **WHEN** an operator runs `make deploy-macstudio` after the binary has been rebuilt
 - **THEN** Ansible copies the new binary in place, then bootouts the existing service, then bootstraps the new one
 - **AND** the service is back up and accepting requests within 5 seconds of the bootout
-- **AND** the orchestrator (with `RADIOBOX_ASR_FALLBACK=gemma_audio`) transparently absorbs the brief gap by falling back to gemma for any in-flight turn during the swap
+- **AND** a voice turn whose `Transcribe` call lands in that gap is not absorbed by any LLM audio fallback: under the deployed `RADIOBOX_ASR_FALLBACK=error` the orchestrator speaks the ASR-unavailable error TTS and returns 5xx (per the speech-understanding capability), and the user can retry once the service is back
 
 #### Scenario: Model swap downloads and checksum-verifies the new weights
 

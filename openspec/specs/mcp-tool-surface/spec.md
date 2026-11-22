@@ -38,7 +38,8 @@ The orchestrator SHALL serve `GET /mcp/tools` returning the tool-schema array fo
 #### Scenario: play_spotify schema declares query and heard_text
 
 - **WHEN** the canonical tool-schema array contains the `play_spotify` entry
-- **THEN** its `function.parameters` declares `query: string` (required) and `heard_text: string` (required)
+- **THEN** its `function.parameters` declares `heard_text: string` (required) and the optional string fields `track`, `album`, `artist`, `playlist`, `show`, `episode`, `genre`, `year` and `query`
+- **AND** `heard_text` is the only required parameter, and `query` is described as a freeform fallback for when no structured field applies
 - **AND** it does NOT declare a `context_uri`, `device_id`, or other Spotify-internal parameter (those are computed server-side)
 
 ### Requirement: Upstream failures return typed errors, not crashes
@@ -136,7 +137,7 @@ The orchestrator SHALL serve a complete MCP tool surface over HTTP at the follow
 | `/mcp/tools/play_live_radio` | POST | `{ "station": string, "heard_text": string }` |
 | `/mcp/tools/play_audio` | POST | `{ "name": string, "heard_text": string }` |
 | `/mcp/tools/list_episodes` | POST | `{ "name": string, "heard_text": string }` |
-| `/mcp/tools/play_spotify` | POST | `{ "query": string, "heard_text": string }` |
+| `/mcp/tools/play_spotify` | POST | `{ "heard_text": string, "query"?: string, "track"?: string, "album"?: string, "artist"?: string, "playlist"?: string, "show"?: string, "episode"?: string, "genre"?: string, "year"?: string }` (only `heard_text` is required) |
 | `/mcp/tools/playback_control` | POST | `{ "action": "pause"\|"resume"\|"stop"\|"next"\|"previous"\|"restart"\|"volume_up"\|"volume_down", "heard_text": string }` |
 | `/mcp/tools/now_playing` | GET | (none) |
 
@@ -166,16 +167,16 @@ For `playback_control`, the `result` shape varies by action:
 #### Scenario: play_live_radio forwards to resolver /play and returns no stream_url
 
 - **WHEN** an MCP client POSTs `{ "station": "Radio 4", "heard_text": "play radio four" }` to `/mcp/tools/play_live_radio`
-- **THEN** the orchestrator resolves the station to canonical ID `bbc_radio_fourfm`
-- **AND** POSTs `{ "kind": "live_radio", "name": "bbc_radio_fourfm" }` to the resolver's `/play` endpoint
-- **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "bbc_radio_fourfm", "tier": "tier2", "state": "playing", "title": "Radio 4", ... }, "error": null }` with HTTP 200
+- **THEN** the orchestrator POSTs `{ "kind": "live_radio", "name": "Radio 4" }` to the resolver's `/play` endpoint, forwarding the station name as given (the resolver resolves it to the canonical station, here `bbc_radio_fourfm`)
+- **AND** returns `{ "ok": true, "tool": "play_live_radio", "result": { "station_id": "Radio 4", "tier": ..., "source": "tier2", "state": "playing", "title": "Radio 4", "heard_text": "play radio four", ... }, "error": null }` with HTTP 200, where `station_id` echoes the requested station name
 - **AND** no field at any nesting level of the envelope contains a stream URL
 
 #### Scenario: play_audio forwards to resolver and returns no stream_url
 
 - **WHEN** an MCP client POSTs `{ "name": "in our time", "heard_text": "play in our time" }` to `/mcp/tools/play_audio`
 - **THEN** the orchestrator POSTs `{ "kind": "audio", "name": "in our time" }` to the resolver's `/play` endpoint (or the equivalent unified resolve+play flow)
-- **AND** returns `{ "ok": true, "tool": "play_audio", "result": { "programme_id": "b006qykl", "tier": "tier1"|"tier3", "state": "playing", "title": ..., ... }, "error": null }` with HTTP 200
+- **AND** returns `{ "ok": true, "tool": "play_audio", "result": { "programme": "in our time", "tier": ..., "source": "tier1"|"tier3", "state": "playing", "title": ..., ... }, "error": null }` with HTTP 200
+- **AND** when on-demand ranking is enabled, `result.chosen_programme_id` carries the played programme's PID (e.g. `b006qykl`)
 - **AND** no field at any nesting level of the envelope contains a stream URL
 
 #### Scenario: play_audio for a non-curated brand still resolves via Tier 3
@@ -183,17 +184,17 @@ For `playback_control`, the `result` shape varies by action:
 - **WHEN** an MCP client POSTs `{ "name": "the kitchen cabinet", "heard_text": "play the kitchen cabinet" }` to `/mcp/tools/play_audio`
 - **AND** "the kitchen cabinet" is not in the curated catalog
 - **THEN** the orchestrator delegates to the resolver, which runs the merged Tier 1 + Tier 3 path
-- **AND** the response envelope has `ok: true` with `tool: "play_audio"` and a non-null `result.programme_id`
+- **AND** the response envelope has `ok: true` with `tool: "play_audio"`, and when on-demand ranking is enabled a non-null `result.chosen_programme_id`
 - **AND** the response is NOT HTTP 404 `unknown_entity` solely because the name is missing from the curated catalog
 
 #### Scenario: play_spotify searches and plays an album or playlist
 
 - **WHEN** an MCP client POSTs `{ "query": "the Beatles", "heard_text": "play the Beatles on Spotify" }` to `/mcp/tools/play_spotify`
-- **THEN** the orchestrator calls `GET /v1/search?type=album,playlist&q=the+Beatles` against the Spotify Web API
-- **AND** picks the top-ranked album or playlist by popularity (tiebreak: prefer playlist)
+- **THEN** the orchestrator calls `GET /v1/search?type=artist,album,playlist&limit=5&q=the%20Beatles` against the Spotify Web API (the no-structured-fields freeform search)
+- **AND** picks via the fallback heuristic specified in `spotify-playback` (artist exact-match → artist sound-alike → Spotify-owned playlist → top album → fallback playlist), here the exact artist match "The Beatles"
 - **AND** looks up the librespot device by `name == "Radiobox"` via `GET /v1/me/player/devices`
 - **AND** issues `PUT /v1/me/player/play` with the chosen `context_uri` and the resolved `device_id`
-- **AND** returns `{ "ok": true, "tool": "play_spotify", "result": { "context_type": "album"|"playlist", "context_uri": "spotify:...", "context_name": "<album or playlist title>", "device_name": "Radiobox", "state": "playing" }, "error": null }` with HTTP 200
+- **AND** returns `{ "ok": true, "tool": "play_spotify", "result": { "context_type": "artist"|"album"|"playlist", "context_uri": "spotify:...", "context_name": "<artist, album or playlist name>", "device_name": "Radiobox", "state": "playing", "heard_text": "play the Beatles on Spotify" }, "error": null }` with HTTP 200
 - **AND** no field at any nesting level of the envelope contains a stream URL
 
 #### Scenario: play_spotify with empty or whitespace-only query

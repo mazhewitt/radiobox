@@ -132,8 +132,10 @@ transcribed on a prior run (or supplied via a pre-seeded
 
 - **WHEN** a clip's filename is not in the transcripts cache
 - **THEN** the tool transcribes it via `mlx_whisper.transcribe(path,
-  path_or_hf_repo="mlx-community/whisper-large-v3-mlx")` and writes the
-  result back into the cache file
+  path_or_hf_repo="mlx-community/whisper-large-v3-mlx", language="en")`
+  (language pinned to English so short or noisy clips cannot be
+  auto-detected as another language) and writes the result back into the
+  cache file
 
 ### Requirement: Two-format span parsing
 

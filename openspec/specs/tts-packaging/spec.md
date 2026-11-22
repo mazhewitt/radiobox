@@ -26,18 +26,21 @@ The system SHALL run Piper as a Podman container managed by a Quadlet source ins
 
 ### Requirement: Piper container has explicit audio device passthrough
 
-The Piper Quadlet SHALL include `AddDevice=/dev/snd` so the container can play speech through the device speaker when ALSA is available. The service SHALL support `RADIOBOX_TTS_AUDIO_OUT=alsa|null`.
+The Piper Quadlet SHALL include `AddDevice=/dev/snd` when PipeWire is not enabled for the host, so the container can play speech through the device speaker when ALSA is available. The service SHALL support `RADIOBOX_TTS_AUDIO_OUT=alsa|null`, and `pipewire` when PipeWire is enabled for the host (the Quadlet then mounts the `radiobox-pipewire-socket` volume instead of passing `/dev/snd`).
 
 #### Scenario: ALSA guest configures real audio output
 
 - **WHEN** the guest exposes `/dev/snd/controlC0`
+- **AND** PipeWire is not enabled for the host (`pipewire_enabled` is false)
 - **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`
 - **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=alsa`
 - **AND** `podman inspect radiobox-piper` shows `/dev/snd` passed into the container
+- **AND** when PipeWire is enabled for the host the env file instead contains `RADIOBOX_TTS_AUDIO_OUT=pipewire`, the Quadlet omits `AddDevice=/dev/snd`, and `podman inspect radiobox-piper` shows the `radiobox-pipewire-socket` volume mounted
 
 #### Scenario: Non-ALSA guest configures null audio output
 
 - **WHEN** the guest does not expose `/dev/snd/controlC0`
+- **AND** PipeWire is not enabled for the host (`pipewire_enabled` is false)
 - **AND** the canonical deployment automation writes `/etc/radiobox/piper.env`
 - **THEN** the env file contains `RADIOBOX_TTS_AUDIO_OUT=null`
 - **AND** synthesis can still be smoke-tested without audible output

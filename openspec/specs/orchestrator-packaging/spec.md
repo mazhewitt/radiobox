@@ -7,13 +7,13 @@ TBD - created by archiving change orchestrator-container-on-vm. Update Purpose a
 
 ### Requirement: Orchestrator runs in a Podman container built from this repository
 
-The Rust orchestrator binary SHALL run inside a Podman container produced by `crates/radiobox-orchestrator/Containerfile`. The image SHALL be a multi-stage build whose runtime layer contains only the statically-linked `radiobox` binary, `ca-certificates`, and any minimal runtime dependencies required for HTTPS calls. The image SHALL NOT contain Node, Chromium, or any toolchain artefacts. The image SHALL be tagged on the dated scheme `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` to match Chromium and resolver.
+The Rust orchestrator binary SHALL run inside a Podman container produced by `crates/radiobox-orchestrator/Containerfile`. The image SHALL be a multi-stage build whose runtime layer contains only the statically-linked `radiobox` binary, `ca-certificates`, and any minimal runtime dependencies required for HTTPS calls. The image SHALL NOT contain Node, Chromium, or any toolchain artefacts. The image SHALL be tagged on the source-revision scheme `localhost/radiobox-orchestrator:debian-bookworm-<source-rev>` (see the image-build scenarios below).
 
 #### Scenario: Image is built and loaded on the guest
 
 - **WHEN** the canonical deployment automation runs the orchestrator image-delivery tasks
-- **THEN** an image tagged `localhost/radiobox-orchestrator:debian-trixie-<YYYYMMDD>` is built locally for `linux/arm64`
-- **AND** the image is loaded onto the guest via `podman save | ssh ... podman load`
+- **THEN** an image tagged `localhost/radiobox-orchestrator:debian-bookworm-<source-rev>` is built locally for `linux/arm64`, where `<source-rev>` is the short SHA of the last commit touching the orchestrator's build inputs (`crates/`, `Cargo.toml`, `Cargo.lock`), suffixed `-dirty-<epoch>` when those paths carry uncommitted changes
+- **AND** the image is exported with `podman save -o` to an archive, copied to `/var/cache/radiobox/images/` on the guest, and loaded there with `podman load -i`
 - **AND** `podman image exists localhost/radiobox-orchestrator:<tag>` returns 0 on the guest
 
 #### Scenario: Image does not contain a Rust toolchain or Node/Chromium
@@ -22,12 +22,12 @@ The Rust orchestrator binary SHALL run inside a Podman container produced by `cr
 - **THEN** all three outputs are `absent`
 - **AND** `podman image inspect` reports the image's compressed size is well under 80MB (target ~25MB; tolerated up to 80MB if `libssl3` is required)
 
-#### Scenario: Image build is skipped if the dated tag already exists locally
+#### Scenario: Image build is skipped when the orchestrator source revision is unchanged
 
-- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` twice on the same calendar day with no orchestrator source changes
-- **THEN** the second invocation logs that the local image with the dated tag already exists
-- **AND** does not invoke `podman build`
-- **AND** still ensures the guest has the image (idempotent push)
+- **WHEN** an operator re-runs `ansible-playbook deploy/ansible/update.yml --limit <host>` with no change to the orchestrator's build inputs (`crates/`, `Cargo.toml`, `Cargo.lock`) since the previous run, so the `debian-bookworm-<source-rev>` tag is unchanged
+- **THEN** the second invocation does not invoke `podman build` or `podman save`, because the cached archive `.cache/radiobox/images/radiobox-orchestrator-<tag>.tar` already exists
+- **AND** the archive copy to the guest reports unchanged and the image is not reloaded (idempotent push)
+- **AND** the image delivery summary logs `orchestrator tag=<tag> action=reused`
 
 ### Requirement: Orchestrator is managed by a Quadlet `.container` unit
 

@@ -152,7 +152,7 @@ The schema field MUST be the literal string `"radiobox.activation/v1"` so a futu
 - **THEN** `intent.command` equals `"convert"`
 - **AND** `intent.args.value` equals `500`
 - **AND** `intent.args.from_unit` equals `"ml"`
-- **AND** `intent.args.to_unit` equals `"cups"`
+- **AND** `intent.args.to_unit` equals `"cup"` (the canonical unit id; the spoken plural `"cups"` is an alias)
 
 #### Scenario: Validation-failure record carries outcome=error and no intent
 
