@@ -199,3 +199,52 @@ async fn coalesced_reask_does_not_end_the_listen_window() {
     assert_eq!(requests.lock().expect("lock").as_slice(), ["unpause"]);
     restore_env("OLLAMA_BASE_URL", previous);
 }
+
+/// A coalesced re-ask is exactly the turn where someone had to repeat
+/// themselves, so its record must carry the request audio like any other.
+// spec: activations-buffer/enabled-host-writes-a-record-per-listen
+#[tokio::test]
+async fn coalesced_reask_writes_an_activation_record_with_audio() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (resolver, _requests) = spawn_unpause_tracking_resolver().await;
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cfg = activation_config(tmp.path());
+    cfg.dry_run = false;
+    cfg.resolver_url = resolver.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .note_provider_playing(radiobox_orchestrator::spotify::Provider::Bbc)
+        .await;
+    let _token = state.conversation.start(&state).await;
+    state
+        .conversation
+        .begin_resolving("audio transcription unavailable", 1)
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(epoch_listen_request("radiobox-ending-coalesce-rec", 2))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let record = await_activation_json(tmp.path()).await;
+    assert_eq!(record["outcome"], json!("success"), "{record}");
+    let mut stems = Vec::new();
+    let mut rd = tokio::fs::read_dir(tmp.path()).await.expect("readdir");
+    while let Some(e) = rd.next_entry().await.expect("entry") {
+        let name = e.file_name().into_string().unwrap();
+        if let Some(stem) = name.strip_suffix(".json") {
+            stems.push(stem.to_string());
+        }
+    }
+    assert_eq!(stems.len(), 1, "exactly one stem: {stems:?}");
+    let wav = tokio::fs::read(tmp.path().join(format!("{}.wav", stems[0])))
+        .await
+        .expect("coalesced record has its .wav");
+    assert_eq!(wav, b"RIFFfakeWAVE");
+    restore_env("OLLAMA_BASE_URL", previous);
+}

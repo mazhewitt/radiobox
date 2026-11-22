@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent (was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
+Status: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -122,3 +122,11 @@ Unit 2 landed. MCP `now_playing` is provider-aware and clears a stale title when
 - Mutation: 7 mutations inside the diff, all red.
 - Traceability: scenarios linked, baseline rows removed; `scan --gate` clean.
 - Gate: `make test-local` EXIT=0. `make test-all` not run.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 3 landed. A coalesced re-ask now writes its activation record, with the audio. The coalesce branch of `post_listen` passed `None` as the wav to `record_listen_activation`, which returns early without a wav, so a coalesced turn wrote no record at all. It now passes `wav_for_record`.
+
+- Test added: `crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs::coalesced_reask_writes_an_activation_record_with_audio` (body `{"coalesced": true}`, one stem, json record outcome "success", `.wav` equal to the request bytes). Red before the fix ("activation record never written").
+- Mutation: 1 mutation inside the diff (`None` restored), red. Promoted with `--method mutation`; scenario removed from baseline.
+- Gate: `make test-local` exit 0. Nothing deferred.

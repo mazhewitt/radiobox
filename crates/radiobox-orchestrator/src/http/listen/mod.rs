@@ -528,7 +528,7 @@ pub(super) async fn post_listen(
                     record_listen_activation(
                         &state,
                         turn_id,
-                        None,
+                        wav_for_record,
                         asr_info,
                         None,
                         crate::activations::IntentVia::None,

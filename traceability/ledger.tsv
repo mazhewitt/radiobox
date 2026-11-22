@@ -1,4 +1,5 @@
 scenario_id	proof	status	method	by	date	hash
+activations-buffer/enabled-host-writes-a-record-per-listen	test:crates/radiobox-orchestrator/tests/http_listen_turn_endings.rs::coalesced_reask_writes_an_activation_record_with_audio	verified	mutation	claude	2026-11-22	50a6a99bd852
 activations-buffer/maths-gemma-fallback-record-carries-intent-via-llm	test:crates/radiobox-orchestrator/tests/http_listen_maths_activation_buffer.rs::maths_calculate_listen_writes_activation_record	verified	critic	sonnet	2026-11-22	fabf7ce013af
 activations-buffer/weather-llm-record-carries-per-skill-intent	test:crates/radiobox-orchestrator/tests/http_listen_weather_activation_buffer.rs::weather_listen_writes_activation_record_with_per_skill_intent	verified	critic	sonnet	2026-11-22	54067c80b627
 audio-duck-on-wake/a-stall-respawn-during-a-timer-chime-stays-quiet	test:resolver/tests/unit/playback-behaviour/rowC-duck-across-replacement.test.ts::a stall respawn during a timer chime starts at the ducked level; /volume/restore returns it to the pre-duck level	verified	critic	sonnet	2026-11-22	9a260d5450cd

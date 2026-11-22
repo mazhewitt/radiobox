@@ -3,7 +3,6 @@ activations-buffer/bbc-fallthrough-llm-record-carries-per-skill-intent
 activations-buffer/cap-is-configurable-at-startup
 activations-buffer/container-deploy-mounts-the-named-volume
 activations-buffer/enabled-by-default
-activations-buffer/enabled-host-writes-a-record-per-listen
 activations-buffer/eviction-enforces-the-cap
 activations-buffer/maths-convert-record-carries-from-to-units
 activations-buffer/maths-fallback-template-record-carries-outcome-refused
