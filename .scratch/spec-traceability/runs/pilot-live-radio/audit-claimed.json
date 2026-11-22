@@ -1,0 +1,71 @@
+{
+ "capability": "live-radio",
+ "rows": [
+  {
+   "scenario_id": "live-radio/a-pause-suspends-retrying-without-resetting-the-episode",
+   "confirmed": true,
+   "reason": "stall.test: after pause, 60s passes with a frozen-playback mpv and no respawn/no signals (watchdog does not evaluate while paused); after unpause the next respawn has consecutive 2 (count kept). rowA ceiling test asserts the give-up still comes 10 min after the first stall across pause/unpause."
+  },
+  {
+   "scenario_id": "live-radio/a-replacement-that-fails-before-its-new-mpv-spawns-does-not-keep-reporting-the-killed-stream",
+   "confirmed": true,
+   "reason": "rowD tests: outside an episode (zone switch and rewind-from-live) the cookie jar failure leaves state 'error' with the killed mpv not playing; inside an episode state is 'loading' with a booked respawn (reason respawn_failed, consecutive 2) that then recovers to playing."
+  },
+  {
+   "scenario_id": "live-radio/a-wake-during-a-booked-backoff-respawn-pauses-it",
+   "confirmed": true,
+   "reason": "rowA test: loading with a booked respawn, /pause reports and /state keeps paused, 60s past the step no new mpv, /unpause resumes the same station (no /play) with consecutive 2; ceiling test asserts the 10-minute give-up is kept."
+  },
+  {
+   "scenario_id": "live-radio/a-zone-switch-during-a-stall-episode-replaces-mpv-once",
+   "confirmed": true,
+   "reason": "rowD test: after the first respawn, zone switch gives exactly one replacement on the new zone, the old gets SIGTERM, no further respawn past the 5 s step, and the next stall respawn is consecutive 2 (unchanged by the switch)."
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-when-already-on-the-master-live-url-is-a-no-op",
+   "confirmed": true,
+   "reason": "resolver liveShim test: live_edge on master returns {ok:true,swapped:false}, no new child, no signals (no kill/respawn, success with no-op indication). Orchestrator test asserts swapped false result. The TTS clause is optional by the spec."
+  },
+  {
+   "scenario_id": "live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode",
+   "confirmed": false,
+   "reason": "The row B each-test (exit, idle, eof) asserts no mpv starts while paused, /state stays paused, /unpause respawns the same station with consecutive 2 (count kept). It does not assert the 10-minute ceiling is kept; that is asserted only by a sibling test not listed.",
+   "revised_verdict": "partial",
+   "unproven": "the episode's 10-minute ceiling is kept (not asserted in the listed test)"
+  },
+  {
+   "scenario_id": "live-radio/playing-without-any-playback-time-is-a-stall",
+   "confirmed": false,
+   "reason": "Test asserts that no playback-time for 10 s triggers a respawn with reason stall, consecutive 1, so /state does not stay playing indefinitely. It does not assert the stall feeds the same backoff schedule (no second respawn or 5/10/20 s spacing in this no-playback-time case).",
+   "revised_verdict": "partial",
+   "unproven": "feeds the same backoff schedule (spacing of subsequent respawns after a no-playback-time stall)"
+  },
+  {
+   "scenario_id": "live-radio/rewind-works-while-the-egress-is-not-uk-eligible",
+   "confirmed": false,
+   "reason": "Asserted: shim manifest fetches master and derived .rewind variant from the nonuk base; masterUrlContentRef maps a ?feed=ww shim to the WW master; explicit live_edge from a WW shim swaps onto the WW master. Not asserted: that a rewind from WW live actually plays (shim spawned with feed=ww, not failing 403), nor that the auto-swap or watchdog EOF respawn return to the WW master (only the shared URL helper and the explicit swap are tested).",
+   "revised_verdict": "partial",
+   "unproven": "the rewind plays rather than failing, and auto-swap / EOF-respawn returning to the WW master"
+  },
+  {
+   "scenario_id": "live-radio/rewound-listener-mid-snapshot-is-not-auto-swapped",
+   "confirmed": true,
+   "reason": "Test: shim 5400s duration at playback-time 2700 (ample headroom); after 2s no probe, no new mpv, no signals on the shim, state still playing."
+  },
+  {
+   "scenario_id": "live-radio/subsequent-rewind-within-the-same-shim-session-is-a-pure-seek",
+   "confirmed": true,
+   "reason": "Test: on shim, relative_back_from_live issues IPC seek -1800 relative on the same mpv, no new child, no signals. The no-TTS clause is a non-requirement ('not required') and is not testable at this layer."
+  },
+  {
+   "scenario_id": "live-radio/the-automatic-swap-back-to-live-keeps-the-stall-episode",
+   "confirmed": true,
+   "reason": "rowF tests (auto swap and EOF retry): after two respawns on the shim and the swap to master, the master stall respawn is consecutive 3 spaced at least 10 s after attempt 2, and the give-up lands 10 minutes after the first stall."
+  },
+  {
+   "scenario_id": "live-radio/uk-rights-regression-is-detected-and-degrades-rather-than-failing",
+   "confirmed": true,
+   "reason": "resolverModule test: with VPN country US, live radio resolves to the WW stream_url, tier2 called with feed 'ww', and the resolver.tier2 span has outcome win and degraded true. liveFeedDecision test: a positive non-GB answer gives ww degraded not_uk even straight after a good GB."
+  }
+ ]
+}

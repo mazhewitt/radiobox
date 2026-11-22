@@ -22,8 +22,15 @@ the behaviour exists but no test proves it.
 | Cannot be checked from the repo | 134 |
 | Covered by an open change | 9 |
 
-Of the 435 links, 423 were confirmed by the audit stage and 12 pilot links
-were not audited (the pilot sampled; later runs audited every link).
+Of the 435 links, 432 are confirmed by an audit. The other 3 are pilot links
+that a later audit found incomplete (the right test, one clause unasserted);
+they stay `claimed` in the ledger and are listed in
+`runs/pilot-live-radio/audit-claimed.json`:
+`live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode`,
+`live-radio/playing-without-any-playback-time-is-a-stall` and
+`live-radio/rewind-works-while-the-egress-is-not-uk-eligible`. They are test
+gaps that `TEST-GAPS.md` does not list, because it is generated from the
+classify stage and the pilot never classified them.
 
 By area:
 
@@ -149,7 +156,7 @@ plus five prose-alignment agents and two implementers.
    `verify-vm` check may cover; mapping each to a named check and recording it
    as a `verify-pi:<check>` ledger row is a separate pass. The rest are
    live-model behaviour, by-ear checks and process statements.
-5. **12 pilot links are unaudited.**
+5. **3 pilot links are known to be incomplete** (see the top of this file).
 6. **Three corrections wait on `web-query-skill`**
    (`.scratch/spec-trace-followups/06`).
 7. **Known residue**, listed under "Left for a later pass" in each report. The
