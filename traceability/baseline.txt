@@ -284,7 +284,6 @@ latency-observability/a-probed-play-turn-emits-the-catalog-probe-span
 latency-observability/a-turn-that-issues-no-probe-emits-no-probe-span
 latency-observability/an-ordinary-successful-turn-carries-no-outcome
 latency-observability/asr-failure-marked-but-does-not-stop-the-turn
-latency-observability/asr-span-emitted-on-every-listen
 latency-observability/attrs-contains-only-bounded-scalars
 latency-observability/backoff-respawns-each-emit-a-span
 latency-observability/capture-span-emitted-on-every-wake

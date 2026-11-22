@@ -153,7 +153,7 @@ pub(super) async fn try_asr_fast_path(
 
     let asr_info = match resp {
         Ok(r) => {
-            asr_span.set_attr("transcript_len", r.transcript.len() as i64);
+            asr_span.set_attr("transcript_len", r.transcript.chars().count() as i64);
             asr_span.set_attr("dur_ms_server", r.dur_ms as i64);
             asr_span.set_attr("model_id", r.model_id.clone());
             asr_span.end(true);

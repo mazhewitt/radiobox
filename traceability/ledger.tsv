@@ -233,6 +233,7 @@ episode-navigation/yes-plays-the-newest-unheard-episode-and-names-it	test:crates
 episode-navigation/yes-plays-the-one-before	test:crates/radiobox-orchestrator/src/skills/bbc_tests.rs::yes_to_the_before_newest_window_plays_the_one_before_by_pid	verified	critic	sonnet	2026-11-22	15c1a05114ec
 episode-navigation/yes-plays-the-one-before	test:crates/radiobox-orchestrator/src/skills/episode_step.rs::next_on_the_newest_asks_about_the_one_before	verified	critic	sonnet	2026-11-22	15c1a05114ec
 episode-navigation/yes-to-a-part-heard-candidate-resumes-it	test:crates/radiobox-orchestrator/src/skills/bbc_tests.rs::yes_to_a_part_heard_candidate_resumes_it	verified	critic	sonnet	2026-11-22	6d3d066b993d
+latency-observability/asr-span-emitted-on-every-listen	test:crates/radiobox-orchestrator/tests/asr_span_transcript_len.rs::voice_asr_span_transcript_len_counts_characters_not_bytes	claimed	-	scratch-loop	2026-11-22	85f6f19975bb
 latency-observability/collector-parses-mixed-log-streams	test:scripts/tests/test_latency_waterfall.py::test_malformed_line_does_not_abort	verified	critic	sonnet	2026-11-22	4a8b6f531380
 latency-observability/collector-parses-mixed-log-streams	test:scripts/tests/test_latency_waterfall.py::test_malformed_line_skipped_without_abort	verified	critic	sonnet	2026-11-22	4a8b6f531380
 latency-observability/gap-attribute-absent-when-no-speech-is-captured	test:satellite/tests/test_wakeword_vad.py::test_run_loop_omits_gap_attr_on_no_speech	verified	critic	sonnet	2026-11-22	98cc95d6fd33

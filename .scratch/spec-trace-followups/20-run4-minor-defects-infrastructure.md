@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — unit 2 landed 2026-11-22; remaining: units 1, 3, 4, 5, 6, 7, 8 — was: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 — was: ready-for-agent (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -104,4 +104,14 @@ Unit 2 is done. When a request arrives without `X-Radiobox-Turn`, every span now
 - Mutation: 5 mutations inside the diff, all red. Both new assertions failed before the fix.
 - Caveat: the resolver test builds its own Fastify app and copies the `onRequest` hook from `index.ts`, so it proves `withSpan` plus that copy, not the real wiring. The `cascadeSpanCharacterisation` helper hard-coded origin `'self'` (28 exact-match span checks picked up the new attr); changed to `'inherited'`.
 - Traceability: scenario tagged in both tests, `spec_trace apply` run, links promoted with method mutation, removed from baseline via `scan --update-baseline`; `scan --gate` clean. No openspec/specs edits.
+- Gate: `make test-local` exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 3 landed
+
+Unit 3 is done. The `voice.asr` span's `transcript_len` attribute now counts characters, not bytes. In `crates/radiobox-orchestrator/src/http/listen/asr.rs:156`, `r.transcript.len()` became `r.transcript.chars().count()`.
+
+New test first: `crates/radiobox-orchestrator/tests/asr_span_transcript_len.rs::voice_asr_span_transcript_len_counts_characters_not_bytes`. A stub ASR server returns "café ☕ naïve" (12 characters, 16 bytes) over real gRPC; the test POSTs /listen on a single-threaded runtime so span capture sees the spans, and checks `attrs.transcript_len == 12` and that attrs do not contain the transcript text. Before the fix it failed with 16 against 12; it passes after.
+
+- Mutation: 1 mutation inside the diff, all red.
+- Traceability: tagged `// spec: latency-observability/asr-span-emitted-on-every-listen`, linked with `spec_trace.py apply --by scratch-loop` (one ledger row), `scan --update-baseline` removed it from the baseline, `scan --gate` clean. No openspec edits.
 - Gate: `make test-local` exit 0. Nothing deferred.
