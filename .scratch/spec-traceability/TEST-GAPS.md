@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 845 gaps, 103 major.
+Total: 844 gaps, 102 major.
 
 ## activations-buffer (13 gaps, 0 major, of which 0 have no test at all)
 
@@ -3680,13 +3680,8 @@ Total: 845 gaps, 103 major.
   - Test goes in: timer/service.rs tests: persist, advance clock 15s, reload, assert 105s remaining
   - Why it is a gap, not an out-trade: load_from_disk reloads the timer and remaining is computed from the wall clock, so 120s-30s-15s gives 105s. (run `run3-remaining-user-facing`)
 
-## wake-word-loop (64 gaps, 18 major, of which 1 have no test at all)
+## wake-word-loop (63 gaps, 17 major, of which 0 have no test at all)
 
-- **major** `wake-word-loop/service-starts-and-remains-in-listening-state`
-  - Unproven: the whole scenario (no test found). Model initialised with configured model name, capture opened on the configured device, loop survives a transient error.
-  - Implemented at: `satellite/src/detect_loop.py:163`, `satellite/src/capture.py:169`, `satellite/src/wakeword.py:96`
-  - Test goes in: satellite/tests/test_wakeword_capture_recovery.py or a new run_loop start-up test with faked Model/alsa_frames
-  - Why it is a gap, not an out-trade: run_loop builds the OpenWakeWord Model, opens capture via alsa_frames and loops; transient capture errors are handled by the reopen logic. (run `run1-core-voice`)
 - **major** `wake-word-loop/a-different-utterance-still-supersedes`
   - Unproven: Greater epoch on the new turn and prior response gated out.
   - Implemented at: `crates/radiobox-orchestrator/src/conversation.rs:536`

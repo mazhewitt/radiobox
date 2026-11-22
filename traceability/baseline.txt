@@ -1076,7 +1076,6 @@ wake-word-loop/re-ask-of-an-in-flight-turn-coalesces-instead-of-cancelling
 wake-word-loop/residual-logging-does-not-perturb-wake-detection
 wake-word-loop/result-arrives-after-deferred-ack-has-started-playing
 wake-word-loop/second-window-also-times-out-and-the-box-speaks-a-double-bail-cue
-wake-word-loop/service-starts-and-remains-in-listening-state
 wake-word-loop/slow-llm-turn-fires-the-deferred-ack-then-the-result
 wake-word-loop/stale-epoch-playback-request-is-dropped
 wake-word-loop/successful-dispatch-produces-playback

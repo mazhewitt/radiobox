@@ -1,6 +1,6 @@
 # wake-word-loop: write the missing tests (65 gaps, 19 major, of which 2 have no test at all)
 
-Status: unit U25 landed 2026-11-22; remaining: other wake-word-loop units in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
+Status: units U25, U26 landed 2026-11-22; remaining: other wake-word-loop units in TEST-GAPS.md — was: ready-for-agent (2026-11-22 — Maz: "test gaps can be ready for agent". Multi-unit: one group of gaps per iteration, see "Unit size and landing", in the order below. Offline-verifiable, clear test surface, no design decisions)
 Priority: medium (major gaps), low (the rest)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1)
@@ -82,3 +82,20 @@ Containerfile COPY dest `/opt/radiobox/cannedX/`; tick.wav removed.
 
 No production code, spec, contract, py-modules changes. TEST-GAPS.md regenerated: 845 gaps, 103 major.
 scan --gate exit 0; make test-local exit 0. Nothing deferred.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit U26
+
+Linked wake-word-loop/service-starts-and-remains-in-listening-state to
+satellite/tests/test_wakeword_startup.py::test_startup_uses_configured_model_and_device_and_survives_capture_stall
+(`# spec:` tag there; ledger row verified/mutation). Critic finding fixed: the test now runs the real
+start-up path. It sets RADIOBOX_WAKE_ENABLED/INPUT/CAPTURE_DEVICE/MODEL and RADIOBOX_ORCHESTRATOR_URL and calls
+wakeword.main() (config.load_config, enabled gate, detect_loop.run_loop). run_health_server is stubbed;
+idle_forever raises AssertionError; _Done is a BaseException. Fakes: recording Model, real capture.alsa_frames
+over a fake InputStream giving 2 frames per open then stalling.
+Asserts: wakeword_models == ['custom_wake_model']; InputStream device == configured device; >=2 opens and 5 frames consumed.
+
+Mutations all red, restored byte-for-byte: inverted enabled gate (wakeword.py:79); wrong env name for
+WAKE_MODEL (config.py:251) and WAKE_CAPTURE_DEVICE (config.py:249); hardcoded model (detect_loop.py:177) and
+device (detect_loop.py:221); capture.py stall break->return.
+Tests only; no production change. scan --gate exit 0; TEST-GAPS.md regenerated (844 gaps); make test-local exit 0.
+Nothing deferred.
