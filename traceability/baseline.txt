@@ -1103,7 +1103,6 @@ wake-word-loop/known-canned-id-is-dispatched-and-returns-immediately
 wake-word-loop/late-boop-suppressed-in-fixture-mode
 wake-word-loop/live-mode-wake-stop-pauses-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause
 wake-word-loop/manual-live-stop-failure-is-classifiable
-wake-word-loop/missing-boop-asset-degrades-gracefully
 wake-word-loop/missing-wake-stop-fixture-is-an-explicit-skip
 wake-word-loop/no-cues-on-no-speech-bail-branches
 wake-word-loop/no-reply-before-the-deadline-returns-to-wake-listening

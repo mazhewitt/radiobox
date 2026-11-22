@@ -1,6 +1,6 @@
 # Two minor defects: unresolved-entity error omits what was heard; missing boop asset is not logged
 
-Status: ready-for-agent (unit 1 landed 2026-11-22; remaining: unit 2 — missing boop asset WARN) — was: ready-for-agent (2026-11-22 — two independent units, each specified, offline-verifiable; do one per iteration)
+Status: done (implemented 2026-11-22) — was: ready-for-agent (unit 1 landed 2026-11-22; remaining: unit 2 — missing boop asset WARN) — was: ready-for-agent (2026-11-22 — two independent units, each specified, offline-verifiable; do one per iteration)
 Priority: low (neither changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 1, `.scratch/spec-traceability/runs/run1-core-voice/`)
@@ -69,3 +69,21 @@ Mutation check: with `{heard_text}` removed from the message, both tests failed;
 Traceability: both tests tagged `spec: speech-understanding/tool-identified-but-entity-cannot-be-resolved`; `spec_trace.py apply`, `promote --method mutation --by opus`, `scan --update-baseline` dropped the scenario from `baseline.txt`. Scan gate clean.
 
 Gate: `make test-local` exit 0. `make test-all` not run. Unit 2 (missing-boop WARN) not started.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — Unit 2 landed
+
+Ticket 05 unit 2 is done. When the boop asset is missing, the first-window no-speech bail in alsa mode now logs a WARN about it, once per process. The bail still cancels the listen window, opens no second window and returns to listening, as before.
+
+Changes:
+- `satellite/src/canned.py`: the once-per-id missing-cue WARN that `play_cue` already had is now a small helper, `warn_cue_missing_once(phrase_id)`. `play_cue` calls it, so its own behaviour is unchanged.
+- `satellite/src/wake_turn.py`: the first-window `ActionKind.GIVE_UP` branch calls `canned.warn_cue_missing_once("boop")` before posting the cancel. The policy only returns GIVE_UP after the first window when boop is unavailable. The second-window give-up goes through `windows._run_second_window`, so it is not affected.
+
+Test: `test_first_window_bail_with_boop_missing_warns_once_per_process` in `satellite/tests/test_wakeword_cancel.py`.
+- It runs `run_loop` twice with an empty `_CANNED_BY_ID`. The real gate runs, and neither `late_boop_available` nor `play_late_boop` is stubbed.
+- It checks the real `radiobox.wakeword` logger with caplog, and asserts exactly one boop WARN, two cancel POSTs and no dispatch.
+- It was red before the change.
+- Mutation test: removing the WARN call made it red, and turning off the once-only check made it red. Both files were restored byte-for-byte and the test went green again.
+
+Traceability: the scenario is tagged and in the ledger, applied and promoted to `verified` by mutation. `scan --update-baseline` removed it from `baseline.txt`.
+
+Gate: `make test-local` exit 0. Nothing deferred.

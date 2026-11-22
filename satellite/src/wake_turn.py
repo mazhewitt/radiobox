@@ -327,6 +327,7 @@ def handle_wake_turn(
     elif action.kind == ActionKind.GIVE_UP:
         # Late-boop suppressed (missing boop asset): terminal give-up,
         # release the orchestrator's listen window now.
+        canned.warn_cue_missing_once("boop")
         if action.cancel_listen:
             dispatch.post_listening_cancel(cfg, listen_token)
     # ActionKind.NOTHING: speech-seen but nothing captured, or fixture-mode

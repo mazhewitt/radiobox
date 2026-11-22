@@ -205,6 +205,59 @@ def test_first_window_no_speech_with_boop_suppressed_posts_cancel(monkeypatch):
     )
 
 
+# spec: wake-word-loop/missing-boop-asset-degrades-gracefully
+def test_first_window_bail_with_boop_missing_warns_once_per_process(
+    monkeypatch, caplog
+):
+    """Boop absent from the manifest: the first-window no-speech bail logs a
+    WARN naming the missing boop asset — once per process, not per bail —
+    and still cancels the listen window without opening a second one."""
+    cfg = _alsa_cfg()
+    posts: list[str] = []
+
+    def fake_post(url, *, json=None, timeout=None, **_):
+        posts.append(url)
+        if url.endswith("/listening/start"):
+            return _StartResponseWithToken(token=7)
+        if url.endswith("/listening/cancel"):
+            return _CancelOkResponse()
+        raise AssertionError(f"unexpected URL {url}")
+
+    def fake_dispatch_async(*args, **kwargs):
+        raise AssertionError("dispatch must not fire on no-speech bail")
+
+    with monkeypatch.context() as m:
+        m.setattr(detect_loop, "Model", lambda wakeword_models: _OneShotWakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
+        m.setattr(ack, "play_tick", lambda _cfg: None)
+        m.setattr(ack, "schedule_deferred_ack", lambda _ms, turn_id="": None)
+        m.setattr(dispatch, "dispatch_async", fake_dispatch_async)
+        m.setattr(wakeword.time, "sleep", lambda _s: None)
+        m.setattr(canned, "_CANNED_BY_ID", {})
+        with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
+            for _ in range(2):
+                frames = [
+                    np.zeros(capture.FRAME_SAMPLES, dtype=np.int16)
+                    for _ in range(30)
+                ]
+                m.setattr(
+                    capture, "alsa_frames",
+                    lambda device, _f=frames, **kwargs: iter(_f),
+                )
+                detect_loop.run_loop(cfg)
+
+    boop_warns = [
+        r for r in caplog.records
+        if r.levelno == logging.WARNING and "boop" in r.getMessage().lower()
+    ]
+    assert len(boop_warns) == 1, (
+        f"expected exactly one missing-boop WARN across two bails; "
+        f"got {[r.getMessage() for r in caplog.records]}"
+    )
+    cancels = [p for p in posts if p.endswith("/listening/cancel")]
+    assert len(cancels) == 2, f"each bail must cancel; posts={posts}"
+
+
 def test_cancel_404_is_logged_at_warn_and_loop_continues(monkeypatch, caplog):
     """Older orchestrator without the cancel endpoint: satellite must log
     `listening_cancel_failed` at WARN and return to the wake-listening

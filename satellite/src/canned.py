@@ -140,6 +140,18 @@ def cue_available(phrase_id: str) -> bool:
     return _CANNED_BY_ID.get(phrase_id) is not None
 
 
+def warn_cue_missing_once(phrase_id: str) -> None:
+    """Log the missing-cue WARN for `phrase_id` at most once per process."""
+    if phrase_id in _CUE_MISSING_WARNED:
+        return
+    LOG.warning(
+        _CUE_MISSING_MESSAGES.get(
+            phrase_id, f"{phrase_id} cue missing from canned manifest"
+        )
+    )
+    _CUE_MISSING_WARNED.add(phrase_id)
+
+
 def play_cue(
     phrase_id: str,
     *,
@@ -161,13 +173,8 @@ def play_cue(
     """
     path = _CANNED_BY_ID.get(phrase_id)
     if path is None:
-        if warn_if_missing and phrase_id not in _CUE_MISSING_WARNED:
-            LOG.warning(
-                _CUE_MISSING_MESSAGES.get(
-                    phrase_id, f"{phrase_id} cue missing from canned manifest"
-                )
-            )
-            _CUE_MISSING_WARNED.add(phrase_id)
+        if warn_if_missing:
+            warn_cue_missing_once(phrase_id)
         return False
     if volume_db is not None:
         target, args, kwargs = _play_cue_scaled_blocking, (path, volume_db), {}
