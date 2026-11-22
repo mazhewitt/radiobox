@@ -368,7 +368,6 @@ live-radio/back-to-live-with-nothing-playing-returns-refusal
 live-radio/listener-who-rewound-and-then-listened-all-the-way-back-to-live-edge
 live-radio/play-a-station-for-live-listening-happy-path
 live-radio/programme-restart-at-the-edge-of-the-rewind-window
-live-radio/programme-restart-beyond-the-rewind-window
 live-radio/removed-laptop-local-playback-target-is-rejected
 live-radio/repeated-stalls-surface-as-a-playback-error-rather-than-silence
 live-radio/restart-the-programme-after-recent-tune-in-succeeds
@@ -619,7 +618,6 @@ playback/read-only-operations-are-not-blocked-by-mutations
 playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error
 playback/restart-on-bbc-live-when-schedule-lookup-fails
 playback/restart-on-bbc-live-when-target-is-past-hls-buffer
-playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window
 playback/restart-when-resolver-is-unreachable-returns-resolver-unavailable-refusal
 playback/restart-while-current-provider-is-bbc-on-demand-seeks-resolver-to-0
 playback/restart-while-playing-bbc-live-mid-programme-seeks-back-to-programme-start

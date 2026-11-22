@@ -123,14 +123,8 @@ pub async fn seek(
     let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
     if ok {
         Ok(SeekOutcome::Ok {
-            rewound_s: parsed
-                .get("rewound_s")
-                .and_then(|v| v.as_u64())
-                .map(|n| n as u32),
-            position_s: parsed
-                .get("position_s")
-                .and_then(|v| v.as_u64())
-                .map(|n| n as u32),
+            rewound_s: whole_seconds(parsed.get("rewound_s")),
+            position_s: whole_seconds(parsed.get("position_s")),
             swapped: parsed.get("swapped").and_then(|v| v.as_bool()),
         })
     } else if let Some(message) = seek_failure_message(&parsed) {
@@ -143,6 +137,16 @@ pub async fn seek(
             .map(|n| n as u32);
         Ok(SeekOutcome::OutOfBuffer { buffered_s })
     }
+}
+
+/// Seconds from a resolver seek answer, floored to whole seconds. The
+/// resolver reports mpv's float positions (e.g. a clamp to a snapshot of
+/// 6.4 s segments gives `21598.4`), so an integer-only parse would read a
+/// fractional value as missing.
+fn whole_seconds(v: Option<&Value>) -> Option<u32> {
+    v.and_then(Value::as_f64)
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .map(|n| n.floor() as u32)
 }
 
 /// Mode for the `seek_relative` request. The resolver maps these to

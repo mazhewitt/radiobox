@@ -174,6 +174,45 @@ async fn bbc_live_ok_envelope_shape() {
     assert!(value.get("status").is_none(), "no status on success");
 }
 
+/// Resolver clamps short of the programme start, reporting mpv's fractional
+/// snapshot duration → MCP envelope carries the distance actually rewound
+/// (floored to whole seconds), not the requested delta.
+// spec: playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window
+// spec: live-radio/programme-restart-beyond-the-rewind-window
+#[tokio::test]
+async fn bbc_live_clamped_rewind_envelope_reports_actual_distance() {
+    use crate::resolve::contracts::{contract, ContractExt};
+    let resolver = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/state"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "state": "playing",
+            "stationId": "bbc_radio_fourfm",
+        })))
+        .mount(&resolver)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/seek"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                contract("seek/rewind-from-live").with_field("rewound_s", json!(300.4)),
+            ),
+        )
+        .expect(1)
+        .mount(&resolver)
+        .await;
+
+    let state = bbc_state_with_resolver(resolver.uri());
+    // Programme started ~10 min ago → requested delta ≈ 600.
+    prepopulate_today_with_current_programme(&state, "bbc_radio_fourfm", "PM").await;
+
+    let value = dispatch_restart_mcp(&state).await.expect("ok");
+    assert_eq!(value["kind"], "live");
+    assert_eq!(value["rewound_s"], 300u64);
+    assert_eq!(value["programme_title"], "PM");
+    assert!(value.get("status").is_none());
+}
+
 // ── Refusal envelopes ─────────────────────────────────────────────────────
 
 /// Idle state → `{"action":"restart","status":"nothing_playing"}`.

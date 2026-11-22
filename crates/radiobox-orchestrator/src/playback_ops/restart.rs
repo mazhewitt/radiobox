@@ -19,9 +19,13 @@ pub enum RestartOutcome {
     /// BBC on-demand episode seeked to absolute position 0.
     BbcOnDemandOk,
     /// BBC live radio rewound to the start of the currently airing programme.
+    /// `rewound_s` is the distance actually rewound; `fell_short` is true when
+    /// the resolver clamped to the oldest point of its rewind window, more than
+    /// 1 s short of the programme start.
     BbcLiveOk {
         rewound_s: u32,
         programme_title: String,
+        fell_short: bool,
     },
     /// Idle, stopped, or seek returned NoActivePlayback/NoActiveLivePlayback.
     NothingPlaying,
@@ -186,10 +190,15 @@ async fn restart_bbc_live(
     let programme_title = programme.title.clone();
 
     match seek(&state.config, delta_s, SeekMode::RelativeBackFromLive).await {
-        Ok(SeekOutcome::Ok { rewound_s, .. }) => Ok(RestartOutcome::BbcLiveOk {
-            rewound_s: rewound_s.unwrap_or(delta_s),
-            programme_title,
-        }),
+        Ok(SeekOutcome::Ok { rewound_s, .. }) => {
+            // A missing `rewound_s` counts as reaching the start.
+            let rewound_s = rewound_s.unwrap_or(delta_s);
+            Ok(RestartOutcome::BbcLiveOk {
+                rewound_s,
+                programme_title,
+                fell_short: delta_s.saturating_sub(rewound_s) > 1,
+            })
+        }
         Ok(SeekOutcome::OutOfBuffer { .. }) => Ok(RestartOutcome::RewindOutOfBuffer),
         // A failed shim swap is a failure, not "can't rewind that far"
         // (live-rewind-lands-on-target).
@@ -534,9 +543,92 @@ mod tests {
             RestartOutcome::BbcLiveOk {
                 rewound_s,
                 programme_title,
+                ..
             } => {
                 assert_eq!(rewound_s, 600);
                 assert_eq!(programme_title, "PM");
+            }
+            other => panic!("expected BbcLiveOk, got {other:?}"),
+        }
+    }
+
+    async fn mock_seek_ok_body(resolver: &MockServer, body: serde_json::Value) {
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(resolver)
+            .await;
+    }
+
+    async fn live_restart_with_seek_body(body: serde_json::Value) -> RestartOutcome {
+        let resolver = MockServer::start().await;
+        mount_live_state(&resolver, "bbc_radio_fourfm").await;
+        mock_seek_ok_body(&resolver, body).await;
+        let state = state_with_resolver(resolver.uri());
+        // Programme started 30 min ago → requested delta_s ≈ 1800.
+        prepopulate_today_with_current_programme(&state, "bbc_radio_fourfm", "PM").await;
+        restart(&state).await.expect("live ok should succeed")
+    }
+
+    /// The resolver clamped to the oldest point of its snapshot (mpv's float
+    /// `duration`, e.g. 600.4 s of 6.4 s segments): the outcome carries the
+    /// real distance, floored to whole seconds, and says the rewind fell short.
+    // spec: playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window
+    // spec: live-radio/programme-restart-beyond-the-rewind-window
+    #[tokio::test]
+    async fn bbc_live_rewind_short_of_programme_start_reports_fell_short() {
+        use crate::resolve::contracts::{contract, ContractExt};
+        let outcome = live_restart_with_seek_body(
+            contract("seek/rewind-from-live").with_field("rewound_s", json!(600.4)),
+        )
+        .await;
+        assert_eq!(
+            outcome,
+            RestartOutcome::BbcLiveOk {
+                rewound_s: 600,
+                programme_title: "PM".to_string(),
+                fell_short: true,
+            }
+        );
+    }
+
+    /// Reaching the programme start (within the 1 s tolerance) is not short.
+    #[tokio::test]
+    async fn bbc_live_rewind_reaching_programme_start_is_not_short() {
+        use crate::resolve::contracts::{contract, ContractExt};
+        let outcome = live_restart_with_seek_body(
+            contract("seek/rewind-from-live").with_field("rewound_s", json!(1800)),
+        )
+        .await;
+        assert!(
+            matches!(
+                outcome,
+                RestartOutcome::BbcLiveOk {
+                    fell_short: false,
+                    ..
+                }
+            ),
+            "got {outcome:?}"
+        );
+    }
+
+    /// A seek answer without `rewound_s` counts as reaching the start.
+    #[tokio::test]
+    async fn bbc_live_rewind_without_rewound_s_is_not_short() {
+        use crate::resolve::contracts::contract;
+        use crate::resolve::contracts::ContractExt;
+        let outcome = live_restart_with_seek_body(
+            contract("seek/rewind-from-live").without_field("rewound_s"),
+        )
+        .await;
+        match outcome {
+            RestartOutcome::BbcLiveOk {
+                rewound_s,
+                fell_short,
+                ..
+            } => {
+                assert!(!fell_short);
+                assert!((1800..=1802).contains(&rewound_s), "rewound_s={rewound_s}");
             }
             other => panic!("expected BbcLiveOk, got {other:?}"),
         }

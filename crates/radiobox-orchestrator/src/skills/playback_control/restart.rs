@@ -55,9 +55,16 @@ pub(super) async fn dispatch_restart(
         Ok(RestartOutcome::BbcLiveOk {
             rewound_s,
             programme_title,
+            fell_short,
         }) => {
             resume_after_seek(ctx, Provider::Bbc).await;
-            let spoken = format!("going back to the start of {programme_title}");
+            let spoken = if fell_short {
+                format!(
+                    "I can't go back to the start of {programme_title}, so I've gone back as far as I can"
+                )
+            } else {
+                format!("going back to the start of {programme_title}")
+            };
             Ok(SkillOutcome {
                 via,
                 tool: Some("playback_control".to_string()),
@@ -395,6 +402,66 @@ mod tests {
             outcome.confirmation.is_none(),
             "on-demand restart success is silent"
         );
+    }
+
+    /// Programme started 7 h ago but the snapshot holds ~6 h: the resolver
+    /// clamps to mpv's fractional snapshot duration, and the voice path says
+    /// it has gone back as far as it can.
+    // spec: playback/restart-on-bbc-live-when-the-programme-started-before-the-rewind-window
+    // spec: live-radio/programme-restart-beyond-the-rewind-window
+    #[tokio::test]
+    async fn bbc_restart_live_beyond_rewind_window_says_as_far_as_it_can() {
+        use crate::resolve::contracts::{contract, ContractExt};
+        let now = chrono::Utc::now();
+        let prog_start = now - chrono::Duration::hours(7);
+        let prog_end = now + chrono::Duration::hours(1);
+
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "state": "playing",
+                "stationId": "bbc_radio_fourfm",
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(
+                r"^/schedules/bbc_radio_fourfm/\d{4}-\d{2}-\d{2}$",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "programmes": [{
+                    "pid": "m000abc",
+                    "title": "PM",
+                    "start_time": prog_start.to_rfc3339(),
+                    "end_time": prog_end.to_rfc3339(),
+                }],
+            })))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/seek"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                contract("seek/rewind-from-live").with_field("rewound_s", json!(21598.4)),
+            ))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = bbc_ctx_with_resolver(resolver.uri());
+        let outcome = dispatch_playback(&ctx, &restart_resolved(), IntentVia::Regex)
+            .await
+            .expect("clamped live restart is still a success");
+
+        assert_eq!(outcome.result["kind"], "live");
+        assert_eq!(outcome.result["rewound_s"], 21598u64);
+        assert_eq!(outcome.result["programme_title"], "PM");
+        let conf = outcome.confirmation.expect("spoken confirmation");
+        assert_eq!(
+            conf.text,
+            "I can't go back to the start of PM, so I've gone back as far as I can"
+        );
+        assert!(!conf.text.contains("going back to the start of"));
     }
 
     /// BBC live success: spoken confirmation includes programme title.

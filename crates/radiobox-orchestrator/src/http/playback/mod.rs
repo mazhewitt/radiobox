@@ -186,6 +186,7 @@ async fn dispatch_restart_mcp(state: &Arc<ServerState>) -> Result<Value, AppErro
         Ok(RestartOutcome::BbcLiveOk {
             rewound_s,
             programme_title,
+            ..
         }) => Ok(json!({
             "action": "restart",
             "provider": "bbc",
