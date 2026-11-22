@@ -37,7 +37,16 @@
   ansible.builtin.systemd_service:
     name: radiobox-resolver
   register: resolver_status
-  failed_when: resolver_status.status.ActiveState != 'active'
+  failed_when: false
+
+- name: Assert resolver unit is active
+  ansible.builtin.assert:
+    that:
+      - resolver_status.status.ActiveState == 'active'
+    fail_msg: >-
+      radiobox-resolver.service is {{ resolver_status.status.ActiveState | default('missing') }}.
+      Inspect 'journalctl -u radiobox-resolver.service -n 50 --no-pager'
+      and 'podman logs radiobox-resolver'.
 
 - name: Check Piper service is active
   ansible.builtin.systemd_service:
@@ -340,7 +349,16 @@
   ansible.builtin.systemd_service:
     name: radiobox-orchestrator
   register: orchestrator_status
-  failed_when: orchestrator_status.status.ActiveState != 'active'
+  failed_when: false
+
+- name: Assert orchestrator unit is active
+  ansible.builtin.assert:
+    that:
+      - orchestrator_status.status.ActiveState == 'active'
+    fail_msg: >-
+      radiobox-orchestrator.service is {{ orchestrator_status.status.ActiveState | default('missing') }}.
+      Inspect 'journalctl -u radiobox-orchestrator.service -n 50 --no-pager'
+      and 'podman logs radiobox-orchestrator'.
 
 # Retried over Gluetun's ~60 s warm-up: a deploy has just (re)started it.
 - name: Check Gluetun health endpoint
@@ -447,7 +465,9 @@
 - name: Check Quadlet Image= refs are the canonical localhost/<unit> images
   ansible.builtin.command:
     cmd: "grep -q '^Image=localhost/{{ item }}:' /etc/containers/systemd/{{ item }}.container"
+  register: quadlet_image_refs
   changed_when: false
+  failed_when: false
   loop:
     - radiobox-gluetun
     - radiobox-bbc-chromium
@@ -455,6 +475,19 @@
     - radiobox-orchestrator
     - radiobox-piper
     - radiobox-wakeword
+
+- name: Assert Quadlet Image= refs are present
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      /etc/containers/systemd/{{ item.item }}.container is missing or lacks
+      Image=localhost/{{ item.item }}:. Inspect
+      'journalctl -u {{ item.item }}.service -n 50 --no-pager'
+      and 'podman logs {{ item.item }}'.
+  loop: "{{ quadlet_image_refs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 # Probe N: every manifest unit is Quadlet generator output, not a handwritten unit.
 - name: Check every guarded unit resolve to Quadlet generator output

@@ -495,7 +495,6 @@ orchestrator-packaging/restart-after-a-clean-stop
 orchestrator-packaging/restart-picks-up-the-new-image
 orchestrator-packaging/restart-with-a-pre-existing-orphan-listener-on-port-8080
 orchestrator-packaging/upgrade-path-is-image-build-image-load-restart
-orchestrator-packaging/verifier-fails-loudly-when-the-orchestrator-is-missing
 orchestrator-packaging/verifier-passes-after-a-successful-provision
 pi-deployment/a-running-service-s-image-is-never-reclaimed
 pi-deployment/a-single-service-commit-rebuilds-only-that-service
@@ -688,7 +687,6 @@ resolver-packaging/storage-state-survives-a-container-restart
 resolver-packaging/storage-state-survives-an-image-upgrade
 resolver-packaging/ten-consecutive-gluetun-cycles-do-not-exhaust-resources
 resolver-packaging/upgrade-path-is-image-build-image-load-restart
-resolver-packaging/verifier-fails-loudly-when-the-resolver-is-missing-or-unreachable
 resolver-packaging/verifier-fails-when-mpv-is-missing-from-the-image
 resolver-packaging/verifier-fails-when-play-returns-a-stream-url
 resolver-packaging/verifier-passes-after-a-successful-provision

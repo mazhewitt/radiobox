@@ -1,6 +1,6 @@
 # Eight minor defects in observability, packaging and the verifier
 
-Status: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
+Status: ready-for-agent — unit 7 landed 2026-11-22; remaining: units 1, 8 (unit 1 not for the loop) — was: ready-for-agent — unit 6 landed 2026-11-22; remaining: units 1, 7, 8 (unit 1 not for the loop) — was: ready-for-agent — units 2, 3, 4, 5 landed 2026-11-22; remaining: units 1, 6, 7, 8 — was: ready-for-agent — units 2, 3, 4 landed 2026-11-22; remaining: units 1, 5, 6, 7, 8 — was: ready-for-agent — units 2, 3 landed 2026-11-22; remaining: units 1, 4, 5, 6, 7, 8 (2026-11-22 — eight independent units, each specified; do one per iteration. Unit 1 is NOT for the loop, see its note)
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 4, `.scratch/spec-traceability/runs/run4-keepalive-and-infra-a/`)
@@ -146,3 +146,13 @@ Unit 6 (resolver /health reports the build identifier). The Quadlet template dep
 - Gate: `make test-local` exit 0.
 - Critic findings: both fixed. The inert render test was deleted (it rendered its own constant and always skipped in the gate, which has no jinja2); the resolver.env.j2 guard was dropped (could not fail on revert).
 - Deferred: not tagged against the traceability scenario, no spec_trace apply; the test proves wiring only, not the post-restart /health readback (needs a deploy), so resolver-packaging/upgrade-path-is-image-build-image-load-restart stays unproven in the baseline. No playbook run.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 7 landed (with 22 unit 6)
+
+Verifier resolver and orchestrator probes print a log pointer. Retry fixed the critic's confirmed finding: Probe M ('Check Quadlet Image= refs are the canonical localhost/<unit> images', main.yml ~line 465, the ticket's stale ':447') now registers `quadlet_image_refs` with `failed_when: false`. A new 'Assert Quadlet Image= refs are present' task loops over the results; its per-unit fail_msg names `journalctl -u {{ item.item }}.service -n 50 --no-pager` and `podman logs {{ item.item }}`, rendering the exact pointers for radiobox-resolver and radiobox-orchestrator. The service-active asserts for the resolver (~line 42) and orchestrator (~line 354) are kept.
+
+- Test: deploy/_lib/tests/test_verify_state_behaviour_split.py::RoleOwnsStateTests::test_service_active_failures_point_at_journal_and_podman_logs (extended to cover Probe M: failed_when false, loops over both units, assert reads `.results`, tests `item.rc == 0`, both hints in fail_msg).
+- Mutation: 9 mutations inside the diff, all red.
+- Gate: make test-local exit 0 (focused test 32, deploy/_lib discover 407).
+- Critic finding (Probe M :447 not covered): fixed, not rebutted.
+- Deferred: the test is textual only, proving the hint text sits in a fail_msg, not that Ansible renders it on a real host; only `make verify-vm` observes that and it was not run.

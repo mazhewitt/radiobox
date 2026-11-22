@@ -1,6 +1,6 @@
 # Ten minor defects: MCP Spotify errors and now-playing, activation records, ASR error text, verifier messages
 
-Status: units 1-5 and 7 landed 2026-11-22; remaining: unit 6 — ready-for-agent (was: units 1-5 landed 2026-11-22; remaining: units 6-7 — ready-for-agent (was: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)))))
+Status: done (implemented 2026-11-22) — was: units 1-5 and 7 landed 2026-11-22; remaining: unit 6 — ready-for-agent (was: units 1-5 landed 2026-11-22; remaining: units 6-7 — ready-for-agent (was: units 1-4 landed 2026-11-22; remaining: units 5-7 — ready-for-agent (was: units 1-3 landed 2026-11-22; remaining: units 4-7 — ready-for-agent (was: units 1-2 landed 2026-11-22; remaining: units 3-7 — ready-for-agent; was: unit 1 landed 2026-11-22; remaining: units 2-7 — ready-for-agent (was: ready-for-agent 2026-11-22 — seven independent units covering ten scenarios, each specified; do one unit per iteration)))))
 Priority: low (none changes what a listener hears)
 Reported: 2026-11-22
 Reporter: claude (spec-trace run 5, `.scratch/spec-traceability/runs/run5-infra-b/`)
@@ -156,3 +156,7 @@ Unit 7 landed (tts-packaging/verifier-passes-on-null-audio-guest). Both critic f
 - Tests: deploy/_lib/tests/test_verify_invasive_flag.py::PiperSpeakNullAudioTests (3 tests); deploy/_lib/tests/test_verify_state_behaviour_split.py::Z6NullAudioBackendTests (rewritten).
 - Mutation: 4 by hand, all caught. Traceability: linked to both tests, promoted by mutation, off baseline; `scan --gate` clean.
 - Gate: `make test-local` exit 0. No playbook or deploy run. Unit 6 outstanding.
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit 6 landed
+
+Done together with ticket 20 unit 7: the orchestrator service-active assert and Probe M (Quadlet Image= refs) now print `journalctl -u radiobox-orchestrator.service -n 50 --no-pager` and `podman logs radiobox-orchestrator`. See the 20 comment of the same date for tests, mutation and gate. Not run against a real host (`make verify-vm`).

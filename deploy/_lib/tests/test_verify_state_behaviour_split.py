@@ -125,6 +125,34 @@ class RoleOwnsStateTests(unittest.TestCase):
         for field in ("ready", "audio_out", "model_path", "voice"):
             self.assertIn(field, piper)
 
+    # spec: resolver-packaging/verifier-fails-loudly-when-the-resolver-is-missing-or-unreachable
+    # spec: orchestrator-packaging/verifier-fails-loudly-when-the-orchestrator-is-missing
+    def test_service_active_failures_point_at_journal_and_podman_logs(self):
+        # Textual: a pass proves the hint sits in the assert's fail_msg, not
+        # that Ansible renders it on a real host (only `make verify-vm` does).
+        for svc in ("resolver", "orchestrator"):
+            with self.subTest(svc=svc):
+                check = task(f"Check {svc} service is active")
+                self.assertIn("failed_when: false", check)
+                body = task(f"Assert {svc} unit is active")
+                self.assertIn(f"{svc}_status.status.ActiveState == 'active'", body)
+                _, _, fail_msg = body.partition("fail_msg:")
+                self.assertIn(f"journalctl -u radiobox-{svc}.service -n 50", fail_msg)
+                self.assertIn(f"podman logs radiobox-{svc}", fail_msg)
+
+        # Probe M is the "Quadlet source is absent" branch: its per-unit
+        # failure names the unit's journal and container log.
+        check = task("Check Quadlet Image= refs")
+        self.assertIn("failed_when: false", check)
+        for svc in ("resolver", "orchestrator"):
+            self.assertIn(f"- radiobox-{svc}\n", check)
+        body = task("Assert Quadlet Image= refs")
+        self.assertIn("quadlet_image_refs.results", body)
+        self.assertIn("item.rc == 0", body)
+        _, _, fail_msg = body.partition("fail_msg:")
+        self.assertIn("journalctl -u {{ item.item }}.service -n 50", fail_msg)
+        self.assertIn("podman logs {{ item.item }}", fail_msg)
+
     def test_netns_check_covers_interfaces_and_bind(self):
         body = task("bbc netns")
         self.assertIn("ip netns exec bbc ip -o link show", body)
