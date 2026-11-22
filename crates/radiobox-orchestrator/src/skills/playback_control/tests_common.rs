@@ -57,6 +57,17 @@ pub(super) async fn spotify_ctx(
     accounts: &MockServer,
     api: &MockServer,
 ) -> OrchestratorContext {
+    spotify_ctx_with(dir, accounts, api, |cfg| cfg).await
+}
+
+/// [`spotify_ctx`] with a final tweak applied to the Config before the state
+/// is built (e.g. to enable TTS against a mock server).
+pub(super) async fn spotify_ctx_with(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    tweak: impl FnOnce(Config) -> Config,
+) -> OrchestratorContext {
     // Write a valid token file so the client isn't degraded.
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
@@ -115,7 +126,7 @@ pub(super) async fn spotify_ctx(
         forcestop_cooldown_ms: 30_000,
         ..test_config()
     };
-    let base = ServerState::new(cfg).expect("state");
+    let base = ServerState::new(tweak(cfg)).expect("state");
     // Unwrap the Arc so we can reconstruct with our custom client.
     let mut inner =
         Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references at this point"));

@@ -62,3 +62,11 @@ aside (red on unchanged code, or provable only on hardware), with the reason.
 Regenerate `TEST-GAPS.md` and commit it with the unit.
 
 ## Comments
+
+### 2026-11-22 (scratch-loop, opus-implementer + adversarial-critic) — unit U10: stop-does-not-switch-the-provider
+
+Linked playback/stop-does-not-switch-the-provider to the test `spotify_stop_pauses_and_leaves_provider_spotify` in crates/radiobox-orchestrator/src/skills/playback_control/pause_resume_stop.rs (`// spec:` tag at line 338). Nothing set aside. Test-only seam: `spotify_ctx_with(dir, accounts, api, tweak)` in tests_common.rs; production code unchanged.
+
+The idle second stop is modelled with wiremock Spotify: first PUT /v1/me/player/pause answers 204, second answers 403 "Restriction violated" (spotify/playback.rs:9-16), which takes the Err path. The test runs with TTS enabled against mock TTS and satellite servers, asserting the failed stop is silent (`existing_error_tts` None, zero TTS requests) and the provider stays Spotify. Critic finding accepted and fixed: without TTS wired in, mutant M3 survived.
+
+Mutants (all red, file restored byte-for-byte): M1 switch_provider(Bbc) on failure path; M2 Pause→Resume; M3 silent-stop exception removed; M4 switch_provider(Bbc) on success path. make test-local EXIT=0; scan --gate exit 0; TEST-GAPS.md regenerated. make test-all not run.

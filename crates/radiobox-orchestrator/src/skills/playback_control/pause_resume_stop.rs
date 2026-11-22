@@ -334,4 +334,114 @@ mod tests {
             "disabled force-stop must not write the sentinel"
         );
     }
+
+    // spec: playback/stop-does-not-switch-the-provider
+    #[tokio::test]
+    async fn spotify_stop_pauses_and_leaves_provider_spotify() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let accounts = MockServer::start().await;
+        let api = MockServer::start().await;
+        // First stop: Spotify is playing, the pause is accepted.
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/pause"))
+            .respond_with(ResponseTemplate::new(204))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&api)
+            .await;
+        // Second stop while idle: Spotify answers a redundant player command
+        // with 403 "Restriction violated" (see spotify/playback.rs
+        // `is_benign_restriction`).
+        Mock::given(method("PUT"))
+            .and(path("/v1/me/player/pause"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": {
+                    "status": 403,
+                    "message": "Player command failed: Restriction violated",
+                    "reason": "UNKNOWN"
+                }
+            })))
+            .expect(1)
+            .mount(&api)
+            .await;
+
+        // TTS + satellite are live mocks so any spoken error would be seen.
+        let tts = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&tts)
+            .await;
+        let satellite = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(202))
+            .mount(&satellite)
+            .await;
+        let (tts_url, satellite_url) = (tts.uri(), satellite.uri());
+        let ctx =
+            super::super::tests_common::spotify_ctx_with(&dir, &accounts, &api, |cfg| Config {
+                tts_enabled: true,
+                tts_url,
+                satellite_url,
+                ..cfg
+            })
+            .await;
+        assert!(ctx.state.tts_client.is_some(), "precondition: TTS wired");
+        assert_eq!(
+            ctx.state.playback.current_provider().await,
+            Provider::Spotify
+        );
+
+        // WHEN the user says "stop" with current_provider == Spotify
+        let outcome = super::super::dispatch_playback(
+            &ctx,
+            &resolved(PlaybackAction::Stop),
+            IntentVia::Regex,
+        )
+        .await
+        .expect("stop under Spotify succeeds");
+        // THEN playback_control issued the Spotify pause (mock .expect above)
+        assert_eq!(outcome.result["source"], "spotify");
+        assert_eq!(outcome.result["state"], "paused");
+        // AND current_provider remains Spotify after the stop completes
+        assert_eq!(
+            ctx.state.playback.current_provider().await,
+            Provider::Spotify,
+            "stop must not switch the provider"
+        );
+
+        // AND the next "stop" while idle is a tolerable no-op pause against
+        // Spotify: the pause is still issued, nothing is spoken, provider kept.
+        let idle = super::super::dispatch_playback(
+            &ctx,
+            &resolved(PlaybackAction::Stop),
+            IntentVia::Regex,
+        )
+        .await;
+        match idle {
+            Ok(outcome) => assert_eq!(outcome.result["source"], "spotify"),
+            Err(failure) => {
+                assert!(
+                    !failure.speak_error_on_failure,
+                    "an idle stop must not speak an error"
+                );
+                assert!(
+                    failure.existing_error_tts.is_none(),
+                    "an idle stop must not have spoken an error itself"
+                );
+            }
+        }
+        assert_eq!(
+            ctx.state.playback.current_provider().await,
+            Provider::Spotify,
+            "idle stop must not switch the provider"
+        );
+        assert!(
+            tts.received_requests().await.unwrap().is_empty(),
+            "neither stop may speak"
+        );
+        api.verify().await;
+    }
 }
