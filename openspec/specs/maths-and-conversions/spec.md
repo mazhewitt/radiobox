@@ -86,7 +86,7 @@ The scoped LLM call SHALL use `think: false` (consistent with [`project_ollama_h
 - **WHEN** `MathsSkill::dispatch` runs for utterance `"triple 1 and a half cups"`
 - **THEN** the parser matches the multiplier-verb shape with mixed-number operand
 - **AND** the skill emits `Command::Calculate { expression: "3*1.5", heard_text: "triple 1 and a half cups" }`
-- **AND** the spoken template includes the unit echo (e.g. `"triple 1 and a half cups is 4.5 cups."`)
+- **AND** the spoken template echoes the unit in the verbal expression (`"triple 1 and a half cups is 4.5."`)
 - **AND** the activation record's `intent.via` is `"regex"`
 
 #### Scenario: Parser handles "halve 350 grams"
@@ -94,7 +94,7 @@ The scoped LLM call SHALL use `think: false` (consistent with [`project_ollama_h
 - **WHEN** `MathsSkill::dispatch` runs for utterance `"halve 350 grams"`
 - **THEN** the parser matches the multiplier-verb shape
 - **AND** the skill emits `Command::Calculate { expression: "350/2", heard_text: "halve 350 grams" }`
-- **AND** the spoken template echoes the unit (e.g. `"half of 350 grams is 175 grams."`)
+- **AND** the spoken template echoes the unit in the verbal expression (`"halve 350 grams is 175."`)
 
 #### Scenario: Recipe-scaling ratio shape returns the bare scale factor
 
@@ -127,7 +127,7 @@ Division-by-zero, parse errors, and overflow SHALL produce a `state = "evaluatio
 
 #### Scenario: Operator precedence follows arithmetic rules
 
-- **WHEN** the parser emits `expression = "3+(4*5)"` for utterance `"3 plus 4 times 5"`
+- **WHEN** the skill evaluates `expression = "3+4*5"` (for example from the Gemma fallback for utterance `"3 plus 4 times 5"`, which the binary-only parser does not match)
 - **THEN** the backend returns `23`, not `35`
 - **AND** the user hears the precedence-correct answer
 
@@ -178,7 +178,7 @@ Unsupported unit pairs (e.g. asking to convert grams to litres without an ingred
 
 - **WHEN** the skill evaluates `Convert { value: 1, from_unit: "stick", to_unit: "g" }`
 - **THEN** the result is `113`
-- **AND** the spoken response is `"one stick is 113 grams."`
+- **AND** the spoken response is `"1 stick is 113 grams."`
 
 #### Scenario: 425 F converts to gas mark
 
@@ -234,7 +234,7 @@ The deterministic parser SHALL fill the `ingredient` field when the utterance sh
 - **WHEN** the skill evaluates `Convert { value: 1, from_unit: "cup", to_unit: "g", ingredient: Some("flour") }`
 - **THEN** the backend uses the density entry `flour = 125 g/cup`
 - **AND** the result is `125`
-- **AND** the spoken response is `"one cup of flour is about 125 grams."`
+- **AND** the spoken response is `"1 cup of flour is 125 grams."`
 
 #### Scenario: How many grams in a cup of butter
 
@@ -267,7 +267,7 @@ The deterministic parser SHALL fill the `ingredient` field when the utterance sh
 
 The skill SHALL NOT invoke `ollama::chat_text` (the prose-composition seam used by `WeatherSkill`) to compose its spoken response. The spoken sentence SHALL be assembled from a deterministic template:
 
-- For `calculate`: `"<verbal-expression> is <result>."` where `<verbal-expression>` is a readable form of the parsed phrase (e.g. `"twenty percent of eighty is sixteen."`).
+- For `calculate`: `"<verbal-expression> is <result>."` where `<verbal-expression>` is a readable form of the parsed phrase (e.g. `"twenty percent of eighty is 16."`; the result is a numeral).
 - For `convert`: `"<value> <from-unit-plural> is <result> <to-unit-plural>."` (e.g. `"200 grams is 7.1 ounces."`).
 - For evaluation failure: `"I couldn't work that out."`
 - For unsupported unit pair: `"I can't convert <from> to <to>."`
@@ -277,8 +277,8 @@ The result SHALL be spoken via `dispatch_confirmation` (the same seam as `Weathe
 
 #### Scenario: Calculate result is spoken via template
 
-- **WHEN** the skill computes `expression = "(20/100)*80"` → `16`
-- **THEN** the template produces `"twenty percent of eighty is sixteen."`
+- **WHEN** the skill computes `expression = "(20/100)*80"` → `16` for the heard text `"twenty percent of eighty"`
+- **THEN** the template produces `"twenty percent of eighty is 16."` (the result as a one-decimal-rounded numeral, which Piper speaks as "sixteen")
 - **AND** `dispatch_confirmation` is invoked with that string
 - **AND** the activation record's `intent.via` is `"regex"`
 - **AND** no `ollama::chat_text` call is issued

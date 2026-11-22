@@ -140,14 +140,15 @@ The required canned WAVs SHALL be:
 
 > The `i-didnt-catch-that.wav` asset stays baked in `[timers_fixed]` of `sounds/canned/manifest.toml`. The orchestrator never emits it — error phrases go through Piper `speak_error` — but the satellite plays it as the double no-speech-bail cue (capability `wake-word-loop`), so it SHALL stay in the manifest.
 
-Canned WAVs SHALL be generated at image build time using the same Piper voice configured for the deployment, ensuring consistent vocal identity between canned and dynamic responses. They SHALL be served by the satellite's existing canned-ack playback handler (the same one used today for wake-word "I heard you" acks), with the WAV filename selected by the orchestrator's tool-dispatch arms in `execute_voice_resolved_command`.
+Canned WAVs SHALL be generated at image build time using the same Piper voice configured for the deployment, ensuring consistent vocal identity between canned and dynamic responses. They SHALL be served by the satellite's existing canned-ack playback handler (the same one used today for wake-word "I heard you" acks), with the WAV id selected by the owning skill's dispatch (e.g. `skills/timer.rs`) and spoken through the confirmation seam (`dispatch_confirmation`).
 
-> **Implementation note (open follow-up):** today the satellite's canned-ack handler picks a *random* WAV from a manifest. For timer commands the orchestrator returns a *specific* `canned_ack` filename in the response (e.g. `timer-set-10-minutes.wav`). Wiring the satellite to play that named WAV on demand requires either a new `POST /canned/play { wav_file }` endpoint mirroring the chime pattern, or having the orchestrator drive the satellite via the existing pipeline. This is documented as a follow-up in `tasks.md`; the WAVs themselves ship in the satellite image regardless.
+> **Implementation note:** today the satellite's canned-ack handler picks a *random* WAV from a manifest. For timer commands the orchestrator names a *specific* WAV id and POSTs it to the satellite's `/play-canned/<id>` endpoint through the confirmation seam (e.g. `timer-set-10-minutes`); the response envelope carries no `canned_ack` field. The WAVs ship in the satellite image.
 
 #### Scenario: Timer set ack carries a canned WAV filename in the response
 
 - **WHEN** Gemma emits `start_timer(duration_secs=600)` and the orchestrator dispatches it
-- **THEN** the response envelope includes `canned_ack: "timer-set-10-minutes.wav"`
+- **THEN** the orchestrator POSTs `/play-canned/timer-set-10-minutes` to the satellite
+- **AND** the response envelope does NOT carry a `canned_ack` field
 - **AND** the orchestrator does NOT invoke Piper for this acknowledgement
 - **AND** the WAV is present at `/opt/radiobox/canned/timer-set-10-minutes.wav` inside the satellite image
 
@@ -155,7 +156,7 @@ Canned WAVs SHALL be generated at image build time using the same Piper voice co
 
 - **GIVEN** the Piper container is stopped or unreachable
 - **WHEN** the orchestrator handles a `cancel_timer` tool call
-- **THEN** the response envelope carries `canned_ack: "timer-cancelled.wav"`
+- **THEN** the orchestrator POSTs `/play-canned/timer-cancelled` to the satellite
 - **AND** the operation completes successfully
 - **AND** no Piper-related error is logged (because Piper was never called for this command)
 
@@ -183,17 +184,17 @@ The TTS diagnostic returned for a successful canned short-circuit SHALL set `voi
 
 #### Scenario: Live-radio confirmation skips Piper when canned WAV exists
 
-- **WHEN** the orchestrator calls `tts.speak("Playing Radio 4.")`
+- **WHEN** the orchestrator dispatches the confirmation `"Playing BBC Radio 4"` (the string `play_confirmation_text` builds for `bbc_radio_fourfm`)
 - **AND** `RADIOBOX_TTS_ENABLED=true`
-- **AND** the lookup table maps "Playing Radio 4." to canned id `playing_radio_4`
+- **AND** the lookup table maps "Playing BBC Radio 4" to canned id `playing_radio_4`
 - **AND** the satellite `/play-canned/playing_radio_4` endpoint returns 202
 - **THEN** the orchestrator does NOT call the Piper `/speak` endpoint
 - **AND** the call returns success with `voice="canned"` and `duration_ms` reflecting the RPC duration
 
 #### Scenario: Stop confirmation skips Piper when canned WAV exists
 
-- **WHEN** the orchestrator calls `tts.speak("Stopped.")` after a successful `playback_control(stop)`
-- **AND** the lookup table maps "Stopped." to canned id `stopped`
+- **WHEN** the orchestrator dispatches the confirmation `"Stopped"` for a `playback_control(stop)`
+- **AND** the lookup table maps "Stopped" to canned id `stopped`
 - **THEN** the orchestrator POSTs to the satellite `/play-canned/stopped` endpoint
 - **AND** does NOT call the Piper `/speak` endpoint
 
@@ -206,7 +207,7 @@ The TTS diagnostic returned for a successful canned short-circuit SHALL set `voi
 
 #### Scenario: Satellite returns 404 and orchestrator falls back to Piper
 
-- **WHEN** the orchestrator calls `tts.speak("Playing Radio 4.")`
+- **WHEN** the orchestrator dispatches the confirmation `"Playing BBC Radio 4"`
 - **AND** the lookup table maps it to canned id `playing_radio_4`
 - **AND** the satellite returns 404 `{"error": "unknown_canned_id", "id": "playing_radio_4"}` (e.g. baked WAV missing from satellite image)
 - **THEN** the orchestrator falls back to calling Piper `/speak` with the original text
@@ -240,7 +241,7 @@ A cancel transport failure (network error, timeout, non-2xx response) SHALL be l
 
 #### Scenario: Piper fallback after canned 404 issues cancel-ack
 
-- **WHEN** the orchestrator calls `dispatch_confirmation("Playing Radio 4.")`
+- **WHEN** the orchestrator calls `dispatch_confirmation("Playing BBC Radio 4")`
 - **AND** the canned lookup maps it to id `playing_radio_4`
 - **AND** the satellite returns 404 (`unknown_canned_id`) — the baked WAV is missing from the satellite image
 - **THEN** the orchestrator logs `tts.canned_fallback` per the existing requirement

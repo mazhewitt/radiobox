@@ -16,7 +16,7 @@ The orchestrator SHALL resolve any on-demand audio name (curated podcast or othe
 - **THEN** the orchestrator routes to `play_audio` and the resolver's merged on-demand path
 - **AND** the curated catalog produces a deterministic-clear Tier 1 candidate for `b006qykl`
 - **AND** the resolver short-circuits Tier 3 and plays the most recent enclosure from `https://podcasts.files.bbci.co.uk/b006qykl.rss`
-- **AND** no Chromium / Tier 3 round-trip is performed for this request
+- **AND** the response does not wait on the Tier 3 (Chromium) search: the Tier 3 leg started concurrently is left to finish in the background, its result and any failure are discarded, and it contributes nothing to the response
 
 #### Scenario: Play a non-curated brand via the merged path
 

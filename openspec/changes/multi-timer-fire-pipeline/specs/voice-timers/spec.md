@@ -32,11 +32,11 @@ When two timers expire within the same poll tick, BOTH SHALL produce fire events
 - **AND** the radio playback is uninterrupted (no pause/resume)
 
 #### Scenario: Chime auto-silences after 60 seconds
+
 - **WHEN** a chime has been playing for 60 seconds without acknowledgement
 - **THEN** the satellite stops the chime
 - **AND** the radio (if ducked) is restored to original volume
-- **AND** the orchestrator marks the timer as fired-and-unacked in state
-- **AND** the next queued fire, if any, rings
+- **AND** the fired timer is no longer in timer state (a timer leaves the timer list when it fires; no fired-and-unacked state is kept)
 
 ### Requirement: Bare "stop" silences a firing chime regardless of radio state
 
@@ -80,11 +80,13 @@ While a wake-driven listen window is open over a ring (`/listening/start` while 
 The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a panic verb. Gemma SHALL select the `stop_everything` tool for these utterances. The orchestrator SHALL cancel any running timer, drop any queued timer fires, silence any active chime, and stop radio playback in a single dispatch arm.
 
 #### Scenario: Panic verb during chime and radio
+
 - **WHEN** a chime is firing AND radio is playing AND one or more timers are set
 - **AND** the user says "Hey Jarvis, stop everything"
 - **THEN** Gemma emits `stop_everything(heard_text="stop everything")`
 - **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback
-- **AND** the response envelope carries `cancelled_timer: true`, `cancelled_timer_count`, and `canned_ack: "stopped-everything.wav"`
+- **AND** the response result carries `cancelled_timer: true` and `cancelled_timer_count`
+- **AND** the confirmation seam dispatches the canned WAV `stopped-everything` to the satellite (`POST /play-canned/stopped-everything`)
 
 #### Scenario: Panic verb drops queued fires
 - **WHEN** timer A is ringing and timer B's fire is queued

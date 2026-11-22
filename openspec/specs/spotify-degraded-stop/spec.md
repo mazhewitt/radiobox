@@ -10,14 +10,14 @@ This capability is a sibling of `spotify-speaker-reclaim`: both are privilege-se
 
 ### Requirement: Voice stop halts the speaker when the Spotify Web API is degraded
 
-When a **user-initiated** stop or pause is dispatched while `current_provider == Spotify`, the orchestrator SHALL issue the normal `PUT /v1/me/player/pause` Web API call. If that call returns `SpotifyError::Degraded` (the orchestrator's Spotify refresh token is revoked or otherwise unauthorised), the orchestrator SHALL fall back to halting the speaker by signalling the host force-stop trigger (per the requirement below), which restarts `radiobox-librespot` and thereby drops the autonomous Connect session. The orchestrator SHALL speak a confirmation that the speaker is being stopped. This fallback SHALL apply only to user-initiated stop/pause intents; background audio-ducking `pause`/`unpause` calls SHALL NOT trigger it and SHALL remain best-effort.
+When a **user-initiated** stop or pause is dispatched while `current_provider == Spotify`, the orchestrator SHALL issue the normal `PUT /v1/me/player/pause` Web API call, unless a pre-flight check already finds the client `Degraded`, in which case it SHALL skip the Web API call and fall back directly. If that call (or the pre-flight check) reports `SpotifyError::Degraded` (the orchestrator's Spotify refresh token is revoked or otherwise unauthorised), the orchestrator SHALL fall back to halting the speaker by signalling the host force-stop trigger (per the requirement below), which restarts `radiobox-librespot` and thereby drops the autonomous Connect session. The orchestrator SHALL speak a confirmation that the speaker is being stopped. This fallback SHALL apply only to user-initiated stop/pause intents; background audio-ducking `pause`/`unpause` calls SHALL NOT trigger it and SHALL remain best-effort.
 
 #### Scenario: Degraded stop force-stops the speaker
 
 - **GIVEN** `current_provider == Spotify` and music is playing on the kitchen `Radiobox` device
 - **AND** the orchestrator's Spotify client is in the `Degraded` state (refresh token revoked)
 - **WHEN** the user utters "stop"
-- **THEN** the orchestrator attempts `PUT /v1/me/player/pause`, which returns `Degraded`
+- **THEN** the orchestrator's pre-flight degraded check short-circuits before any Web API call (or, if the token is revoked between that check and the call, `PUT /v1/me/player/pause` returns `Degraded`)
 - **AND** the orchestrator signals the host force-stop trigger
 - **AND** `radiobox-librespot` is restarted, dropping the Connect session so playback stops
 - **AND** the orchestrator speaks a confirmation that the speaker is being stopped

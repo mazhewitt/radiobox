@@ -57,9 +57,10 @@ Every example phrasing taught in authored help content SHALL parse through the r
 
 #### Scenario: Closed-loop phrasing test gates authored docs
 
-- **WHEN** the test suite runs the closed-loop check over all authored help docs
+- **WHEN** the opt-in closed-loop check (`RADIOBOX_RUN_HELP_CLOSED_LOOP=1`, live intent model resident) runs over all authored help docs
 - **THEN** each taught phrasing produces the expected tool call from the intent extractor
-- **AND** a doc teaching a phrasing that parses to a different tool (e.g. "set another timer…" → `extend_timer`) fails the build
+- **AND** a doc teaching a phrasing that parses to a different tool fails that check
+- **AND** the default offline test suite fails if a timers doc teaches a known mis-parsing phrasing (e.g. "set another timer…" → `extend_timer`)
 
 ### Requirement: Help never steals action turns
 
@@ -68,7 +69,7 @@ Question-shaped commands SHALL still perform their action: "can you set a timer 
 #### Scenario: Question-shaped command performs the action
 
 - **WHEN** the user asks "can you set a timer for five minutes?"
-- **THEN** the timer is set (the `set_timer` tool fires)
+- **THEN** the timer is set (the `start_timer` tool fires)
 - **AND** no help answer is spoken
 
 #### Scenario: Existing-intent corpus does not regress

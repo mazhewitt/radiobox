@@ -16,7 +16,7 @@ The system SHALL accept a voice utterance of the form "add &lt;item&gt; to the s
 - **AND** `RADIOBOX_SHOPPING_LIST_GROUP_JID` is set to a valid group JID
 - **THEN** exactly one WhatsApp message containing the text `spaghetti` is sent to the configured group within 5 seconds of the utterance ending
 - **AND** the orchestrator speaks "added spaghetti" through Piper TTS
-- **AND** the response envelope from `/listen` is `{ ok: true, tool: "add_to_shopping_list", result: { item: "spaghetti", group_jid: "...", wa_message_id: "...", tier: "wa_send" }, error: null }`
+- **AND** the response envelope from `/listen` is `{ ok: true, tool: "add_to_shopping_list", result: { item: "spaghetti", group_jid: "...", wa_message_id: "...", tier: "wa_send", tts: <piper-diagnostic> }, error: null }`, where `tts` is present whenever confirmation speech was attempted
 
 #### Scenario: Multiple sequential adds produce multiple messages
 
@@ -83,7 +83,8 @@ The system SHALL deliver shopping-list adds to the WhatsApp group identified by 
 - **AND** the orchestrator container starts
 - **THEN** the orchestrator startup log records the configured JID value
 - **AND** `GET /health` reports `whatsapp.reachable: true` with no `group_resolved` field
-- **AND** the next `add_to_shopping_list` call attempts the send, the bridge returns an error, and the orchestrator returns `whatsapp_send_failed` with the bridge's error text spoken via TTS
+- **AND** the next `add_to_shopping_list` call attempts the send, the bridge returns an error, and the orchestrator returns `whatsapp_send_failed` carrying the bridge's error text in the envelope's error message
+- **AND** on the voice path the orchestrator speaks "WhatsApp didn't accept that, please try again" through TTS
 
 ### Requirement: Direct MCP tool calls do not speak
 

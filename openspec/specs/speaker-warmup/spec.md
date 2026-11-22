@@ -8,7 +8,7 @@ The kitchen amplifier's signal-sensing input gate closes after ~2 minutes of sil
 
 ### Requirement: Wake detection warms the speaker before the spoken reply
 
-When the wake-word service detects a wake word above the configured confidence threshold and no audio is currently playing to the kitchen sink, the satellite SHALL begin playing a warm-up keep-alive signal to the kitchen sink immediately at wake detection, so that the amplifier's signal-sensing input gate is open before result playback (canned confirmation or piper TTS) begins. The warm-up SHALL start within 250 ms of wake detection. It SHALL sustain signal until result playback is observed to start, or — where playback start is not locally observable — until a bounded timeout that is long enough to cover ASR + intent latency AND the reply's own synthesis/dispatch latency (i.e. at least 6 s). The warm-up MUST NOT be torn down at a point that still precedes the first phoneme reaching the sink (e.g. a pre-synthesis dispatch signal); a low-level warm-up overlap under the beginning of the reply is acceptable, a clipped reply head is not. The warm-up SHALL NOT delay wake capture, `/listening/start`, or `/listen` dispatch.
+When the wake-word service detects a wake word above the configured confidence threshold, the satellite SHALL begin playing a warm-up keep-alive signal to the kitchen sink immediately at wake detection, so that the amplifier's signal-sensing input gate is open before result playback (canned confirmation or piper TTS) begins. The warm-up SHALL start within 250 ms of wake detection. It SHALL sustain signal until result playback is observed to start, or — where playback start is not locally observable — until a bounded timeout that is long enough to cover ASR + intent latency AND the reply's own synthesis/dispatch latency (i.e. at least 6 s). The warm-up MUST NOT be torn down at a point that still precedes the first phoneme reaching the sink (e.g. a pre-synthesis dispatch signal); a low-level warm-up overlap under the beginning of the reply is acceptable, a clipped reply head is not. The warm-up SHALL NOT delay wake capture, `/listening/start`, or `/listen` dispatch. If `/listening/start` reports that audio was already playing (`paused` or `chime_ducked`), the satellite SHALL stop the warm-up at once instead, since the gate is already open.
 
 #### Scenario: First turn after sustained silence is audible from the first phoneme
 
@@ -20,7 +20,8 @@ When the wake-word service detects a wake word above the configured confidence t
 #### Scenario: Warm-up skipped while audio is already playing
 
 - **WHEN** a wake word is detected while content (radio, podcast, Spotify, chime) is playing
-- **THEN** the satellite SHALL NOT start a warm-up signal (the gate is already open, and the duck/pause path proceeds unchanged)
+- **THEN** the satellite stops the warm-up signal as soon as `/listening/start` reports that audio was already playing (`paused` or `chime_ducked`), so at most a brief, inaudible overlap under the program material is emitted (the gate is already open)
+- **AND** the duck/pause path proceeds unchanged, without waiting on the warm-up
 
 #### Scenario: Warm-up stops when the turn produces no spoken output
 

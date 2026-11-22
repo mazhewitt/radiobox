@@ -7,7 +7,7 @@ Defines the audio ducking behavior when wake-word detection triggers, including 
 
 When the wake-word service detects a wake word above the configured confidence threshold, the service SHALL always POST `/listening/start` to the orchestrator (in `alsa` mode only), regardless of the resolver state. The orchestrator SHALL apply the duck mediation appropriate to the current playback state:
 
-- **A timer chime is currently firing**: attenuate the chime sink by approximately 20 dB for the duration of the wake-driven listening window, and return `{paused: false, chime_ducked: true}` to the satellite. The chime SHALL continue playing at the attenuated level so the user can still hear it; the attenuation makes the user's barge-in command audible to the mic. The orchestrator SHALL restore the chime's original level after `/listen` resolves, in the same way music playback is unpaused, UNLESS the resolved command silenced the chime via the chime context override. **Backend caveat**: on hardware where the chime backend is `aplay` (no live volume control — aplay can't seek or scale a playing stream), the "attenuate" SHALL degrade to a graceful silence-during-listen: the satellite SHALL stop the in-flight chime when ducking is requested, and SHALL NOT restart it on restore (aplay can only restart from the beginning, which is worse UX than letting the chime end early). On hardware where the backend is `sounddevice` (PortAudio with a writable PCM buffer — e.g. the Pi's `plug_C50_chime`), full live attenuation works and the chime continues playing at the reduced level. Both branches return `chime_ducked:true` and execute the restore-or-silence-aware unpause path; the difference is purely the audible chime envelope during the listen window.
+- **A timer chime is currently firing**: attenuate the chime sink by approximately 20 dB for the duration of the wake-driven listening window, and return `{paused: false, chime_ducked: true}` to the satellite. The chime SHALL continue playing at the attenuated level so the user can still hear it; the attenuation makes the user's barge-in command audible to the mic. The orchestrator SHALL restore the chime's original level after `/listen` resolves, in the same way music playback is unpaused, UNLESS the resolved command silenced the chime via the chime context override. **Backend caveat**: on hardware where the chime backend is `aplay` or `pw-play` (no live volume control — neither can seek or scale a playing stream), the "attenuate" SHALL degrade to a graceful silence-during-listen: the satellite SHALL stop the in-flight chime when ducking is requested, and SHALL NOT restart it on restore (aplay can only restart from the beginning, which is worse UX than letting the chime end early). On hardware where the backend is `sounddevice` (PortAudio with a writable PCM buffer — e.g. the Pi's `plug_C50_chime`), full live attenuation works and the chime continues playing at the reduced level. Both branches return `chime_ducked:true` and execute the restore-or-silence-aware unpause path; the difference is purely the audible chime envelope during the listen window.
 - **`current_provider == Spotify`**: pause the Spotify Connect stream via `PUT /v1/me/player/pause` on the named librespot device. The orchestrator SHALL NOT issue `resolve::pause` on this branch — the resolver / mpv only owns BBC content, so calling it would be a wasted round trip while the Spotify stream kept playing over the user's voice. The response SHALL be `{paused: <bool>, source: "spotify"}`, where `paused` is `true` when the Spotify API accepted the pause and `false` when the pause attempt failed (degraded client, no active device, network error). A failed Spotify pause SHALL NOT fail `/listening/start` — the listen window still opens; the satellite captures the user's command as best it can over the residual audio.
 - **`current_provider == Bbc` and resolver playing media** (live radio, podcast, programme): pause mpv via IPC and return `{paused: true}` to the satellite. The pause SHALL preserve playback position (for podcasts) or accept HLS edge-skip on resume (for live radio).
 - **`current_provider == Bbc` and resolver idle or stopped**: return `{paused: false}` — pause is a no-op.
@@ -59,11 +59,12 @@ The single-dependency invariant on the satellite (only depends on orchestrator) 
 
 #### Scenario: Chime attenuation is restored after the listening window completes
 
-- **WHEN** a wake-driven listening window has ducked an in-flight chime
+- **WHEN** a wake-driven listening window has ducked an in-flight chime on the satellite's sounddevice backend
 - **AND** the orchestrator's `/listen` pipeline resolves
 - **AND** the resolved command is NOT a chime-silencing command
-- **THEN** the orchestrator restores the chime sink to its pre-duck level
-- **AND** the chime continues playing audibly until its natural end
+- **THEN** the orchestrator asks the satellite to restore the chime sink to its pre-duck level
+- **AND** the satellite stops the attenuated playback and replays the chime PCM at full volume, so the chime plays audibly until its natural end
+- **AND** on the aplay or pw-play backend (pw-play is the only backend under PipeWire), where the duck already silenced the chime, the restore is a no-op and the chime does NOT restart
 
 #### Scenario: Wake detection while Spotify is playing pauses via the Spotify Web API
 
@@ -275,7 +276,7 @@ This is a parallel triggering of the existing ducking-on-wake mechanism with two
 
 The wake-word ducking behaviour defined elsewhere in this capability SHALL remain unchanged.
 
-The orchestrator SHALL issue the duck/restore exchanges unconditionally whenever content is playing; the decision of whether to actually attenuate is owned by the resolver and gated on the active content zone (see capability `speaker-zones`). When content is on the `living_room` zone, the resolver SHALL treat the duck as a no-op (voice feedback plays in the kitchen, a different room), and SHALL report that no ducking occurred. When content is on the `kitchen` zone, the resolver SHALL attenuate as described above. A no-op duck SHALL NOT change the chime outcome or the orchestrator's completion reporting.
+The orchestrator SHALL issue the duck/restore exchanges unconditionally on every timer fire, whether or not content is playing; the decision of whether to actually attenuate is owned by the resolver and gated on the active content zone (see capability `speaker-zones`). When content is on the `living_room` zone, the resolver SHALL treat the duck as a no-op (voice feedback plays in the kitchen, a different room), and SHALL report that no ducking occurred. When content is on the `kitchen` zone, the resolver SHALL attenuate as described above. A no-op duck SHALL NOT change the chime outcome or the orchestrator's completion reporting.
 
 The resolver SHALL resolve the active zone atomically with the duck action, serialized against zone switching, so that a zone change cannot interleave between the gate decision and the attenuation. A `/volume/restore` SHALL undo only an attenuation that a prior `/volume/duck` actually applied: if the zone was `living_room` at duck time (no-op), restore is also a no-op even if the zone has since changed to `kitchen`; if the zone was `kitchen` at duck time, restore undoes that attenuation even if the zone has since changed to `living_room`. This keeps the duck/restore pair balanced across a mid-chime zone switch.
 
@@ -301,7 +302,8 @@ The resolver SHALL resolve the active zone atomically with the duck action, seri
 
 - **WHEN** a timer fires on the orchestrator
 - **AND** the resolver is in `idle` state
-- **THEN** the orchestrator skips the duck/restore exchanges entirely
+- **THEN** the orchestrator still POSTs the volume-attenuate request and, when the chime ends, the restore request
+- **AND** the resolver treats both as no-ops (`ducked: false`, no prior duck to restore) and no volume changes
 - **AND** the satellite plays the chime WAV via its dedicated chime sink
 
 #### Scenario: Chime fires while a podcast is playing
