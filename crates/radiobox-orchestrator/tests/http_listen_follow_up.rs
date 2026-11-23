@@ -1143,6 +1143,7 @@ async fn answering_a_pick_from_plays_the_named_candidate_not_the_one_the_box_fav
 /// stay OPEN — a discard does not consume the round — and nothing may play. The
 /// skill is never re-entered at all, which the scoped-call counter pins: an
 /// out-of-set id must not reach `dispatch_to_skill`.
+// spec: content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not
 #[tokio::test]
 async fn an_out_of_set_answer_id_is_discarded_and_plays_nothing() {
     let _guard = env_guard();
@@ -1952,4 +1953,675 @@ async fn closed_prompt_reply_routed_to_bbc_without_a_tool_is_not_re_entered() {
             "{kind:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// speech-understanding: a reply to an outstanding clarification is understood
+// as a command (bare reply → implied action; complete command → run as is),
+// and a wake-phrase-only capture short-circuits to the late-boop.
+// ---------------------------------------------------------------------------
+
+/// "Which station?" — closed, as a skill opens it after an ambiguous request.
+fn which_station_clarification() -> Clarification {
+    Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::WhichStation,
+        candidates: vec![
+            Candidate {
+                id: "radio4".to_string(),
+                label: "Radio 4".to_string(),
+            },
+            Candidate {
+                id: "radio2".to_string(),
+                label: "Radio 2".to_string(),
+            },
+        ],
+        original_query: "play the radio".to_string(),
+        prompt_spoken: "Which station would you like to play?".to_string(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
+}
+
+/// Resolver stub whose `/play` answers with the `play/live-radio` contract
+/// body and records every `/play` request body.
+async fn spawn_live_play_resolver() -> (TestServer, PlayProbe) {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    let probe = PlayProbe::default();
+    let play_probe = probe.clone();
+    let router = Router::new()
+        .route(
+            "/play",
+            post(move |Json(body): Json<Value>| {
+                let probe = play_probe.clone();
+                async move {
+                    probe
+                        .plays
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(body);
+                    (StatusCode::OK, Json(contract("play/live-radio")))
+                }
+            }),
+        )
+        .route("/state", get(|| async { Json(contract("state/idle")) }));
+    (spawn_server(router).await, probe)
+}
+
+// spec: speech-understanding/a-bare-reply-is-understood-as-the-implied-action
+#[tokio::test]
+async fn a_bare_station_reply_to_which_station_plays_it_in_the_same_conversation() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_live_play_resolver().await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let asr_url = spawn_asr_stub("Radio 4.").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let cfg = answering_config(resolver.base_url.clone(), asr_url);
+    let state = ServerState::new(cfg).expect("server state");
+    // The clarification was asked inside a live conversation.
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            which_station_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-bare-station",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_ne!(body["result"]["follow_up"], json!("discarded"), "body: {body}");
+    let plays = probe.plays.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(plays.len(), 1, "exactly one play: {plays:?} body: {body}");
+    let played = plays[0].to_string().to_lowercase();
+    assert!(
+        played.contains("radio 4") || played.contains("radio4") || played.contains("bbc_radio_fourfm"),
+        "the bare reply must play Radio 4: {played}"
+    );
+    assert_eq!(
+        state.conversation.session_id().await,
+        session_before,
+        "the reply runs in the SAME conversation (no new session)"
+    );
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the reply runs as a new turn of that conversation"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Every scoped `/api/chat` user text the Spotify open-prompt Ollama saw.
+type SeenChats = Arc<Mutex<Vec<String>>>;
+
+/// Ollama stub for the Spotify reply: the follow-up decider says `unrelated`
+/// (the verdict that used to drop a non-BBC command), the picker answers
+/// `spotify`, and the scoped spotify extraction returns `play_spotify`.
+async fn spawn_spotify_reply_ollama() -> (TestServer, SeenChats) {
+    let seen: SeenChats = Arc::new(Mutex::new(Vec::new()));
+    let tracked = seen.clone();
+    let reply = |content: &str| {
+        Json(json!({
+            "message": { "role": "assistant", "content": content },
+            "done": true,
+            "done_reason": "stop"
+        }))
+    };
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    let text = body["messages"]
+                        .as_array()
+                        .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
+                        .and_then(|m| m["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if body.get("tools").is_some() {
+                        tracked.lock().unwrap_or_else(|e| e.into_inner()).push(text.clone());
+                        return Json(json!({
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{ "function": {
+                                    "name": "play_spotify",
+                                    "arguments": { "artist": "billie eilish", "heard_text": text }
+                                } }]
+                            },
+                            "done": true,
+                            "done_reason": "stop"
+                        }));
+                    }
+                    if body
+                        .to_string()
+                        .contains("unrelated — the reply is none of the above")
+                    {
+                        reply("unrelated")
+                    } else {
+                        reply("spotify")
+                    }
+                }
+            }),
+        );
+    (spawn_server(app).await, seen)
+}
+
+/// Kills the spawned `mock-spotify` when the test ends (incl. on panic).
+struct MockSpotify(std::process::Child);
+impl Drop for MockSpotify {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_mock_spotify() -> (MockSpotify, String) {
+    use std::io::{BufRead, BufReader};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_mock-spotify"))
+        .env("MOCK_SPOTIFY_LISTEN", "127.0.0.1:0")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn mock-spotify");
+    let stdout = child.stdout.take().expect("mock stdout");
+    let mut line = String::new();
+    BufReader::new(stdout)
+        .read_line(&mut line)
+        .expect("read mock addr line");
+    (MockSpotify(child), format!("http://{}", line.trim()))
+}
+
+// spec: speech-understanding/a-complete-command-is-understood-even-when-it-does-not-answer-the-question
+#[tokio::test]
+async fn an_open_prompt_spotify_command_is_run_not_discarded_for_naming_no_bbc_station() {
+    use radiobox_orchestrator::spotify::NowPlaying;
+    let _guard = env_guard();
+    let (_mock, spotify_base) = spawn_mock_spotify();
+    let (resolver, probe) = spawn_contract_play_resolver(true).await;
+    let (ollama, seen) = spawn_spotify_reply_ollama().await;
+    let asr_url = spawn_asr_stub("play Billie Eilish on Spotify").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let token_path = dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        json!({
+            "refresh_token": "dummy-refresh-token",
+            "client_id": "dummy-client-id",
+            "obtained_at": 0,
+            "scopes": "user-read-playback-state user-modify-playback-state user-read-currently-playing",
+        })
+        .to_string(),
+    )
+    .expect("write token");
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.spotify_token_path = token_path;
+    cfg.subsystems.spotify_accounts_base = spotify_base.clone();
+    cfg.subsystems.spotify_api_base = spotify_base;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            bbc_open_prompt(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-open-spotify",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_ne!(body["result"]["follow_up"], json!("discarded"), "body: {body}");
+    assert_eq!(body["tool"], json!("play_spotify"), "body: {body}");
+    assert_eq!(
+        seen.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        vec!["play billie eilish on spotify".to_string()],
+        "spotify extracts from the complete command (normalised), not a bbc rewrite"
+    );
+    assert!(
+        probe.names().is_empty(),
+        "the command is not forced into bbc: {body}"
+    );
+    match state
+        .spotify_client
+        .currently_playing()
+        .await
+        .expect("currently-playing")
+    {
+        NowPlaying::Playing { .. } => {}
+        NowPlaying::Idle => panic!("the Spotify command must have played: {body}"),
+    }
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Ollama stub that counts every `/api/chat` call.
+async fn spawn_counting_ollama() -> (TestServer, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let tracked = calls.clone();
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move || {
+                let tracked = tracked.clone();
+                async move {
+                    tracked.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({
+                        "message": { "role": "assistant", "content": "bbc" },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    (spawn_server(app).await, calls)
+}
+
+/// In-memory log sink for a thread-scoped subscriber.
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+    type Writer = LogCapture;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+// spec: speech-understanding/captured-wake-phrase-only-wav-short-circuits-to-late-boop
+#[tokio::test]
+async fn a_wake_phrase_only_capture_boops_skips_llm_and_ack_holds_window_and_logs() {
+    let _guard = env_guard();
+    let logs = LogCapture::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::INFO)
+        .finish();
+    // Thread-scoped: the current-thread test runtime runs the whole turn here.
+    let _sub = tracing::subscriber::set_default(subscriber);
+
+    use radiobox_orchestrator::conversation::PlaybackIntent;
+    use radiobox_orchestrator::resolve::contracts::contract;
+    use radiobox_orchestrator::spotify::Provider;
+
+    let (satellite, canned) = spawn_canned_satellite().await;
+    let (ollama, llm_calls) = spawn_counting_ollama().await;
+    let asr_url = spawn_asr_stub("hey jarvis").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    // Resolver stub counting `/unpause` — the duck's restore.
+    let unpauses = Arc::new(AtomicUsize::new(0));
+    let unpause_tracked = unpauses.clone();
+    let resolver = spawn_server(Router::new().route(
+        "/unpause",
+        post(move || {
+            let tracked = unpause_tracked.clone();
+            async move {
+                tracked.fetch_add(1, Ordering::SeqCst);
+                Json(contract("unpause/playing"))
+            }
+        }),
+    ))
+    .await;
+
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.skill_picker_enabled = true;
+    cfg.satellite_url = satellite.base_url.clone();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.asr_url = asr_url;
+    let state = ServerState::new(cfg).expect("server state");
+    // BBC was playing when the wake fired: the listen window ducks it.
+    state.conversation.note_provider_playing(Provider::Bbc).await;
+    let token = state.conversation.start(&state).await;
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { token: t, .. } if t == token
+    ));
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-wake-only-boop",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_eq!(body["result"]["stripped_empty"], json!(true), "body: {body}");
+    assert_eq!(body["result"]["expecting_reprompt"], json!(true), "body: {body}");
+    let calls = canned.lock().expect("canned calls lock");
+    assert_eq!(
+        calls.play_canned,
+        vec!["boop".to_string()],
+        "exactly the late-boop, and no post-capture canned ack"
+    );
+    drop(calls);
+    assert_eq!(llm_calls.load(Ordering::SeqCst), 0, "the LLM must not be invoked");
+    assert_eq!(
+        state.conversation.current().await,
+        Some(token),
+        "the listen window is held for the after-boop capture"
+    );
+    assert!(
+        matches!(
+            state.conversation.intent().await,
+            PlaybackIntent::ListenDucked { token: t, .. } if t == token
+        ),
+        "the duck is held across the after-boop capture"
+    );
+    assert_eq!(unpauses.load(Ordering::SeqCst), 0, "no restore before the window ends");
+
+    // The after-boop window ends (the satellite times out and cancels it):
+    // the duck is restored then.
+    let cancel = axum::http::Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(format!(r#"{{"token":{token}}}"#)))
+        .expect("cancel request");
+    let cancel_resp = router(state.clone())
+        .oneshot(cancel)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+    assert_eq!(unpauses.load(Ordering::SeqCst), 1, "the duck is restored when the window ends");
+    assert_eq!(state.conversation.intent().await, PlaybackIntent::Playing);
+    assert_eq!(state.conversation.current().await, None);
+    let text =String::from_utf8_lossy(&logs.0.lock().unwrap_or_else(|e| e.into_inner())).to_string();
+    assert!(
+        text.lines()
+            .any(|l| l.contains(" INFO ") && l.contains("wake.stripped_empty:")),
+        "wake.stripped_empty must be logged at INFO: {text}"
+    );
+}
+
+/// `content-resolution` — an answer re-enters the originating skill on a NEW
+/// epoch of the same conversation and plays the named candidate (the second
+/// option, so it cannot be confused with the box's own pick). The out-of-set
+/// half of the scenario is `an_out_of_set_answer_id_is_discarded_and_plays_nothing`.
+// spec: content-resolution/an-answer-plays-the-named-candidate-and-an-out-of-set-answer-does-not
+#[tokio::test]
+async fn an_answer_re_enters_the_skill_on_a_new_epoch_and_plays_the_named_candidate() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:b006qk11").await;
+    let asr_url = spawn_asr_stub("less ordinary").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-answer-new-epoch",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the answer must run as a NEW turn (epoch++) of the conversation: {body}"
+    );
+    assert_eq!(
+        state.conversation.session_id().await,
+        session_before,
+        "the answer runs in the same conversation, not a new session"
+    );
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        1,
+        "the originating skill must be re-entered (one scoped call)"
+    );
+    assert_eq!(
+        probe.played_pids(),
+        vec!["b006qk11".to_string()],
+        "the answer must play exactly the candidate the user named: {body}"
+    );
+}
+
+/// `content-resolution` — silence plays nothing. In production a PickFrom
+/// window that hears no reply never dispatches a `/listen`: on its deadline the
+/// satellite POSTs `/listening/cancel` with the listen token that opened the
+/// window (`satellite/src/windows.py`, `follow_up.timeout`). That cancel is the
+/// whole of the turn's ending, so the test drives exactly it.
+///
+/// Nothing plays: no `/play/chosen`, no legacy `/play`, no `/resolve/candidates`
+/// re-search, and the skill is never re-entered. The turn ends as an unfulfilled
+/// request: the cancel is accepted, the listen window is released, the window
+/// is closed with its clarification discarded unanswered, and no new turn
+/// (epoch) ran to play a best guess in its place.
+// spec: content-resolution/silence-plays-nothing
+#[tokio::test]
+async fn a_pick_from_window_closed_on_its_deadline_plays_nothing_and_ends_unfulfilled() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:p02nrss1").await;
+    let asr_url = spawn_asr_stub("unused").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    let token = state.conversation.start(&state).await;
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    // The window's deadline has already passed: no reply resolved within it.
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() - Duration::from_millis(1),
+            0,
+        )
+        .await;
+    assert!(state.conversation.pending().await.is_some());
+
+    let cancel = axum::http::Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(format!(r#"{{"token":{token}}}"#)))
+        .expect("cancel request");
+    let response = router(state.clone())
+        .oneshot(cancel)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    assert!(
+        probe.played_pids().is_empty(),
+        "silence played a candidate via /play/chosen: {:?}",
+        probe.played_pids()
+    );
+    assert_eq!(
+        probe.legacy_plays.load(Ordering::SeqCst),
+        0,
+        "silence called the legacy /play endpoint"
+    );
+    assert!(
+        probe.queries().is_empty(),
+        "silence re-searched a candidate (a best guess in the making): {:?}",
+        probe.queries()
+    );
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        0,
+        "silence must not re-enter the skill"
+    );
+
+    assert_eq!(
+        state.conversation.current().await,
+        None,
+        "the deadline ends the listen window"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "the clarification window must be closed by its deadline"
+    );
+    assert!(
+        state.conversation.pending().await.is_none(),
+        "the unanswered clarification must be discarded, not left to resolve later"
+    );
+    assert_eq!(
+        state.conversation.epoch().await,
+        epoch_before,
+        "no new turn may run in place of the missing reply (a played best guess)"
+    );
+    assert_eq!(state.conversation.session_id().await, session_before);
+}
+
+/// Two consecutive recoverable failures, both driven through `/listen`: the
+/// wake turn's unusable request opens bbc's clarify window (the first
+/// failure re-prompts), and the follow-up reply that ALSO extracts nothing
+/// returns the terminal failure ("Sorry, I couldn't find that.") instead of
+/// asking again — no third window, nothing played.
+// spec: continued-conversation/a-second-consecutive-failure-does-not-re-prompt
+#[tokio::test]
+async fn a_second_consecutive_failure_does_not_re_prompt() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_contract_play_resolver(true).await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let (piper, spoken) = spawn_piper_capturing_text().await;
+    let asr_url = spawn_asr_stub("mumble mumble.").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    // Turn 1 (wake): recoverable failure → clarify, window opens.
+    let first = result_json(
+        router(state.clone())
+            .oneshot(multipart_listen_request(
+                "rb-fu-fail-1",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("first listen response"),
+    )
+    .await;
+    assert!(
+        state.conversation.is_awaiting_follow_up().await,
+        "the original failure opens a follow-up window: {first}"
+    );
+    let after_first = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        after_first,
+        vec!["I didn't find that BBC content. What would you like to play?".to_string()],
+        "the first failure re-prompts: {first}"
+    );
+
+    // Turn 2 (follow-up reply): fails recoverably again → terminal failure.
+    let second = result_json(
+        router(state.clone())
+            .oneshot(multipart_listen_request(
+                "rb-fu-fail-2",
+                "RIFFfakeWAVE",
+                Some("follow_up"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("second listen response"),
+    )
+    .await;
+    let all = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        all[after_first.len()..].to_vec(),
+        vec!["Sorry, I couldn't find that.".to_string()],
+        "the second failure speaks the terminal failure, not a re-prompt: {second}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "no third window after a second consecutive failure: {second}"
+    );
+    assert!(probe.names().is_empty(), "nothing played: {second}");
 }

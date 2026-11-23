@@ -730,6 +730,7 @@ impl SpeechDoubles {
     }
 }
 
+// spec: spotify-playback/previous-with-nothing-playing-speaks-an-error
 // spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
 #[tokio::test]
 async fn aggregator_selector_that_resolves_nothing_speaks_not_found_and_does_not_play() {
@@ -765,6 +766,7 @@ async fn aggregator_selector_that_resolves_nothing_speaks_not_found_and_does_not
     assert_eq!(speech.spoken().await, vec!["I couldn't find that episode.".to_string()]);
 }
 
+// spec: spotify-playback/coarse-release-date-precision-degrades-date-selection-to-an-error
 // spec: spotify-playback/episode-selection-is-identical-on-the-aggregator-path
 #[tokio::test]
 async fn aggregator_date_selector_on_coarse_precision_show_speaks_by_day_error_and_does_not_play() {
@@ -826,4 +828,191 @@ async fn aggregator_episode_lookup_failure_falls_back_to_show_context() {
     dispatch_play_spotify(&ctx, &show_episode_command("previous"), IntentVia::Llm)
         .await
         .expect("lookup failure must still start the show context");
+}
+
+// ---------------------------------------------------------------------------
+// Test-gap unit A071 (spotify-playback): cold replay, resume-check errors,
+// selector misses and absolute ordinals, each asserting every clause.
+// ---------------------------------------------------------------------------
+
+fn remembered_ruth() -> LastSpotify {
+    LastSpotify {
+        uri: "spotify:track:RUTH".to_string(),
+        kind: ContextKind::Track,
+        name: "Running Up That Hill".to_string(),
+        position_ms: None,
+    }
+}
+
+// spec: spotify-playback/bare-play-spotify-cold-replays-this-session-s-last-content
+#[tokio::test]
+async fn bare_play_cold_replay_transfers_to_kitchen_plays_remembered_track_and_says_resuming() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    // Warm resume (no body) 404s — no live Connect session.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_string(""))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body(true)))
+        .expect(1..)
+        .mount(&api)
+        .await;
+    // Transfer to the device found by name ("Radiobox" -> kitchen-id).
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .and(body_partial_json(json!({"device_ids": ["kitchen-id"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+    // The remembered track is what gets played.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_partial_json(json!({"uris": ["spotify:track:RUTH"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx(&dir, &accounts, &api, Some(remembered_ruth())).await;
+    let outcome = dispatch_play_spotify(&ctx, &bare_play_command(), IntentVia::Llm)
+        .await
+        .expect("bare play must cold-replay the remembered content");
+
+    assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(
+        outcome.confirmation.expect("cold replay speaks a confirmation").text,
+        "Resuming Spotify."
+    );
+    assert_eq!(
+        ctx.state.playback.current_provider().await,
+        crate::spotify::Provider::Spotify
+    );
+}
+
+// spec: spotify-playback/a-spotify-api-error-while-checking-a-bare-play-s-resumability-is-mapped-like-any-other-spotify-error
+#[tokio::test]
+async fn bare_play_resume_check_5xx_speaks_unreachable_without_clarify_or_cold_replay() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    let speech = SpeechDoubles::start().await;
+
+    // Only the warm resume is reached; a cold replay would call it again
+    // with a body and also look up devices.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("Internal Server Error"))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body(true)))
+        .expect(0)
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    // Memory is seeded, so a cold replay WOULD be possible on a 404.
+    let ctx = bare_play_ctx_with_config(
+        speech.config(&dir),
+        &dir,
+        &accounts,
+        &api,
+        Some(remembered_ruth()),
+    )
+    .await;
+    let failure = dispatch_play_spotify(&ctx, &bare_play_command(), IntentVia::Llm)
+        .await
+        .expect_err("a 5xx resume check must be a mapped failure, not a clarify outcome");
+
+    assert_eq!(failure.kind, SkillFailureKind::SpotifyUnreachable);
+    assert_eq!(failure.message, "spotify_unreachable");
+    assert_eq!(
+        speech.spoken().await,
+        vec!["Sorry, Spotify isn't reachable right now.".to_string()]
+    );
+}
+
+fn five_episodes() -> serde_json::Value {
+    json!({"items": [
+        {"uri": "spotify:episode:E5", "name": "Ep 5",
+         "release_date": "2026-05-30", "release_date_precision": "day"},
+        {"uri": "spotify:episode:E4", "name": "Ep 4",
+         "release_date": "2026-05-23", "release_date_precision": "day"},
+        {"uri": "spotify:episode:E3", "name": "Ep 3",
+         "release_date": "2026-05-16", "release_date_precision": "day"},
+    ]})
+}
+
+// spec: spotify-playback/absolute-ordinal-indexes-the-newest-first-page
+#[tokio::test]
+async fn show_with_absolute_ordinal_second_plays_the_second_newest_episode() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_show_search_and_device(&api).await;
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(five_episodes()))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_partial_json(json!({"uris": ["spotify:episode:E4"]})))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx(&dir, &accounts, &api, None).await;
+    let outcome = dispatch_play_spotify(&ctx, &show_episode_command("second"), IntentVia::Llm)
+        .await
+        .expect("an absolute ordinal must play the indexed episode");
+    assert_eq!(outcome.result["state"], "playing");
+}
+
+// spec: spotify-playback/selector-that-resolves-nothing-speaks-does-not-fall-back-to-latest
+#[tokio::test]
+async fn show_with_ordinal_beyond_page_speaks_not_found_and_never_plays_latest() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    let speech = SpeechDoubles::start().await;
+    mount_show_search_and_device(&api).await;
+    // Three episodes: "5" is out of range.
+    Mock::given(method("GET"))
+        .and(path("/v1/shows/HARDFORK/episodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(three_episodes()))
+        .mount(&api)
+        .await;
+    // Any play at all (including the latest, E3) is a failure.
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let ctx = bare_play_ctx_with_config(speech.config(&dir), &dir, &accounts, &api, None).await;
+    let failure = dispatch_play_spotify(&ctx, &show_episode_command("5"), IntentVia::Llm)
+        .await
+        .expect_err("an out-of-range selector must fail, not fall back to latest");
+    assert_eq!(failure.kind, SkillFailureKind::ResolveFailed);
+    assert_eq!(failure.message, "spotify_episode_not_found");
+    assert_eq!(speech.spoken().await, vec!["I couldn't find that episode.".to_string()]);
 }

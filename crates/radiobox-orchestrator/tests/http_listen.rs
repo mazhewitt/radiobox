@@ -1326,3 +1326,233 @@ async fn listen_voice_zone_switch_resumes_on_the_living_room_after_the_reply() {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
 }
+
+/// One `/listen` turn from `source` whose ASR transcript is `transcript`,
+/// with a Piper stub capturing every spoken line. Caller holds `env_guard()`.
+/// Returns the status, the raw response body and the spoken lines.
+async fn transcript_turn_speaking(
+    transcript: &'static str,
+    source: &str,
+) -> (StatusCode, Vec<u8>, Vec<String>) {
+    let (piper_url, piper_calls) = spawn_piper_stub().await;
+    let mut cfg = test_config();
+    cfg.asr_url = spawn_asr_stub(transcript).await;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    let (confidence, model) = if source == "wakeword" {
+        (Some("0.92"), Some("hey_jarvis"))
+    } else {
+        (None, None)
+    };
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-radio4-wav",
+            "RIFFfakeWAVE",
+            Some(source),
+            confidence.map(|_| "4000"),
+            confidence,
+            model,
+        ))
+        .await
+        .expect("listen response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("listen body")
+        .to_vec();
+    let spoken = piper_calls.lock().unwrap().clone();
+    (status, body, spoken)
+}
+
+/// A wakeword-captured WAV that ASR transcribes as "play Radio 4" resolves
+/// to `play_live_radio` on `bbc_radio_fourfm`, and its response envelope is
+/// byte-identical to the same WAV uploaded with `source=cli`.
+// spec: speech-understanding/wake-word-captured-utterance-requesting-a-live-station
+#[tokio::test]
+async fn listen_wakeword_wav_play_radio_4_resolves_station_with_cli_envelope() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    // Unreachable LLM: only the deterministic station claim can succeed.
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (wake_status, wake_body, _) = transcript_turn_speaking("play Radio 4", "wakeword").await;
+    let (cli_status, cli_body, _) = transcript_turn_speaking("play Radio 4", "cli").await;
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let json: Value = serde_json::from_slice(&wake_body).expect("listen JSON");
+    assert_eq!(wake_status, StatusCode::OK, "{json}");
+    assert_eq!(json["tool"], json!("play_live_radio"), "{json}");
+    assert_eq!(json["result"]["station_id"], json!("bbc_radio_fourfm"), "{json}");
+    assert_eq!(wake_status, cli_status);
+    assert_eq!(
+        String::from_utf8_lossy(&wake_body),
+        String::from_utf8_lossy(&cli_body),
+        "wakeword and cli envelopes must be identical"
+    );
+}
+
+/// A `/listen` turn that resolves to a tool call (the station claim) speaks
+/// no teaching backstop: the success path never voices the no-route line.
+// spec: speech-understanding/tool-call-turns-are-unaffected
+#[tokio::test]
+async fn listen_tool_call_turn_speaks_no_teaching_backstop() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (status, body, spoken) = transcript_turn_speaking("play Radio 4", "wakeword").await;
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let json: Value = serde_json::from_slice(&body).expect("listen JSON");
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["tool"], json!("play_live_radio"), "{json}");
+    let teaching = radiobox_common::help_topics::no_route_teaching();
+    assert!(
+        !spoken.contains(&teaching),
+        "a tool-call turn must not speak the teaching backstop: {spoken:?}"
+    );
+}
+
+/// The aggregator footer carries no out-of-scope refusal rule, and an
+/// out-of-scope utterance the LLM answers with prose lands as a `tool: null`
+/// activations row (not a prose refusal outcome).
+// spec: speech-understanding/aggregator-footer-does-not-carry-an-out-of-scope-refusal-rule
+#[tokio::test]
+async fn listen_out_of_scope_utterance_records_a_tool_null_activation() {
+    use radiobox_common::skill_prompts::SHARED_FOOTER;
+    let footer = SHARED_FOOTER.to_lowercase();
+    assert!(
+        !footer.contains("clearly outside the supported tools"),
+        "footer must not carry the out-of-scope refusal rule: {SHARED_FOOTER}"
+    );
+    assert!(
+        !footer.contains("refuse requests"),
+        "footer must not ask the model to refuse requests: {SHARED_FOOTER}"
+    );
+
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cfg = test_config();
+    cfg.asr_url = spawn_asr_stub("what is the capital of peru").await;
+    cfg.activations_enabled = true;
+    cfg.activations_dir = tmp.path().to_path_buf();
+    let app = router(ServerState::new(cfg).expect("server state"));
+    let response = app
+        .oneshot(multipart_listen_request(
+            "radiobox-out-of-scope",
+            "RIFFfakeWAVE",
+            Some("cli"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let body: Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["result"]["state"], json!("no_speech"), "{body}");
+
+    // The activation writer runs fire-and-forget: poll to a bounded deadline.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let record: Value = loop {
+        let mut found = None;
+        let mut rd = tokio::fs::read_dir(tmp.path()).await.expect("readdir");
+        while let Some(e) = rd.next_entry().await.expect("entry") {
+            let name = e.file_name().into_string().unwrap();
+            if name.ends_with(".json") {
+                found = Some(e.path());
+            }
+        }
+        if let Some(path) = found {
+            let bytes = tokio::fs::read(&path).await.expect("read json");
+            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                break v;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "no activation record");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(record["intent"]["command"], Value::Null, "record: {record}");
+    assert_eq!(record["intent"]["via"], json!("none"), "record: {record}");
+}
+
+/// Both no-route outcomes (spoken teaching / suppressed silent) carry the
+/// distinguishing `no_route_response` attribute on `orch.recv`, while
+/// `outcome` stays `no_speech` and `route_path` stays the aggregator
+/// fallthrough the turn took.
+// spec: speech-understanding/the-two-no-route-outcomes-stay-distinguishable-in-logs
+#[tokio::test(flavor = "multi_thread")]
+async fn listen_no_route_spans_differ_only_in_no_route_response() {
+    let _guard = env_guard();
+    let previous = std::env::var("OLLAMA_BASE_URL").ok();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let mut spans = Vec::new();
+    for confidence in ["0.92", "0.55"] {
+        let (piper_url, _piper_calls) = spawn_piper_stub().await;
+        let mut cfg = test_config();
+        cfg.tts_enabled = true;
+        cfg.tts_url = piper_url;
+        cfg.no_route_wake_confidence = 0.80;
+        let app = router(ServerState::new(cfg).expect("server state"));
+        test_capture_start();
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async move {
+                app.oneshot(multipart_listen_request(
+                    "radiobox-noroute-span-both",
+                    "RIFFfakeWAVE",
+                    Some("wakeword"),
+                    Some("4000"),
+                    Some(confidence),
+                    Some("hey_jarvis"),
+                ))
+                .await
+                .expect("listen response");
+            });
+        });
+        spans.push(recv_span(&test_capture_take()));
+    }
+
+    if let Some(previous) = previous {
+        std::env::set_var("OLLAMA_BASE_URL", previous);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+
+    let (teaching, silent) = (&spans[0], &spans[1]);
+    assert_eq!(teaching["attrs"]["no_route_response"], json!("teaching"), "{teaching}");
+    assert_eq!(silent["attrs"]["no_route_response"], json!("silent"), "{silent}");
+    for span in [teaching, silent] {
+        assert_eq!(span["attrs"]["outcome"], json!("no_speech"), "{span}");
+        assert_eq!(
+            span["attrs"]["route_path"],
+            json!("aggregator_fallthrough"),
+            "{span}"
+        );
+    }
+}

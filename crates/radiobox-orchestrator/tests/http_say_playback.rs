@@ -78,3 +78,40 @@ async fn say_bare_stop_without_chime_falls_through_to_playback_control() {
     assert_eq!(json["tool"], Value::String("playback_control".into()));
     assert_ne!(json["tool"], Value::String("silence_chime".into()));
 }
+
+/// `/say "pause"` produces a `playback_control` command with action
+/// `pause`. The Ollama stub only answers with prose, so the command can
+/// only come from the playback-control skill's own claim, not the LLM.
+// spec: speech-understanding/playback-control-utterance
+#[tokio::test]
+async fn say_pause_produces_playback_control_pause() {
+    let _guard = env_guard();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let state = ServerState::new(test_config()).expect("server state");
+    let app = router(state);
+
+    let (status, json) = post_say_text(app, "pause").await;
+    assert_eq!(status, StatusCode::OK, "body: {json}");
+    assert_eq!(json["tool"], Value::String("playback_control".into()), "body: {json}");
+    assert_eq!(json["result"]["action"], Value::String("pause".into()), "body: {json}");
+}
+
+/// `/say "play Radio 4"` carries `heard_text` equal to the verbatim text
+/// input, unmodified by normalisation.
+// spec: speech-understanding/heard-text-accompanies-a-text-mode-command
+#[tokio::test]
+async fn say_play_radio_4_heard_text_is_the_verbatim_input() {
+    let _guard = env_guard();
+    let ollama = spawn_prose_ollama_stub().await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let state = ServerState::new(test_config()).expect("server state");
+    let app = router(state);
+
+    let (status, json) = post_say_text(app, "play Radio 4").await;
+    assert_eq!(status, StatusCode::OK, "body: {json}");
+    assert_eq!(json["tool"], Value::String("play_live_radio".into()), "body: {json}");
+    assert_eq!(json["result"]["heard_text"], Value::String("play Radio 4".into()), "body: {json}");
+}

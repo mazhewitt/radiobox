@@ -39,8 +39,14 @@ mod pause_resume_stop;
 #[cfg(test)]
 mod playback_utterance_tests;
 mod restart;
+#[cfg(test)]
+mod restart_scenario_tests;
 mod resume_provider;
+#[cfg(test)]
+mod rewind_paused_episode_tests;
 mod seek;
+#[cfg(test)]
+mod seek_relative_dispatch_tests;
 mod seek_resume;
 #[cfg(test)]
 mod seek_resume_tests;

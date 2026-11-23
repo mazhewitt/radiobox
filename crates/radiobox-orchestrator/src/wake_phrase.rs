@@ -477,6 +477,7 @@ mod tests {
         assert_eq!(out, StripOutcome::Missed);
     }
 
+    // spec: wake-word-loop/one-shot-command-spoken-across-the-wake-word-is-captured-intact
     #[test]
     fn maybe_strip_applies_strip_for_wakeword_source() {
         let out = maybe_strip("wakeword", "hey jarvis play radio 4", DEFAULT_PATTERN);

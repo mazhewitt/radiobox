@@ -246,3 +246,236 @@ async fn location_outside_icon_ch2_domain_is_served_by_the_default_model() {
         "an unpinned request must have served the forecast; got {om_qs:?}"
     );
 }
+
+/// Geocoder mock that answers 503 on every request and records each
+/// request's query string.
+async fn spawn_geocoder_503() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use axum::routing::get;
+    let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let tracked = queries.clone();
+    let router = axum::Router::new().route(
+        "/v1/search",
+        get(move |req: axum::http::Request<axum::body::Body>| {
+            let tracked = tracked.clone();
+            async move {
+                tracked
+                    .lock()
+                    .unwrap()
+                    .push(req.uri().query().unwrap_or("").to_string());
+                (axum::http::StatusCode::SERVICE_UNAVAILABLE, "upstream down")
+            }
+        }),
+    );
+    (super::channel_mocks::spawn(router).await, queries)
+}
+
+#[derive(Clone)]
+struct LogCapture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+    type Writer = LogCapture;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// Geocoder 503s on the first attempt and again on the retry: the turn
+/// speaks the not-found template, never calls open-meteo, and WARNs with
+/// the geocoder's error chain.
+// spec: weather-forecast/two-consecutive-http-failures-speak-the-not-found-template
+#[tokio::test]
+async fn geocoder_two_503s_speak_not_found_skip_openmeteo_and_warn_error_chain() {
+    let (sat_url, _sat_calls) = spawn_satellite_202().await;
+    let (geocoder_url, geocoder_queries) = spawn_geocoder_503().await;
+    let (om_url, om_count) = spawn_open_meteo(canned_today_body()).await;
+    let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+    let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+    let cmd = weather_command_with_location("Lugano");
+
+    let buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(LogCapture(buf.clone()))
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+        .await
+        .expect("a geocoder HTTP failure must not fail the dispatch");
+    drop(guard);
+    let logs = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+
+    // WHEN: both the first attempt and the retry hit the 503.
+    assert_eq!(
+        geocoder_queries.lock().unwrap().len(),
+        2,
+        "geocoder must be tried exactly twice (first attempt + retry)"
+    );
+    // THEN: the not-found template is the spoken response.
+    assert_eq!(outcome.result["state"], "geocode_failed");
+    assert_eq!(outcome.result["spoken"], "I couldn't find Lugano.");
+    assert_eq!(outcome.reply_text.as_deref(), Some("I couldn't find Lugano."));
+    // AND: open-meteo is never called.
+    assert_eq!(
+        *om_count.lock().unwrap(),
+        0,
+        "open-meteo must NOT be called when the geocoder fails"
+    );
+    // AND: a WARN carries the geocoder error chain (outer context + cause).
+    let warn_line = logs
+        .lines()
+        .find(|l| l.contains("WARN") && l.contains("geocoder fetch failed"))
+        .unwrap_or_else(|| panic!("expected the geocoder WARN; logs:\n{logs}"));
+    assert!(
+        warn_line.contains("geocoding 'Lugano'")
+            && warn_line.contains("geocoding-api returned 503"),
+        "WARN must carry the full geocoder error chain; got: {warn_line}"
+    );
+}
+
+/// A successful override records the geocoder's canonical name, not the
+/// spoken form, plus the requested horizon in activation_args.
+// spec: weather-forecast/successful-per-query-override-records-canonical-name
+#[tokio::test]
+async fn successful_override_records_canonical_name_and_horizon() {
+    let lugano_geocode = json!({"results": [
+        {"name": "Lugano", "country_code": "CH", "latitude": 46.0037, "longitude": 8.9511}
+    ]});
+    let (sat_url, _sat_calls) = spawn_satellite_202().await;
+    let (geocoder_url, _geo) = spawn_geocoder(lugano_geocode).await;
+    let (om_url, _om) = spawn_open_meteo(canned_today_body()).await;
+    let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+    let ctx = OrchestratorContext::with_channel(state, Channel::Say);
+    // Spoken form differs from the canonical one (ASR lower-cases it).
+    let cmd = weather_command_with_location("lugano");
+
+    let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+        .await
+        .expect("dispatch_weather must succeed");
+
+    assert_eq!(outcome.result["state"], "ok", "got {:?}", outcome.result);
+    assert_eq!(outcome.result["location"], "Lugano");
+    assert_eq!(outcome.activation_args["location"], "Lugano");
+    assert_eq!(outcome.activation_args["horizon"], "today");
+}
+
+/// Waits (bounded) until `flag` is set; returns whether it was.
+async fn wait_for(flag: &std::sync::atomic::AtomicBool) -> bool {
+    use std::sync::atomic::Ordering;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        if flag.load(Ordering::SeqCst) {
+            return true;
+        }
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    flag.load(Ordering::SeqCst)
+}
+
+/// Voice + location: the interstitial and the geocoder requests are on the
+/// wire at the same time, and open-meteo is only hit after both returned.
+// spec: weather-forecast/voice-channel-location-dispatch-overlaps-interstitial-and-geocode
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn voice_location_overlaps_interstitial_and_geocode_before_forecast() {
+    use axum::routing::{get, post};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Wire {
+        sat_started: AtomicBool,
+        geo_started: AtomicBool,
+        sat_saw_geo: AtomicBool,
+        geo_saw_sat: AtomicBool,
+        sat_done: AtomicBool,
+        geo_done: AtomicBool,
+        om_after_both: std::sync::Mutex<Vec<bool>>,
+    }
+    let wire = Arc::new(Wire::default());
+
+    // Each handler marks itself in flight, then holds its response until
+    // the other request is also in flight (bounded): a serial client would
+    // leave the first handler waiting out the deadline alone.
+    let w = wire.clone();
+    let sat = axum::Router::new()
+        .route(
+            "/play-canned/:id",
+            post(move || {
+                let w = w.clone();
+                async move {
+                    w.sat_started.store(true, Ordering::SeqCst);
+                    let saw = wait_for(&w.geo_started).await;
+                    w.sat_saw_geo.store(saw, Ordering::SeqCst);
+                    w.sat_done.store(true, Ordering::SeqCst);
+                    axum::http::StatusCode::ACCEPTED
+                }
+            }),
+        )
+        .route("/cancel-ack", post(|| async { axum::http::StatusCode::ACCEPTED }));
+    let sat_url = super::channel_mocks::spawn(sat).await;
+
+    let w = wire.clone();
+    let geo = axum::Router::new().route(
+        "/v1/search",
+        get(move || {
+            let w = w.clone();
+            async move {
+                w.geo_started.store(true, Ordering::SeqCst);
+                let saw = wait_for(&w.sat_started).await;
+                w.geo_saw_sat.store(saw, Ordering::SeqCst);
+                w.geo_done.store(true, Ordering::SeqCst);
+                axum::Json(geocode_flims_body())
+            }
+        }),
+    );
+    let geocoder_url = super::channel_mocks::spawn(geo).await;
+
+    let w = wire.clone();
+    let body = Arc::new(canned_today_body());
+    let om = axum::Router::new().route(
+        "/v1/forecast",
+        get(move || {
+            let w = w.clone();
+            let body = body.clone();
+            async move {
+                let both = w.sat_done.load(Ordering::SeqCst) && w.geo_done.load(Ordering::SeqCst);
+                w.om_after_both.lock().unwrap().push(both);
+                axum::Json((*body).clone())
+            }
+        }),
+    );
+    let om_url = super::channel_mocks::spawn(om).await;
+
+    let state = build_state_with_geocoder(sat_url, &om_url, &geocoder_url);
+    let ctx = OrchestratorContext::with_channel(state, Channel::Voice);
+    let cmd = weather_command_with_location("Flims");
+
+    let outcome = dispatch_weather(&ctx, &cmd, IntentVia::Llm)
+        .await
+        .expect("dispatch_weather must succeed");
+
+    // THEN: both calls overlapped on the wire.
+    assert!(
+        wire.sat_saw_geo.load(Ordering::SeqCst) && wire.geo_saw_sat.load(Ordering::SeqCst),
+        "interstitial and geocoder requests must be in flight concurrently"
+    );
+    // AND: the forecast fetch began only after both had completed.
+    let om_calls = wire.om_after_both.lock().unwrap().clone();
+    assert!(
+        !om_calls.is_empty() && om_calls.iter().all(|b| *b),
+        "open-meteo must be called only after both calls completed; got {om_calls:?}"
+    );
+    assert_eq!(outcome.result["state"], "ok");
+    assert_eq!(outcome.result["location"], "Flims");
+}

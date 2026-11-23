@@ -153,6 +153,7 @@ function setup(): void {
 // ── Rewind from live: the master → shim swap ─────────────────────────────────
 
 describe('rewind from live (relative_back_from_live on the master URL)', () => {
+  // spec: playback/seek-relative-1800-while-playing-bbc-live-at-live-edge-swaps-to-shim
   it('kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC', async () => {
     setup()
     shimDuration(21_600)
@@ -813,6 +814,7 @@ describe('relative_back_from_live without the VOD shape: seekable-ranges headroo
 })
 
 describe('absolute and relative_on_demand seeks', () => {
+  // spec: playback/restart-while-current-provider-is-bbc-on-demand-seeks-resolver-to-0
   // spec: playback/post-seek-with-absolute-position-0-on-an-on-demand-episode
   it('absolute: seek <n> absolute, echoing position_s', async () => {
     setup()

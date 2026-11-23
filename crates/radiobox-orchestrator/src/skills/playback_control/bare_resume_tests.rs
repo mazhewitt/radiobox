@@ -11,6 +11,7 @@ use super::dispatch_playback;
 use super::tests_common::{bbc_ctx_with_resolver, resolved};
 use crate::resolve::contract;
 use crate::server::{BbcContentKind, LastBbc};
+use crate::spotify::Provider;
 
 #[tokio::test]
 async fn voice_bare_resume_warm_on_demand_unpauses() {
@@ -63,4 +64,35 @@ async fn voice_bare_resume_warm_on_demand_unpauses() {
         .expect("bare resume ok");
     assert_eq!(outcome.result["playback"]["state"], "playing");
     assert_eq!(outcome.result["action"], "resume");
+}
+
+/// Bare "resume" under Spotify resumes Spotify (PUT /v1/me/player/play) and
+/// leaves `current_provider` on Spotify — no switch back to the BBC.
+// spec: playback/bare-resume-does-not-switch-the-provider
+#[tokio::test]
+async fn voice_bare_resume_under_spotify_resumes_spotify_and_keeps_provider() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let ctx = super::tests_common::spotify_ctx(&dir, &accounts, &api).await;
+    assert_eq!(ctx.state.playback.current_provider().await, Provider::Spotify);
+
+    let outcome = dispatch_playback(&ctx, &resolved(PlaybackAction::Resume), IntentVia::Regex)
+        .await
+        .expect("bare resume under Spotify ok");
+    assert_eq!(outcome.result["source"], "spotify");
+    assert_eq!(outcome.result["action"], "resume");
+    assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(
+        ctx.state.playback.current_provider().await,
+        Provider::Spotify,
+        "bare resume must not switch the provider"
+    );
+    api.verify().await;
 }

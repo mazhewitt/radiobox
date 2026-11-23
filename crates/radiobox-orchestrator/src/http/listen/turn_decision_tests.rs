@@ -281,6 +281,7 @@ use super::turn_decision::{
     OkSpeech,
 };
 
+// spec: continued-conversation/a-second-consecutive-failure-does-not-re-prompt
 #[test]
 fn ok_plan_table() {
     // (is_follow_up_turn, has_follow_up, has_confirmation, is_courtesy) → plan

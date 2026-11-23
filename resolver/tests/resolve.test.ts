@@ -425,6 +425,7 @@ describe('scoreTitle (now lives in resolver/candidatePick.ts)', () => {
     expect(s).toBeLessThan(1)
   })
 
+  // spec: content-resolution/single-token-exact-match-keeps-working
   it('short single-token query "pm" matches "PM"', () => {
     expect(scoreTitle('pm', 'PM')).toBe(1)
   })

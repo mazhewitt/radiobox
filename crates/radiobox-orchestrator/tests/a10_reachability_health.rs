@@ -58,7 +58,7 @@ fn log_capture() -> Arc<Mutex<Vec<u8>>> {
             let subscriber = tracing_subscriber::fmt()
                 .with_writer(CaptureWriter(buf.clone()))
                 .with_ansi(false)
-                .with_max_level(tracing::Level::WARN)
+                .with_max_level(tracing::Level::INFO)
                 .finish();
             let _ = tracing::subscriber::set_global_default(subscriber);
             buf
@@ -157,6 +157,7 @@ async fn health_reports_a10_unknown_as_reachable_before_any_attempt() {
     assert_eq!(json["a10"]["last_error"], Value::Null);
 }
 
+// spec: content-aware-eq/a-successful-apply-resets-the-signal
 // spec: content-aware-eq/three-consecutive-failures-mark-the-speaker-unreachable-with-one-warning
 #[tokio::test]
 async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_resets() {
@@ -225,6 +226,53 @@ async fn consecutive_failures_flip_a10_unreachable_warn_once_and_a_success_reset
         "a success must stamp last_ok_at, got {:?}",
         json["a10"]["last_ok_at"]
     );
+    assert_eq!(
+        json["a10"]["last_error"],
+        Value::Null,
+        "a success must clear last_error"
+    );
+    let reachable_again = captured_logs()
+        .lines()
+        .filter(|l| l.contains("A10 reachable again"))
+        .count();
+    assert_eq!(
+        reachable_again, 1,
+        "the end of a marked outage logs exactly one informational line"
+    );
+
+    // The success reset the signal fully: a later outage is a NEW outage,
+    // so it warns again. Land one more success first (its last_ok_at stamp
+    // changes once recorded) so no apply task is still in flight.
+    let first_ok = json["a10"]["last_ok_at"].clone();
+    state.apply_content_eq(EqProfile::Voice).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let (_, json) = health_json(&state).await;
+        if json["a10"]["last_ok_at"] != first_ok || std::time::Instant::now() > deadline {
+            assert_ne!(json["a10"]["last_ok_at"], first_ok, "second success landed");
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    server.reset().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    for want in 1..=3 {
+        state.apply_content_eq(EqProfile::Voice).await;
+        let json = wait_for_failures(&state, want).await;
+        assert_eq!(json["a10"]["consecutive_failures"], json!(want));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while throttled_warns_for(&host) < 2 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        throttled_warns_for(&host),
+        2,
+        "a success re-arms the throttle: the next outage warns once more"
+    );
 }
 
 // spec: content-aware-eq/a-skipped-apply-is-not-evidence
@@ -270,4 +318,114 @@ async fn living_room_zone_sends_no_eq_commands_and_never_records_a_failure() {
         "a zone skip is not an attempt and must not count as a failure"
     );
     assert_eq!(json["a10"]["reachable"], json!(true));
+}
+
+fn state_with_eq(enabled: bool, host: &str) -> Arc<ServerState> {
+    let mut cfg = test_config();
+    cfg.subsystems.eq.enabled = enabled;
+    cfg.subsystems.eq.host = host.to_string();
+    ServerState::new(cfg).expect("server state")
+}
+
+/// Drive a real play through the MCP tool surface (the same
+/// `execute_resolve_and_play` tail the voice path uses). `test_config` is
+/// dry_run, so the resolver play succeeds without audio and the effective
+/// zone reads as kitchen.
+async fn play_live_radio(state: &Arc<ServerState>, station: &str) -> (StatusCode, Value) {
+    let response = router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/mcp/tools/play_live_radio")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "station": station, "heard_text": format!("play {station}") })
+                        .to_string(),
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    (status, serde_json::from_slice(&body).expect("json"))
+}
+
+fn a10_commands(requests: &[wiremock::Request]) -> Vec<String> {
+    requests
+        .iter()
+        .filter_map(|r| {
+            r.url
+                .query_pairs()
+                .find(|(k, _)| k == "command")
+                .map(|(_, v)| v.into_owned())
+        })
+        .collect()
+}
+
+// spec: content-aware-eq/disabled-or-host-less-configuration-is-a-no-op
+#[tokio::test]
+async fn disabled_or_host_less_eq_config_sends_nothing_and_plays_normally() {
+    let a10 = MockServer::start().await;
+    mount_ok(&a10).await;
+    let host = a10.uri().trim_start_matches("http://").to_string();
+
+    // Disabled with a host, and enabled with no host: both are inactive.
+    let states = [state_with_eq(false, &host), state_with_eq(true, "")];
+    for state in &states {
+        // A music play and a speech play: neither may touch the speaker.
+        for station in ["Radio 1", "Radio 4"] {
+            let (status, body) = play_live_radio(state, station).await;
+            assert_eq!(status, StatusCode::OK, "{station} must play: {body}");
+            assert_eq!(body["ok"], json!(true), "{station} must play: {body}");
+            assert_eq!(body["tool"], json!("play_live_radio"));
+            assert_eq!(body["result"]["state"], json!("playing"));
+        }
+    }
+
+    // Proving absence: watch for a send (disabled) or a recorded attempt
+    // (host-less, where no request can reach the mock) over a bounded window.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        let sent = a10.received_requests().await.map(|r| r.len()).unwrap_or(0);
+        assert_eq!(sent, 0, "an inactive EQ config must send no A10 command");
+        for state in &states {
+            let (status, json) = health_json(state).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(json["a10"]["consecutive_failures"], json!(0));
+            assert_eq!(json["a10"]["last_error"], Value::Null);
+            assert_eq!(json["a10"]["last_ok_at"], Value::Null);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+// spec: content-aware-eq/playing-a-speech-station-selects-the-speech-preset
+#[tokio::test]
+async fn radio_4_play_in_kitchen_zone_loads_the_spoken_word_preset() {
+    let a10 = MockServer::start().await;
+    mount_ok(&a10).await;
+    let host = a10.uri().trim_start_matches("http://").to_string();
+    // test_config is dry_run: the effective zone reads as kitchen.
+    let state = state_with_eq(true, &host);
+
+    let (status, body) = play_live_radio(&state, "Radio 4").await;
+    assert_eq!(status, StatusCode::OK, "the play must succeed: {body}");
+    assert_eq!(body["ok"], json!(true), "the play must succeed: {body}");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let commands = loop {
+        let commands = a10_commands(&a10.received_requests().await.unwrap_or_default());
+        if commands.len() >= 2 || std::time::Instant::now() > deadline {
+            break commands;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(
+        commands,
+        vec!["EQOn".to_string(), "EQLoad:Spoken Word".to_string()],
+        "a Radio 4 play in the kitchen zone switches the A10 to Spoken Word"
+    );
 }

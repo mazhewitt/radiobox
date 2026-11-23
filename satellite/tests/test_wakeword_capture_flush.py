@@ -247,3 +247,114 @@ def test_per_turn_cleanup_without_a_pending_tail_flushes_as_before(monkeypatch):
     detect_loop._per_turn_cleanup(_OneShotWakeModel(), clip_spool=_Idle())
     detect_loop._per_turn_cleanup(_OneShotWakeModel())
     assert calls == [((), {}), ((), {})]
+
+
+# ---- loop level: retry audio buffered during a turn vs a fresh wake ----
+#
+# A live-shaped frame source: frames come out of the same queue the flush
+# drains (capture._capture_queue), exactly like alsa_frames. The detector
+# fires on marked frames; the synchronous (fixture-mode) dispatch is the
+# in-flight turn, during which the user's re-ask lands in the queue.
+
+_WAKE = 1000  # the live turn's wake phrase
+_RETRY = 2000  # the re-ask buffered while the turn is in flight
+_FRESH = 3000  # a new wake phrase spoken after the turn completed
+
+
+def _frame(value: int) -> np.ndarray:
+    return np.full(capture.FRAME_SAMPLES, value, dtype=np.int16)
+
+
+class _MarkedWakeModel:
+    """Fires on any marked frame; records every frame value it scored."""
+
+    def __init__(self):
+        self.seen: list[int] = []
+
+    def predict(self, frame):
+        self.seen.append(int(frame[0]))
+        return {"hey_jarvis": 0.99 if frame[0] != 0 else 0.0}
+
+    def reset(self):
+        pass
+
+
+def _run_ghost_wake_loop(monkeypatch, tmp_path, *, fresh_wake_after_turn):
+    silence = tmp_path / "silence.wav"
+    _write_silence_wav(silence)
+    cfg = _fixture_cfg(silence)
+    q: queue.Queue = queue.Queue(maxsize=256)
+    for v in [0, _WAKE] + [0] * 5:
+        q.put_nowait(_frame(v))
+    model = _MarkedWakeModel()
+    dispatched: list[str] = []
+    windows_opened: list[list[int]] = []
+    fresh_sent = []
+
+    def live_frames(_path):
+        while True:
+            try:
+                yield q.get_nowait()
+            except queue.Empty:
+                if fresh_wake_after_turn and dispatched and not fresh_sent:
+                    fresh_sent.append(True)
+                    for v in [0, _FRESH] + [0] * 5:
+                        q.put_nowait(_frame(v))
+                    continue
+                return
+
+    def fake_capture(frames_iter, vad, **kwargs):
+        captured = [next(frames_iter) for _ in range(3)]
+        windows_opened.append([int(f[0]) for f in captured])
+        return captured, True, 2000, False, None
+
+    def fake_dispatch(cfg_arg, wav_bytes, *, confidence, turn_id="", epoch=0):
+        dispatched.append(turn_id)
+        if len(dispatched) == 1:
+            # The user re-asks while this turn is in flight.
+            for v in [0, _RETRY] + [0] * 5:
+                q.put_nowait(_frame(v))
+
+    import ack
+    import vad_capture
+
+    monkeypatch.setattr(capture, "_capture_queue", q)
+    monkeypatch.setattr(capture, "_capture_backlog", None)
+    monkeypatch.setattr(capture, "fixture_frames", live_frames)
+    monkeypatch.setattr(detect_loop, "Model", lambda **kw: model)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", fake_capture)
+    monkeypatch.setattr(dispatch, "dispatch", fake_dispatch)
+    monkeypatch.setattr(ack, "play_tick", lambda *a, **kw: None)
+    monkeypatch.setattr(ack, "schedule_deferred_ack", lambda *a, **kw: None)
+
+    detect_loop.run_loop(cfg)
+    return model, dispatched, windows_opened, q
+
+
+# spec: wake-word-loop/buffered-retry-audio-does-not-replay-as-a-ghost-wake
+def test_buffered_retry_audio_is_flushed_not_replayed_as_a_ghost_wake(
+    monkeypatch, tmp_path
+):
+    model, dispatched, windows_opened, q = _run_ghost_wake_loop(
+        monkeypatch, tmp_path, fresh_wake_after_turn=False
+    )
+
+    assert q.empty(), "the buffered capture queue is flushed after the turn"
+    assert _RETRY not in model.seen, "retry audio never reaches the detector"
+    assert len(windows_opened) == 1, "no second wake, so no second capture"
+    assert len(dispatched) == 1, "exactly one response (the live turn's)"
+
+
+# spec: wake-word-loop/a-genuinely-new-wake-after-the-turn-still-triggers
+def test_a_genuinely_new_wake_after_the_flush_still_triggers(
+    monkeypatch, tmp_path
+):
+    model, dispatched, windows_opened, q = _run_ghost_wake_loop(
+        monkeypatch, tmp_path, fresh_wake_after_turn=True
+    )
+
+    assert _RETRY not in model.seen, "the turn's backlog was flushed"
+    assert _FRESH in model.seen, "the fresh wake reaches the detector"
+    assert len(windows_opened) == 2, "the fresh wake opens a capture window"
+    assert windows_opened[1] == [0] * 3, "window 2 captures post-wake audio"
+    assert len(dispatched) == 2 and dispatched[0] != dispatched[1]

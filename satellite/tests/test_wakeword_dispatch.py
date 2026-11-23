@@ -17,6 +17,7 @@ import capture
 import ack
 import dispatch
 import detect_loop
+import vad_capture
 from config import Config
 from tests.conftest import build_cfg
 
@@ -555,3 +556,84 @@ def test_listening_start_http_error_logs_warning_and_still_proceeds(monkeypatch,
     assert ("tick",) not in events
     assert not any(isinstance(e, tuple) and e[0] == "schedule" for e in events)
     assert all(e[0] != "dispatch_async" for e in events if isinstance(e, tuple))
+
+
+# spec: audio-duck-on-wake/wake-detection-when-nothing-is-playing-returns-paused-false
+def test_listening_start_paused_false_still_posts_and_opens_capture_immediately(
+    monkeypatch, caplog
+):
+    """Nothing playing: the orchestrator answers `/listening/start` with
+    `paused: false` (pause is a no-op on idle). The satellite still POSTs
+    and then opens the VAD-endpointed capture straight away: no mic frame
+    is consumed between the reply and the capture, and the capture window
+    itself reads the frames that follow."""
+    cfg = build_cfg(
+        capture_ms=80,
+        vad_no_speech_ms=200,
+    )
+
+    events: list = []
+
+    def frame_source():
+        # Each mic frame carries its own index so the capture's output says
+        # which frames the capture window read.
+        for i in range(6):
+            events.append(("frame", i))
+            yield np.full(capture.FRAME_SAMPLES, i, dtype=np.int16)
+
+    class FakeModel:
+        def predict(self, frame):
+            return {"hey_jarvis": 0.9}
+
+        def reset(self):
+            pass
+
+    class IdleResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"result": {"paused": False, "state": "idle", "listen_token": 1}}
+
+    def fake_post(url, **kwargs):
+        events.append(("post", url, kwargs.get("timeout")))
+        return IdleResponse()
+
+    real_capture = vad_capture.vad_endpointed_capture
+    captures: list = []
+
+    def spy_capture(frames, vad, **kwargs):
+        events.append(("capture_open",))
+        result = real_capture(frames, vad, **kwargs)
+        captures.append(result[0])
+        return result
+
+    with monkeypatch.context() as m:
+        m.setattr(capture, "alsa_frames", lambda device, **kwargs: frame_source())
+        m.setattr(detect_loop, "Model", lambda wakeword_models: FakeModel())
+        m.setattr(dispatch.requests, "post", fake_post)
+        m.setattr(vad_capture, "vad_endpointed_capture", spy_capture)
+        m.setattr(ack, "play_tick", lambda cfg_arg: None)
+        m.setattr(ack, "schedule_deferred_ack", lambda grace_ms, turn_id="": None)
+        m.setattr(dispatch, "dispatch_async", lambda *a, **kw: None)
+
+        with caplog.at_level(logging.INFO):
+            detect_loop.run_loop(cfg)
+
+    posts = [e for e in events if e[0] == "post"]
+    assert posts[0] == ("post", "http://127.0.0.1:9999/listening/start", 0.5)
+    assert "listening/start failed" not in caplog.text
+
+    post_index = events.index(posts[0])
+    open_index = events.index(("capture_open",))
+    assert open_index > post_index, "capture must open after the POST"
+    between = [e for e in events[post_index + 1:open_index] if e[0] == "frame"]
+    assert between == [], "capture must open without consuming frames first"
+    # The capture window itself reads the mic frames that follow the wake
+    # frame (index 0): its captured audio starts at frame 1.
+    assert captures, "the VAD-endpointed capture ran"
+    first_window = [int(frame[0]) for frame in captures[0]]
+    assert first_window, "the capture window read mic frames"
+    assert first_window == list(range(1, len(first_window) + 1))

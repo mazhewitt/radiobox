@@ -228,6 +228,40 @@ describe('a seek out of error starts a fresh stall episode', () => {
     await expectFreshLedger(before)
   })
 
+  // spec: live-radio/back-to-live-after-a-give-up-gets-the-full-retry-schedule-again
+  it('back to live after the give-up restarts the retry schedule: consecutive 1, the 5/10/20/30 s backoff, and the next give-up 10 minutes after the new first stall', async () => {
+    await playMaster()
+    const rewind = await seek({ mode: 'relative_back_from_live', position_s: 60 })
+    expect(rewind.json()).toMatchObject({ ok: true, swapped: true })
+    await untilGiveUp(1)
+    const before = respawns().length
+
+    const res = await seek({ mode: 'live_edge' })
+    expect(res.json()).toEqual({ ok: true, swapped: true, mode: 'live_edge' })
+    expect(isShim(fakeMpv.latest())).toBe(false)
+    await flushIo()
+    expect(getState().state).toBe('playing')
+
+    // The master stalls again: five respawns reach the repeating 30 s step.
+    await advanceUntil(() => respawns().length === before + 5, { stepMs: 100, maxMs: 180_000 })
+    const fresh = respawns().slice(before)
+    expect(fresh.map((s) => s.attrs.consecutive)).toEqual([1, 2, 3, 4, 5])
+    expect(giveUps()).toHaveLength(1)
+    const gaps = fresh.slice(1).map((s, i) => startMs(s) - startMs(fresh[i]))
+    // Each respawn waits at least its step; the new mpv's own stall
+    // detection (6 s) can add a little, but never a whole further step.
+    const steps = [5_000, 10_000, 20_000, 30_000]
+    gaps.forEach((gap, i) => {
+      expect(gap).toBeGreaterThanOrEqual(steps[i])
+      expect(gap).toBeLessThan(steps[i] + 8_000)
+    })
+
+    const gaveUpAt = await untilGiveUp(2)
+    const sinceFirstStall = gaveUpAt - startMs(fresh[0])
+    expect(sinceFirstStall).toBeGreaterThanOrEqual(TEN_MINUTES_MS)
+    expect(sinceFirstStall).toBeLessThan(TEN_MINUTES_MS + 2_000)
+  })
+
   it('a rewind from the master after the give-up whose shim never reports a duration still answers ok (positioned spawn), and the shim it started gets a fresh ledger', async () => {
     // Every shim manifest reports no duration: the target rides on the spawn,
     // so the rewind still answers ok with the requested rewind.

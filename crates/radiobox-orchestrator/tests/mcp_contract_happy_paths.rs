@@ -11,6 +11,7 @@ use mcp_contract_common::{
     spawn_orchestrator_with_options, spawn_resolver_stub, spawn_rss_stub, spawn_tts_stub, EnvGuard,
 };
 
+// spec: content-resolution-service/orchestrator-mcp-envelope-shape-is-unchanged-for-callers
 #[tokio::test]
 async fn mcp_tool_happy_paths_return_ok_envelopes() {
     let _guard = lock_env();

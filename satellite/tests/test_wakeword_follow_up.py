@@ -543,3 +543,251 @@ def test_spoken_prompt_follow_up_window_plays_no_cue(monkeypatch):
     events = _window_with_cue_recording(monkeypatch, _far_arm(epoch=7))
     assert "boop" not in events
     assert events[0] == "capture", events
+
+
+# --- end-to-end through the real `/listen` dispatch (wire-level) ------------
+#
+# These drive the real `dispatch.dispatch` against a recording stand-in for
+# `requests.post`, so the multipart fields the orchestrator receives are
+# asserted, not the Python kwargs.
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self.status_code = 200
+        self._payload = payload
+        self.text = ""
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        pass
+
+
+_EXPECTING_FOLLOW_UP = {
+    "ok": True,
+    "result": {
+        "expecting_followup": True,
+        "followup_window_ms": 8000,
+        "tts": {"success": True},
+    },
+}
+_RESOLVED = {"ok": True, "result": {}}
+
+
+class _RecordingListen:
+    """Stands in for `requests.post`: records each `/listen` multipart body as
+    a field dict and answers from a script of JSON payloads."""
+
+    def __init__(self, payloads):
+        self._payloads = list(payloads)
+        self.listens: list[dict] = []
+        self.on_listen = lambda: None
+
+    def __call__(self, url, *args, files=None, **kwargs):
+        if not url.endswith("/listen"):
+            return _FakeResponse({})
+        self.listens.append(
+            {name: value[1] for name, value in files if name != "file"}
+        )
+        self.on_listen()
+        return _FakeResponse(self._payloads.pop(0) if self._payloads else _RESOLVED)
+
+
+class _CountingWakeModel:
+    """Fires on the predict calls listed in `fire_on` (1-based) and counts
+    every predict, so a test can see whether OpenWakeWord ran."""
+
+    def __init__(self, fire_on=(1,)):
+        self._fire_on = set(fire_on)
+        self.predicts = 0
+
+    def predict(self, frame, **kwargs):
+        self.predicts += 1
+        return {"hey_jarvis": 0.99 if self.predicts in self._fire_on else 0.0}
+
+    def reset(self):
+        pass
+
+
+def _run_loop_against(monkeypatch, tmp_path, model, cap, listen):
+    wav = tmp_path / "wake.wav"
+    _write_silence_wav(wav, duration_ms=2000)
+    cfg = _cfg(input_mode="fixture", fixture_path=wav)
+    monkeypatch.setattr(detect_loop, "Model", lambda wakeword_models: model)
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", cap)
+    monkeypatch.setattr(dispatch.requests, "post", listen)
+    monkeypatch.setattr(ack, "play_tick", lambda *a, **k: None)
+    monkeypatch.setattr(ack, "schedule_deferred_ack", lambda *a, **k: None)
+    follow_up.take_pending_follow_up()  # clear any leaked arm
+    detect_loop.run_loop(cfg)
+    return cfg
+
+
+def _no_speech_after(deadline_ns_box):
+    """A capture outcome that, like a real no-speech capture, consumes audio
+    time: it polls (bounded) until the follow-up deadline has passed, then
+    reports a no-speech bail."""
+
+    def outcome():
+        give_up = wakeword.time.monotonic_ns() + 5_000_000_000
+        while wakeword.time.monotonic_ns() <= deadline_ns_box[0]:
+            assert wakeword.time.monotonic_ns() < give_up, "deadline never passed"
+        return _no_speech_capture()
+
+    return outcome
+
+
+# spec: wake-word-loop/an-expecting-follow-up-response-re-arms-a-no-wake-capture
+def test_expecting_follow_up_response_opens_no_wake_capture_dispatched_on_the_wire(
+    monkeypatch, tmp_path
+):
+    model = _CountingWakeModel(fire_on=(1,))
+    predicts_at_capture: list[int] = []
+    outcomes = [_speech_capture(), _speech_capture()]
+
+    def cap(*args, **kwargs):
+        predicts_at_capture.append(model.predicts)
+        return outcomes.pop(0) if outcomes else _eof_capture()
+
+    listen = _RecordingListen([_EXPECTING_FOLLOW_UP, _RESOLVED])
+    cfg = _run_loop_against(monkeypatch, tmp_path, model, cap, listen)
+
+    assert [l["source"] for l in listen.listens] == ["wakeword", "follow_up"]
+    # The follow-up capture opened straight after the wake turn's dispatch,
+    # with no OpenWakeWord predict in between (no wake gated it).
+    assert len(predicts_at_capture) >= 2
+    assert predicts_at_capture[1] == predicts_at_capture[0] == 1
+    reply = listen.listens[1]
+    assert reply["capture_ms"] == str(cfg.capture_ms)
+    assert reply["wake_model"] == cfg.model_name
+    assert float(reply["wake_confidence"]) == 0.0
+    assert reply["capture_ms"] == listen.listens[0]["capture_ms"]
+    assert reply["wake_model"] == listen.listens[0]["wake_model"]
+
+
+# spec: wake-word-loop/an-expecting-follow-up-response-re-arms-a-no-wake-capture
+def test_follow_up_reply_carries_originating_epoch_on_the_wire(monkeypatch):
+    # The wake turn's dispatch (stamped epoch 7, as `/listening/start` would
+    # stamp it) gets an expecting-follow-up response; the arm it leaves behind
+    # is handed to the window exactly as `detect_loop` does, so the reply's
+    # epoch is the one the originating dispatch carried, not a test value.
+    monkeypatch.setattr(
+        vad_capture, "vad_endpointed_capture", _ScriptedCapture([_speech_capture()])
+    )
+    listen = _RecordingListen([_EXPECTING_FOLLOW_UP, _RESOLVED])
+    monkeypatch.setattr(dispatch.requests, "post", listen)
+    cfg = _cfg()
+    follow_up.take_pending_follow_up()  # clear any leaked arm
+
+    dispatch._dispatch_and_arm(
+        cfg, b"wav", confidence=0.97, turn_id="turn-7", epoch=7
+    )
+    arm = follow_up.take_pending_follow_up()
+    assert arm is not None, "an expecting-follow-up response must arm a window"
+
+    windows._run_follow_up_window(
+        cfg,
+        iter([]),
+        _dummy_vad(),
+        capture_frames=50,
+        arm=arm,
+        listen_token="tok",
+    )
+
+    wake, reply = listen.listens
+    assert wake["source"] == "wakeword"
+    assert wake["epoch"] == "7"
+    assert reply["source"] == "follow_up"
+    assert reply["epoch"] == wake["epoch"]
+    assert reply["capture_ms"] == str(cfg.capture_ms)
+    assert reply["wake_model"] == cfg.model_name
+    assert float(reply["wake_confidence"]) == 0.0
+
+
+# spec: wake-word-loop/no-reply-before-the-deadline-returns-to-wake-listening
+def test_no_reply_before_deadline_times_out_and_returns_to_wake_listening(
+    monkeypatch, tmp_path, caplog
+):
+    caplog.set_level("INFO")
+    # Predict #1 fires the first wake; the second fire can only come from the
+    # detector running again after the window has closed.
+    model = _CountingWakeModel(fire_on=(1, 2))
+    deadline = [0]
+    expecting = {
+        "ok": True,
+        "result": {"expecting_followup": True, "followup_window_ms": 300},
+    }
+    listen = _RecordingListen([expecting, _RESOLVED])
+
+    def on_listen():
+        if len(listen.listens) == 1:
+            deadline[0] = wakeword.time.monotonic_ns() + 300_000_000
+
+    listen.on_listen = on_listen
+    outcomes = [_speech_capture, _no_speech_after(deadline), _speech_capture]
+    predicts_at_capture: list[int] = []
+
+    def cap(*args, **kwargs):
+        predicts_at_capture.append(model.predicts)
+        return outcomes.pop(0)() if outcomes else _eof_capture()
+
+    _run_loop_against(monkeypatch, tmp_path, model, cap, listen)
+
+    assert "follow_up.timeout" in caplog.text
+    # Nothing dispatched from the window; the next turn is wake-gated again.
+    assert [l["source"] for l in listen.listens] == ["wakeword", "wakeword"]
+    assert predicts_at_capture[:3] == [1, 1, 2]
+    assert caplog.text.count("follow_up.window_open") == 1
+
+
+@pytest.mark.parametrize(
+    "reply_response",
+    [_EXPECTING_FOLLOW_UP, _RESOLVED],
+    ids=["response-expects-follow-up-again", "response-resolves"],
+)
+# spec: wake-word-loop/a-follow-up-dispatch-does-not-chain-another-window
+def test_follow_up_dispatch_never_chains_another_window(
+    monkeypatch, tmp_path, caplog, reply_response
+):
+    caplog.set_level("INFO")
+    model = _CountingWakeModel(fire_on=(1, 2))
+    deadline = [0]
+    expecting = {
+        "ok": True,
+        "result": {"expecting_followup": True, "followup_window_ms": 300},
+    }
+    listen = _RecordingListen([expecting, reply_response, _RESOLVED])
+
+    def on_listen():
+        if len(listen.listens) == 1:
+            deadline[0] = wakeword.time.monotonic_ns() + 300_000_000
+
+    listen.on_listen = on_listen
+    # Wake reply, follow-up reply, then (if the window is still open) silence
+    # to the deadline, then the next wake's command.
+    outcomes = [_speech_capture, _speech_capture]
+    if reply_response is _EXPECTING_FOLLOW_UP:
+        outcomes.append(_no_speech_after(deadline))
+    outcomes.append(_speech_capture)
+
+    def cap(*args, **kwargs):
+        return outcomes.pop(0)() if outcomes else _eof_capture()
+
+    arms: list[int] = []
+    real_arm = follow_up.arm_follow_up
+
+    def spy_arm(signal, *args, **kwargs):
+        if signal is not None:
+            arms.append(1)
+        return real_arm(signal, *args, **kwargs)
+
+    monkeypatch.setattr(follow_up, "arm_follow_up", spy_arm)
+    _run_loop_against(monkeypatch, tmp_path, model, cap, listen)
+
+    sources = [l["source"] for l in listen.listens]
+    assert sources == ["wakeword", "follow_up", "wakeword"], sources
+    assert len(arms) == 1, "only the wake turn's response arms a window"
+    assert caplog.text.count("follow_up.window_open") == 1
+    assert follow_up.take_pending_follow_up() is None

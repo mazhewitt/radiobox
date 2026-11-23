@@ -101,15 +101,25 @@ pub trait MrGreenClient: Send + Sync {
 /// total timeouts.
 pub struct ReqwestMrGreenClient {
     http: reqwest::Client,
+    endpoint: String,
 }
 
 impl ReqwestMrGreenClient {
     pub fn new() -> Result<Self, reqwest::Error> {
+        Self::with_endpoint(MR_GREEN_ENDPOINT)
+    }
+
+    /// Test seam: point the client at a local server instead of the
+    /// live API. Production always goes through `new()`.
+    pub fn with_endpoint(endpoint: &str) -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))
             .build()?;
-        Ok(Self { http })
+        Ok(Self {
+            http,
+            endpoint: endpoint.to_string(),
+        })
     }
 }
 
@@ -119,7 +129,7 @@ impl MrGreenClient for ReqwestMrGreenClient {
         let body = serde_json::json!({ "zip": MR_GREEN_ZIP, "type": MR_GREEN_TYPE });
         let resp = self
             .http
-            .post(MR_GREEN_ENDPOINT)
+            .post(&self.endpoint)
             .json(&body)
             .send()
             .await

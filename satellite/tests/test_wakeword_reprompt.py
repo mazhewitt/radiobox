@@ -67,6 +67,7 @@ def _dummy_vad():
 # --- the signal: a re-prompt response arms a re-prompt window ---------------
 
 
+# spec: wake-word-loop/a-wake-word-only-utterance-whose-trailing-decay-crosses-the-boundary-dispatches-and-the-orchestrator-s-boop-re-prompts-for-the-command
 def test_reprompt_response_arms_a_reprompt_window():
     follow_up.take_pending_follow_up()  # clear any prior state
     signal = follow_up.parse_follow_up_signal(
@@ -238,6 +239,7 @@ def _write_silence_wav(path: Path, duration_ms: int) -> None:
         wf.writeframes(samples.tobytes())
 
 
+# spec: wake-word-loop/a-wake-word-only-utterance-whose-trailing-decay-crosses-the-boundary-dispatches-and-the-orchestrator-s-boop-re-prompts-for-the-command
 def test_run_loop_drives_the_reprompt_window_when_the_turn_stripped_empty(
     monkeypatch, tmp_path
 ):

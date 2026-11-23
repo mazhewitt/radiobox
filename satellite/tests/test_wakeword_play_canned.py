@@ -154,6 +154,7 @@ def test_stale_epoch_drop_truth_table():
     assert fn(0, 0) is False    # both zero -> never dropped
 
 
+# spec: wake-word-loop/a-different-utterance-still-supersedes
 def test_stale_epoch_dropped(base_config, fake_canned_lookup, monkeypatch):
     """A request whose epoch is older than active must be dropped (no audio)."""
     calls: list = []

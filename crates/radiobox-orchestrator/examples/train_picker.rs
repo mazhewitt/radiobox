@@ -524,3 +524,7 @@ fn load_activations(
 
 #[allow(dead_code)]
 fn _unused(_v: Value) {}
+
+#[cfg(test)]
+#[path = "support/train_picker_tests.rs"]
+mod tests;

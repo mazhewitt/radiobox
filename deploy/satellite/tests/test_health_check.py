@@ -1,6 +1,7 @@
 """Tests for the health-check.sh script aggregation and classification logic."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -319,3 +320,141 @@ class TestCheckConditionalAudioServices:
         res = self._run("check_airplay", installed=True, active=True, probe="")
         assert res["STATUS"] == "failed", res
         assert "unreachable" in res["MSG"]
+
+
+class TestHealthCheckMainEndToEnd:
+    """Run the whole health check (main) with every remote probe stubbed:
+    each check_* runs against canned unit states and /health bodies, then the
+    overall result, the --json payload and the exit status are asserted."""
+
+    _HEALTHY_BODIES = {
+        "ORCH_BODY": '{"orchestrator":{"running":true},"resolver":{"reachable":true},'
+                     '"ranker":{"status":"ok","last_probe_at":"2026-11-23T00:00:00Z"}}',
+        "RESOLVER_BODY": '{"resolver":{"running":true},"vpn":{"connected":true},'
+                         '"browser":{"running":true}}',
+        "PIPER_BODY": '{"ready":true}',
+        "WAKE_BODY": "{" + TestCheckWakewordFunctional._HEALTHY_FIELDS
+                     + ',"audio_loop_alive":true,"audio_loop_last_tick_ms_ago":12}HTTPSTATUS:200',
+    }
+
+    @staticmethod
+    def _run_main(*args: str, inactive: str = "", **bodies: str) -> tuple[int, str]:
+        script = Path(__file__).parent.parent / "health-check.sh"
+        script_args = " ".join(args)
+        harness = f'''
+            source "{script}" {script_args}
+            set +e
+            log() {{ echo "$*" >&2; }}
+            load_vm_target() {{ VM_PROVIDER=fusion; VM_HOST=test-host; }}
+            load_verify_manifest() {{
+                GLUETUN_HEALTH_URL=http://gluetun.test
+                ORCHESTRATOR_HEALTH_URL=http://orchestrator.test
+                RESOLVER_HEALTH_URL=http://resolver.test
+                PIPER_HEALTH_URL=http://piper.test
+                WAKEWORD_HEALTH_URL=http://wakeword.test
+                VERIFY_UNITS="radiobox-gluetun radiobox-orchestrator radiobox-resolver radiobox-piper radiobox-wakeword"
+            }}
+            run_remote_root() {{
+                case "$1" in
+                    *"systemctl is-active"*)
+                        for u in $INACTIVE; do
+                            if [[ "$1" == *"$u"* ]]; then echo inactive; return; fi
+                        done
+                        echo active ;;
+                    *gluetun.test*|*GLUETUN_FIREWALL*) echo true ;;
+                    *orchestrator.test*) printf '%s' "$ORCH_BODY" ;;
+                    *resolver.test*) printf '%s' "$RESOLVER_BODY" ;;
+                    *piper.test*) printf '%s' "$PIPER_BODY" ;;
+                    *wakeword.test*) printf '%s' "$WAKE_BODY" ;;
+                esac
+            }}
+            main
+        '''
+        env = {**os.environ, "INACTIVE": inactive,
+               **TestHealthCheckMainEndToEnd._HEALTHY_BODIES, **bodies}
+        proc = subprocess.run(["bash", "-c", harness], capture_output=True, text=True, env=env)
+        return proc.returncode, proc.stdout
+
+    @classmethod
+    def _run_json(cls, **kwargs) -> tuple[int, dict]:
+        code, out = cls._run_main("--json", **kwargs)
+        return code, json.loads(out)
+
+    @staticmethod
+    def _check(payload: dict, service: str) -> dict:
+        return next(c for c in payload["checks"] if c["service"] == service)
+
+    def test_all_healthy_baseline_exits_zero(self):
+        code, payload = self._run_json()
+        assert payload["overall"] == "healthy", payload
+        assert code == 0
+
+    # spec: device-health/json-output-is-available-explicitly
+    def test_json_output_carries_overall_checked_at_target_and_checks(self):
+        code, payload = self._run_json()
+        assert set(payload) >= {"overall", "checked_at", "target", "checks"}
+        assert payload["target"] == {"provider": "fusion", "host": "test-host"}
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", payload["checked_at"])
+        services = [c["service"] for c in payload["checks"]]
+        assert services == ["gluetun", "orchestrator", "resolver", "piper",
+                            "wakeword", "pipewire", "airplay"]
+        # The JSON is the same evaluation the human summary reports.
+        human_code, human = self._run_main()
+        assert "Overall Status: HEALTHY" in human
+        assert human_code == code == 0
+        degraded_code, degraded = self._run_json(
+            RESOLVER_BODY='{"resolver":{"running":true},"vpn":{"connected":false},"browser":{"running":true}}')
+        assert degraded["overall"] == "degraded"
+        human_code, human = self._run_main(
+            RESOLVER_BODY='{"resolver":{"running":true},"vpn":{"connected":false},"browser":{"running":true}}')
+        assert "Overall Status: DEGRADED" in human
+        assert human_code == degraded_code == 1
+
+    @pytest.mark.parametrize("unavailable", [
+        {"inactive": "radiobox-resolver.service", "reason": "not active"},
+        {"RESOLVER_BODY": "", "reason": "unreachable"},
+        {"RESOLVER_BODY": '{"resolver":{"running":"yes"}}', "reason": "malformed"},
+        {"inactive": "radiobox-piper.service", "service": "piper", "reason": "not active"},
+        {"PIPER_BODY": '{"ready":false}', "service": "piper", "reason": "malformed"},
+    ], ids=["unit-inactive", "endpoint-unreachable", "endpoint-malformed",
+            "piper-unit-inactive", "piper-endpoint-not-ready"])
+    # spec: device-health/required-service-is-unavailable
+    def test_required_service_unavailable_fails_with_exit_two(self, unavailable):
+        unavailable = dict(unavailable)
+        service = unavailable.pop("service", "resolver")
+        reason = unavailable.pop("reason")
+        code, payload = self._run_json(**unavailable)
+        check = self._check(payload, service)
+        assert check["status"] == "failed", check
+        assert reason in check["message"], check
+        assert check["required"] is True
+        assert payload["overall"] == "failed"
+        assert code == 2
+
+    @pytest.mark.parametrize("body", [
+        '{"resolver":{"running":true},"vpn":{"connected":false},"browser":{"running":true}}',
+        '{"resolver":{"running":true},"vpn":{"connected":true},"browser":{"running":false}}',
+    ], ids=["vpn-disconnected", "browser-not-running"])
+    # spec: device-health/resolver-tier-2-and-tier-3-readiness-is-degraded
+    def test_resolver_tier2_tier3_readiness_degraded_exits_one(self, body):
+        code, payload = self._run_json(RESOLVER_BODY=body)
+        check = self._check(payload, "resolver")
+        assert check["status"] == "degraded", check
+        assert payload["overall"] == "degraded"
+        assert code == 1
+
+    # spec: device-health/wakeword-orchestrator-reachability-is-checked
+    def test_wakeword_orchestrator_reachability_drives_degradation_and_detail(self):
+        fields = TestCheckWakewordFunctional._HEALTHY_FIELDS.replace(
+            '"orchestrator":{"reachable":true}', '"orchestrator":{"reachable":false}')
+        unreachable = "{" + fields + ',"audio_loop_alive":true}HTTPSTATUS:200'
+        _, payload = self._run_json(WAKE_BODY=unreachable)
+        check = self._check(payload, "wakeword")
+        assert check["status"] == "degraded", check
+        assert check["detail"]["orchestrator_reachable"] is False
+        assert payload["overall"] == "degraded"
+
+        _, payload = self._run_json()
+        check = self._check(payload, "wakeword")
+        assert check["status"] == "healthy", check
+        assert check["detail"]["orchestrator_reachable"] is True

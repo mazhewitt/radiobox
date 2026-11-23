@@ -29,7 +29,7 @@ RULES FOR A TEST-GAP UNIT
 (b) Tests only. No change to production behaviour. A visibility or test-seam change is allowed when there is no other way to observe the behaviour, and must be named in the report.
 (c) A scenario counts as proven only when the test sets up every WHEN condition and asserts every THEN/AND clause. Where existing tests already assert some clauses, extend that test or add one beside it so that ONE named test (or a named set you list) covers every clause.
 (d) If an honest test is RED on unchanged code, the scenario is an out-trade, not a test gap: do not bend the test and do not change the code. Remove that test from the diff and set the scenario aside with kind "out-trade" and the evidence (what the scenario says, what the code does, file:line). Set aside with kind "hardware" a scenario that can only be proven on real hardware or a live model, and with kind "partial" one whose every clause cannot be asserted offline. Carry on with the unit's other scenarios.
-(e) Where the tests go: a dedicated test file (crates/*/tests/*.rs, a *_tests.rs sibling module, resolver/tests/**, satellite/tests/**, deploy/_lib/tests/**, scripts/tests/**). Prefer the file TEST-GAPS.md names. Do not grow an inline #[cfg(test)] block in a production source file: production files have a size gate (800 lines, or baseline + 100). If TEST-GAPS.md names only a directory, add a NEW file there named for the capability (reuse a file an earlier unit of this run created for the same capability, if one exists). Do not add tests to any other existing test file: other lanes are editing other test files in parallel, each named file belongs to one lane, and the lanes are merged afterwards. Keep edits to shared test helpers additive and small for the same reason. CODING_STANDARDS.md binds test code too.
+(e) Where the tests go: a dedicated test file (crates/*/tests/*.rs, a *_tests.rs sibling module, resolver/tests/**, satellite/tests/**, deploy/_lib/tests/**, scripts/tests/**). Prefer the file TEST-GAPS.md names. Do not grow an inline #[cfg(test)] block in a production source file: production files have a size gate (800 lines, or baseline + 100). If TEST-GAPS.md names only a directory, add a NEW file there named for the capability AND the behaviour under test (audio_duck_on_wake_chime.rs, not audio_duck_on_wake.rs): another lane may be creating a file for the same capability at the same time, and two new files with one name collide at the merge. Reuse a file an earlier unit of THIS lane created (it is in this workspace's history) when it fits. Do not add tests to any other existing test file: other lanes are editing other test files in parallel, each named file belongs to one lane, and the lanes are merged afterwards. Keep edits to shared test helpers additive and small for the same reason. CODING_STANDARDS.md binds test code too.
 (f) Do NOT add "spec:" tag comments, and do NOT edit traceability/, .scratch/, openspec/, CLAUDE.md or anything under contracts/resolver/. Tags and ledger rows are written on main afterwards from the links file. Never hand-type a resolver response body in an orchestrator test: load it with resolve::contracts::contract("<route>/<case>") and vary it with .with_field/.adding_field/.without_field.
 (g) A new satellite/src/*.py module must be added to py-modules in satellite/pyproject.toml. Deployment-file tests follow deploy/TESTING.md and never run a playbook.
 (h) Never run cargo fmt in any form (not --all, not -p, not on a file): the workspace is not fmt-clean and it rewrites dozens of unrelated files, which loses the unit. Match the surrounding style by hand. For the same reason never run a formatter or a lint --fix over the resolver, the satellite or the deploy tree.
@@ -70,7 +70,7 @@ const MUTATION = {
   type: 'object',
   properties: {
     allTestsObserveDefect: { type: 'boolean' },
-    results: { type: 'array', items: { type: 'object', properties: { test: { type: 'string' }, scenario: { type: 'string' }, mutation: { type: 'string' }, wentRed: { type: 'boolean' }, restoredGreen: { type: 'boolean' } }, required: ['test', 'mutation', 'wentRed', 'restoredGreen'] } },
+    results: { type: 'array', items: { type: 'object', properties: { test: { type: 'string' }, scenario: { type: 'string' }, mutation: { type: 'string' }, wentRed: { type: 'boolean' }, restoredGreen: { type: 'boolean' }, counts: { type: 'boolean' }, note: { type: 'string' } }, required: ['test', 'mutation', 'wentRed', 'restoredGreen', 'counts'] } },
     treeRestoredByteIdentical: { type: 'boolean' },
   },
   required: ['allTestsObserveDefect', 'results', 'treeRestoredByteIdentical'],
@@ -93,8 +93,8 @@ ${u.scenarios.map(s => `- ${s}`).join('\n')}
 ${UNIT_RULES}
 ${retry ? `\nTHIS IS A RETRY. Your earlier attempt is still in the working copy (jj diff). Address every point below; where a finding is wrong on the evidence, say so in \`rebuttals\` rather than changing the test. If a scenario cannot be made to hold, set it aside instead.\n${retry}\n` : ''}
 WHEN THE TESTS PASS: for each test, break the production code it claims to prove, watch it go red, restore the file byte-for-byte, watch it go green (a test that has not been seen to fail does not count). Then write the links file ${linksPath(u)} (create the directory if needed; it is outside the repo on purpose) with ONLY the proven scenarios:
-{"capability": "${u.capability}", "chunk": "${u.id}", "rows": [{"scenario_id": "<capability>/<slug>", "verdict": "linked", "tests": [{"file": "<repo-relative path>", "test_name": "<the test function name, or the full vitest title>", "line": <line of the test declaration>}], "reason": "<one line: which clauses the test asserts>"}]}
-Check it parses with "python3 -m json.tool". If no scenario is proven, write no links file and leave the working copy with no changes (remove what you added by hand, file by file).
+{"capability": "${u.capability}", "chunk": "${u.id}", "rows": [{"scenario_id": "<capability>/<slug>", "verdict": "linked", "tests": [{"file": "<repo-relative path>", "test_name": "<Rust or Python: the test function name alone, no path or module prefix. vitest: the title string of the it()/test() call exactly as written in the source, WITHOUT the describe titles; for a templated title give the template text as written>", "line": <line of the test declaration>}], "reason": "<one line: which clauses the test asserts>"}]}
+The tagging tool finds a vitest test by its it()/test() line, and cannot see an it.each whose table spans several lines: for a test you link, write a for-loop over the cases with an ordinary it() call inside, not a multi-line it.each. Check the links file parses with "python3 -m json.tool". If no scenario is proven, write no links file and leave the working copy with no changes (remove what you added by hand, file by file).
 Do NOT commit and do not run any jj command that changes history. Return: status ("done" if at least one scenario is proven and its tests are in the working copy; "nothing-proven" if every scenario was set aside; "blocked" if the workspace itself is broken), linked (scenario + test names), setAside (scenario, kind, evidence), filesChanged, productionChanges (empty string if none), focusedCommand (runs just the new tests, from ${lane.dir}), suiteCommand (runs the whole test suite of the component the diff touches, e.g. "cargo test -p radiobox-orchestrator", "cd resolver && npx vitest run", "cd satellite && uv run pytest tests/ -q", from ${lane.dir}).${rails(lane)}`
 }
 
@@ -116,7 +116,7 @@ Return only evidence-backed findings (file:line + what is unproven). Put the sce
 }
 
 function mutationPrompt(lane, u, impl) {
-  return `Mutation-test the NEW tests in the jj workspace ${lane.dir} (diff: "jj diff" there). You are the only agent using this workspace right now. Unit ${u.id}. Claimed: ${JSON.stringify(impl.linked)}. The diff is tests only, so there is no changed production line to mutate. For each claimed test: find the production branch that implements the scenario clause the test asserts, delete or invert it, run the focused command (${impl.focusedCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside outside the workspace first, cmp after), confirm GREEN. One mutation per distinct clause a test claims. A test that stays green when the code it claims to prove is broken is inert: report it with wentRed=false. Leave the tree exactly as you found it: "jj diff --stat" before and after must be identical.${rails(lane)}`
+  return `Mutation-test the NEW tests in the jj workspace ${lane.dir} (diff: "jj diff" there). You are the only agent using this workspace right now. Unit ${u.id}. Claimed: ${JSON.stringify(impl.linked)}. The diff is tests only, so there is no changed production line to mutate. For each claimed test: find the production branch that implements the scenario clause the test asserts, delete or invert it, run the focused command (${impl.focusedCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside outside the workspace first, cmp after), confirm GREEN. One mutation per distinct clause a test claims. A test that stays green when the code it claims to prove is broken is inert: report it with wentRed=false and counts=true. Set counts=false, with a note saying why, for a mutation that says nothing about the test: an equivalent mutant (a second guard still enforces the behaviour), a branch that is not on the test's path, or a clause the test does not claim. allTestsObserveDefect is true when every claimed clause has at least one mutation with wentRed=true and no result has wentRed=false with counts=true. Leave the tree exactly as you found it: "jj diff --stat" before and after must be identical.${rails(lane)}`
 }
 
 // An agent can die mid-stream (the CLI reports "computer went to sleep" under load). A dead
@@ -160,8 +160,9 @@ ${prior.inert.length ? `Tests previously found inert under mutation: ${JSON.stri
   const mutation = gateOk
     ? await tryAgent(mutationPrompt(lane, u, impl), { schema: MUTATION, phase: 'Verify', label: `mutation${prior ? '-2' : ''}:${u.id}`, model: 'sonnet', effort: 'medium' }, AGAIN.mutation)
     : null
-  const inert = (mutation?.results || []).filter(r => !r.wentRed)
-  const pass = gateOk && !!mutation && mutation.allTestsObserveDefect && inert.length === 0 && confirmed.length === 0
+  const inert = (mutation?.results || []).filter(r => !r.wentRed && r.counts !== false)
+  // the per-result list decides; allTestsObserveDefect is the agent's own summary and has been wrong both ways
+  const pass = gateOk && !!mutation && (mutation.results || []).some(r => r.wentRed) && inert.length === 0 && confirmed.length === 0
   return { pass, gate, mutation, inert, confirmed }
 }
 
@@ -228,7 +229,7 @@ async function runLane(lane) {
     out.push(r)
     log(`${lane.name} ${u.id} ${u.capability}: ${r.status}${r.linked ? ` (${r.linked.length} linked, ${(r.setAside || []).length} set aside)` : ''}`)
     // a dirty or broken lane would corrupt every later unit in it: stop the lane, keep the others going
-    if (r.status === 'blocked' || r.status === 'seal-failed' || r.treeClean === false) {
+    if (r.status === 'blocked' || r.treeClean === false || (r.status === 'seal-failed' && r.treeClean !== true)) {
       log(`${lane.name} STOPPED after ${u.id}: ${r.status}; ${lane.units.length - out.length} units not attempted`)
       for (const rest of lane.units.slice(out.length)) out.push({ unit: rest.id, lane: lane.name, capability: rest.capability, ticket: rest.ticket, status: 'not-attempted', scenarios: rest.scenarios })
       break

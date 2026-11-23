@@ -220,6 +220,7 @@ async fn health_includes_spotify_block_and_degraded_does_not_flip_status() {
 /// Grafana rule and the `content-resolution` spec all key off `ranker`, so
 /// this test pins both blocks at once. A never-run probe reads `"unknown"` —
 /// never `"ok"` — and neither block may flip the overall response.
+// spec: content-resolution/a-probe-that-has-never-run-reads-unknown-not-ok
 #[tokio::test]
 async fn health_includes_tool_call_block_alongside_an_unchanged_ranker_block() {
     let app = router(ServerState::new(test_config()).expect("server state"));

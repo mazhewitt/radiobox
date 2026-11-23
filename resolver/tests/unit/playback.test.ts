@@ -331,3 +331,74 @@ describe('buildMpvArgs — pipewire output (task 3.1)', () => {
 
 // Re-import for the importable check above
 import { startPlayback, pausePlayback } from '../../src/playback.js'
+
+describe('resolver startup with an unsupported RADIOBOX_AUDIO_OUT', () => {
+  // spec: content-resolution-service/unknown-audio-out-value-fails-fast-at-startup
+  it('the built entry point with RADIOBOX_AUDIO_OUT=pulse exits non-zero without binding its listener, naming alsa and null', async () => {
+    const { execFileSync, spawn } = await import('node:child_process')
+    const { createServer } = await import('node:net')
+    const { mkdtempSync, rmSync, symlinkSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join, resolve } = await import('node:path')
+
+    const resolverDir = resolve(import.meta.dirname, '../..')
+    const port = await new Promise<number>((done, fail) => {
+      const probe = createServer()
+      probe.once('error', fail)
+      probe.listen(0, '127.0.0.1', () => {
+        const addr = probe.address()
+        probe.close(() => done(typeof addr === 'object' && addr ? addr.port : 0))
+      })
+    })
+    // Build the resolver as production runs it (tsc -> node dist/index.js) into
+    // a scratch dir outside the repo. The empty cwd also keeps dotenv/config
+    // from loading a developer .env over the test env.
+    const buildDir = mkdtempSync(join(tmpdir(), 'resolver-audio-out-'))
+    try {
+      execFileSync(process.execPath, [
+        join(resolverDir, 'node_modules/typescript/bin/tsc'),
+        '-p', join(resolverDir, 'tsconfig.json'),
+        '--outDir', join(buildDir, 'dist'),
+        '--declaration', 'false', '--declarationMap', 'false', '--sourceMap', 'false',
+      ])
+      symlinkSync(join(resolverDir, 'node_modules'), join(buildDir, 'node_modules'))
+      writeFileSync(join(buildDir, 'package.json'), '{"type":"module"}')
+
+      const child = spawn(process.execPath, [join(buildDir, 'dist/index.js')], {
+        cwd: buildDir,
+        env: { ...process.env, RADIOBOX_AUDIO_OUT: 'pulse', PORT: String(port), HOST: '127.0.0.1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (chunk) => { stdout += chunk })
+      child.stderr.on('data', (chunk) => { stderr += chunk })
+      const code = await new Promise<number | null>((done) => {
+        const killer = setTimeout(() => child.kill('SIGKILL'), 30_000)
+        child.once('exit', (exitCode) => {
+          clearTimeout(killer)
+          done(exitCode)
+        })
+      })
+
+      expect(code).not.toBeNull()
+      expect(code).not.toBe(0)
+      // The thrown error as node reports it, not the source line it echoes.
+      const reported = stderr.match(
+        /InvalidAudioOutError\]?: Invalid RADIOBOX_AUDIO_OUT value: "pulse"\. Valid values: ([^\n]*)/,
+      )
+      expect(reported).not.toBeNull()
+      const supported = reported![1].split(', ')
+      expect(supported).toContain('alsa')
+      expect(supported).toContain('null')
+      // It fails while index.ts is still evaluating, before start() (browser
+      // launch ... app.listen) runs at all.
+      expect(stderr).not.toMatch(/CDP connect/)
+      // Fastify (logger: true) logs every address it binds; none may appear.
+      expect(stdout).not.toMatch(/Server listening/)
+      expect(stdout).not.toMatch(/resolver listening/)
+    } finally {
+      rmSync(buildDir, { recursive: true, force: true })
+    }
+  }, 120_000)
+})

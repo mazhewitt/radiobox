@@ -487,6 +487,7 @@ describe('mergedAudioSearch — mixed-script title must not short-circuit on its
     expect(result.shortCircuitedTier3).toBe(false)
   })
 
+  // spec: content-resolution/single-token-exact-match-keeps-working
   it('single-token exact match "pm" → "PM" still short-circuits', async () => {
     setCatalogCache(new Map([['b006qskw', makeEntry('b006qskw', 'PM')]]))
 
