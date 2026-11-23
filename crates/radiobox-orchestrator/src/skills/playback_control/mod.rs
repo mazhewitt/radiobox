@@ -39,6 +39,8 @@ mod pause_resume_stop;
 #[cfg(test)]
 mod playback_utterance_tests;
 mod restart;
+#[cfg(test)]
+mod restart_scenario_tests;
 mod resume_provider;
 mod seek;
 mod seek_resume;
