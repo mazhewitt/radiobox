@@ -301,6 +301,10 @@ fn emit_span(
 }
 
 #[cfg(test)]
+#[path = "span_dur_ms_monotonic_clock_tests.rs"]
+mod dur_ms_monotonic_clock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
