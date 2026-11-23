@@ -224,3 +224,100 @@ describe('browser-control /evaluate', () => {
     expect(res.json().error).toContain('boom from script')
   })
 })
+
+describe('browser-control /navigate', () => {
+  it('navigates the browser to the posted BBC Sounds URL and returns the final URL after redirects and the page title', async () => {
+    const requested = 'https://www.bbc.co.uk/sounds/play/live:bbc_radio_fourfm'
+    const redirected = 'https://www.bbc.co.uk/sounds/play/live/bbc_radio_fourfm'
+    let current = 'about:blank'
+    const goto = vi.fn(async (url: string) => {
+      current = url === requested ? redirected : url
+      return { status: () => 200 }
+    })
+    state.page = {
+      goto,
+      url: () => current,
+      title: async () => (current === redirected ? 'BBC Radio 4 - BBC Sounds' : ''),
+      locator: () => ({ ariaSnapshot: async () => '- main:\n  - heading "BBC Radio 4"' }),
+      waitForTimeout: async () => {},
+    }
+    const app = await build()
+
+    const res = await app.inject({ method: 'POST', url: '/navigate', payload: { url: requested } })
+
+    expect(goto).toHaveBeenCalledWith(requested, { waitUntil: 'domcontentloaded' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ url: redirected, title: 'BBC Radio 4 - BBC Sounds', status: 200 })
+  })
+})
+
+describe('browser-control /snapshot of the full page', () => {
+  function bodyPage() {
+    const bodyYaml = '- banner:\n  - link "BBC Sounds"\n- main:\n  - heading "Radio 4" [level=1]'
+    const locator = vi.fn((sel: string) => ({
+      count: async () => (sel === 'body' ? 1 : 0),
+      first: () => ({ ariaSnapshot: async () => (sel === 'body' ? bodyYaml : '') }),
+    }))
+    return { locator, bodyYaml }
+  }
+
+  it('snapshots the full page body when no selector is posted', async () => {
+    const { locator, bodyYaml } = bodyPage()
+    state.page = { locator }
+    const app = await build()
+
+    const res = await app.inject({ method: 'POST', url: '/snapshot', payload: {} })
+
+    expect(locator).toHaveBeenCalledWith('body')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ selector: 'body', snapshot: bodyYaml })
+  })
+
+  it('snapshots the full page body when selector "body" is posted', async () => {
+    const { locator, bodyYaml } = bodyPage()
+    state.page = { locator }
+    const app = await build()
+
+    const res = await app.inject({ method: 'POST', url: '/snapshot', payload: { selector: 'body' } })
+
+    expect(locator).toHaveBeenCalledWith('body')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ selector: 'body', snapshot: bodyYaml })
+  })
+})
+
+describe('browser-control /evaluate returning a value', () => {
+  it('evaluates the posted script in the page context and returns its result as JSON', async () => {
+    const evaluate = vi.fn(async (script: string) => (script === 'document.title' ? 'BBC Sounds - Music. Radio. Podcasts' : undefined))
+    state.page = { evaluate }
+    const app = await build()
+
+    const res = await app.inject({ method: 'POST', url: '/evaluate', payload: { script: 'document.title' } })
+
+    expect(evaluate).toHaveBeenCalledWith('document.title')
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toMatch(/application\/json/)
+    expect(res.json()).toEqual({ result: 'BBC Sounds - Music. Radio. Podcasts' })
+  })
+})
+
+describe('browser-control /status with an unauthenticated session', () => {
+  it('reports session {authenticated:false, email:null} with page and playback and 200', async () => {
+    const auth = await import('../../src/auth.js')
+    const realAuth = await vi.importActual<typeof import('../../src/auth.js')>('../../src/auth.js')
+    // No BBC ID session: the real auth state has never been set to authenticated.
+    expect(realAuth.getAuthState()).not.toBe('authenticated')
+    vi.mocked(auth.getSessionInfo).mockImplementationOnce(realAuth.getSessionInfo)
+    state.page = stubPage('https://www.bbc.co.uk/sounds', 'BBC Sounds')
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      session: { authenticated: false, email: null },
+      page: { url: 'https://www.bbc.co.uk/sounds', title: 'BBC Sounds' },
+      playback: { state: 'idle' },
+    })
+  })
+})
