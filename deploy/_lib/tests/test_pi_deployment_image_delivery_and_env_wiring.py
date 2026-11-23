@@ -293,5 +293,69 @@ class TarballRetentionHostAgnosticTests(unittest.TestCase):
                 self.assertNotIn("radiobox_image_cache_keep", path.read_text(), path)
 
 
+class ChimeWavShippedTests(unittest.TestCase):
+    def test_satellite_image_ships_the_configured_chime_wav_in_the_chime_dir(self):
+        chimes = REPO_ROOT / "sounds/chimes"
+        self.assertTrue(sorted(chimes.glob("*.wav")), "no .wav in sounds/chimes")
+        # The image copies the chime dir to the known path and fails the
+        # build if the default chime is missing.
+        containerfile = strip_comments((REPO_ROOT / "satellite/Containerfile").read_text())
+        self.assertRegex(
+            containerfile, r"(?m)^COPY sounds/chimes/ /usr/share/radiobox/chimes/$"
+        )
+        self.assertIn("test -f /usr/share/radiobox/chimes/timer-fire.wav", containerfile)
+        # RADIOBOX_CHIME_FILE is rendered from wake_chime_file, whose default
+        # names a WAV that is shipped into that dir.
+        wakeword_env = (ROLES / "env_rendering/templates/wakeword.env.j2").read_text()
+        self.assertRegex(wakeword_env, r"(?m)^RADIOBOX_CHIME_FILE=\{\{ wake_chime_file \}\}$")
+        default = re.search(r'(?m)^wake_chime_file: "([^"]+)"$', GROUP_ALL.read_text())
+        self.assertIsNotNone(default)
+        self.assertTrue(default.group(1).endswith(".wav"))
+        self.assertTrue((chimes / default.group(1)).is_file(), default.group(1))
+        self.assertNotIn("wake_chime_file", PI_HOST_VARS.read_text())
+
+
+GROUP_PI = INVENTORY / "group_vars/pi.yml"
+
+
+def pi_value(name: str) -> str | None:
+    """The value Ansible gives `name` on the Pi: host_vars, then group pi, then all."""
+    for path in (PI_HOST_VARS, GROUP_PI, GROUP_ALL):
+        match = re.search(rf'(?m)^{name}:[ \t]*"?([^"#\n]*?)"?[ \t]*(?:#.*)?$', path.read_text())
+        if match:
+            return match.group(1)
+    return None
+
+
+class PiSkillPickerHybridTests(unittest.TestCase):
+    # Each line must be exactly `KEY={{ var | default('x') }}`, so no filter
+    # chain can sit between the Pi value and the rendered env.
+    LINE_RE = re.compile(
+        r"(?m)^(?P<key>[A-Z_]+)=\{\{ (?P<var>[a-z_]+) \| default\('(?P<default>[^']*)'\) \}\}$"
+    )
+
+    def render_pi(self, key: str) -> str:
+        """Render one orchestrator env line for the Pi the way Jinja would."""
+        lines = [m for m in self.LINE_RE.finditer(ORCH_ENV.read_text()) if m["key"] == key]
+        self.assertEqual(len(lines), 1, f"{key} is not a plain `var | default` line")
+        line = lines[0]
+        value = pi_value(line["var"])
+        return f"{key}={line['default'] if value is None else value}"
+
+    def test_pi_orchestrator_env_renders_picker_enabled_hybrid_at_0_6(self):
+        self.assertEqual(self.render_pi("RADIOBOX_SKILL_PICKER"), "RADIOBOX_SKILL_PICKER=1")
+        self.assertEqual(
+            self.render_pi("RADIOBOX_SKILL_PICKER_KIND"), "RADIOBOX_SKILL_PICKER_KIND=hybrid"
+        )
+        self.assertEqual(
+            self.render_pi("RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD"),
+            "RADIOBOX_SKILL_PICKER_CONFIDENCE_THRESHOLD=0.6",
+        )
+        # The startup line is an info! event: the Pi must log at info.
+        # crates/radiobox-orchestrator/tests/pi_deployment_skill_picker_startup_log.rs
+        # starts the binary with exactly these four values.
+        self.assertEqual(self.render_pi("RUST_LOG"), "RUST_LOG=info")
+
+
 if __name__ == "__main__":
     unittest.main()
