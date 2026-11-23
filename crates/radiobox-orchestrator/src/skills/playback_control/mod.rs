@@ -32,6 +32,8 @@ use crate::spotify::Provider;
 
 mod back_to_live;
 #[cfg(test)]
+mod bare_next_refused_on_bbc_episode_tests;
+#[cfg(test)]
 mod bare_resume_tests;
 #[cfg(test)]
 mod bare_stop_tests;
