@@ -337,3 +337,138 @@ async fn the_degraded_message_text_the_alert_rule_matches_is_unchanged() {
          it, and the orchestrator's coloured output makes `reason=` unmatchable"
     );
 }
+
+#[tokio::test]
+async fn health_poll_serves_the_cached_tool_call_outcome_without_inference() {
+    let (ollama, chat_calls) = spawn_counting_ollama().await;
+
+    // Same env confinement as `health_poll_never_invokes_the_ranker`: the
+    // guard is released before any await.
+    let state = {
+        let _guard = env_guard();
+        let previous = std::env::var("OLLAMA_BASE_URL").ok();
+        std::env::set_var("OLLAMA_BASE_URL", &ollama.base_url);
+        let state = ServerState::new(test_config()).expect("server state");
+        match previous {
+            Some(v) => std::env::set_var("OLLAMA_BASE_URL", v),
+            None => std::env::remove_var("OLLAMA_BASE_URL"),
+        }
+        state
+    };
+    state
+        .tool_call_probe
+        .record(RankerProbeResult {
+            ok: false,
+            reason: Some("cached background outcome".to_string()),
+            checked_at: "2026-07-27T08:00:00Z".to_string(),
+        })
+        .await;
+
+    for _ in 0..5 {
+        let (status, json) = get_health(router(state.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json["tool_call"],
+            json!({
+                "status": "degraded",
+                "last_probe_at": "2026-07-27T08:00:00Z",
+                "reason": "cached background outcome",
+            }),
+            "/health must report exactly the cached last background outcome"
+        );
+    }
+
+    assert_eq!(
+        chat_calls.load(Ordering::SeqCst),
+        0,
+        "/health must never issue a tool-calling inference request itself"
+    );
+}
+
+/// The `/health` body with the ranker block and the wall-clock fields
+/// (`started_at`, each dependency's `last_check`) removed, so two states can
+/// be compared on every other block.
+fn without_ranker(mut json: Value) -> Value {
+    let body = json.as_object_mut().expect("health body is an object");
+    body.remove("ranker");
+    for block in body.values_mut() {
+        if let Some(block) = block.as_object_mut() {
+            block.remove("started_at");
+            block.remove("last_check");
+        }
+    }
+    json
+}
+
+/// A server state whose other health blocks sit in their NON-degraded
+/// values (a readable Spotify token, an ok tool-call probe), so that any
+/// leak of the ranker's degraded outcome into another block shows up as a
+/// changed value rather than hiding behind one that was already degraded.
+async fn healthy_elsewhere_state(token_dir: &tempfile::TempDir) -> Arc<ServerState> {
+    let token_path = token_dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        json!({
+            "refresh_token": "dummy-refresh-token",
+            "client_id": "dummy-client-id",
+            "obtained_at": 0,
+            "scopes": "user-read-playback-state user-modify-playback-state",
+        })
+        .to_string(),
+    )
+    .expect("write token");
+    let mut cfg = test_config();
+    cfg.spotify_token_path = token_path;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .tool_call_probe
+        .record(RankerProbeResult {
+            ok: true,
+            reason: None,
+            checked_at: "2026-07-27T09:00:00Z".to_string(),
+        })
+        .await;
+    state
+}
+
+#[tokio::test]
+async fn degraded_ranker_leaves_every_other_health_block_unchanged() {
+    let token_dir = tempfile::tempdir().expect("tempdir");
+
+    let baseline = healthy_elsewhere_state(&token_dir).await;
+    let (baseline_status, baseline_json) = get_health(router(baseline)).await;
+    assert_eq!(baseline_status, StatusCode::OK);
+    // The comparison below only sees a leak if the baseline is healthy.
+    assert_eq!(
+        baseline_json["spotify"],
+        json!({"configured": true, "degraded": false})
+    );
+    assert_eq!(baseline_json["tool_call"]["status"], json!("ok"));
+    assert_eq!(baseline_json["orchestrator"]["running"], json!(true));
+
+    let degraded = healthy_elsewhere_state(&token_dir).await;
+    degraded
+        .ranker_probe
+        .record(RankerProbeResult {
+            ok: false,
+            reason: Some("ranker answered wrong".to_string()),
+            checked_at: "2026-07-27T09:30:00Z".to_string(),
+        })
+        .await;
+    let (status, json) = get_health(router(degraded)).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json["ranker"],
+        json!({
+            "status": "degraded",
+            "last_probe_at": "2026-07-27T09:30:00Z",
+            "reason": "ranker answered wrong",
+        })
+    );
+    assert_eq!(
+        without_ranker(json),
+        without_ranker(baseline_json),
+        "a degraded ranker must leave every other /health block as it was"
+    );
+}
