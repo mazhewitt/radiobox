@@ -1,0 +1,72 @@
+# Five minor defects found while writing the missing tests (lanes run 1)
+
+Status: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration)
+Priority: low
+Reported: 2026-11-23
+Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
+
+In each unit the spec is right and the code does not do it: an honest test
+was red on unchanged code. Do not edit `openspec/specs/` from this ticket.
+
+For every unit: failing test first, mutation-test it, tag the test with the
+scenario id, record it with `python3 scripts/spec_trace.py apply` and
+`promote --method mutation`, and remove the scenario's line from
+`SET-ASIDE.tsv`.
+
+## Unit 1 — an empty canned-phrase manifest logs no startup warning
+
+Scenario: `wake-word-loop/empty-manifest-returns-503`.
+
+The spec says a manifest that is missing **or empty** is logged at WARN at
+startup. `satellite/src/canned.py:43-52` (`_load_manifest_views`) warns on a
+missing or unreadable file only; a present, empty `manifest.toml` parses to
+`{}` silently. The 503 `manifest_empty` response is already right
+(`satellite/src/http_server.py:152`).
+
+## Unit 2 — with the VPN down, a known-episode play speaks the generic error
+
+Scenario: `content-resolution/vpn-is-not-available-on-demand-is-refused`.
+
+The spec says the refusal names what degraded mode can still play, and is
+distinct from the generic "cannot reach playback" phrase. `skills/bbc.rs:876`
+does that. The known-episode path does not:
+`skills/bbc_step.rs:222` (`play_known_episode`, used by the answer turn at
+`bbc_window.rs:172` and by next/previous at `bbc_step.rs:146`, `:170`) converts
+the error without speaking first, `app_error_to_skill_failure`
+(`http/errors.rs:203`) collapses `GeoBlocked` into `ResolverUnreachable`, and
+the listener hears "Sorry, I cannot reach playback right now."
+
+## Unit 3 — "what's playing" with Spotify idle says "Playback is idle"
+
+Scenario: `playback/now-playing-still-speaks-when-spotify-is-idle`.
+
+The spec says the spoken text is "Nothing is playing." When Spotify answers
+204, or 200 with no item, `dispatch_spotify_now_playing`
+(`skills/now_playing.rs:174-183`) speaks the generic template, which gives
+"Playback is idle". "Nothing is playing." is spoken only on the error path
+(`now_playing.rs:159`, `:266`). Since ticket 17 the same text is sent to
+WhatsApp as `reply_text`, so fix both together.
+
+## Unit 4 — an MCP error envelope can carry the resolver's internal URL
+
+Scenario: `content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope`.
+
+The spec says no string in any MCP envelope references `/resolve`. With the
+resolver unreachable, `list_episodes` answers 503 with the message
+`error sending request for url (http://127.0.0.1:.../resolve/candidates)`:
+`resolve/candidates.rs:37` (and `:98-105`, `:153-160`) puts reqwest's error
+text, URL included, into `ResolverUnreachable`. Strip the URL
+(`reqwest::Error::without_url`) wherever a transport error becomes a message.
+The success envelopes of all seven tools are already clean.
+
+## Unit 5 — orchestrator tests still hand-type `/play/chosen` bodies
+
+Scenario: `content-resolution-service/the-orchestrator-s-stubs-replay-the-resolver-s-own-bodies`.
+
+`crates/radiobox-orchestrator/src/resolve/candidates.rs:194-196`
+(`playing_body()`, used at `:211`) and `:315-321` stub `/play/chosen` with
+inline `json!` bodies. Move them to
+`resolve::contracts::contract("play-chosen/tier1-by-pid")` and add a guard test
+that fails when a `/play/chosen` stub is not built from a contract. Tests only.
+
+## Comments

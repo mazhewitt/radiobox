@@ -41,7 +41,7 @@ A transcript that survives the strip and the non-speech discard but is INVENTED 
 - **AND** the ASR transcript is "hey jarvis play radio 4"
 - **AND** the strip yields "play radio 4"
 - **THEN** the orchestrator does NOT POST to `/play-canned/boop`
-- **AND** invokes the LLM with the stripped transcript as defined in "Wake-phrase strip before LLM invocation"
+- **AND** routes the stripped transcript as defined in "Wake-phrase strip before LLM invocation"
 
 #### Scenario: A courtesy sign-off that strips to empty is not short-circuited
 

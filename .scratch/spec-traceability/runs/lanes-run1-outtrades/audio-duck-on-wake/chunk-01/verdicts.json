@@ -1,0 +1,22 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/unpause-after-non-playback-control-commands",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "`Search` no longer exists as a command: search_bbc_sounds was retired (.scratch/bbc-search-endpoint-missing/01; skills/classifier.rs:386) and find/search requests take the play_audio path, which starts new content and owes no resume.",
+   "proposed_spec_text": "#### Scenario: Unpause after non-playback-control commands\n\n- **WHEN** the voice pipeline resolves to a `NowPlaying`, weather query, shopping-list add, or volume-change command\n- **AND** `PlaybackIntent` was `ListenDucked` when `/listen` completed\n- **THEN** the orchestrator runs end-of-listen and resumes via the provider-appropriate API\n- **AND** transitions `PlaybackIntent` to `Playing`\n- **AND** audio comes back from the paused position (or live edge, for stale HLS)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "audio-duck-on-wake/all-http-and-watchdog-entry-points-route-through-the-single-module",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The method list was stale: callers also use begin_turn, begin_resolving, begin_follow_up_turn, close_follow_up, live_follow_up, mark_turn_outcome, mark_chime_ducked and intent. The point of the scenario, that the state is private to the module, holds (ConversationState fields, conversation.rs:293). http/listen.rs is now the http/listen/ directory.",
+   "proposed_spec_text": "#### Scenario: All HTTP and watchdog entry points route through the single module\n\n- **WHEN** a contributor greps the orchestrator crate for direct manipulation of the token counter, the `PlaybackIntent` enum, or the chime duck flag\n- **THEN** every match is inside the owning module's source file\n- **AND** `http/listening.rs`, `http/listen/`, `http/say.rs`, `whatsapp_inbound.rs`, the watchdog task, and skills that record a provider as playing reach that state only through the module's public methods; the state's fields are private to the module",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

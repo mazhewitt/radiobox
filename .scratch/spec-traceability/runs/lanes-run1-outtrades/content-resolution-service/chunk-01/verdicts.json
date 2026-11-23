@@ -1,0 +1,14 @@
+{
+ "capability": "content-resolution-service",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "content-resolution-service/upstream-bad-data-returns-http-502",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The cascade wraps a tier failure: MediaSelector's upstream_bad (tiers/tier2MediaSelector.ts:252, :262, :294) is recorded in tried[] and the response is 422 tier_exhausted (resolver/cascade.ts:82-94, :299-304).",
+   "proposed_spec_text": "#### Scenario: Upstream bad data returns HTTP 502\n\n- **WHEN** MediaSelector returns a 5xx, an empty media list, or a malformed body for a request the resolver expected to succeed\n- **THEN** the tier fails with `upstream_bad` (status 502) and a message that names the upstream (MediaSelector / RSS feed)\n- **AND** the cascade reports the exhausted tiers: the response is HTTP 422 with `error.kind: \"tier_exhausted\"`, and the `tried` entry for that tier carries the upstream message",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

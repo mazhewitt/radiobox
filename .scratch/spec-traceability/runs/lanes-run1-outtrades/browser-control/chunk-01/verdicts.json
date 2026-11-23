@@ -1,0 +1,22 @@
+{
+ "capability": "browser-control",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "browser-control/vpn-status-check-is-cached-with-timestamp",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "/health is deliberately non-blocking (.scratch/health-hangs-during-vpn-readiness-timeout/01): getLastKnownVpnReadiness (resolver/src/vpn.ts:132) returns the cached value and refreshes in the background, so last_check has no 10 s bound.",
+   "proposed_spec_text": "#### Scenario: VPN status check is cached with timestamp\n- **WHEN** a GET request is made to `/health`\n- **THEN** the response includes a `vpn.last_check` timestamp\n- **AND** the timestamp reflects when VPN status was last verified; `/health` never waits for a probe, so once the cached result is older than its 10 second lifetime the handler starts a background refresh and answers with the cached value, and the timestamp can be older than 10 seconds (after an idle gap, or while a probe is in flight)\n- **AND** callers can use this timestamp to decide whether to re-check or fall back",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "browser-control/navigate-to-an-invalid-url",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Never true for an unreachable URL: page.goto fails after Chromium has committed its own error page and nothing restores the previous one (resolver/src/browserRoutes.ts:31, navigation.ts:25; probed against headless Chrome in lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Navigate to an invalid URL\n- **WHEN** a POST request is made to `/navigate` with a malformed or unreachable URL\n- **THEN** the service returns an error response with a descriptive message\n- **AND** the previous page is not restored: an unreachable URL leaves the browser on Chromium's own error page, so the caller navigates again before using the page",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

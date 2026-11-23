@@ -93,12 +93,12 @@ The resolver SHALL distinguish between retriable and terminal failures and SHALL
 
 #### Scenario: Low-confidence on-demand match is treated as not-found
 
-- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice — specifically the candidate list is empty, OR the LLM ranking returns `{ "index": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`, OR a confirmation was offered and the window closed without a resolved answer
+- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice — specifically the candidate list is empty, OR the LLM ranking returns `{ "index": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`
 - **THEN** the orchestrator surfaces the result as HTTP 404 with `error.kind: "unknown_entity"`
 - **AND** does NOT play any candidate as a "best guess"
 - **AND** the deterministic token-overlap score alone SHALL NOT cause this outcome for a non-empty candidate set: a populated set in which nothing clears `MIN_PLAUSIBLE` is sent to the LLM ranker, not refused outright
 - **AND** the rank decision appears in orchestrator logs as one of `rank_path: "low_confidence"` (empty list), `"llm_none"` (LLM returned null), `"llm_invalid"` (malformed/out-of-range LLM response), `"fallback_low_confidence"` (Ollama unreachable with nothing plausible), or `"fallback_no_opinion"` (Ollama unreachable with something plausible — the rename of `"fallback_deterministic"`, which SHALL NOT appear)
-- **AND** a refusal caused by an unanswered confirmation keeps the `rank_path` of the path that selected the candidate — so an unanswered phonetic confirmation on an LLM pick still reads `rank_path: "llm_ranked"` — and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what failed on that turn
+- **AND** an offered confirmation is not a refusal: the turn that offers it answers HTTP 200 with the follow-up window open, and its rank line keeps the `rank_path` of the path that selected the candidate — so a phonetic confirmation on an LLM pick still reads `rank_path: "llm_ranked"` — and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what is in question on that turn. When the window closes unanswered nothing is played and no further response or rank line is produced; a reply arriving after expiry gets HTTP 200 with `follow_up: "expired"`
 
 #### Scenario: All tiers exhausted
 

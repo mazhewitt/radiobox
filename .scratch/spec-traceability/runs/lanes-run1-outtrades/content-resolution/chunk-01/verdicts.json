@@ -1,0 +1,22 @@
+{
+ "capability": "content-resolution",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/resolver-unreachable-surfaces-as-a-typed-error",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "map_resolver_error (resolve/errors.rs:73-85) maps an unparseable non-2xx body by status on purpose; only connection failures and the remaining statuses are resolver_unreachable. A test with a 502 HTML body got 502 resolve_failed.",
+   "proposed_spec_text": "#### Scenario: Resolver-unreachable surfaces as a typed error\n\n- **WHEN** the orchestrator's HTTP call to the resolver times out, connect-refuses, or returns a non-2xx response\n- **THEN** a connection-level failure is reported in the orchestrator's MCP envelope as `ok: false` with `error.kind: \"resolver_unreachable\"` (HTTP 503)\n- **AND** a non-2xx whose body matches the documented error schema has its typed error (`unknown_entity`, `tier_exhausted`, `vpn_unavailable`, `browser_unavailable`, `upstream_bad`, `validation`) mapped into the corresponding MCP envelope kind\n- **AND** a non-2xx whose body does not match the schema is mapped by its status: 401, 403 and 404 as `unknown_entity` (HTTP 404); 422 and 502 as `resolve_failed` (HTTP 502); any other status as `resolver_unreachable` (HTTP 503)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "content-resolution/low-confidence-on-demand-match-is-treated-as-not-found",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The 'window closed without a resolved answer' branch cannot produce a 404: the turn that offered the confirmation already answered 200 with the follow-up window open (skills/bbc.rs:844), silence produces no request, and a late reply gets 200 follow_up:expired (http/listen/follow_up.rs:56-61). The rank line is written once, at selection time (on_demand.rs:501-523).",
+   "proposed_spec_text": "#### Scenario: Low-confidence on-demand match is treated as not-found\n\n- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice \u2014 specifically the candidate list is empty, OR the LLM ranking returns `{ \"index\": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`\n- **THEN** the orchestrator surfaces the result as HTTP 404 with `error.kind: \"unknown_entity\"`\n- **AND** does NOT play any candidate as a \"best guess\"\n- **AND** the deterministic token-overlap score alone SHALL NOT cause this outcome for a non-empty candidate set: a populated set in which nothing clears `MIN_PLAUSIBLE` is sent to the LLM ranker, not refused outright\n- **AND** the rank decision appears in orchestrator logs as one of `rank_path: \"low_confidence\"` (empty list), `\"llm_none\"` (LLM returned null), `\"llm_invalid\"` (malformed/out-of-range LLM response), `\"fallback_low_confidence\"` (Ollama unreachable with nothing plausible), or `\"fallback_no_opinion\"` (Ollama unreachable with something plausible \u2014 the rename of `\"fallback_deterministic\"`, which SHALL NOT appear)\n- **AND** an offered confirmation is not a refusal: the turn that offers it answers HTTP 200 with the follow-up window open, and its rank line keeps the `rank_path` of the path that selected the candidate \u2014 so a phonetic confirmation on an LLM pick still reads `rank_path: \"llm_ranked\"` \u2014 and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what is in question on that turn. When the window closes unanswered nothing is played and no further response or rank line is produced; a reply arriving after expiry gets HTTP 200 with `follow_up: \"expired\"`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

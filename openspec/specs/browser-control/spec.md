@@ -14,7 +14,7 @@ The service SHALL accept a URL and navigate the browser to it.
 #### Scenario: Navigate to an invalid URL
 - **WHEN** a POST request is made to `/navigate` with a malformed or unreachable URL
 - **THEN** the service returns an error response with a descriptive message
-- **AND** the browser remains on its previous page
+- **AND** the previous page is not restored: an unreachable URL leaves the browser on Chromium's own error page, so the caller navigates again before using the page
 
 ### Requirement: Snapshot the accessibility tree
 The service SHALL return an accessibility tree snapshot of a page region as YAML.
@@ -84,7 +84,7 @@ The service SHALL expose an HTTP endpoint that reports VPN and browser process r
 #### Scenario: VPN status check is cached with timestamp
 - **WHEN** a GET request is made to `/health`
 - **THEN** the response includes a `vpn.last_check` timestamp
-- **AND** the timestamp reflects when VPN status was last verified (may be up to 10 seconds old due to caching)
+- **AND** the timestamp reflects when VPN status was last verified; `/health` never waits for a probe, so once the cached result is older than its 10 second lifetime the handler starts a background refresh and answers with the cached value, and the timestamp can be older than 10 seconds (after an idle gap, or while a probe is in flight)
 - **AND** callers can use this timestamp to decide whether to re-check or fall back
 
 ### Requirement: Report browser application state and playback

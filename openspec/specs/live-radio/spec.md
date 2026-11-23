@@ -434,7 +434,7 @@ An `error` state SHALL NOT end the listening session: `/seek` SHALL still be acc
 #### Scenario: A rewind after a give-up starts fresh even when it fails
 
 - **WHEN** `/state` reports `error` with `playback_stalled_repeatedly`
-- **AND** the user asks for a rewind, and the resolver replaces the master stream with the shim, but the `/seek` then answers `ok: false` (the shim reports no duration) or the shim fails to spawn
+- **AND** the user asks for a rewind, and the resolver replaces the master stream with the shim, and either the shim starts but never reports a duration (the `/seek` still answers `ok: true`, reporting the requested distance) or the shim fails to spawn (the `/seek` answers `ok: false`)
 - **THEN** a stall on the shim that did start gets `consecutive` 1 and the full backoff, not an immediate give-up
 - **AND** a shim that fails to spawn leaves `/state` in `error` as a failed replacement, with no second `playback_stalled_repeatedly` give-up
 

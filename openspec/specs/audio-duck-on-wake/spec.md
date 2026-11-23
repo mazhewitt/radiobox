@@ -120,7 +120,7 @@ The orchestrator SHALL NOT make resume decisions based on a per-skill `should_un
 
 #### Scenario: Unpause after non-playback-control commands
 
-- **WHEN** the voice pipeline resolves to a `Search`, `NowPlaying`, weather query, shopping-list add, or volume-change command
+- **WHEN** the voice pipeline resolves to a `NowPlaying`, weather query, shopping-list add, or volume-change command
 - **AND** `PlaybackIntent` was `ListenDucked` when `/listen` completed
 - **THEN** the orchestrator runs end-of-listen and resumes via the provider-appropriate API
 - **AND** transitions `PlaybackIntent` to `Playing`
@@ -341,7 +341,7 @@ This is a structural invariant making the safety arguments from the archived `pl
 
 - **WHEN** a contributor greps the orchestrator crate for direct manipulation of the token counter, the `PlaybackIntent` enum, or the chime duck flag
 - **THEN** every match is inside the owning module's source file
-- **AND** `http/listening.rs`, `http/listen.rs`, `http/say.rs`, `whatsapp_inbound.rs`, the watchdog task, and skills that record a provider as playing call only the module's public methods (`start`, `cancel`, `complete`, `current`, `note_provider_playing`, `note_user_stopped`, `end_listen_tts_only`)
+- **AND** `http/listening.rs`, `http/listen/`, `http/say.rs`, `whatsapp_inbound.rs`, the watchdog task, and skills that record a provider as playing reach that state only through the module's public methods; the state's fields are private to the module
 
 #### Scenario: All pre-existing listen-window scenarios still pass
 

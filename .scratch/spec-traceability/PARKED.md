@@ -168,3 +168,26 @@ Five minor out-trades; the full question and evidence are in the chunk's
 - `orchestrator-packaging/image-does-not-contain-a-rust-toolchain-or-node-chromium` (chunk-01). Image is >80MB because the runtime stage installs mpv + openssh-client (added for VmMpv in dea67ed8; VmMpv removed in a2aeaecd, nothing in the orchestrator spawns mpv/ssh today) plus curl (deliberate, f80eb700): are mpv/openssh-client vestigial (defect: drop them so the image shrinks toward the spec target) or kept on purpose (spec-wrong: drop the 80MB clause and list curl/mpv as allowed runtime deps)? Lean defect; answer triggers either a Containerfile cleanup or a spec edit.
 - `orchestrator-packaging/upgrade-path-is-image-build-image-load-restart` (chunk-01). /health reports only orchestrator.version (constant CARGO_PKG_VERSION) and started_at, never a commit SHA/build timestamp (task 11.3 was ticked without it): is the build identifier still wanted (defect: bake the source rev into the binary and surface it in /health) or is started_at + the SHA-bearing image tag enough (spec-wrong: replace the clause with 'reports a started_at later than the restart')? Lean spec-wrong; answer triggers either a small orchestrator feature or a one-line spec edit.
 - `test-harness/no-ci-workflow-is-changed-for-this-command` (chunk-01). Not an out-trade: ci.yml predates the harness change (a4ba414b), its only later edit (89854ada) is an unrelated protobuf install, and CI needs no Lima/UTM/VPN/BBC/Ollama. So should this be reclassified as holding (lean), or reworded as a standing invariant such as 'CI does not run make test-all or need VM/VPN/BBC/Ollama' (which would trigger a spec edit)?
+
+## Lanes run 1 (2026-11-23)
+
+Found when an honest test for the scenario was red on unchanged code.
+
+- `wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing`.
+  The spec says that with the capture device absent the wakeword unit backs
+  off after a bounded burst and settles in `failed`. It does not crash: it
+  blocks in the reopen loop, `/health` turns 503 after 30 s, two failed probes
+  restart it, and one cycle takes about 50 s, so `StartLimitBurst=10` in 300 s
+  is never reached (`radiobox-wakeword.container.j2:11`, `:78`, `:89`;
+  `satellite/src/health.py:24`). It restarts about once a minute for ever.
+  Lean: accept the code. A unit that settles in `failed` needs a person to
+  restart it, and the weekly XVF re-enumeration recovers on its own today.
+- `live-radio/auto-swap-failure-falls-back-to-existing-watchdog-error-path`.
+  The spec says a failed retry of the shim-to-master swap ends in the
+  `playback_stalled_repeatedly` error. That reason is used only when the
+  spawn call itself throws (`resolver/src/liveShimReopen.ts:250`). A master
+  that fails after spawning ends in `error` with reason
+  `playback_failed_to_start` or `playback_exited`
+  (`resolver/src/spawnPlayback.ts:389`, `:235`). The state is `error` either
+  way; only the reason differs.
+

@@ -117,8 +117,8 @@ HTTP status SHALL track the error kind: 400 for validation, 404 for unknown_enti
 #### Scenario: Upstream bad data returns HTTP 502
 
 - **WHEN** MediaSelector returns a 5xx, an empty media list, or a malformed body for a request the resolver expected to succeed
-- **THEN** the response is HTTP 502 with `error.kind: "upstream_bad"`
-- **AND** the message names the upstream (MediaSelector / RSS feed)
+- **THEN** the tier fails with `upstream_bad` (status 502) and a message that names the upstream (MediaSelector / RSS feed)
+- **AND** the cascade reports the exhausted tiers: the response is HTTP 422 with `error.kind: "tier_exhausted"`, and the `tried` entry for that tier carries the upstream message
 
 ### Requirement: Orchestrator delegates all content resolution to the resolver
 

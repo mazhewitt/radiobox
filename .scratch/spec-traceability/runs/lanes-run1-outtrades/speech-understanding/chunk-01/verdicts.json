@@ -1,0 +1,70 @@
+{
+ "capability": "speech-understanding",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/default-strip-removes-the-wake-phrase-from-a-one-shot-command",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Default strip removes the wake phrase from a one-shot command\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"hey jarvis play radio 4\"\n- **THEN** the orchestrator strips the leading \"hey jarvis\" from the transcript via the regex pass (no fuzzy table entry matches \"hey jarvis\")\n- **AND** the skills router receives \"play radio 4\" (modulo whitespace normalisation): the live-radio skill claims it and no LLM call is made; a stripped transcript that no skill claims reaches the LLM as the stripped text\n- **AND** the per-turn diagnostic includes `raw_transcript=\"hey jarvis play radio 4\"`, `stripped_transcript=\"play radio 4\"`, and `stripped_fuzzy=false`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-catches-non-j-word-wake-phrase-renderings",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Fuzzy table pass catches non-j-word wake-phrase renderings\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"my job is resume.\" (small.en mis-rendering the spoken \"Jarvis, resume\")\n- **THEN** the fuzzy table's \"my job is\" entry matches the transcript's start\n- **AND** the skills router receives \"resume.\" (not the regex pass's partial-match remainder \"is resume.\"), which `playback_control` claims by regex with no LLM call\n- **AND** the per-turn diagnostic includes `stripped_fuzzy=true` and `fuzzy_removed=\"my job is\"`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/fuzzy-table-pass-covers-medium-en-s-residual-wake-prefix-renderings",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Fuzzy table pass covers medium.en's residual wake-prefix renderings\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is either \"your job is increase volume.\" or \"the day job is resume playing.\" (medium.en renderings from the `bump-asr-to-medium-en` bench)\n- **THEN** the corresponding fuzzy table entry (\"your job is\" or \"the day job is\") matches and strips\n- **AND** the skills router receives the clean command: \"increase volume.\" reaches the LLM as that text, and \"resume playing.\" is claimed by `playback_control` with no LLM call",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/j-word-wildcard-covers-whisper-mis-hearings-of-jarvis",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: J-word wildcard covers Whisper mis-hearings of \"jarvis\"\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"hey, java stop.\" (Whisper mis-heard \"jarvis\" as \"java\")\n- **THEN** the strip regex matches \"hey, java \" via the j-word wildcard\n- **AND** the skills router receives \"stop.\", which `playback_control` claims by regex with no LLM call\n- **AND** the same strip applies to other observed mis-hearings: \"hey javid \u2026\", \"hey jevis \u2026\", \"hey jarbis \u2026\", etc.; a remainder no skill claims (for example \"tell me about otters.\") reaches the LLM as the stripped text",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/strip-miss-falls-through-unstripped-with-diagnostic",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Strip miss falls through unstripped with diagnostic\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"play radio 4\" (no leading wake phrase, e.g. wake phrase was clipped from the captured WAV)\n- **THEN** neither the fuzzy table nor the strip regex matches\n- **AND** the orchestrator logs a `wake.strip_miss` diagnostic at DEBUG\n- **AND** the skills router receives the unmodified transcript \"play radio 4\"\n- **AND** the resolved command behaves identically to a successful strip case",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/non-empty-post-strip-transcript-proceeds-normally",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1).",
+   "proposed_spec_text": "#### Scenario: Non-empty post-strip transcript proceeds normally\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"hey jarvis play radio 4\"\n- **AND** the strip yields \"play radio 4\"\n- **THEN** the orchestrator does NOT POST to `/play-canned/boop`\n- **AND** routes the stripped transcript as defined in \"Wake-phrase strip before LLM invocation\"",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/repeated-wake-phrases-collapse-to-whatever-follows-the-last-one",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Written before the skills router: a wakeword turn's stripped transcript now goes to the router, and a closed-vocabulary skill claims this utterance without an LLM call. An honest test asserting an LLM call was red (lanes run 1). The strip regex's repeated group consumes the whole run of wake phrases in one match, so 'matches the last occurrence' described the mechanism wrongly; the result is the same.",
+   "proposed_spec_text": "#### Scenario: Repeated wake phrases collapse to whatever follows the last one\n\n- **WHEN** a `/listen` request arrives with `source=wakeword`\n- **AND** the ASR transcript is \"hey jarvis hey jarvis stop\" (a stutter, or doubled detection)\n- **THEN** the strip removes everything up to and including the last \"hey jarvis \"\n- **AND** the skills router receives \"stop\", which `playback_control` claims by regex with no LLM call",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/bare-stop-is-not-a-timer-tool",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The requirement's own prose says regex-claimed phrases skip Gemma; PlaybackControlSkill's ^(?:stop|bye)$ claims bare stop (skills/playback_control/mod.rs:81) and dispatches with IntentVia::Regex.",
+   "proposed_spec_text": "#### Scenario: Bare `stop` is NOT a timer tool\n\n- **WHEN** the user says \"stop\" with no chime firing\n- **THEN** `playback_control` claims it by regex with `action=\"stop\"`, before any LLM call; neither `cancel_timer` nor `stop_everything` is selected\n- **AND** the orchestrator dispatches the existing radio-stop behaviour",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

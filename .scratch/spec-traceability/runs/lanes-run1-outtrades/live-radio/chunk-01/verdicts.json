@@ -1,0 +1,14 @@
+{
+ "capability": "live-radio",
+ "chunk": "lanes-run1",
+ "rows": [
+  {
+   "scenario_id": "live-radio/a-rewind-after-a-give-up-starts-fresh-even-when-it-fails",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "A shim that starts and reports no duration answers ok:true with the requested distance (resolver/src/liveShimReopen.ts:182-201); the existing test 'a rewind from the master after the give-up whose shim never reports a duration still answers ok' pins it. ok:false happens only when the shim fails to spawn.",
+   "proposed_spec_text": "#### Scenario: A rewind after a give-up starts fresh even when it fails\n\n- **WHEN** `/state` reports `error` with `playback_stalled_repeatedly`\n- **AND** the user asks for a rewind, and the resolver replaces the master stream with the shim, and either the shim starts but never reports a duration (the `/seek` still answers `ok: true`, reporting the requested distance) or the shim fails to spawn (the `/seek` answers `ok: false`)\n- **THEN** a stall on the shim that did start gets `consecutive` 1 and the full backoff, not an immediate give-up\n- **AND** a shim that fails to spawn leaves `/state` in `error` as a failed replacement, with no second `playback_stalled_repeatedly` give-up",
+   "by": "claude (main session), 2026-11-23, from the lanes run 1 set-aside evidence"
+  }
+ ]
+}

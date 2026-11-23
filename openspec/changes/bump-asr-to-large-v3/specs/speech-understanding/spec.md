@@ -27,7 +27,7 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 - **WHEN** a `/listen` request arrives with `source=wakeword`
 - **AND** the ASR transcript is "hey jarvis play radio 4"
 - **THEN** the orchestrator strips the leading "hey jarvis" from the transcript via the regex pass (no fuzzy table entry matches "hey jarvis")
-- **AND** the LLM is invoked with the prompt "play radio 4" (modulo whitespace normalisation)
+- **AND** the skills router receives "play radio 4" (modulo whitespace normalisation): the live-radio skill claims it and no LLM call is made; a stripped transcript that no skill claims reaches the LLM as the stripped text
 - **AND** the per-turn diagnostic includes `raw_transcript="hey jarvis play radio 4"`, `stripped_transcript="play radio 4"`, and `stripped_fuzzy=false`
 
 #### Scenario: Strip handles common mis-transcriptions
@@ -42,8 +42,8 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 - **WHEN** a `/listen` request arrives with `source=wakeword`
 - **AND** the ASR transcript is "hey, java stop." (Whisper mis-heard "jarvis" as "java")
 - **THEN** the strip regex matches "hey, java " via the j-word wildcard
-- **AND** the LLM is invoked with "stop."
-- **AND** the same applies to other observed mis-hearings: "hey javid …", "hey jevis …", "hey jarbis …", etc.
+- **AND** the skills router receives "stop.", which `playback_control` claims by regex with no LLM call
+- **AND** the same strip applies to other observed mis-hearings: "hey javid …", "hey jevis …", "hey jarbis …", etc.; a remainder no skill claims (for example "tell me about otters.") reaches the LLM as the stripped text
 
 #### Scenario: A short trailing-j-word utterance is the wake phrase whatever the ASR made of the "hey"
 
@@ -83,8 +83,8 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 
 - **WHEN** a `/listen` request arrives with `source=wakeword`
 - **AND** the ASR transcript is "hey jarvis hey jarvis stop" (a stutter, or doubled detection)
-- **THEN** the strip regex matches the last "hey jarvis " occurrence
-- **AND** the LLM is invoked with "stop"
+- **THEN** the strip removes everything up to and including the last "hey jarvis "
+- **AND** the skills router receives "stop", which `playback_control` claims by regex with no LLM call
 
 #### Scenario: Strip miss falls through unstripped with diagnostic
 
@@ -92,7 +92,7 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 - **AND** the ASR transcript is "play radio 4" (no leading wake phrase, e.g. wake phrase was clipped from the captured WAV)
 - **THEN** neither the fuzzy table nor the strip regex matches
 - **AND** the orchestrator logs a `wake.strip_miss` diagnostic at DEBUG
-- **AND** the LLM is invoked with the unmodified transcript "play radio 4"
+- **AND** the skills router receives the unmodified transcript "play radio 4"
 - **AND** the resolved command behaves identically to a successful strip case
 
 #### Scenario: Strip does not apply to non-wakeword sources
@@ -107,7 +107,7 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 - **WHEN** a `/listen` request arrives with `source=wakeword`
 - **AND** the ASR transcript is "my job is resume." (small.en mis-rendering the spoken "Jarvis, resume")
 - **THEN** the fuzzy table's "my job is" entry matches the transcript's start
-- **AND** the LLM is invoked with "resume." (not the regex pass's partial-match remainder "is resume.")
+- **AND** the skills router receives "resume." (not the regex pass's partial-match remainder "is resume."), which `playback_control` claims by regex with no LLM call
 - **AND** the per-turn diagnostic includes `stripped_fuzzy=true` and `fuzzy_removed="my job is"`
 
 #### Scenario: Fuzzy table pass covers medium.en's residual wake-prefix renderings
@@ -115,7 +115,7 @@ The transcription-traceability diagnostic (see "Transcription traceability") SHA
 - **WHEN** a `/listen` request arrives with `source=wakeword`
 - **AND** the ASR transcript is either "your job is increase volume." or "the day job is resume playing." (medium.en renderings from the `bump-asr-to-medium-en` bench)
 - **THEN** the corresponding fuzzy table entry ("your job is" or "the day job is") matches and strips
-- **AND** the LLM is invoked with the clean command ("increase volume." or "resume playing." respectively)
+- **AND** the skills router receives the clean command: "increase volume." reaches the LLM as that text, and "resume playing." is claimed by `playback_control` with no LLM call
 
 #### Scenario: Fuzzy table strips large-v3's prompt-tail "thank you jarvis" prefix
 
