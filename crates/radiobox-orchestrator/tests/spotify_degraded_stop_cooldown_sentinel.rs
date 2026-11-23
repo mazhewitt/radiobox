@@ -28,3 +28,18 @@ async fn repeated_stop_within_cooldown_does_not_rewrite_the_sentinel() {
         "a stop within the cooldown must not rewrite the sentinel"
     );
 }
+
+#[tokio::test]
+async fn force_stop_writes_the_sentinel_into_the_shared_trigger_directory() {
+    let dir = tempfile::TempDir::new().unwrap();
+    // The trigger directory may not exist yet inside the container.
+    let sentinel = dir.path().join("reclaim/forcestop.request");
+    let client = ForceStopClient::new(ForceStopConfig {
+        enabled: true,
+        sentinel_path: sentinel.clone(),
+        cooldown: Duration::from_secs(30),
+    });
+
+    assert_eq!(client.signal().await.unwrap(), SignalOutcome::Signalled);
+    assert!(sentinel.is_file(), "force-stop must write the sentinel file");
+}
