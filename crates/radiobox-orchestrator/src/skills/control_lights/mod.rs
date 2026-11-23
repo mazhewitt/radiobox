@@ -42,6 +42,8 @@ pub mod scoped;
 pub mod shelly;
 #[cfg(test)]
 mod tests_common;
+#[cfg(test)]
+mod utterance_dispatch_confirmation_tests;
 pub mod zone;
 
 use dispatch::dispatch_zone;
