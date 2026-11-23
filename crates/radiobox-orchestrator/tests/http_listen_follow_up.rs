@@ -1953,3 +1953,436 @@ async fn closed_prompt_reply_routed_to_bbc_without_a_tool_is_not_re_entered() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// speech-understanding: a reply to an outstanding clarification is understood
+// as a command (bare reply → implied action; complete command → run as is),
+// and a wake-phrase-only capture short-circuits to the late-boop.
+// ---------------------------------------------------------------------------
+
+/// "Which station?" — closed, as a skill opens it after an ambiguous request.
+fn which_station_clarification() -> Clarification {
+    Clarification {
+        skill: "bbc".to_string(),
+        kind: ClarificationKind::WhichStation,
+        candidates: vec![
+            Candidate {
+                id: "radio4".to_string(),
+                label: "Radio 4".to_string(),
+            },
+            Candidate {
+                id: "radio2".to_string(),
+                label: "Radio 2".to_string(),
+            },
+        ],
+        original_query: "play the radio".to_string(),
+        prompt_spoken: "Which station would you like to play?".to_string(),
+        rounds_used: 0,
+        on_dismiss: None,
+    }
+}
+
+/// Resolver stub whose `/play` answers with the `play/live-radio` contract
+/// body and records every `/play` request body.
+async fn spawn_live_play_resolver() -> (TestServer, PlayProbe) {
+    use radiobox_orchestrator::resolve::contracts::contract;
+    let probe = PlayProbe::default();
+    let play_probe = probe.clone();
+    let router = Router::new()
+        .route(
+            "/play",
+            post(move |Json(body): Json<Value>| {
+                let probe = play_probe.clone();
+                async move {
+                    probe
+                        .plays
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(body);
+                    (StatusCode::OK, Json(contract("play/live-radio")))
+                }
+            }),
+        )
+        .route("/state", get(|| async { Json(contract("state/idle")) }));
+    (spawn_server(router).await, probe)
+}
+
+#[tokio::test]
+async fn a_bare_station_reply_to_which_station_plays_it_in_the_same_conversation() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_live_play_resolver().await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let asr_url = spawn_asr_stub("Radio 4.").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let cfg = answering_config(resolver.base_url.clone(), asr_url);
+    let state = ServerState::new(cfg).expect("server state");
+    // The clarification was asked inside a live conversation.
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            which_station_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-bare-station",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_ne!(body["result"]["follow_up"], json!("discarded"), "body: {body}");
+    let plays = probe.plays.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(plays.len(), 1, "exactly one play: {plays:?} body: {body}");
+    let played = plays[0].to_string().to_lowercase();
+    assert!(
+        played.contains("radio 4") || played.contains("radio4") || played.contains("bbc_radio_fourfm"),
+        "the bare reply must play Radio 4: {played}"
+    );
+    assert_eq!(
+        state.conversation.session_id().await,
+        session_before,
+        "the reply runs in the SAME conversation (no new session)"
+    );
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the reply runs as a new turn of that conversation"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Every scoped `/api/chat` user text the Spotify open-prompt Ollama saw.
+type SeenChats = Arc<Mutex<Vec<String>>>;
+
+/// Ollama stub for the Spotify reply: the follow-up decider says `unrelated`
+/// (the verdict that used to drop a non-BBC command), the picker answers
+/// `spotify`, and the scoped spotify extraction returns `play_spotify`.
+async fn spawn_spotify_reply_ollama() -> (TestServer, SeenChats) {
+    let seen: SeenChats = Arc::new(Mutex::new(Vec::new()));
+    let tracked = seen.clone();
+    let reply = |content: &str| {
+        Json(json!({
+            "message": { "role": "assistant", "content": content },
+            "done": true,
+            "done_reason": "stop"
+        }))
+    };
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    let text = body["messages"]
+                        .as_array()
+                        .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
+                        .and_then(|m| m["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if body.get("tools").is_some() {
+                        tracked.lock().unwrap_or_else(|e| e.into_inner()).push(text.clone());
+                        return Json(json!({
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{ "function": {
+                                    "name": "play_spotify",
+                                    "arguments": { "artist": "billie eilish", "heard_text": text }
+                                } }]
+                            },
+                            "done": true,
+                            "done_reason": "stop"
+                        }));
+                    }
+                    if body
+                        .to_string()
+                        .contains("unrelated — the reply is none of the above")
+                    {
+                        reply("unrelated")
+                    } else {
+                        reply("spotify")
+                    }
+                }
+            }),
+        );
+    (spawn_server(app).await, seen)
+}
+
+/// Kills the spawned `mock-spotify` when the test ends (incl. on panic).
+struct MockSpotify(std::process::Child);
+impl Drop for MockSpotify {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_mock_spotify() -> (MockSpotify, String) {
+    use std::io::{BufRead, BufReader};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_mock-spotify"))
+        .env("MOCK_SPOTIFY_LISTEN", "127.0.0.1:0")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn mock-spotify");
+    let stdout = child.stdout.take().expect("mock stdout");
+    let mut line = String::new();
+    BufReader::new(stdout)
+        .read_line(&mut line)
+        .expect("read mock addr line");
+    (MockSpotify(child), format!("http://{}", line.trim()))
+}
+
+#[tokio::test]
+async fn an_open_prompt_spotify_command_is_run_not_discarded_for_naming_no_bbc_station() {
+    use radiobox_orchestrator::spotify::NowPlaying;
+    let _guard = env_guard();
+    let (_mock, spotify_base) = spawn_mock_spotify();
+    let (resolver, probe) = spawn_contract_play_resolver(true).await;
+    let (ollama, seen) = spawn_spotify_reply_ollama().await;
+    let asr_url = spawn_asr_stub("play Billie Eilish on Spotify").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let token_path = dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        json!({
+            "refresh_token": "dummy-refresh-token",
+            "client_id": "dummy-client-id",
+            "obtained_at": 0,
+            "scopes": "user-read-playback-state user-modify-playback-state user-read-currently-playing",
+        })
+        .to_string(),
+    )
+    .expect("write token");
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.spotify_token_path = token_path;
+    cfg.subsystems.spotify_accounts_base = spotify_base.clone();
+    cfg.subsystems.spotify_api_base = spotify_base;
+    let state = ServerState::new(cfg).expect("server state");
+    state
+        .conversation
+        .open_follow_up(
+            bbc_open_prompt(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-open-spotify",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_ne!(body["result"]["follow_up"], json!("discarded"), "body: {body}");
+    assert_eq!(body["tool"], json!("play_spotify"), "body: {body}");
+    assert_eq!(
+        seen.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        vec!["play billie eilish on spotify".to_string()],
+        "spotify extracts from the complete command (normalised), not a bbc rewrite"
+    );
+    assert!(
+        probe.names().is_empty(),
+        "the command is not forced into bbc: {body}"
+    );
+    match state
+        .spotify_client
+        .currently_playing()
+        .await
+        .expect("currently-playing")
+    {
+        NowPlaying::Playing { .. } => {}
+        NowPlaying::Idle => panic!("the Spotify command must have played: {body}"),
+    }
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
+/// Ollama stub that counts every `/api/chat` call.
+async fn spawn_counting_ollama() -> (TestServer, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let tracked = calls.clone();
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move || {
+                let tracked = tracked.clone();
+                async move {
+                    tracked.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({
+                        "message": { "role": "assistant", "content": "bbc" },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    (spawn_server(app).await, calls)
+}
+
+/// In-memory log sink for a thread-scoped subscriber.
+#[derive(Clone, Default)]
+struct LogCapture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+    type Writer = LogCapture;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_wake_phrase_only_capture_boops_skips_llm_and_ack_holds_window_and_logs() {
+    let _guard = env_guard();
+    let logs = LogCapture::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(logs.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::INFO)
+        .finish();
+    // Thread-scoped: the current-thread test runtime runs the whole turn here.
+    let _sub = tracing::subscriber::set_default(subscriber);
+
+    use radiobox_orchestrator::conversation::PlaybackIntent;
+    use radiobox_orchestrator::resolve::contracts::contract;
+    use radiobox_orchestrator::spotify::Provider;
+
+    let (satellite, canned) = spawn_canned_satellite().await;
+    let (ollama, llm_calls) = spawn_counting_ollama().await;
+    let asr_url = spawn_asr_stub("hey jarvis").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    // Resolver stub counting `/unpause` — the duck's restore.
+    let unpauses = Arc::new(AtomicUsize::new(0));
+    let unpause_tracked = unpauses.clone();
+    let resolver = spawn_server(Router::new().route(
+        "/unpause",
+        post(move || {
+            let tracked = unpause_tracked.clone();
+            async move {
+                tracked.fetch_add(1, Ordering::SeqCst);
+                Json(contract("unpause/playing"))
+            }
+        }),
+    ))
+    .await;
+
+    let mut cfg = test_config();
+    cfg.dry_run = false;
+    cfg.skill_picker_enabled = true;
+    cfg.satellite_url = satellite.base_url.clone();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.asr_url = asr_url;
+    let state = ServerState::new(cfg).expect("server state");
+    // BBC was playing when the wake fired: the listen window ducks it.
+    state.conversation.note_provider_playing(Provider::Bbc).await;
+    let token = state.conversation.start(&state).await;
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { token: t, .. } if t == token
+    ));
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-wake-only-boop",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_eq!(body["result"]["stripped_empty"], json!(true), "body: {body}");
+    assert_eq!(body["result"]["expecting_reprompt"], json!(true), "body: {body}");
+    let calls = canned.lock().expect("canned calls lock");
+    assert_eq!(
+        calls.play_canned,
+        vec!["boop".to_string()],
+        "exactly the late-boop, and no post-capture canned ack"
+    );
+    drop(calls);
+    assert_eq!(llm_calls.load(Ordering::SeqCst), 0, "the LLM must not be invoked");
+    assert_eq!(
+        state.conversation.current().await,
+        Some(token),
+        "the listen window is held for the after-boop capture"
+    );
+    assert!(
+        matches!(
+            state.conversation.intent().await,
+            PlaybackIntent::ListenDucked { token: t, .. } if t == token
+        ),
+        "the duck is held across the after-boop capture"
+    );
+    assert_eq!(unpauses.load(Ordering::SeqCst), 0, "no restore before the window ends");
+
+    // The after-boop window ends (the satellite times out and cancels it):
+    // the duck is restored then.
+    let cancel = axum::http::Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(format!(r#"{{"token":{token}}}"#)))
+        .expect("cancel request");
+    let cancel_resp = router(state.clone())
+        .oneshot(cancel)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(cancel_resp.status(), StatusCode::OK);
+    assert_eq!(unpauses.load(Ordering::SeqCst), 1, "the duck is restored when the window ends");
+    assert_eq!(state.conversation.intent().await, PlaybackIntent::Playing);
+    assert_eq!(state.conversation.current().await, None);
+    let text =String::from_utf8_lossy(&logs.0.lock().unwrap_or_else(|e| e.into_inner())).to_string();
+    assert!(
+        text.lines()
+            .any(|l| l.contains(" INFO ") && l.contains("wake.stripped_empty:")),
+        "wake.stripped_empty must be logged at INFO: {text}"
+    );
+}
