@@ -1953,3 +1953,77 @@ async fn closed_prompt_reply_routed_to_bbc_without_a_tool_is_not_re_entered() {
         );
     }
 }
+
+/// Two consecutive recoverable failures, both driven through `/listen`: the
+/// wake turn's unusable request opens bbc's clarify window (the first
+/// failure re-prompts), and the follow-up reply that ALSO extracts nothing
+/// returns the terminal failure ("Sorry, I couldn't find that.") instead of
+/// asking again — no third window, nothing played.
+#[tokio::test]
+async fn a_second_consecutive_failure_does_not_re_prompt() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_contract_play_resolver(true).await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let (piper, spoken) = spawn_piper_capturing_text().await;
+    let asr_url = spawn_asr_stub("mumble mumble.").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+
+    // Turn 1 (wake): recoverable failure → clarify, window opens.
+    let first = result_json(
+        router(state.clone())
+            .oneshot(multipart_listen_request(
+                "rb-fu-fail-1",
+                "RIFFfakeWAVE",
+                None,
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("first listen response"),
+    )
+    .await;
+    assert!(
+        state.conversation.is_awaiting_follow_up().await,
+        "the original failure opens a follow-up window: {first}"
+    );
+    let after_first = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        after_first,
+        vec!["I didn't find that BBC content. What would you like to play?".to_string()],
+        "the first failure re-prompts: {first}"
+    );
+
+    // Turn 2 (follow-up reply): fails recoverably again → terminal failure.
+    let second = result_json(
+        router(state.clone())
+            .oneshot(multipart_listen_request(
+                "rb-fu-fail-2",
+                "RIFFfakeWAVE",
+                Some("follow_up"),
+                None,
+                None,
+                None,
+            ))
+            .await
+            .expect("second listen response"),
+    )
+    .await;
+    let all = spoken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        all[after_first.len()..].to_vec(),
+        vec!["Sorry, I couldn't find that.".to_string()],
+        "the second failure speaks the terminal failure, not a re-prompt: {second}"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "no third window after a second consecutive failure: {second}"
+    );
+    assert!(probe.names().is_empty(), "nothing played: {second}");
+}
