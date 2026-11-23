@@ -16,8 +16,9 @@ use crate::server::ServerState;
 use crate::skills::playback_control::dispatch_playback;
 use crate::skills::spotify::aggregator::dispatch_play_spotify;
 use crate::skills::OrchestratorContext;
+use crate::skills::spotify::SpotifySkill;
 use crate::spotify::{Provider, SpotifyClient};
-use radiobox_voice::skill::IntentVia;
+use radiobox_voice::skill::{IntentVia, Skill, SkillFailureKind, Utterance};
 use radiobox_voice::{PlaybackAction, ResolvedCommand, ResolvedPlayable};
 
 /// Both host triggers installed: reclaim and force-stop enabled, each with its
@@ -158,5 +159,96 @@ async fn device_not_found_play_signals_only_reclaim() {
     assert!(
         !forcestop_sentinel(&dir).exists(),
         "a DeviceNotFound play must not signal the force-stop sentinel"
+    );
+}
+
+/// Every text the orchestrator sent to the Piper double, in order.
+async fn spoken_texts(piper: &MockServer) -> Vec<String> {
+    piper
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/speak")
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn degraded_play_speaks_not_authorised_and_signals_no_trigger() {
+    let dir = TempDir::new().unwrap();
+    let piper = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "success": true, "duration_ms": 1234, "audio_out": "default",
+            "voice": "en_GB-northern_english_male-medium", "chars": 41,
+        })))
+        .mount(&piper)
+        .await;
+    let satellite = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(202))
+        .mount(&satellite)
+        .await;
+    let config = Config {
+        tts_url: piper.uri(),
+        tts_enabled: true,
+        tts_timeout_secs: 5,
+        satellite_url: satellite.uri(),
+        ..both_triggers_config(&dir)
+    };
+    let state = ServerState::new(config).expect("state");
+    let ctx = OrchestratorContext::new(state);
+    assert!(ctx.state.spotify_client.is_degraded().await.is_some());
+
+    // The keyword-claimed skill path, as the router runs it.
+    let skill = SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.playback.clone(),
+    );
+    let utt = Utterance::text("play the Beatles on Spotify");
+    let claim = skill.claim(&ctx, &utt).await.expect("spotify keyword claims");
+    let failure = skill
+        .dispatch(&ctx, &utt, claim)
+        .await
+        .expect_err("play cannot be served on a dead token");
+    assert_eq!(failure.kind, SkillFailureKind::SpotifyUnauthorised);
+
+    // The aggregator path for the same request.
+    let play = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: Some("the Beatles".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play the Beatles on Spotify".to_string(),
+    };
+    let failure = dispatch_play_spotify(&ctx, &play, IntentVia::Llm)
+        .await
+        .expect_err("play cannot be served on a dead token");
+    assert_eq!(failure.kind, SkillFailureKind::SpotifyUnauthorised);
+
+    let authorisation_error = "Sorry, Spotify isn't authorised right now.".to_string();
+    assert_eq!(
+        spoken_texts(&piper).await,
+        vec![authorisation_error.clone(), authorisation_error]
+    );
+    assert!(
+        !forcestop_sentinel(&dir).exists(),
+        "a degraded play must not signal the force-stop trigger"
+    );
+    assert!(
+        !reclaim_sentinel(&dir).exists(),
+        "a degraded play must not signal the reclaim trigger"
     );
 }
