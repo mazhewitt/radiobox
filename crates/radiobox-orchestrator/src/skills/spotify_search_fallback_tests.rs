@@ -660,3 +660,84 @@ async fn exact_artist_pick_stays_silent() {
         outcome.confirmation
     );
 }
+
+/// Dispatch "play love cat on spotify" (artist-only) against a full
+/// artist/album/playlist search response.
+async fn dispatch_love_cat_against(
+    artists: serde_json::Value,
+    albums: serde_json::Value,
+    playlists: serde_json::Value,
+) -> radiobox_voice::skill::SkillOutcome {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "artist,album,playlist"))
+        .and(query_param("q", "love cat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": artists},
+            "albums": {"items": albums},
+            "playlists": {"items": playlists}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: Some("love cat".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play love cat on spotify".to_string(),
+    };
+    dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("artist-only play resolves")
+}
+
+/// No exact and no Double Metaphone artist ("Lovecats", "Lovecat Tribute"
+/// are near, not sound-alike): each fallback step, Spotify-owned playlist
+/// → top album → first playlist, is taken in order, and none is announced.
+#[tokio::test]
+async fn no_exact_or_soundalike_artist_walks_the_fallback_silently() {
+    let near_misses = json!([
+        {"uri": "spotify:artist:LOVECATS", "name": "Lovecats", "popularity": 20},
+        {"uri": "spotify:artist:TRIBUTE", "name": "Lovecat Tribute", "popularity": 50}
+    ]);
+    let album = json!([{"uri": "spotify:album:LITERAL", "name": "Love Cat Songs"}]);
+    let user_playlist = json!({"uri": "spotify:playlist:USER", "name": "love cat vibes",
+                               "owner": {"id": "some_user"}});
+    let spotify_playlist = json!({"uri": "spotify:playlist:EDITORIAL", "name": "Love Cat Mix",
+                                  "owner": {"id": "spotify"}});
+
+    let cases = [
+        // Spotify-owned playlist beats the album and an earlier user playlist.
+        (album.clone(), json!([user_playlist, spotify_playlist]), "spotify:playlist:EDITORIAL", "playlist"),
+        // No Spotify-owned playlist: the top album.
+        (album.clone(), json!([user_playlist]), "spotify:album:LITERAL", "album"),
+        // No album either: the first playlist.
+        (json!([]), json!([user_playlist]), "spotify:playlist:USER", "playlist"),
+    ];
+    for (albums, playlists, want_uri, want_type) in cases {
+        let outcome = dispatch_love_cat_against(near_misses.clone(), albums, playlists).await;
+        assert_eq!(outcome.result["state"], "playing");
+        assert_eq!(outcome.result["context_uri"], want_uri);
+        assert_eq!(outcome.result["context_type"], want_type);
+        assert!(
+            outcome.confirmation.is_none(),
+            "a fallback pick is not announced ({want_uri}): {:?}",
+            outcome.confirmation
+        );
+    }
+}
