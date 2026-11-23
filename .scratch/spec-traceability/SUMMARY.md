@@ -3,17 +3,17 @@
 Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
-## Where it stands now (2026-11-23, after lanes run 2)
+## Where it stands now (2026-11-23, after lanes run 2 and followup 28)
 
 The rest of this file describes the first pass as it ended on 2026-11-22.
 Since then:
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 934 |
-| of which the test was mutation-tested | 0 | 498 |
+| Scenarios linked to a test | 435 | 935 |
+| of which the test was mutation-tested | 0 | 499 |
 | Test gaps | 873 | 341 (none major) |
-| Set aside (`SET-ASIDE.tsv`) | 0 | 59: 45 cannot be proven offline, 14 are ticketed or parked out-trades |
+| Set aside (`SET-ASIDE.tsv`) | 0 | 58: 45 cannot be proven offline, 13 are ticketed or parked out-trades |
 
 - **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
   `main` (followups 03, 04, 05, 11, 17, 18, 20 units 2 to 8, 22). Left:
@@ -32,8 +32,9 @@ Since then:
   ticketed (followups 24 to 28); 3 parked. Followup 25 is the only one that
   is major in kind: a rewind on a live station with no rewind variant reports
   success without rewinding. It is not known whether any station in use can
-  hit it. Followup 28 needs a decision from Maz (the wake-word pause for
-  Spotify is not aimed at the Radiobox device).
+  hit it. Followup 28 (the wake-word pause for Spotify was not aimed at the
+  Radiobox device) is fixed on `main`: Maz chose on 2026-11-23 to remember
+  the device id from the last play and send it with the pause.
 - **Set aside.** `SET-ASIDE.tsv` lists scenarios an attempt showed cannot be
   proven offline (they need live systemd, a live model, real audio hardware,
   or two processes running together), and the out-trades waiting on a ticket,

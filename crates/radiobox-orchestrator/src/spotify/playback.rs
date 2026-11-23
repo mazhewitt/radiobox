@@ -111,6 +111,7 @@ impl SpotifyClient {
         let resp = self.api_request(Method::PUT, &path, Some(body)).await?;
         let status = resp.status();
         if status.is_success() || status == StatusCode::NO_CONTENT {
+            self.remember_played_device(device);
             return Ok(());
         }
         let text = resp.text().await.unwrap_or_default();
@@ -136,6 +137,7 @@ impl SpotifyClient {
                 status = status.as_u16(),
                 "play returned 403 Restriction violated — benign (playback proceeds on device), treating as success"
             );
+            self.remember_played_device(device);
             return Ok(());
         }
         Err(SpotifyError::Rejected {
@@ -148,10 +150,34 @@ impl SpotifyClient {
     /// the orchestrator's own pause so the librespot `paused` event it causes
     /// is not taken for a user pause (see [`super::autoresume`]).
     pub async fn pause(&self) -> Result<(), SpotifyError> {
+        self.pause_at("/v1/me/player/pause").await
+    }
+
+    /// The wake-word pause: [`Self::pause`] aimed at the device the last
+    /// successful play started on, so a session since moved to a phone is
+    /// left alone. With no play remembered (Spotify started from the app, or
+    /// the orchestrator restarted) it is the bare pause; it never looks the
+    /// device up, which would delay the capture. A stale id fails the pause.
+    pub async fn pause_played_device(&self) -> Result<(), SpotifyError> {
+        let id = self.played_device_id.lock().unwrap().clone();
+        match id {
+            Some(id) => {
+                let path = format!("/v1/me/player/pause?device_id={}", urlencode(&id));
+                self.pause_at(&path).await
+            }
+            None => self.pause().await,
+        }
+    }
+
+    async fn pause_at(&self, path: &str) -> Result<(), SpotifyError> {
         self.activity.note_own_pause(std::time::Instant::now());
-        let result = self.player_action("/v1/me/player/pause").await;
+        let result = self.player_action(path).await;
         self.activity.note_own_pause(std::time::Instant::now());
         result
+    }
+
+    fn remember_played_device(&self, device: &DeviceInfo) {
+        *self.played_device_id.lock().unwrap() = Some(device.id.clone());
     }
 
     /// `PUT /v1/me/player {device_ids:[id], play:true}` — hand playback back

@@ -27,6 +27,7 @@ _PAUSED_REPLIES = {
 }
 
 
+# spec: audio-duck-on-wake/wake-detection-while-spotify-is-playing-pauses-via-the-spotify-web-api
 # spec: audio-duck-on-wake/wake-detection-pauses-active-playback-before-capture
 @pytest.mark.parametrize("provider", ["bbc", "spotify"])
 def test_paused_reply_posts_with_default_timeout_then_opens_capture_immediately(

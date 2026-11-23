@@ -109,7 +109,9 @@ pub(super) async fn post_listening_start(
     // capture still runs.
     let provider = state.playback.current_provider().await;
     if provider == Provider::Spotify {
-        let paused = match state.spotify_client.pause().await {
+        // Aimed at the Radiobox device when a play through this orchestrator
+        // told us its id, so a session moved to a phone is not paused.
+        let paused = match state.spotify_client.pause_played_device().await {
             Ok(()) => true,
             Err(err) => {
                 tracing::warn!(

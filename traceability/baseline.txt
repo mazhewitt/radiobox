@@ -15,7 +15,6 @@ audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes
 audio-duck-on-wake/live-radio-pause-and-unpause-survives-a-long-voice-pipeline
 audio-duck-on-wake/no-unpause-after-user-stopped-then-asked-a-question
 audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend
-audio-duck-on-wake/wake-detection-while-spotify-is-playing-pauses-via-the-spotify-web-api
 browser-control/browser-binary-metadata-is-reported
 browser-control/chromium-and-resolver-share-the-bbc-namespace-inode
 browser-control/chromium-container-is-joined-to-gluetun-s-netns

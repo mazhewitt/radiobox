@@ -101,6 +101,10 @@ pub struct SpotifyClient {
     /// Own-pause / librespot player-event bookkeeping for the post-driftwatch
     /// auto-resume guard. See [`autoresume`].
     pub activity: autoresume::PlayerActivity,
+    /// Id of the Connect device the last successful `play_context` started
+    /// playback on. The wake-word pause is aimed at it (see
+    /// [`SpotifyClient::pause_played_device`]). `None` until a play succeeds.
+    pub(in crate::spotify) played_device_id: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl SpotifyClient {
@@ -149,6 +153,7 @@ impl SpotifyClient {
             api_base: API_DEFAULT.to_string(),
             device_name: "Radiobox".to_string(),
             activity: autoresume::PlayerActivity::default(),
+            played_device_id: Arc::default(),
         }
     }
 
