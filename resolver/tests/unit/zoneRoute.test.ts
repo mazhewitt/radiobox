@@ -72,6 +72,24 @@ describe('POST /output/zone', () => {
     await server.close()
   })
 
+  it('rejects an unknown zone with a 400 validation envelope and leaves the zone unchanged', async () => {
+    vi.mocked(getZoneInfo).mockReturnValue({ zone: 'kitchen', preference: 'kitchen', active: true })
+    const server = await makeServer()
+    const res = await fetch(`${server.baseUrl}/output/zone`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ zone: 'bedroom' }),
+    })
+    expect(res.status).toBe(400)
+    const body = await res.json()
+    expect(body.error.kind).toBe('validation')
+    expect(typeof body.error.message).toBe('string')
+    expect(body.error.message.length).toBeGreaterThan(0)
+    expect(vi.mocked(setZone)).not.toHaveBeenCalled()
+    const after = await fetch(`${server.baseUrl}/output/zone`)
+    expect((await after.json()).zone).toBe('kitchen')
+    await server.close()
+  })
+
   // spec: speaker-zones/post-sets-and-returns-the-new-zone
   it('returns 200 + new zone on success', async () => {
     vi.mocked(setZone).mockResolvedValue({ ok: true, zone: 'living_room' })
