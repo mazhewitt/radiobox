@@ -36,6 +36,7 @@ RULES FOR A TEST-GAP UNIT
 (i) No fixed sleeps to wait for an effect (CODING_STANDARDS.md, "no wall-clock synchronisation"): poll the condition against a bounded deadline. Eight lanes share this machine, so a test that depends on timing will fail under load.
 (j) Before you start, run "jj status": the working copy must be empty. If it is not, return status "blocked" and say what is there; do not clean it up.
 (k) Test commands in this workspace: Rust "cargo test -p <crate> ..." (own target dir, first build is slow); resolver "cd resolver && npx vitest run <file>"; satellite "cd satellite && uv run pytest <file>"; deploy and scripts tests "python3 -m pytest <file>" or the runner the neighbouring tests use.`
+(l) The test must be run by "make test-local", or it proves nothing later. Legs that already pick a new file up by themselves: cargo test (crates/**), vitest (resolver/tests/**), "python3 -m unittest discover -s deploy/_lib/tests" (unittest-style tests only, standard library plus what that directory already imports), "uv run pytest tests/" in satellite/, and "uv run --no-project --with pytest pytest deploy/satellite/tests". A file under scripts/tests/ is run only if deploy/test-all.sh names it: add a leg there beside the existing ones, say so in the report, and use only what that leg provides. Run your test through the leg's own command before you report.
 
 const linksPath = u => `${LINKS_DIR}/${u.id}.json`
 

@@ -88,7 +88,7 @@ A class-2 command that cannot be routed to a definite action — the system cann
 
 - **WHEN** the follow-up window is open and prior playback is active (e.g. ducked underneath)
 - **AND** the user says "stop"
-- **THEN** the system stops the playback (the stop resolves source-independently)
+- **THEN** the playback stays silent: the orchestrator records the stop (`PlaybackIntent` becomes `UserStopped`), so the ducked playback is not resumed when the window closes; it sends no separate stop to the resolver or Spotify, and the stream stays paused
 - **AND** closes the follow-up window
 - **AND** "stop" is not treated as a mere window dismissal that leaves playback running
 

@@ -191,3 +191,20 @@ Found when an honest test for the scenario was red on unchanged code.
   (`resolver/src/spawnPlayback.ts:389`, `:235`). The state is `error` either
   way; only the reason differs.
 
+
+## Lanes run 2 (2026-11-23)
+
+Found when an honest test for the scenario was red on unchanged code.
+
+- `content-resolution-service/mpv-that-never-starts-playing-is-killed`.
+  The spec says `GET /state` then reports
+  `{ "state": "error", "reason": "playback_failed_to_start", "message": "..." }`.
+  The kill at 15 s and the `error` state are right, but `/state` carries no
+  reason: `transitionTo` (`resolver/src/playback.ts:155`) takes
+  `{ reason, message }` and stores only `error: { code: -1, message }`, and
+  the message is "mpv did not start playback within 15s". (The repeated-stall
+  give-up is only recognisable because its message text contains
+  `playback_stalled_repeatedly`.) Nothing reads the reason today: the
+  orchestrator does not look for it. Either the spec's shape is wrong, or the
+  dropped `reason` is a slip; adding it to `/state` is a resolver contract
+  change. Lean: fix the spec's shape unless something needs the typed reason.

@@ -295,7 +295,7 @@ The image-tag scheme (`<git-short-sha>` for clean trees, `<git-short-sha>-dirty-
 - **GIVEN** `radiobox_image_cache_keep: 3` is set in `group_vars/all.yml` (or via `-e`)
 - **WHEN** `make deploy-pi` completes successfully
 - **THEN** each service retains at most 3 tarballs in `/var/cache/radiobox/images/`
-- **AND** no other role behaviour changes
+- **AND** the same value bounds the loaded image store (see "The loaded image store on the target is bounded after every successful deploy"); no other role behaviour changes
 
 #### Scenario: Retention is host-agnostic
 

@@ -1,0 +1,14 @@
+{
+ "capability": "continued-conversation",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "continued-conversation/a-stop-command-during-the-window-stops-playback-rather-than-being-dismissed",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "close_window (crates/radiobox-orchestrator/src/http/listen/follow_up.rs:263-283) only calls conversation.note_user_stopped(), close_follow_up and complete; its comment says complete restores the ducked playback \"except after a stop\". No stop is dispatched. The audible result is the one the scenario is for: playback does not come back.",
+   "proposed_spec_text": "#### Scenario: A stop command during the window stops playback rather than being dismissed\n\n- **WHEN** the follow-up window is open and prior playback is active (e.g. ducked underneath)\n- **AND** the user says \"stop\"\n- **THEN** the playback stays silent: the orchestrator records the stop (`PlaybackIntent` becomes `UserStopped`), so the ducked playback is not resumed when the window closes; it sends no separate stop to the resolver or Spotify, and the stream stays paused\n- **AND** closes the follow-up window\n- **AND** \"stop\" is not treated as a mere window dismissal that leaves playback running",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

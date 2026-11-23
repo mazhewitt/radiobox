@@ -1,0 +1,22 @@
+{
+ "capability": "maths-and-conversions",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "maths-and-conversions/parser-handles-how-many-cups-in-500-ml",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The parser normalises the unit: its own unit test asserts to == \"cup\" (crates/radiobox-orchestrator/src/skills/maths/parser.rs:849-853) and \"cup\" is the canonical unit in the spec's unit list.",
+   "proposed_spec_text": "#### Scenario: Parser handles \"how many cups in 500 ml\"\n\n- **WHEN** `MathsSkill::dispatch` runs for utterance `\"how many cups in 500 ml\"`\n- **THEN** the parser emits `Command::Convert { value: 500, from_unit: \"ml\", to_unit: \"cup\", heard_text: \"how many cups in 500 ml\" }` (units are normalised to their canonical form)\n- **AND** the activation record's `intent.via` is `\"regex\"`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  },
+  {
+   "scenario_id": "maths-and-conversions/square-root-request-polite-template",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Not a behaviour change: the spec has one polite template per failure kind (lines 272-274) and the scenario did not say which. Lanes unit B080 read it as the empty-reply template and set the scenario aside as an out-trade.",
+   "proposed_spec_text": "#### Scenario: Square root request \u2192 polite template\n\n- **WHEN** the user says \"what's the square root of 144\"\n- **THEN** the parser does not match\n- **AND** the Gemma fallback either returns empty (refusal) or returns a `calculate` call that `evalexpr` rejects\n- **AND** the spoken response is the polite template of the branch taken: `\"I can do arithmetic and conversions, but I didn't catch that one.\"` when Gemma returns empty, `\"I couldn't work that out.\"` when `evalexpr` rejects the expression\n- **AND** the activation record's `outcome` is `\"refused\"`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

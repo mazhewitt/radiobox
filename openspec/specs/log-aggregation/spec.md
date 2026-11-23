@@ -213,10 +213,12 @@ than one window after the last degraded one.
 
 #### Scenario: Ollama is dead and nobody has spoken to the box
 
-- **WHEN** the ranker liveness probe records a degraded outcome and no
+- **WHEN** the ranker liveness probe records degraded outcomes and no
   on-demand query has been made all day
-- **THEN** the provisioned alert rule enters the firing state within one probe
-  interval, without waiting for any spoken turn
+- **THEN** the provisioned alert rule enters the firing state once its
+  30-minute window holds a degraded probe and no healthy one: at the first
+  evaluation after the next probe is also degraded, 15 to 20 minutes after the
+  first degraded probe, without waiting for any spoken turn
 
 #### Scenario: A healthy ranker does not fire the rule
 

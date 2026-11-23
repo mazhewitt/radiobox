@@ -1,0 +1,14 @@
+{
+ "capability": "content-resolution",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "content-resolution/low-confidence-on-demand-match-is-treated-as-not-found",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "live_follow_up() returns None once the deadline has passed and the reply is routed as an ordinary utterance (src/http/listen/mod.rs:452-463, comment \"handle as an ordinary utterance\"); pinned by a_pick_from_window_that_expires_resolves_nothing_and_plays_nothing. The \"expired\" body is reachable only from follow_up_keep_listening (follow_up.rs:53-61).",
+   "proposed_spec_text": "#### Scenario: Low-confidence on-demand match is treated as not-found\n\n- **WHEN** the orchestrator's on-demand candidate ranking, applied to the merged Tier 1 + Tier 3 candidate list, yields no playable choice \u2014 specifically the candidate list is empty, OR the LLM ranking returns `{ \"index\": null }` or a malformed/out-of-range response, OR (when Ollama is unreachable) no candidate scores above `MIN_PLAUSIBLE`\n- **THEN** the orchestrator surfaces the result as HTTP 404 with `error.kind: \"unknown_entity\"`\n- **AND** does NOT play any candidate as a \"best guess\"\n- **AND** the deterministic token-overlap score alone SHALL NOT cause this outcome for a non-empty candidate set: a populated set in which nothing clears `MIN_PLAUSIBLE` is sent to the LLM ranker, not refused outright\n- **AND** the rank decision appears in orchestrator logs as one of `rank_path: \"low_confidence\"` (empty list), `\"llm_none\"` (LLM returned null), `\"llm_invalid\"` (malformed/out-of-range LLM response), `\"fallback_low_confidence\"` (Ollama unreachable with nothing plausible), or `\"fallback_no_opinion\"` (Ollama unreachable with something plausible \u2014 the rename of `\"fallback_deterministic\"`, which SHALL NOT appear)\n- **AND** an offered confirmation is not a refusal: the turn that offers it answers HTTP 200 with the follow-up window open, and its rank line keeps the `rank_path` of the path that selected the candidate \u2014 so a phonetic confirmation on an LLM pick still reads `rank_path: \"llm_ranked\"` \u2014 and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what is in question on that turn. When the window closes unanswered nothing is played and no further response or rank line is produced; a reply arriving after expiry is handled as an ordinary utterance, because the window is gone; HTTP 200 with `follow_up: \"expired\"` is returned only when the window expires while a reply to it is being resolved",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

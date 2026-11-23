@@ -62,7 +62,7 @@ The scoped LLM call SHALL use `think: false` (consistent with [`project_ollama_h
 #### Scenario: Parser handles "how many cups in 500 ml"
 
 - **WHEN** `MathsSkill::dispatch` runs for utterance `"how many cups in 500 ml"`
-- **THEN** the parser emits `Command::Convert { value: 500, from_unit: "ml", to_unit: "cups", heard_text: "how many cups in 500 ml" }`
+- **THEN** the parser emits `Command::Convert { value: 500, from_unit: "ml", to_unit: "cup", heard_text: "how many cups in 500 ml" }` (units are normalised to their canonical form)
 - **AND** the activation record's `intent.via` is `"regex"`
 
 #### Scenario: Gemma fallback handles a long-tail phrasing the parser misses
@@ -336,7 +336,7 @@ The parser SHALL not match these utterances. The Gemma fallback's `calculate` to
 - **WHEN** the user says "what's the square root of 144"
 - **THEN** the parser does not match
 - **AND** the Gemma fallback either returns empty (refusal) or returns a `calculate` call that `evalexpr` rejects
-- **AND** the spoken response is the polite template
+- **AND** the spoken response is the polite template of the branch taken: `"I can do arithmetic and conversions, but I didn't catch that one."` when Gemma returns empty, `"I couldn't work that out."` when `evalexpr` rejects the expression
 - **AND** the activation record's `outcome` is `"refused"`
 
 #### Scenario: Currency conversion request → polite template

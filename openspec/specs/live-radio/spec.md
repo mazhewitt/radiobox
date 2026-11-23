@@ -16,7 +16,7 @@ and so that a UK session's URLs are unchanged.
 
 #### Scenario: Play a station for live listening (happy path)
 - **WHEN** the user runs `radiobox play radio4`
-- **THEN** the orchestrator resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **THEN** the orchestrator forwards the station name "radio4" to the resolver, which maps it to BBC ID `bbc_radio_fourfm`
 - **AND** the resolver dispatches mpv to BBC's master live HLS URL (`https://a.files.bbci.co.uk/.../bbc_radio_fourfm.m3u8`) — the normal forward-only live HLS sliding window
 - **AND** mpv plays the live stream forward without ever hitting end-of-file
 - **AND** the playback state reports `state: "playing"` with no `duration` (or a small live-window duration)
@@ -94,7 +94,7 @@ the rest of the session, because nothing moves a session back to UK.
 #### Scenario: SOCKS proxy absence does not block live-radio resolution
 - **WHEN** the user runs `radiobox play radio4`
 - **AND** the SSH SOCKS tunnel is not running
-- **THEN** the orchestrator still resolves "radio4" to BBC ID `bbc_radio_fourfm`
+- **THEN** the orchestrator still forwards the station name "radio4" to the resolver, which maps it to BBC ID `bbc_radio_fourfm`
 - **AND** the resolver derives the live UK HLS manifest URL without requiring the SOCKS tunnel
 - **AND** does not fail the live-radio command with a "SOCKS proxy not reachable" resolution error
 
@@ -271,7 +271,7 @@ When mpv is already on the master live URL (the user was never rewound, or has a
 #### Scenario: Back to live with nothing playing returns refusal
 - **WHEN** the resolver state is `idle` (no live-radio session active)
 - **AND** the user issues "back to live"
-- **THEN** the orchestrator returns a graceful-refusal envelope ("nothing to catch up to") per the `skill-routing` capability
+- **THEN** the orchestrator returns a graceful-refusal envelope ("nothing's playing", status `nothing_playing`) per the `skill-routing` capability
 - **AND** the resolver is not asked to swap or respawn anything
 
 ### Requirement: A rewound session that catches up to live auto-swaps back to the live URL

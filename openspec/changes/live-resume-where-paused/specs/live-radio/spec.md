@@ -103,5 +103,5 @@ When mpv is on the master live URL at the live edge (the user was never rewound 
 #### Scenario: Back to live with nothing playing returns refusal
 - **WHEN** the resolver state is `idle` (no live-radio session active)
 - **AND** the user issues "back to live"
-- **THEN** the orchestrator returns a graceful-refusal envelope ("nothing to catch up to") per the `skill-routing` capability
+- **THEN** the orchestrator returns a graceful-refusal envelope ("nothing's playing", status `nothing_playing`) per the `skill-routing` capability
 - **AND** the resolver is not asked to swap or respawn anything

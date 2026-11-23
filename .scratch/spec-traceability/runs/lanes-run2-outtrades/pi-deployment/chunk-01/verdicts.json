@@ -1,0 +1,14 @@
+{
+ "capability": "pi-deployment",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/retention-bound-is-configurable",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "handlers/main.yml:471 passes the same radiobox_image_cache_keep to radiobox-prune-images.sh as RADIOBOX_IMAGE_KEEP, as the newer loaded-image-store requirement asks.",
+   "proposed_spec_text": "#### Scenario: Retention bound is configurable\n\n- **GIVEN** `radiobox_image_cache_keep: 3` is set in `group_vars/all.yml` (or via `-e`)\n- **WHEN** `make deploy-pi` completes successfully\n- **THEN** each service retains at most 3 tarballs in `/var/cache/radiobox/images/`\n- **AND** the same value bounds the loaded image store (see \"The loaded image store on the target is bounded after every successful deploy\"); no other role behaviour changes",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

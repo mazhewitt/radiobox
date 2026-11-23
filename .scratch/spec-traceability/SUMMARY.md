@@ -3,39 +3,48 @@
 Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
-## Where it stands now (2026-11-23)
+## Where it stands now (2026-11-23, after lanes run 2)
 
 The rest of this file describes the first pass as it ended on 2026-11-22.
 Since then:
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 712 |
-| of which the test was mutation-tested | 0 | 276 |
-| Test gaps | 873 | 591 (18 major) |
-| Set aside (`SET-ASIDE.tsv`) | 0 | 31: 22 cannot be proven offline, 9 are ticketed or parked out-trades |
+| Scenarios linked to a test | 435 | 934 |
+| of which the test was mutation-tested | 0 | 498 |
+| Test gaps | 873 | 341 (none major) |
+| Set aside (`SET-ASIDE.tsv`) | 0 | 59: 45 cannot be proven offline, 14 are ticketed or parked out-trades |
 
 - **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
   `main` (followups 03, 04, 05, 11, 17, 18, 20 units 2 to 8, 22). Left:
   followup 20 unit 1 (a resolver contract change) and followup 01. None of it
   is live until the next Pi deploy.
 - **Test gaps.** Closed by writing the missing test, mutation-testing it and
-  linking it: 34 scenarios by the serial scratch loop (batch 1), 220 by the
-  first parallel run. The parallel workflow is
+  linking it: 34 scenarios by the serial scratch loop (batch 1), 220 by
+  parallel run 1, 222 by parallel run 2. The parallel workflow is
   `.claude/workflows/test-gap-lanes.js`: jj workspaces ("lanes") under
   `~/radiobox-lanes`, planned by `tools/make_lanes.py`, folded into `main` by
-  the main session.
+  the main session. No gap graded major is left on the work list: each is
+  now linked to a mutation-tested test or set aside with a reason.
 - **What the new tests found.** A test that is red on unchanged code means the
-  "gap" was really an out-trade. So far: 16 more wrong specs, corrected
-  (`runs/lanes-run1-outtrades/`); 7 defects, ticketed (followups 24, 25, 26);
-  2 parked. Followup 25 is the only one that is major in kind: a rewind on a
-  live station with no rewind variant reports success without rewinding. It
-  is not known whether any station in use can hit it.
+  "gap" was really an out-trade. So far: 27 more wrong specs, corrected
+  (`runs/lanes-run1-outtrades/`, `runs/lanes-run2-outtrades/`); 11 defects,
+  ticketed (followups 24 to 28); 3 parked. Followup 25 is the only one that
+  is major in kind: a rewind on a live station with no rewind variant reports
+  success without rewinding. It is not known whether any station in use can
+  hit it. Followup 28 needs a decision from Maz (the wake-word pause for
+  Spotify is not aimed at the Radiobox device).
 - **Set aside.** `SET-ASIDE.tsv` lists scenarios an attempt showed cannot be
   proven offline (they need live systemd, a live model, real audio hardware,
   or two processes running together), and the out-trades waiting on a ticket,
   each with the reason. `TEST-GAPS.md` shows
   them in a closing section.
+- **Two test directories were in no gate leg.** Run 2 put tests in
+  `deploy/satellite/tests/` (pytest) and found that `make test-local` never
+  ran that directory: 71 existing tests, one of them failing on a stale
+  assertion. Both that directory and
+  `scripts/tests/test_log_aggregation_archive_health_and_bands.py` now have
+  legs in `deploy/test-all.sh`.
 - **Verified on the dev VM** at `6baaab6f` (2026-11-23): `make deploy-vm`
   healthy, `make test-vm` 10 of 10. `make test-all` itself is red on `main` at
   the corpus-replay stamp check until `web-query` lands (Maz, 2026-11-22:

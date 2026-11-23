@@ -155,7 +155,7 @@ The orchestrator SHALL NOT make resume decisions based on a per-skill `should_un
 - **WHEN** the user says "Jarvis, stop" while audio is playing
 - **AND** `PlaybackIntent` transitions to `UserStopped`
 - **AND** on a subsequent turn the user says "what's the weather"
-- **AND** `/listening/start` sees `PlaybackIntent == UserStopped` and does NOT pause (or pauses an already-paused Spotify session as a no-op)
+- **AND** `/listening/start` sends its usual pause, which changes nothing because nothing is playing (the resolver's `/pause` for BBC, the Web API pause for Spotify), and leaves `PlaybackIntent` at `UserStopped`
 - **AND** the weather skill returns its forecast
 - **THEN** end-of-listen sees `UserStopped` and does NOT resume
 - **AND** the audio that was stopped remains stopped after the weather response plays

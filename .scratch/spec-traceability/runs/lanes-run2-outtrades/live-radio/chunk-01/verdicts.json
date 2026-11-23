@@ -1,0 +1,30 @@
+{
+ "capability": "live-radio",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "live-radio/socks-proxy-absence-does-not-block-live-radio-resolution",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The orchestrator posts {kind: live_radio, name: \"radio4\"} unchanged (src/resolve/play.rs:35-41; pinned by play_live_radio_posts_live_radio_kind_and_returns_the_slice5_envelope). The mapping is the resolver's (resolver/src/playRoute.ts:30, resolveStationId).",
+   "proposed_spec_text": "#### Scenario: SOCKS proxy absence does not block live-radio resolution\n- **WHEN** the user runs `radiobox play radio4`\n- **AND** the SSH SOCKS tunnel is not running\n- **THEN** the orchestrator still forwards the station name \"radio4\" to the resolver, which maps it to BBC ID `bbc_radio_fourfm`\n- **AND** the resolver derives the live UK HLS manifest URL without requiring the SOCKS tunnel\n- **AND** does not fail the live-radio command with a \"SOCKS proxy not reachable\" resolution error",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  },
+  {
+   "scenario_id": "live-radio/back-to-live-with-nothing-playing-returns-refusal",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "back_to_live.rs:74-80 answers NothingPlaying with status nothing_playing and \"nothing's playing\"; \"nothing to catch up to\" is the Spotify and on-demand refusal. playback/back-to-live-with-nothing-playing already says so.",
+   "proposed_spec_text": "#### Scenario: Back to live with nothing playing returns refusal\n- **WHEN** the resolver state is `idle` (no live-radio session active)\n- **AND** the user issues \"back to live\"\n- **THEN** the orchestrator returns a graceful-refusal envelope (\"nothing's playing\", status `nothing_playing`) per the `skill-routing` capability\n- **AND** the resolver is not asked to swap or respawn anything",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  },
+  {
+   "scenario_id": "live-radio/play-a-station-for-live-listening-happy-path",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Same clause as live-radio/socks-proxy-absence-does-not-block-live-radio-resolution: the orchestrator posts {kind: live_radio, name: \"radio4\"} unchanged and the resolver maps it (resolver/src/playRoute.ts:30).",
+   "proposed_spec_text": "#### Scenario: Play a station for live listening (happy path)\n- **WHEN** the user runs `radiobox play radio4`\n- **THEN** the orchestrator forwards the station name \"radio4\" to the resolver, which maps it to BBC ID `bbc_radio_fourfm`\n- **AND** the resolver dispatches mpv to BBC's master live HLS URL (`https://a.files.bbci.co.uk/.../bbc_radio_fourfm.m3u8`) \u2014 the normal forward-only live HLS sliding window\n- **AND** mpv plays the live stream forward without ever hitting end-of-file\n- **AND** the playback state reports `state: \"playing\"` with no `duration` (or a small live-window duration)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

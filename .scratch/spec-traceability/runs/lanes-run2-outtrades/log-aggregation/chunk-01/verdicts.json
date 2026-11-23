@@ -1,0 +1,14 @@
+{
+ "capability": "log-aggregation",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "log-aggregation/ollama-is-dead-and-nobody-has-spoken-to-the-box",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The rule fires on degraded >= 1 AND ok == 0 over [30m], evaluated every 5m (ranker-probe-degraded.yml). The healthy probe 15 min before the first degraded one stays in the window, so the rule cannot fire until the next probe is degraded too. Evaluated offline at real 900 s probe spacing by lanes unit B016: false at T+0..840 s, true from T+900 s.",
+   "proposed_spec_text": "#### Scenario: Ollama is dead and nobody has spoken to the box\n\n- **WHEN** the ranker liveness probe records degraded outcomes and no\n  on-demand query has been made all day\n- **THEN** the provisioned alert rule enters the firing state once its\n  30-minute window holds a degraded probe and no healthy one: at the first\n  evaluation after the next probe is also degraded, 15 to 20 minutes after the\n  first degraded probe, without waiting for any spoken turn",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

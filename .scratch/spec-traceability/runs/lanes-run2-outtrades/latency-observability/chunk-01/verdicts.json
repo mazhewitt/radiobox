@@ -1,0 +1,14 @@
+{
+ "capability": "latency-observability",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "latency-observability/respawn-span-captures-watchdog-recovery",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "resetWatchdogLedger's doc comment (resolver/src/watchdog.ts:270-277): \"A pause does not end it: the orchestrator pauses on every wake\"; pinned by stall.test.ts \"a pause suspends retrying without resetting the episode\".",
+   "proposed_spec_text": "#### Scenario: Respawn span captures watchdog recovery\n\n- **WHEN** the resolver's playback watchdog kills mpv and respawns it on the same `ContentRef.url` after a mid-stream stall\n- **THEN** a `resolver.mpv.respawn` span is emitted with `attrs.reason: \"stall\"` and `attrs.stall_ms` reflecting the wall-clock time since the last advancing `playback-time`\n- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user stops, seeks (`/seek`) or issues a fresh `/play`; a pause does not reset it, and neither does a stream swap the resolver makes on its own)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

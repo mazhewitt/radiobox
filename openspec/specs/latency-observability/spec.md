@@ -216,13 +216,15 @@ The orchestrator component SHALL emit spans for the following stages while handl
 
 ### Requirement: Resolver stages
 
-The resolver component SHALL emit spans for the following stages while handling a `/play`, `/stop`, or `/resolve` request:
+The resolver component SHALL emit spans for the following stages while handling a `/play`, `/stop`, `/seek` or `/resolve` request, or while keeping a live stream playing:
 
 - `resolver.tier1` — RSS attempt.
 - `resolver.tier2` — BBC API attempt.
 - `resolver.tier3` — Playwright browser attempt.
 - `resolver.mpv.first_playing` — interval from mpv launch to first observed `playback-time` advance (≥ 0.5 s within a 5 s outer timeout). On timeout the span emits `ok: false` with `attrs.reason: "no_playback_time_advance"`.
 - `resolver.mpv.respawn` — emitted whenever the playback watchdog kills and respawns mpv on a stalled live-radio HLS stream, or surfaces a repeat-stall failure as `error` once the retry ceiling is reached. Carries `attrs.reason` (`"stall"`; `"exited"`, `"ended"`, `"failed_to_start"` or `"respawn_failed"` for a backoff respawn after the previous attempt's mpv exited, reached end of stream, failed to start, or failed to respawn; or `"playback_stalled_repeatedly"`), `attrs.stall_ms`, `attrs.last_playback_time`, `attrs.consecutive`, `attrs.url_tier`, and (for live-radio) `attrs.station`; the `"playback_stalled_repeatedly"` span additionally carries `attrs.attempts`, the number of respawns made in the stall episode.
+- `resolver.mpv.master_to_shim_seek` — a user rewind (`/seek`) on live radio that replaces the master stream with the rewind shim. Carries `attrs.reason` (`"master_to_shim_seek"`), `attrs.url_tier`, `attrs.station_id` and `attrs.position_s`.
+- `resolver.mpv.shim_to_live_swap` — the return from the rewind shim (or from a master stream that fell behind live after a pause) to the live master stream, whether the user asked for it or the resolver did it on its own. Carries `attrs.reason`, `attrs.url_tier` and, when known, `attrs.station_id`; a swap from a master behind live also carries `attrs.from` (`"master_behind_live"`) and `attrs.behind_live_s`.
 
 For each tier span, `attrs.outcome` SHALL be one of `"win"` (this tier produced the result), `"miss"` (tried but did not produce a result), or `"skip"` (not attempted, e.g., because a higher-priority tier already won).
 
@@ -261,7 +263,7 @@ There is deliberately no `"timeout"` value. The Tier 1 fetch sets no deadline of
 
 - **WHEN** the resolver's playback watchdog kills mpv and respawns it on the same `ContentRef.url` after a mid-stream stall
 - **THEN** a `resolver.mpv.respawn` span is emitted with `attrs.reason: "stall"` and `attrs.stall_ms` reflecting the wall-clock time since the last advancing `playback-time`
-- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user pauses, stops, seeks (`/seek`) or issues a fresh `/play`; a stream swap the resolver makes on its own does not reset it)
+- **AND** `attrs.consecutive` reflects this respawn's position in the current stall episode (1 for the first respawn, incremented on each further respawn while the stall persists; reset when playback advances, the user stops, seeks (`/seek`) or issues a fresh `/play`; a pause does not reset it, and neither does a stream swap the resolver makes on its own)
 
 #### Scenario: Repeat-stall span surfaces as error rather than respawn
 

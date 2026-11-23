@@ -1,0 +1,14 @@
+{
+ "capability": "audio-duck-on-wake",
+ "chunk": "lanes-run2",
+ "rows": [
+  {
+   "scenario_id": "audio-duck-on-wake/no-unpause-after-user-stopped-then-asked-a-question",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "listening.rs:134 calls resolve::pause on every non-Spotify kitchen wake with no UserStopped check; a pause with nothing playing is a no-op at the resolver. Conversation::start only skips the Playing->ListenDucked transition, so the intent stays UserStopped. The THEN clauses hold.",
+   "proposed_spec_text": "#### Scenario: No unpause after user stopped, then asked a question\n\n- **WHEN** the user says \"Jarvis, stop\" while audio is playing\n- **AND** `PlaybackIntent` transitions to `UserStopped`\n- **AND** on a subsequent turn the user says \"what's the weather\"\n- **AND** `/listening/start` sends its usual pause, which changes nothing because nothing is playing (the resolver's `/pause` for BBC, the Web API pause for Spotify), and leaves `PlaybackIntent` at `UserStopped`\n- **AND** the weather skill returns its forecast\n- **THEN** end-of-listen sees `UserStopped` and does NOT resume\n- **AND** the audio that was stopped remains stopped after the weather response plays",
+   "by": "claude (main session), 2026-11-23, from the lanes run 2 set-aside evidence"
+  }
+ ]
+}

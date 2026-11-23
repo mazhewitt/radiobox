@@ -1,0 +1,84 @@
+# Three minor defects found while writing the missing tests (lanes run 2)
+
+Status: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
+Priority: low
+Reported: 2026-11-23
+Reporter: claude (test-gap lanes run 2, workflow run `wf_f42de7ee-56b`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
+
+In each unit the spec is right and the code does not do it: an honest test
+was red on unchanged code. Do not edit `openspec/specs/` from this ticket.
+
+For every unit: failing test first, mutation-test it, tag the test with the
+scenario id, record it with `python3 scripts/spec_trace.py apply` and
+`promote --method mutation`, and remove the scenario's line from
+`SET-ASIDE.tsv`.
+
+## Unit 1 — the resolver logs stream URLs at INFO
+
+Scenario: `content-resolution-service/play-pause-stop-state-do-not-return-stream-urls`.
+
+The spec says no resolver log line for the playback endpoints includes a
+stream URL at INFO or above. `attachMpvOutputCapture`
+(`resolver/src/mpvProcess.ts:102`) logs every mpv output line unredacted as
+`mpv_line`, at level 30 for stdout and 40 for stderr. mpv is started with no
+`--msg-level` or quiet flag, so its `Playing: <url>` line is logged for every
+`/play`. The response-body clause already holds (the `onSend` hook at
+`resolver/src/playRoute.ts:84` strips `stream_url`).
+
+Build: replace any `http://` or `https://` URL in the line with a fixed marker
+before it is logged. Keep the rest of the line: it is there for diagnosis. Do
+not silence mpv.
+
+Test surface: resolver vitest with the fake mpv child. Feed
+` (+) Playing: https://x.invalid/r4.m3u8` on the child's stdout and on its
+stderr, capture `process.stderr`, and assert the `mpv_line` is logged without
+the URL. No contract change. Needs a resolver deploy to take effect.
+
+## Unit 2 — the verify playbook does not say which side failed
+
+Scenario: `network-isolation/verify-script-checks-source-and-generated-unit-presence`.
+
+The spec says failures are reported with diagnostics that point to the missing
+Quadlet source or to the failed generated service. In
+`deploy/ansible/roles/verification/tasks/main.yml`:
+
+- "Check Gluetun service is active" (`:18`) and "Check Chromium service is
+  active" (`:30`) are a bare `failed_when` with no message. Only the resolver
+  has a service-side `fail_msg` (`:42`).
+- "Assert Quadlet Image= refs are present" (`:478`) is the source-side check,
+  but its `fail_msg` tells the reader to inspect `journalctl -u <unit>` and
+  `podman logs`, which are service-side.
+- The generator-output check (Probe N, `:490`) is a bare `systemctl cat | grep`
+  with no message.
+
+Build: give gluetun and chromium the same register-then-assert shape as the
+resolver; make the source-side message name the missing or wrong
+`/etc/containers/systemd/<unit>.container` and the role that installs it; give
+Probe N a message that says the unit is not Quadlet generator output.
+
+Test surface: `deploy/_lib/tests/` (parse the YAML, as
+`test_network_isolation_verify_role_gates.py` does). Assert on the parsed
+task's `fail_msg`, not on raw file text: a comment must not satisfy the test.
+
+## Unit 3 — the Loki delivery check is not tied to the source host
+
+Scenario: `log-aggregation/deploy-verification-confirms-end-to-end-delivery`.
+
+The spec says verification confirms a recent log line **from the source host**
+is queryable. The query in
+`deploy/ansible/roles/verification/tasks/main.yml:919` is
+`{unit="radiobox-orchestrator.service"}` with no `host` matcher, although
+`config.alloy.j2:49-50` promotes `__journal__hostname` to the `host` label.
+Any other host shipping orchestrator lines to the same Loki satisfies it.
+
+Build: add `host="<the target's journal hostname>"` to the query. Use the
+hostname the journal reports on the target (an Ansible fact), not the
+inventory name, unless they are shown to be equal for the Pi.
+
+Not part of this unit: the scenario also says "failing the deploy otherwise",
+and the verification role runs from `verify.yml`, not from `update.yml`. That
+is how every verify probe works; leave it.
+
+Test surface: `deploy/_lib/tests/`, on the parsed task's `cmd`.
+
+## Comments

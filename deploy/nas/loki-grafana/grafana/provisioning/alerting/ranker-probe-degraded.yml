@@ -24,9 +24,11 @@
 # Window rationale: the probe interval is 900 s
 # (RADIOBOX_RANKER_PROBE_INTERVAL_SECS), so a 30 m window always contains the
 # last one or two probes if the orchestrator is alive. Consequently the rule
-# fires within one probe interval (<= ~15 min) of a degradation AND clears
-# within one probe interval of a recovery — the first healthy probe zeroes the
-# B == 0 leg. Do not shorten the window below two probe intervals: a single
+# fires once the NEXT probe is degraded too: the healthy probe from 15 min
+# before the first degraded one stays in the window until then, so firing
+# comes 15 to 20 min after the first degraded probe (measured offline,
+# 2026-11-23). It clears within one probe interval of a recovery — the first
+# healthy probe zeroes the B == 0 leg. Do not shorten the window below two probe intervals: a single
 # missed scrape would then leave both counts at 0 (which reads as healthy,
 # deliberately — the orchestrator being down is a different alert's job).
 #
