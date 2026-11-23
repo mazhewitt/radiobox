@@ -119,23 +119,38 @@ function mutationPrompt(lane, u, impl) {
   return `Mutation-test the NEW tests in the jj workspace ${lane.dir} (diff: "jj diff" there). You are the only agent using this workspace right now. Unit ${u.id}. Claimed: ${JSON.stringify(impl.linked)}. The diff is tests only, so there is no changed production line to mutate. For each claimed test: find the production branch that implements the scenario clause the test asserts, delete or invert it, run the focused command (${impl.focusedCommand}), confirm RED, restore the file BYTE-IDENTICALLY (copy the original aside outside the workspace first, cmp after), confirm GREEN. One mutation per distinct clause a test claims. A test that stays green when the code it claims to prove is broken is inert: report it with wentRed=false. Leave the tree exactly as you found it: "jj diff --stat" before and after must be identical.${rails(lane)}`
 }
 
+// An agent can die mid-stream (the CLI reports "computer went to sleep" under load). A dead
+// seal agent used to stop its whole lane; retry once, telling the retry what may be half-done.
+async function tryAgent(prompt, opts, again) {
+  const r = await agent(prompt, opts)
+  if (r) return r
+  log(`${opts.label}: agent returned nothing, retrying once`)
+  return agent(`${again}\n\n${prompt}`, { ...opts, label: `${opts.label}:again` })
+}
+const AGAIN = {
+  impl: 'NOTE: an earlier agent working on this unit died part-way. Its partial work may be in the working copy ("jj diff"): continue from it instead of starting over. Rule (j) (empty working copy at the start) does not apply to this attempt.',
+  fresh: 'NOTE: an earlier agent given this task died before answering. Do it afresh.',
+  mutation: 'NOTE: an earlier mutation agent died part-way and may have left a production file mutated. First run "jj diff --stat": the diff should hold only the unit\'s test files. Put any other changed file back with: jj file show -r @- <path> > <path>. Then do the task afresh.',
+  seal: 'NOTE: an earlier agent given this task died part-way. First run "jj status" and "jj log -r @- --no-graph": if the commit for this unit already exists and the working copy is empty, do NOT commit again; check the links file and report that commit.',
+}
+
 async function verify(lane, u, impl, prior) {
   let gate, confirmed = []
   if (!prior) {
     const [g, c] = await parallel([
-      () => agent(gatePrompt(lane, u, impl), { schema: GATE, phase: 'Verify', label: `suite:${u.id}`, model: 'sonnet', effort: 'low' }),
-      () => agent(criticPrompt(lane, u, impl), { schema: FINDINGS, phase: 'Verify', label: `critic:${u.id}`, agentType: 'critic', model: 'opus', effort: 'medium' }),
+      () => tryAgent(gatePrompt(lane, u, impl), { schema: GATE, phase: 'Verify', label: `suite:${u.id}`, model: 'sonnet', effort: 'low' }, AGAIN.fresh),
+      () => tryAgent(criticPrompt(lane, u, impl), { schema: FINDINGS, phase: 'Verify', label: `critic:${u.id}`, agentType: 'critic', model: 'opus', effort: 'medium' }, AGAIN.fresh),
     ])
     gate = g
     // a failed critic is not a pass
     confirmed = c ? (c.findings || []).filter(f => f.severity !== 'minor') : [{ title: 'critic returned nothing', severity: 'major', evidence: 'the critic agent failed; re-check every claimed scenario clause by clause' }]
   } else {
     const [g, res] = await parallel([
-      () => agent(gatePrompt(lane, u, impl), { schema: GATE, phase: 'Verify', label: `suite-2:${u.id}`, model: 'sonnet', effort: 'low' }),
-      () => agent(`A retry was made to address these confirmed findings on the uncommitted change in the jj workspace ${lane.dir} ("jj diff" there). For EACH (echo its \`id\`), decide from the current code whether it is now fixed, credibly rebutted (the implementer's rebuttal below is correct on the evidence), or still open. A finding about a scenario the implementer has since set aside (it is no longer in the claimed list) is fixed. Judge only these findings.
+      () => tryAgent(gatePrompt(lane, u, impl), { schema: GATE, phase: 'Verify', label: `suite-2:${u.id}`, model: 'sonnet', effort: 'low' }, AGAIN.fresh),
+      () => tryAgent(`A retry was made to address these confirmed findings on the uncommitted change in the jj workspace ${lane.dir} ("jj diff" there). For EACH (echo its \`id\`), decide from the current code whether it is now fixed, credibly rebutted (the implementer's rebuttal below is correct on the evidence), or still open. A finding about a scenario the implementer has since set aside (it is no longer in the claimed list) is fixed. Judge only these findings.
 Findings:\n${JSON.stringify(prior.confirmed.map((f, id) => ({ id, ...f })))}
 ${prior.inert.length ? `Tests previously found inert under mutation: ${JSON.stringify(prior.inert)}\n` : ''}Now claimed: ${JSON.stringify(impl.linked)}\nImplementer summary:\n${impl.summary}\nImplementer rebuttals:\n${impl.rebuttals || '(none)'}${READ_ONLY(lane)}${rails(lane)}`,
-        { schema: RESOLUTION, phase: 'Verify', label: `resolution:${u.id}`, agentType: 'critic', model: 'opus', effort: 'medium' }),
+        { schema: RESOLUTION, phase: 'Verify', label: `resolution:${u.id}`, agentType: 'critic', model: 'opus', effort: 'medium' }, AGAIN.fresh),
     ])
     gate = g
     const resolved = new Set((res?.items || []).filter(i => i.outcome !== 'open').map(i => i.id))
@@ -143,7 +158,7 @@ ${prior.inert.length ? `Tests previously found inert under mutation: ${JSON.stri
   }
   const gateOk = !!gate && (gate.green || gate.cause === 'environment')
   const mutation = gateOk
-    ? await agent(mutationPrompt(lane, u, impl), { schema: MUTATION, phase: 'Verify', label: `mutation${prior ? '-2' : ''}:${u.id}`, model: 'sonnet', effort: 'medium' })
+    ? await tryAgent(mutationPrompt(lane, u, impl), { schema: MUTATION, phase: 'Verify', label: `mutation${prior ? '-2' : ''}:${u.id}`, model: 'sonnet', effort: 'medium' }, AGAIN.mutation)
     : null
   const inert = (mutation?.results || []).filter(r => !r.wentRed)
   const pass = gateOk && !!mutation && mutation.allTestsObserveDefect && inert.length === 0 && confirmed.length === 0
@@ -170,17 +185,17 @@ function parkPrompt(lane, u, why) {
 }
 
 async function runUnit(lane, u) {
-  let impl = await agent(implPrompt(lane, u, ''), { schema: IMPL, phase: 'Implement', label: `impl:${u.id}:${u.capability}`, agentType: 'general-purpose', model: 'opus', effort: 'low' })
+  let impl = await tryAgent(implPrompt(lane, u, ''), { schema: IMPL, phase: 'Implement', label: `impl:${u.id}:${u.capability}`, agentType: 'general-purpose', model: 'opus', effort: 'low' }, AGAIN.impl)
   if (!impl) return { unit: u.id, lane: lane.name, capability: u.capability, ticket: u.ticket, status: 'failed', why: 'implementer returned nothing', scenarios: u.scenarios }
   if (impl.status !== 'done' || !impl.linked.length) {
-    const p = await agent(parkPrompt(lane, u, `implementer status ${impl.status}: ${impl.summary}`), { schema: SEAL, phase: 'Seal', label: `clean:${u.id}`, model: 'sonnet', effort: 'low' })
+    const p = await tryAgent(parkPrompt(lane, u, `implementer status ${impl.status}: ${impl.summary}`), { schema: SEAL, phase: 'Seal', label: `clean:${u.id}`, model: 'sonnet', effort: 'low' }, AGAIN.seal)
     return { unit: u.id, lane: lane.name, capability: u.capability, ticket: u.ticket, status: impl.status === 'blocked' ? 'blocked' : 'nothing-proven', linked: [], setAside: impl.setAside, summary: impl.summary, parkedCommit: p?.commit || '', treeClean: p?.treeClean }
   }
   let v = await verify(lane, u, impl, null)
   let rounds = 1
   if (!v.pass) {
     const note = retryNote(v) || `Verification did not pass: suite ${JSON.stringify(v.gate)}; mutation ${v.mutation ? 'ran' : 'did not run'}.`
-    const second = await agent(implPrompt(lane, u, note), { schema: IMPL, phase: 'Fix', label: `fix:${u.id}:${u.capability}`, agentType: 'general-purpose', model: 'opus', effort: 'medium' })
+    const second = await tryAgent(implPrompt(lane, u, note), { schema: IMPL, phase: 'Fix', label: `fix:${u.id}:${u.capability}`, agentType: 'general-purpose', model: 'opus', effort: 'medium' }, AGAIN.impl)
     rounds = 2
     if (second && second.status === 'done' && second.linked.length) {
       impl = second
@@ -192,10 +207,10 @@ async function runUnit(lane, u) {
   }
   if (!v.pass || !impl.linked.length) {
     const why = retryNote(v) || impl.summary
-    const p = await agent(parkPrompt(lane, u, why), { schema: SEAL, phase: 'Seal', label: `park:${u.id}`, model: 'sonnet', effort: 'low' })
+    const p = await tryAgent(parkPrompt(lane, u, why), { schema: SEAL, phase: 'Seal', label: `park:${u.id}`, model: 'sonnet', effort: 'low' }, AGAIN.seal)
     return { unit: u.id, lane: lane.name, capability: u.capability, ticket: u.ticket, status: 'parked', rounds, why: String(why).slice(0, 2000), linked: [], claimed: impl.linked, setAside: impl.setAside, parkedCommit: p?.commit || '', treeClean: p?.treeClean }
   }
-  const s = await agent(sealPrompt(lane, u, impl, v), { schema: SEAL, phase: 'Seal', label: `seal:${u.id}`, model: 'sonnet', effort: 'low' })
+  const s = await tryAgent(sealPrompt(lane, u, impl, v), { schema: SEAL, phase: 'Seal', label: `seal:${u.id}`, model: 'sonnet', effort: 'low' }, AGAIN.seal)
   return {
     unit: u.id, lane: lane.name, capability: u.capability, ticket: u.ticket,
     status: s?.commit ? 'sealed' : 'seal-failed', rounds, commit: s?.commit || '', treeClean: s?.treeClean, linksFileOk: s?.linksFileOk, note: s?.note || '',
