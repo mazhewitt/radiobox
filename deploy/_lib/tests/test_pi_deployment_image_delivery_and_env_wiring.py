@@ -224,5 +224,74 @@ class ShoppingListJidRenderTests(unittest.TestCase):
         self.assertNotIn("when:", render)
 
 
+KEEP_SLICE = "[:radiobox_image_cache_keep | int]"
+REMOVE_SLICE = "[radiobox_image_cache_keep | int:]"
+ROLE_DIR = ROLES / "image_delivery"
+
+
+def simulate_prune(decide: str, service: str, mtimes: list[int], keep: int) -> tuple[list[int], list[int]]:
+    """Apply the decide step's keep/remove slices to tarballs with these mtimes.
+
+    The two set_fact expressions must be exactly the newest-first sort sliced
+    at `radiobox_image_cache_keep | int`; the slice is then evaluated here the
+    way Jinja would evaluate it.
+    """
+    sort = f"(_{service}_tarballs.files | sort(attribute='mtime', reverse=true))"
+    assert f"_{service}_keep: \"{{{{ {sort}{KEEP_SLICE} |" in decide, service
+    assert f"_{service}_remove: \"{{{{ {sort}{REMOVE_SLICE} |" in decide, service
+    ordered = sorted(mtimes, reverse=True)
+    return ordered[:keep], ordered[keep:]
+
+
+def group_keep() -> int:
+    return int(re.search(r"(?m)^radiobox_image_cache_keep: (\d+)$", GROUP_ALL.read_text()).group(1))
+
+
+class TarballRetentionRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.blocks = task_blocks(IMAGE_HANDLERS.read_text())
+
+    def test_failed_load_keeps_tarballs_and_next_good_load_settles_count_to_keep(self):
+        keep = group_keep()
+        self.assertEqual(keep, 2)
+        for service in SERVICES:
+            load = self.blocks[f"load {service} image"]
+            # A successful load reports changed and notifies the prune.
+            self.assertIn(f"changed_when: \"'Loaded image' in {service}_load.stdout", load, service)
+            self.assertIn(f'- "prune {service} tarballs"', load, service)
+            self.assertIn("failed_when: false", load, service)
+            # Every prune step is gated on that load's success, so a failed
+            # load leaves older tarballs intact and a good one prunes.
+            gate = f"when: {service}_load.rc | default(0) == 0"
+            for step in ("enumerate", "decide", "log kept/removed", "delete old"):
+                self.assertIn(gate, self.blocks[f"{service} tarballs — {step}"], service)
+            # Inflated cache from the failed deploy plus the new tarball.
+            decide = self.blocks[f"{service} tarballs — decide"]
+            kept, removed = simulate_prune(decide, service, [10, 20, 30, 40, 50], keep)
+            self.assertEqual(kept, [50, 40], service)
+            self.assertEqual(len(removed), 3, service)
+            # A second successful deploy finds nothing extra to remove.
+            kept2, removed2 = simulate_prune(decide, service, kept + [60], keep)
+            self.assertEqual(len(kept2), keep, service)
+            self.assertEqual(len(removed2), 1, service)
+
+
+class TarballRetentionHostAgnosticTests(unittest.TestCase):
+    def test_bound_is_one_group_value_with_no_host_branching_in_the_role(self):
+        for path in sorted(ROLE_DIR.rglob("*")):
+            if path.is_file():
+                code = strip_comments(path.read_text())
+                branching = re.search(
+                    r"inventory_hostname|ansible_hostname|group_names|\bradiobox-(?:pi|vm)\b", code
+                )
+                self.assertIsNone(branching, f"{path}: {branching and branching.group(0)}")
+        # Defined once for every host; no group or host overrides it, so the
+        # dev VM and the Pi get the same per-service bound.
+        self.assertRegex(GROUP_ALL.read_text(), r"(?m)^radiobox_image_cache_keep: \d+$")
+        for path in sorted((INVENTORY / "group_vars").iterdir()) + sorted((INVENTORY / "host_vars").iterdir()):
+            if path != GROUP_ALL:
+                self.assertNotIn("radiobox_image_cache_keep", path.read_text(), path)
+
+
 if __name__ == "__main__":
     unittest.main()
