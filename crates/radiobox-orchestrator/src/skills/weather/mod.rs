@@ -48,7 +48,7 @@ mod prompts;
 mod tests_common;
 
 use dispatch::dispatch_weather;
-use prompts::WEATHER_SCOPED_SYSTEM_PROMPT;
+pub(crate) use prompts::WEATHER_SCOPED_SYSTEM_PROMPT;
 
 /// Weather is LLM-routed only — there is no closed-vocab regex path.
 ///
