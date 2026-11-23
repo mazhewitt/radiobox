@@ -6689,3 +6689,84 @@ mod episode_navigation_stepping_end_to_end {
         drop(resolver);
     }
 }
+
+// ---- episode-navigation: "the previous one" after the episode has finished ----
+mod episode_navigation_previous_one_after_finish {
+    use super::contract_stubs::{episode_entry, listing, play_chosen, state_stopped, with};
+    use super::dispatch_test_ctx;
+    use crate::server::{BbcContentKind, LastBbc};
+    use crate::skills::bbc::BbcSkill;
+    use crate::spotify::Provider;
+    use radiobox_voice::skill::{Skill, Utterance};
+    use serde_json::json;
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    /// More or Less `m004` finished ten minutes ago (`/state` is stopped,
+    /// nothing else has played since: only `m004` carries a `last_played_at`).
+    /// "play the previous one" steps from the finished episode, so the
+    /// episode BEFORE it, `m003`, plays by its pid.
+    #[tokio::test]
+    async fn the_previous_one_after_the_episode_finished_plays_the_one_before_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_stopped()))
+            .mount(&resolver)
+            .await;
+        let ten_minutes_ago = (chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                with(episode_entry("m005", "Newest"), "last_played_at", json!(null)),
+                with(episode_entry("m004", "Finished one"), "last_played_at", json!(ten_minutes_ago)),
+                with(episode_entry("m003", "Older"), "last_played_at", json!(null)),
+            ])))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_partial_json(json!({ "episode_pid": "m003" })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("Older", Some("m003"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::OnDemand,
+                station_or_title: "Finished one".to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: Some("m004".to_string()),
+                programme_title: Some("More or Less".to_string()),
+            })
+            .await;
+
+        let utt = Utterance::text("play the previous one".to_string());
+        let claim = BbcSkill::new()
+            .claim(&ctx, &utt)
+            .await
+            .expect("the bare phrase is claimed after a finished BBC episode");
+        let outcome = BbcSkill::new()
+            .dispatch(&ctx, &utt, claim)
+            .await
+            .expect("the episode before the finished one plays");
+
+        assert_eq!(outcome.result["episode_pid"], "m003", "{}", outcome.result);
+        assert_eq!(
+            outcome.result["spoken_confirmation"], "Playing More or Less, Older",
+            "{}",
+            outcome.result
+        );
+        // `.expect(1)` on the m003 play is verified on drop.
+        drop(resolver);
+    }
+}
