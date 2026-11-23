@@ -5885,3 +5885,68 @@ mod list_episodes {
         );
     }
 }
+
+// ---- speech-understanding test gaps (unit A012) ----
+
+/// Claims `text` through the real `BbcSkill::claim` and dispatches it against
+/// a resolver stub that only answers a live-radio `/play` for Radio 4.
+async fn claim_and_dispatch_live_radio_4(text: &str) -> SkillOutcome {
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let resolver = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/play"))
+        .and(body_partial_json(
+            json!({ "kind": "live_radio", "name": "bbc_radio_fourfm" }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(crate::resolve::contracts::contract("play/live-radio")),
+        )
+        .expect(1)
+        .mount(&resolver)
+        .await;
+
+    let ctx = dispatch_test_ctx(&dir, resolver.uri());
+    let utt = Utterance::text(text.to_string());
+    let skill = BbcSkill::new();
+    let claim = skill.claim(&ctx, &utt).await.expect("bbc should claim the utterance");
+    // The deterministic live-station claim, not the "bbc-keyword" fallback
+    // that defers to the scoped LLM extraction.
+    assert_eq!(claim.diagnostic.as_deref(), Some("bbc-live"), "for `{text}`");
+    assert_eq!(
+        claim.stored_resolved,
+        Some(ResolvedCommand {
+            playable: ResolvedPlayable::LiveStation("bbc_radio_fourfm".to_string()),
+            heard_text: text.to_string(),
+        }),
+        "for `{text}`"
+    );
+    skill
+        .dispatch(&ctx, &utt, claim)
+        .await
+        .expect("live-station dispatch should succeed")
+}
+
+#[tokio::test]
+async fn text_play_radio_4_produces_play_live_radio_for_bbc_radio_fourfm() {
+    let outcome = claim_and_dispatch_live_radio_4("play Radio 4").await;
+    assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
+    assert_eq!(outcome.result["station_id"], "bbc_radio_fourfm");
+}
+
+#[tokio::test]
+async fn conversational_wrapping_put_on_bbc_radio_4_please_plays_radio_4() {
+    let outcome = claim_and_dispatch_live_radio_4("Can you put on BBC Radio 4 please").await;
+    assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
+    assert_eq!(outcome.result["station_id"], "bbc_radio_fourfm");
+}
+
+#[tokio::test]
+async fn live_radio_command_carries_heard_text_of_the_wrapped_utterance() {
+    let outcome = claim_and_dispatch_live_radio_4("Can you put on BBC Radio 4 please").await;
+    assert_eq!(outcome.tool.as_deref(), Some("play_live_radio"));
+    assert_eq!(outcome.result["heard_text"], "Can you put on BBC Radio 4 please");
+}
