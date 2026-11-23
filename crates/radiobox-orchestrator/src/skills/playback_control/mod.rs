@@ -40,6 +40,8 @@ mod pause_resume_stop;
 mod playback_utterance_tests;
 mod restart;
 #[cfg(test)]
+mod restart_live_out_of_buffer_tests;
+#[cfg(test)]
 mod restart_scenario_tests;
 mod resume_provider;
 #[cfg(test)]
