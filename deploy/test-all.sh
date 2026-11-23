@@ -180,6 +180,12 @@ run_local() {
     python3 -m unittest scripts.tests.test_web_query_eval
   )
   (
+    # The Hue re-key runbook (docs/runbooks/hue-rekey.md) documents the
+    # re-pair, SOPS-update and redeploy recovery steps as concrete commands.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_pi_deployment_hue_rekey_runbook
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
