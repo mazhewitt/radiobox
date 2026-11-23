@@ -440,3 +440,57 @@ async fn scoped_maths_fallback_request_carries_only_calculate_and_convert_tools(
         assert!(!serialised.contains(other), "{other} leaked into {serialised}");
     }
 }
+
+#[tokio::test]
+async fn grams_to_ml_with_no_ingredient_is_unsupported_unit_with_polite_template() {
+    let _guard = env_guard();
+    let turn = listen_turn(
+        "how much space does two hundred of those take up",
+        Some(json!({
+            "name": "convert",
+            "arguments": {
+                "value": 200,
+                "from_unit": "g",
+                "to_unit": "ml",
+                "heard_text": "convert 200 grams to millilitres"
+            }
+        })),
+    )
+    .await;
+
+    assert_eq!(turn.record["intent"]["command"], json!("convert"), "{}", turn.record);
+    assert_eq!(turn.record["intent"]["args"]["from_unit"], json!("g"));
+    assert_eq!(turn.record["intent"]["args"]["to_unit"], json!("ml"));
+    assert!(turn.record["intent"]["args"]["ingredient"].is_null(), "{}", turn.record);
+    // No mass->volume entry without an ingredient.
+    assert!(radiobox_orchestrator::skills::maths::convert(200.0, "g", "ml", None).is_err());
+    assert_eq!(turn.result["state"], json!("unsupported_unit"), "{}", turn.result);
+    assert_eq!(turn.spoken, vec!["I can't convert g to ml.".to_string()]);
+}
+
+#[tokio::test]
+async fn cup_to_grams_with_no_ingredient_is_unsupported_and_never_assumes_water() {
+    let _guard = env_guard();
+    let turn = listen_turn(
+        "how heavy is a single cupful",
+        Some(json!({
+            "name": "convert",
+            "arguments": {
+                "value": 1,
+                "from_unit": "cup",
+                "to_unit": "g",
+                "heard_text": "how many grams in a cup"
+            }
+        })),
+    )
+    .await;
+
+    assert_eq!(turn.record["intent"]["command"], json!("convert"), "{}", turn.record);
+    assert!(turn.record["intent"]["args"]["ingredient"].is_null(), "{}", turn.record);
+    assert_eq!(turn.result["state"], json!("unsupported_unit"), "{}", turn.result);
+    assert_eq!(turn.spoken, vec!["I can't convert cup to g.".to_string()]);
+    // Not water density (1 cup = 250 g): no numeric result anywhere.
+    assert!(turn.result.get("result").is_none(), "{}", turn.result);
+    assert!(radiobox_orchestrator::skills::maths::convert(1.0, "cup", "g", None).is_err());
+    assert!(!turn.spoken[0].contains("250"));
+}
