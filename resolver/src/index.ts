@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
 import { runWithTurnId } from './span.js'
 import { launchBrowser, getPage, getBrowserStatus } from './browser.js'
-import { loginWithEnvCredentials, initAuthState, getSessionInfo } from './auth.js'
+import { loginWithEnvCredentials, initAuthState } from './auth.js'
 import { registerHealthRoute } from './health.js'
 import { getState } from './playback.js'
 import { reroutePlaybackBody } from './spawnPlayback.js'
@@ -21,6 +21,7 @@ import { resolveStationId } from './catalog.js'
 import { getVpnReadiness, getLiveFeedDecision, startVpnReadinessLog } from './vpn.js'
 import { getCookieHeader } from './cookieJar.js'
 import { registerLiveShimRoute } from './liveShimRoute.js'
+import { registerStatusRoute } from './statusRoute.js'
 import { initZoneState, createPipeWireController, startLivingRoomMonitor } from './zone.js'
 import { attachEpisodeMemory } from './episodeMemoryHooks.js'
 import { resolverPort } from './urls.js'
@@ -101,17 +102,7 @@ registerHealthRoute(app)
 
 // ── /status ───────────────────────────────────────────────────────────────────
 
-app.get('/status', async (_req, reply) => {
-  const session = getSessionInfo()
-  let page
-  try {
-    page = await getPage()
-  } catch (err: any) {
-    return reply.status(503).send({ error: err.message ?? 'browser unavailable' })
-  }
-  const playback = getState()
-  return { session, page: { url: page.url(), title: await page.title() }, playback }
-})
+registerStatusRoute(app, getState)
 
 registerLiveShimRoute(app)
 

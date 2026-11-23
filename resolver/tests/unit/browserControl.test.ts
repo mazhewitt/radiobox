@@ -1,23 +1,36 @@
 /**
  * browser-control: the raw a11y-tree routes (/navigate, /snapshot, /action,
  * /evaluate) driven through the real registerBrowserRoutes handlers against a
- * stub Playwright page.
+ * stub Playwright page, and /status through the real registerStatusRoute
+ * handler with the real in-memory playback state.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import Fastify from 'fastify'
 
-const state: { page: any } = { page: null }
+// realGetPage: fall through to the real browser.getPage (no browser launched).
+const state: { page: any; realGetPage: boolean } = { page: null, realGetPage: false }
 
-vi.mock('../../src/browser.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/browser.js')>()),
-  getPage: vi.fn(async () => state.page),
+vi.mock('../../src/browser.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/browser.js')>()
+  return {
+    ...original,
+    getPage: vi.fn(async () => (state.realGetPage ? original.getPage() : state.page)),
+  }
+})
+
+vi.mock('../../src/auth.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/auth.js')>()),
+  getSessionInfo: vi.fn(() => ({ authenticated: true, email: 'user@example.com' })),
 }))
 
 import { registerBrowserRoutes } from '../../src/browserRoutes.js'
+import { registerStatusRoute } from '../../src/statusRoute.js'
+import { getState, setCurrentStateInternal, transitionTo } from '../../src/playback.js'
 
 async function build() {
   const app = Fastify()
   registerBrowserRoutes(app, { debugRoutes: true })
+  registerStatusRoute(app, getState)
   await app.ready()
   return app
 }
@@ -30,7 +43,13 @@ function roleLocator(count: number) {
 
 beforeEach(() => {
   state.page = null
+  state.realGetPage = false
+  setCurrentStateInternal({ state: 'idle' })
 })
+
+function stubPage(url: string, title: string) {
+  return { url: () => url, title: async () => title }
+}
 
 describe('browser-control /action', () => {
   it('clicks the element matching role and name and confirms the action', async () => {
@@ -108,6 +127,85 @@ describe('browser-control /snapshot', () => {
     expect(res.json().snapshot).not.toContain('Nav item')
     expect(res.json().snapshot).not.toContain('Footer item')
     expect(res.body.length).toBeLessThan(fullPageYaml.length / 10)
+  })
+})
+
+describe('browser-control /snapshot with an invalid selector', () => {
+  it('returns a 404 not-found error when the selector matches no element', async () => {
+    const ariaSnapshot = vi.fn(async () => '- main')
+    const locator = vi.fn((_sel: string) => ({
+      count: async () => 0,
+      first: () => ({ ariaSnapshot }),
+    }))
+    state.page = { locator }
+    const app = await build()
+
+    const res = await app.inject({ method: 'POST', url: '/snapshot', payload: { selector: '#does-not-exist' } })
+
+    expect(locator).toHaveBeenCalledWith('#does-not-exist')
+    expect(res.statusCode).toBe(404)
+    expect(res.json()).toEqual({ error: 'No element matches selector: #does-not-exist' })
+    expect(ariaSnapshot).not.toHaveBeenCalled()
+  })
+})
+
+describe('browser-control /status playback states', () => {
+  it('reports playback.state idle with 200 when the page has no media element', async () => {
+    state.page = stubPage('https://www.bbc.co.uk/sounds', 'BBC Sounds')
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().playback).toEqual({ state: 'idle' })
+    expect(res.json().page).toEqual({ url: 'https://www.bbc.co.uk/sounds', title: 'BBC Sounds' })
+  })
+
+  it('reports loading with mediaTime, duration and source during a playback transition', async () => {
+    state.page = stubPage('https://www.bbc.co.uk/sounds', 'BBC Sounds')
+    setCurrentStateInternal({ state: 'idle', mediaTime: 12.5, duration: 3600, source: 'tier2' })
+    transitionTo('loading')
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().playback).toMatchObject({ state: 'loading', mediaTime: 12.5, duration: 3600, source: 'tier2' })
+  })
+
+  it('reports error with {code, message} and 200 when playback has failed', async () => {
+    state.page = stubPage('https://www.bbc.co.uk/sounds', 'BBC Sounds')
+    setCurrentStateInternal({ state: 'loading', source: 'tier1' })
+    transitionTo('error', { reason: 'network', message: 'network timeout', code: 7 })
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().playback.state).toBe('error')
+    expect(res.json().playback.error).toEqual({ code: 7, message: 'network timeout' })
+  })
+
+  it('reports paused with mediaTime, duration and source and 200 when paused', async () => {
+    state.page = stubPage('https://www.bbc.co.uk/sounds/play/m0028y0m', 'Desert Island Discs')
+    setCurrentStateInternal({ state: 'idle', mediaTime: 45.0, duration: 3600.0, source: 'tier3' })
+    transitionTo('paused')
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().playback).toMatchObject({ state: 'paused', mediaTime: 45.0, duration: 3600.0, source: 'tier3' })
+  })
+
+  it('returns 503 with an error field when the browser is not yet initialized', async () => {
+    state.realGetPage = true
+    const app = await build()
+
+    const res = await app.inject({ method: 'GET', url: '/status' })
+
+    expect(res.statusCode).toBe(503)
+    expect(res.json()).toEqual({ error: 'Browser is not initialized' })
   })
 })
 
