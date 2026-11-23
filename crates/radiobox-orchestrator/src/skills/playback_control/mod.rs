@@ -41,6 +41,8 @@ mod playback_utterance_tests;
 mod restart;
 mod resume_provider;
 mod seek;
+#[cfg(test)]
+mod seek_relative_dispatch_tests;
 mod seek_resume;
 #[cfg(test)]
 mod seek_resume_tests;
