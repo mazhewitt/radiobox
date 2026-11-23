@@ -46,7 +46,8 @@ Since then:
   assertion. Both that directory and
   `scripts/tests/test_log_aggregation_archive_health_and_bands.py` now have
   legs in `deploy/test-all.sh`.
-- **Verified on the dev VM** at `e51120ff` (2026-11-23, the run 2 fold-in):
+- **Verified on the dev VM** at `e51120ff` (2026-11-23, the run 2 fold-in)
+  and again at `e2b19515` (the followup 28 fix):
   `make deploy-vm` healthy, `make test-vm` 10 of 10. `make test-all` itself is red on `main` at
   the corpus-replay stamp check until `web-query` lands (Maz, 2026-11-22:
   "leave it until web-query lands").
