@@ -138,6 +138,8 @@ mod spotify_bare_play_tests;
 #[cfg(test)]
 mod skill_routing_manifest_derived_views_tests;
 #[cfg(test)]
+mod spotify_degraded_stop_trigger_independence_tests;
+#[cfg(test)]
 mod spotify_drift_tests;
 #[cfg(test)]
 mod spotify_search_fallback_tests;
