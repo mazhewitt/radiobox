@@ -35,6 +35,8 @@ mod back_to_live;
 mod bare_resume_tests;
 #[cfg(test)]
 mod bare_stop_tests;
+#[cfg(test)]
+mod skill_routing_wakeword_stop_normalisation_tests;
 mod pause_resume_stop;
 #[cfg(test)]
 mod playback_utterance_tests;
