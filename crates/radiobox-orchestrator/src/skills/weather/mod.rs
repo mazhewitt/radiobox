@@ -40,6 +40,8 @@ mod gemma_timeout_tests;
 #[cfg(test)]
 mod geocode_bias_tests;
 #[cfg(test)]
+mod late_evening_fallthrough_prose_tests;
+#[cfg(test)]
 mod location_override_tests;
 mod outcome;
 mod payload;
