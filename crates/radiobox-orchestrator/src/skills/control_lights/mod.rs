@@ -45,6 +45,8 @@ pub mod runtime;
 pub mod scoped;
 pub mod shelly;
 #[cfg(test)]
+mod shelly_relay_gen1_fanout_tests;
+#[cfg(test)]
 mod tests_common;
 #[cfg(test)]
 mod utterance_dispatch_confirmation_tests;
