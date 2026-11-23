@@ -344,8 +344,18 @@ async fn spotify_rig(
     token_dir: &tempfile::TempDir,
     asr_url: String,
 ) -> (Arc<ServerState>, Router, CallLog) {
+    spotify_rig_with(spotify, token_dir, asr_url, test_config().listen_watchdog_ms).await
+}
+
+async fn spotify_rig_with(
+    spotify: &MockServer,
+    token_dir: &tempfile::TempDir,
+    asr_url: String,
+    watchdog_ms: u64,
+) -> (Arc<ServerState>, Router, CallLog) {
     let (resolver, log) = spawn_resolver("state/paused").await;
     let mut cfg = test_config();
+    cfg.listen_watchdog_ms = watchdog_ms;
     cfg.resolver_url = resolver.base_url.clone();
     cfg.dry_run = false;
     cfg.asr_url = asr_url;
@@ -549,4 +559,334 @@ async fn stale_watchdog_for_cancelled_window_does_not_end_the_fresh_window() {
     ));
     assert_eq!(count(&log, "POST /unpause"), 1, "no end-of-listen for N+1");
     assert!(lines("WARN", &["listen_watchdog_fired", &format!("token={n}")]).is_empty());
+}
+
+// --- wake pauses playback, watchdog backstop ------------------------------
+
+#[tokio::test]
+async fn wake_while_bbc_plays_pauses_via_the_resolver_and_answers_paused_true() {
+    let _guard = begin();
+    let (state, app, log) = bbc_rig(60_000, "http://127.0.0.1:1".to_string()).await;
+
+    let result = wake(&app).await;
+    assert_eq!(count(&log, "POST /pause"), 1, "the pause is forwarded to the resolver");
+    assert_eq!(result["paused"], json!(true), "{result}");
+    assert_eq!(result["state"], json!("paused"), "{result}");
+    assert!(result.get("source").is_none(), "BBC pause has no spotify source: {result}");
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+}
+
+#[tokio::test]
+async fn watchdog_fires_for_an_abandoned_spotify_window_resumes_via_web_api_and_warns() {
+    let _guard = begin();
+    let spotify = spotify_mock(204).await;
+    let token_dir = tempfile::TempDir::new().unwrap();
+    let (state, app, log) =
+        spotify_rig_with(&spotify, &token_dir, "http://127.0.0.1:1".to_string(), 100).await;
+
+    let token = token_of(&wake(&app).await);
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+    // Neither /listen nor /listening/cancel is ever sent.
+    let needle = format!("token={token}");
+    eventually("listen_watchdog_fired at WARN", || {
+        let found = lines("WARN", &["listen_watchdog_fired"])
+            .iter()
+            .any(|l| field(l, &needle));
+        async move { found }
+    })
+    .await;
+    let spotify = &spotify;
+    eventually("Spotify resume lands", || async move {
+        spotify_requests(spotify, "PUT", "/v1/me/player/play").await.len() == 1
+    })
+    .await;
+    assert_eq!(count(&log, "POST /unpause"), 0, "no resolver resume for Spotify");
+    assert_eq!(state.conversation.current().await, None, "the window ended");
+    let s2 = state.clone();
+    eventually("intent back to Playing", || {
+        let s2 = s2.clone();
+        async move { matches!(s2.conversation.intent().await, PlaybackIntent::Playing) }
+    })
+    .await;
+}
+
+struct ScriptedAsr(Arc<Mutex<std::collections::VecDeque<&'static str>>>);
+
+#[tonic::async_trait]
+impl Asr for ScriptedAsr {
+    async fn transcribe(
+        &self,
+        _req: TonicRequest<TranscribeRequest>,
+    ) -> Result<TonicResponse<TranscribeResponse>, Status> {
+        let transcript = self
+            .0
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("ASR called more times than scripted");
+        Ok(TonicResponse::new(TranscribeResponse {
+            transcript: transcript.to_string(),
+            dur_ms: 1,
+            model_id: "stub".to_string(),
+        }))
+    }
+}
+
+async fn spawn_scripted_asr(script: &[&'static str]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind asr stub");
+    let addr = listener.local_addr().expect("asr stub addr");
+    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    let script = Arc::new(Mutex::new(script.iter().copied().collect()));
+    tokio::spawn(async move {
+        Server::builder()
+            .add_service(AsrServer::new(ScriptedAsr(script)))
+            .serve_with_incoming(incoming)
+            .await
+            .expect("asr stub serve");
+    });
+    format!("http://{addr}")
+}
+
+/// A `/listen` as the satellite sends it: the wake's token and epoch echoed.
+async fn listen_from(app: &Router, token: u64, epoch: u64, source: &str) -> Value {
+    let boundary = "radiobox-watchdog-window";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFfakeWAVE\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"source\"\r\n\r\n{source}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"listen_token\"\r\n\r\n{token}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"epoch\"\r\n\r\n{epoch}\r\n\
+         --{boundary}--\r\n"
+    );
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/listen")
+                .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .expect("listen");
+    body_json(response).await
+}
+
+fn deferred(token: u64, why: &str) -> bool {
+    let needle = format!("token={token}");
+    lines("DEBUG", &["listen_watchdog_deferred", why])
+        .iter()
+        .any(|l| field(l, &needle))
+}
+
+/// Ollama stub for a turn whose first LLM call is cold: the first
+/// `/api/chat` blocks until `release` is sent, every later call answers at
+/// once. The picker routes everything to `bbc`, bbc's scoped extraction
+/// (the call with tools) yields no tool, which is bbc's clarify-on-failure
+/// trigger, and the follow-up decider says `unrelated`. Each call's last
+/// user message is recorded.
+struct GatedOllama {
+    server: TestServer,
+    entered: Arc<std::sync::atomic::AtomicUsize>,
+    release: tokio::sync::watch::Sender<bool>,
+    users: CallLog,
+}
+
+impl GatedOllama {
+    fn entered(&self) -> usize {
+        self.entered.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn users(&self) -> Vec<String> {
+        self.users.lock().unwrap().clone()
+    }
+}
+
+async fn spawn_gated_ollama() -> GatedOllama {
+    fn user_text(body: &Value) -> String {
+        body["messages"]
+            .as_array()
+            .and_then(|msgs| msgs.iter().rev().find(|m| m["role"] == "user"))
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    }
+    let entered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (release, released) = tokio::sync::watch::channel(false);
+    let users: CallLog = Arc::new(Mutex::new(Vec::new()));
+    let (e, u) = (entered.clone(), users.clone());
+    let app = Router::new()
+        .route(
+            "/api/tags",
+            axum::routing::get(|| async { Json(json!({ "models": [] })) }),
+        )
+        .route(
+            "/api/chat",
+            axum::routing::post(move |Json(body): Json<Value>| {
+                let (e, u, mut released) = (e.clone(), u.clone(), released.clone());
+                async move {
+                    u.lock().unwrap().push(user_text(&body));
+                    if e.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                        released.wait_for(|r| *r).await.expect("release sender alive");
+                    }
+                    let content = if body.get("tools").is_some() {
+                        "I'm not sure what you mean."
+                    } else if body.to_string().contains("unrelated — the reply is none of the above") {
+                        "unrelated"
+                    } else {
+                        "bbc"
+                    };
+                    Json(json!({
+                        "message": { "role": "assistant", "content": content },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    GatedOllama {
+        server: spawn_server(app).await,
+        entered,
+        release,
+        users,
+    }
+}
+
+/// BBC playing and wake-ducked, a 100 ms watchdog, the skill picker on.
+async fn slow_turn_rig(asr_url: String) -> (Arc<ServerState>, Router, CallLog) {
+    let (resolver, log) = spawn_resolver("state/paused").await;
+    let mut cfg = test_config();
+    cfg.resolver_url = resolver.base_url.clone();
+    cfg.dry_run = false;
+    cfg.listen_watchdog_ms = 100;
+    cfg.skill_picker_enabled = true;
+    cfg.asr_url = asr_url;
+    let state = ServerState::new(cfg).expect("server state");
+    state.playback.switch_provider(Provider::Bbc).await;
+    state.conversation.note_provider_playing(Provider::Bbc).await;
+    std::mem::forget(resolver);
+    let app = router(state.clone());
+    (state, app, log)
+}
+
+/// Wake, then a `/listen` turn whose cold LLM call outlasts the watchdog
+/// period: assert the watchdog defers while that turn is in flight, then
+/// let it resolve into bbc's clarify prompt, which opens a no-wake
+/// follow-up window. Returns the token and the window's deadline.
+async fn slow_turn_opens_a_window(
+    state: &Arc<ServerState>,
+    app: &Router,
+    log: &CallLog,
+    ollama: &GatedOllama,
+) -> (u64, u64, std::time::Instant) {
+    let woke = wake(app).await;
+    let (token, epoch) = (token_of(&woke), woke["epoch"].as_u64().expect("epoch"));
+    let turn = tokio::spawn({
+        let app = app.clone();
+        async move { listen_from(&app, token, epoch, "wakeword").await }
+    });
+    eventually("the turn is in its LLM call", || {
+        let n = ollama.entered();
+        async move { n >= 1 }
+    })
+    .await;
+    eventually("deferred while resolving", || {
+        let d = deferred(token, "still resolving");
+        async move { d }
+    })
+    .await;
+    assert!(!turn.is_finished(), "the /listen turn is still resolving");
+    assert_eq!(count(log, "POST /unpause"), 0, "no end-of-listen while resolving");
+    assert!(lines("WARN", &["listen_watchdog_fired"]).is_empty());
+    assert_eq!(state.conversation.current().await, Some(token));
+
+    ollama.release.send(true).unwrap();
+    let first = turn.await.expect("listen task");
+    assert_eq!(first["result"]["expecting_followup"], json!(true), "{first}");
+    assert!(state.conversation.is_awaiting_follow_up().await);
+    let deadline = state.conversation.deadline().await.expect("window deadline");
+    assert!(
+        deadline > std::time::Instant::now() + Duration::from_millis(100),
+        "the window's deadline lies beyond the watchdog period"
+    );
+    (token, epoch, deadline)
+}
+
+#[tokio::test]
+async fn watchdog_defers_through_a_slow_turn_and_its_follow_up_so_the_reply_is_the_answer() {
+    let _guard = begin();
+    let ollama = spawn_gated_ollama().await;
+    let _ollama = OllamaEnv::set(&ollama.server.base_url);
+    let asr = spawn_scripted_asr(&["hey jarvis, find me something nice to hear", "the archers"]).await;
+    let (state, app, log) = slow_turn_rig(asr).await;
+
+    let (token, epoch, deadline) = slow_turn_opens_a_window(&state, &app, &log, &ollama).await;
+    logs().clear();
+    eventually("deferred while the window is live", || {
+        let d = deferred(token, "follow-up window live");
+        async move { d }
+    })
+    .await;
+    assert_eq!(count(&log, "POST /unpause"), 0, "no end-of-listen while the window is live");
+    assert!(lines("WARN", &["listen_watchdog_fired"]).is_empty());
+    assert_eq!(state.conversation.current().await, Some(token));
+
+    // The reply arrives within the deadline while the window is still open,
+    // so it is routed as the ANSWER to "what would you like to play?": bbc
+    // re-enters with it framed as "play the archers". A fresh utterance
+    // would only ever reach the LLM as "the archers".
+    assert!(state.conversation.is_awaiting_follow_up().await, "window still open");
+    assert!(std::time::Instant::now() < deadline);
+    listen_from(&app, token, epoch, "follow_up").await;
+    let users = ollama.users();
+    assert!(
+        users.iter().any(|u| u.contains("play the archers")),
+        "the reply was routed as the answer: {users:?}"
+    );
+    assert!(lines("WARN", &["listen_watchdog_fired"]).is_empty());
+}
+
+#[tokio::test]
+async fn watchdog_reaps_an_unanswered_follow_up_window_after_its_deadline_plus_grace() {
+    let _guard = begin();
+    let ollama = spawn_gated_ollama().await;
+    let _ollama = OllamaEnv::set(&ollama.server.base_url);
+    let asr = spawn_scripted_asr(&["hey jarvis, find me something nice to hear"]).await;
+    let (state, app, log) = slow_turn_rig(asr).await;
+
+    let (token, _epoch, deadline) = slow_turn_opens_a_window(&state, &app, &log, &ollama).await;
+
+    // No cancel, capture or new wake. The watchdog must not fire before the
+    // window's deadline plus its grace (2 s outside the crate's unit tests).
+    let needle = format!("token={token}");
+    let fired = || {
+        lines("WARN", &["listen_watchdog_fired"])
+            .iter()
+            .any(|l| field(l, &needle))
+    };
+    let not_before = deadline + Duration::from_secs(2);
+    while std::time::Instant::now() < not_before {
+        assert!(!fired(), "the watchdog fired before deadline + grace");
+        assert_eq!(count(&log, "POST /unpause"), 0, "the duck is held until deadline + grace");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    eventually("listen_watchdog_fired", || {
+        let f = fired();
+        async move { f }
+    })
+    .await;
+    eventually("end-of-listen resumes", || {
+        let done = count(&log, "POST /unpause") == 1;
+        async move { done }
+    })
+    .await;
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+    assert_eq!(state.conversation.current().await, None);
+    assert!(matches!(state.conversation.intent().await, PlaybackIntent::Playing));
 }
