@@ -519,3 +519,42 @@ async fn deadline_expiry_closes_silently_and_ignores_the_fallback() {
         "a dismissal is acknowledged aloud, unlike expiry"
     );
 }
+
+/// The unheard-episode offer ("find one you haven't listened to?") reaching
+/// its deadline with no reply: neither the offered episode nor the declared
+/// "no" fallback (the latest) is played, nothing is spoken or chimed, and the
+/// window closes back to idle.
+#[tokio::test]
+async fn an_unanswered_episode_offer_plays_nothing_and_closes_silently_at_its_deadline() {
+    let _guard = env_guard();
+    let rig = ducked_rig(&[]).await;
+    let epoch_before = rig.state.conversation.epoch().await;
+    rig.state
+        .conversation
+        .open_follow_up(offer_with_fallback(), Instant::now() - Duration::from_millis(1), 0)
+        .await;
+    assert!(
+        rig.state.conversation.live_follow_up().await.is_none(),
+        "past its deadline the offer can no longer take an answer"
+    );
+
+    cancel_on_deadline(&rig.state).await;
+
+    assert!(rig.plays().is_empty(), "an unanswered offer played: {:?}", rig.plays());
+    assert_eq!(
+        rig.ollama.other_calls.load(Ordering::SeqCst),
+        0,
+        "bbc is never re-entered with the offered episode or the fallback"
+    );
+    assert_eq!(rig.ollama.decider_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(rig.state.conversation.epoch().await, epoch_before, "no turn ran");
+    assert!(!rig.state.conversation.is_awaiting_follow_up().await);
+    assert!(rig.state.conversation.pending().await.is_none());
+    assert!(matches!(rig.state.conversation.phase().await, Phase::Idle));
+    assert!(rig.spoken().is_empty(), "expiry spoke: {:?}", rig.spoken());
+    assert!(
+        snapshot(&rig.satellite_paths).is_empty(),
+        "expiry made a sound on the satellite: {:?}",
+        snapshot(&rig.satellite_paths)
+    );
+}
