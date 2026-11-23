@@ -7,6 +7,7 @@
 //! drives the router on a current_thread runtime so the spans land on the
 //! capturing thread.
 
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::extract::Request;
@@ -107,9 +108,16 @@ async fn serve(router: Router) -> (String, tokio::task::JoinHandle<()>) {
 
 /// Ollama stub: every `/api/chat` answers with the current `content` (also
 /// the ASR stub's transcript) and, when set, one tool call. Both are swappable
-/// between turns.
+/// between turns. The second field delays each `/api/chat` answer by that
+/// many ms; the third counts `/api/chat` calls; the fourth keeps the
+/// `model` each call asked for.
 #[derive(Clone, Default)]
-struct OllamaScript(Arc<Mutex<(String, Option<Value>)>>);
+struct OllamaScript(
+    Arc<Mutex<(String, Option<Value>)>>,
+    Arc<AtomicU64>,
+    Arc<AtomicUsize>,
+    Arc<Mutex<Vec<String>>>,
+);
 
 impl OllamaScript {
     fn set(&self, content: &str, tool_call: Option<Value>) {
@@ -135,9 +143,16 @@ async fn spawn_ollama(script: OllamaScript) -> (String, tokio::task::JoinHandle<
         .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
         .route(
             "/api/chat",
-            post(move || {
+            post(move |Json(body): Json<Value>| {
                 let script = script.clone();
                 async move {
+                    script.2.fetch_add(1, Ordering::SeqCst);
+                    let model = body["model"].as_str().unwrap_or("").to_string();
+                    script.3.lock().unwrap().push(model);
+                    let delay_ms = script.1.load(Ordering::SeqCst);
+                    if delay_ms > 0 {
+                        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                    }
                     let (content, tool) = script.0.lock().unwrap().clone();
                     let mut message = json!({ "role": "assistant", "content": content });
                     if let Some(tool) = tool {
@@ -717,6 +732,174 @@ fn inbound_turn_id_reaches_play_stop_resolve_and_piper() {
     for (_, val) in &speaks {
         assert_eq!(val, &turn_id, "failing play: Piper /speak header; {speaks:?}");
     }
+    resolver_task.abort();
+    piper_task.abort();
+    ollama_task.abort();
+}
+
+// ── voice.intent ─────────────────────────────────────────────────────────────
+
+/// The `voice.intent` spans of a turn.
+fn intent_spans(spans: &[Value]) -> Vec<&Value> {
+    spans.iter().filter(|v| v["stage"] == "voice.intent").collect()
+}
+
+/// Ollama stub delay for the voice.intent timing tests: well above the rest
+/// of an in-process turn, so a span that does not wrap the round trip
+/// reports less.
+const OLLAMA_DELAY_MS: u64 = 400;
+
+/// An utterance no skill regex-claims goes to the aggregator, whose Ollama
+/// call emits one `voice.intent` span with `scope=aggregator`, the model
+/// name, and a `dur_ms` that covers the (delayed) Ollama round trip.
+#[test]
+fn aggregator_voice_intent_span_times_the_ollama_round_trip() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let rt = rt();
+    let script = OllamaScript::default();
+    script.set(
+        "tell me what's currently playing",
+        Some(json!({ "name": "now_playing", "arguments": { "heard_text": "tell me what's currently playing" } })),
+    );
+    script.1.store(OLLAMA_DELAY_MS, Ordering::SeqCst);
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama(script.clone()));
+    let _env = OllamaEnv::set(&ollama_url);
+    let (resolver_url, _seen, resolver_task) = rt.block_on(spawn_resolver(Catalog::Error, true));
+    let app = router(ServerState::new(base_config(resolver_url)).expect("server state"));
+
+    let spans = listen_turn(&rt, &app, "intent-agg-boundary", Some(&Uuid::new_v4().to_string()));
+
+    assert!(script.2.load(Ordering::SeqCst) >= 1, "the aggregator must call Ollama");
+    let intents = intent_spans(&spans);
+    assert_eq!(intents.len(), 1, "one voice.intent span; got {:?}", stages(&spans));
+    let span = intents[0];
+    assert_eq!(span["attrs"]["scope"], json!("aggregator"), "{span}");
+    let model = span["attrs"]["model"].as_str().expect("attrs.model");
+    let asked = script.3.lock().unwrap().clone();
+    assert!(!model.is_empty() && asked.iter().all(|m| m == model), "{span} vs {asked:?}");
+    let dur = span["dur_ms"].as_f64().expect("dur_ms");
+    assert!(
+        dur >= OLLAMA_DELAY_MS as f64,
+        "dur_ms must cover the {OLLAMA_DELAY_MS} ms Ollama round trip; {span}"
+    );
+    resolver_task.abort();
+    ollama_task.abort();
+}
+
+/// A skill that regex-claims the turn ("bbc") makes its own scoped Ollama
+/// call: one `voice.intent` span with `scope=scoped`, `skill=bbc`, the model
+/// name, and a `dur_ms` that covers the (delayed) Ollama round trip.
+#[test]
+fn scoped_voice_intent_span_times_the_ollama_round_trip() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let rt = rt();
+    let script = OllamaScript::default();
+    script.set(
+        "play that bbc thing about climate",
+        Some(json!({ "name": "play_audio", "arguments": { "query": "climate", "heard_text": "play that bbc thing about climate" } })),
+    );
+    script.1.store(OLLAMA_DELAY_MS, Ordering::SeqCst);
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama(script.clone()));
+    let _env = OllamaEnv::set(&ollama_url);
+    let (resolver_url, _seen, resolver_task) = rt.block_on(spawn_resolver(Catalog::Error, true));
+    let app = router(ServerState::new(base_config(resolver_url)).expect("server state"));
+
+    let spans = listen_turn(&rt, &app, "intent-scoped-boundary", Some(&Uuid::new_v4().to_string()));
+
+    assert!(script.2.load(Ordering::SeqCst) >= 1, "the BBC skill must call Ollama");
+    let intents = intent_spans(&spans);
+    assert_eq!(intents.len(), 1, "one voice.intent span; got {:?}", stages(&spans));
+    let span = intents[0];
+    assert_eq!(span["attrs"]["scope"], json!("scoped"), "{span}");
+    assert_eq!(span["attrs"]["skill"], json!("bbc"), "{span}");
+    let model = span["attrs"]["model"].as_str().expect("attrs.model");
+    let asked = script.3.lock().unwrap().clone();
+    assert!(!model.is_empty() && asked.iter().all(|m| m == model), "{span} vs {asked:?}");
+    let dur = span["dur_ms"].as_f64().expect("dur_ms");
+    assert!(
+        dur >= OLLAMA_DELAY_MS as f64,
+        "dur_ms must cover the {OLLAMA_DELAY_MS} ms Ollama round trip; {span}"
+    );
+    resolver_task.abort();
+    ollama_task.abort();
+}
+
+/// A pure-regex turn ("stop") is dispatched straight to the resolver: Ollama
+/// is never called and no `voice.intent` span is emitted.
+#[test]
+fn regex_fast_path_turn_emits_no_voice_intent_span_and_skips_ollama() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let rt = rt();
+    let script = OllamaScript::default();
+    script.set("stop", None);
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama(script.clone()));
+    let _env = OllamaEnv::set(&ollama_url);
+    let (resolver_url, seen, resolver_task) = rt.block_on(spawn_resolver(Catalog::Error, true));
+    let app = router(ServerState::new(base_config(resolver_url)).expect("server state"));
+
+    let spans = listen_turn(&rt, &app, "intent-regex-boundary", Some(&Uuid::new_v4().to_string()));
+
+    let st = stages(&spans);
+    assert!(st.iter().any(|s| s == "orch.recv"), "turn ran; {st:?}");
+    assert!(
+        seen.routes().iter().any(|r| r == "/stop"),
+        "the matched stop must reach the resolver; {:?}",
+        seen.all()
+    );
+    assert_eq!(script.2.load(Ordering::SeqCst), 0, "a regex turn must not call Ollama");
+    assert!(intent_spans(&spans).is_empty(), "no voice.intent span expected; {st:?}");
+    resolver_task.abort();
+    ollama_task.abort();
+}
+
+// ── stop failure ─────────────────────────────────────────────────────────────
+
+/// Resolver stub whose `/stop` fails with `upstream_bad`.
+async fn spawn_failing_stop_resolver() -> (String, Seen, tokio::task::JoinHandle<()>) {
+    let seen = Seen::default();
+    let s = seen.clone();
+    let router = Router::new().route(
+        "/stop",
+        post(move |req: Request| {
+            let s = s.clone();
+            async move {
+                s.record("/stop", &req);
+                (StatusCode::BAD_GATEWAY, Json(contract("errors/upstream_bad")))
+            }
+        }),
+    );
+    let (url, task) = serve(router).await;
+    (url, seen, task)
+}
+
+/// A failing Stop emits no `orch.tts.error` span even with TTS enabled,
+/// while `orch.recv` ends not-ok with `attrs.outcome` naming the failure kind.
+#[test]
+fn stop_failure_emits_no_error_tts_span_and_recv_outcome_names_the_kind() {
+    let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let rt = rt();
+    let script = OllamaScript::default();
+    script.set("stop", None);
+    let (ollama_url, ollama_task) = rt.block_on(spawn_ollama(script));
+    let _env = OllamaEnv::set(&ollama_url);
+    let (resolver_url, seen, resolver_task) = rt.block_on(spawn_failing_stop_resolver());
+    let (piper_url, _piper_seen, piper_task) = rt.block_on(spawn_piper());
+    let mut cfg = base_config(resolver_url);
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper_url;
+    let app = router(ServerState::new(cfg).expect("server state"));
+
+    let spans = listen_turn(&rt, &app, "stopfail-boundary", Some(&Uuid::new_v4().to_string()));
+
+    let st = stages(&spans);
+    assert!(seen.routes().iter().any(|r| r == "/stop"), "{:?}", seen.all());
+    assert!(!st.iter().any(|s| s == "orch.tts.error"), "no orch.tts.error; {st:?}");
+    let recv = spans
+        .iter()
+        .find(|v| v["stage"] == "orch.recv")
+        .unwrap_or_else(|| panic!("orch.recv span; {st:?}"));
+    assert_eq!(recv["ok"], json!(false), "{recv}");
+    assert_eq!(recv["attrs"]["outcome"], json!("resolve_failed"), "{recv}");
     resolver_task.abort();
     piper_task.abort();
     ollama_task.abort();
