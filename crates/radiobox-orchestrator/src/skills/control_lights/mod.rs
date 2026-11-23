@@ -25,6 +25,8 @@ use serde_json::Value;
 
 use super::OrchestratorContext;
 
+#[cfg(test)]
+mod claim_canonical_off_tests;
 pub mod colour;
 pub mod config;
 pub mod dispatch;
