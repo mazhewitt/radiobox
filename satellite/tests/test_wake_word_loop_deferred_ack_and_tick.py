@@ -31,6 +31,8 @@ import config
 import detect_loop
 import dispatch
 import http_server
+import vad_capture
+import wake_turn
 from tests.conftest import build_cfg
 from turn_policy import ActionKind, TurnAction, WavSource
 
@@ -429,3 +431,153 @@ def test_initial_manifest_bakes_every_required_phrase_and_leaves_the_cues_untouc
     assert {"boop", "tick"} <= set(manifest["cues"])
     assert not set(manifest["cues"]) & set(baked), "the bake renders a [cues] entry"
     assert {p.name for p in sections["cues"]} >= {"boop.wav", "tick.wav"}
+
+
+# ── alsa mode: tick, deferred ack and /listen dispatch at speech end ────────
+
+
+class _ListeningStartResp(_FakeResp):
+    def raise_for_status(self):
+        pass
+
+
+class _AmplitudeVad:
+    """Fake Silero VAD for the REAL `vad_endpointed_capture`: a chunk is
+    speech (0.99) when its peak is loud, silence (0.0) otherwise. Judging the
+    audio, not the call count, keeps it correct however many chunks the
+    preroll priming or the boundary probe feed it first."""
+
+    def process_array(self, chunk):
+        return 0.99 if float(np.abs(chunk).max()) > 0.01 else 0.0
+
+    def reset(self):
+        pass
+
+
+def test_alsa_speech_end_plays_tick_without_blocking_schedules_a_random_ack_and_dispatches_in_parallel(
+    monkeypatch, tmp_path
+):
+    """The real wake turn in alsa mode: the VAD endpoints the utterance with
+    speech_seen=true, then the tick plays on the canned-ack sink without
+    holding the /listen dispatch, and one of the three acks is picked
+    uniformly and fires no earlier than T_end + RADIOBOX_ACK_GRACE_MS."""
+    ack_ids = ("aye_alright", "right_you_are", "will_do")
+    paths = {}
+    for phrase_id in ack_ids + ("tick",):
+        path = tmp_path / f"{phrase_id}.wav"
+        path.write_bytes(b"RIFF" + b"\x00" * 40)
+        paths[phrase_id] = path
+    monkeypatch.setattr(canned, "_CANNED_BY_ID", dict(paths))
+    monkeypatch.setattr(canned, "_ACK_PATHS", [paths[i] for i in ack_ids])
+    tick_wav = paths["tick"]
+
+    # The tick blocks on the sink until released, so "dispatch does not
+    # wait for the tick" is observable.
+    release_tick = threading.Event()
+    tick_finished = threading.Event()
+    played: list[tuple[Path, float]] = []
+
+    def sink(path, **kwargs):
+        path = Path(path)
+        played.append((path, time.monotonic()))
+        if path == tick_wav:
+            try:
+                assert release_tick.wait(DEADLINE_S), "tick never released"
+            finally:
+                tick_finished.set()
+
+    monkeypatch.setattr(audio_playback, "_play_wav_blocking", sink)
+
+    # Uniform random pick: record the population random.choice is offered.
+    choices: list[list[Path]] = []
+
+    def recording_choice(population):
+        choices.append(list(population))
+        return population[2]
+
+    monkeypatch.setattr(canned.random, "choice", recording_choice)
+
+    posts: list = []
+
+    def fake_post(url, files=None, headers=None, timeout=None, **kwargs):
+        posts.append((url, files, tick_finished.is_set()))
+        return _ListeningStartResp()
+
+    monkeypatch.setattr(dispatch.requests, "post", fake_post)
+
+    # Observe (not replace) the VAD endpointing: its facts and the moment
+    # it reports speech-end are T_end.
+    real_capture = vad_capture.vad_endpointed_capture
+    endpoint: dict = {}
+
+    def endpointing_spy(*args, **kwargs):
+        result = real_capture(*args, **kwargs)
+        endpoint["t_end"] = time.monotonic()
+        endpoint["result"] = result
+        return result
+
+    monkeypatch.setattr(vad_capture, "vad_endpointed_capture", endpointing_spy)
+
+    cfg = build_cfg(
+        input_mode="alsa",
+        tick_enabled=True,
+        tick_volume_db=0.0,
+        ack_grace_ms=300,
+        warmup_enabled=False,
+        a10_gate_nudge_enabled=False,
+    )
+    # Wake phrase in the preroll (quiet, so the boundary probe sees no
+    # speech and the normal min-speech gate applies), then S = 1600 ms of
+    # command, then silence past the VAD tail.
+    frame_ns = capture.FRAME_SAMPLES * 1_000_000_000 // capture.SAMPLE_RATE
+    wake_detect_ns = time.monotonic_ns()
+    preroll = vad_capture.PrerollBuffer(cfg.preroll_ms)
+    preroll_frames = [np.full(capture.FRAME_SAMPLES, v, dtype=np.int16) for v in (3, 4, 5)]
+    for i, frame in enumerate(preroll_frames):
+        preroll.append(frame, wake_detect_ns - (len(preroll_frames) - i) * frame_ns)
+    speech = [np.full(capture.FRAME_SAMPLES, 4000, dtype=np.int16) for _ in range(20)]
+    silence = [np.zeros(capture.FRAME_SAMPLES, dtype=np.int16) for _ in range(40)]
+    supplied = speech + silence
+
+    wake_turn.handle_wake_turn(
+        cfg,
+        iter(supplied),
+        _AmplitudeVad(),
+        boundary_probe_vad=_AmplitudeVad(),
+        preroll=preroll,
+        capture_frames=len(supplied),
+        best_score=0.9,
+        wake_detect_ns=wake_detect_ns,
+        clip_spool=None,
+    )
+    assert not tick_finished.is_set(), "the wake turn waited for the tick"
+
+    # The VAD reported speech-end (speech_seen=true, no bail) at the tail,
+    # before the hard cap.
+    captured, speech_seen, speech_ms, no_speech_bailed, _ = endpoint["result"]
+    assert speech_seen is True and no_speech_bailed is False
+    assert speech_ms >= cfg.vad_onset_min_speech_ms
+    assert len(speech) < len(captured) < len(supplied), "capture did not endpoint on the VAD tail"
+    t_end = endpoint["t_end"]
+
+    # The tick is on the canned-ack sink and still playing, yet the WAV
+    # reaches /listen.
+    _wait_until(lambda: any(p == tick_wav for p, _ in played), "the tick to start")
+    _wait_until(
+        lambda: any(url.endswith("/listen") for url, _, _ in posts), "the /listen POST"
+    )
+    listen = [(files, tick_done) for url, files, tick_done in posts if url.endswith("/listen")]
+    assert len(listen) == 1
+    files, tick_done = listen[0]
+    assert tick_done is False, "dispatch waited for the tick to finish"
+    assert _uploaded_wav(files) == dispatch.encode_wav(np.concatenate(preroll_frames + captured))
+    release_tick.set()
+
+    # The deferred ack fires at T_end + grace, picked uniformly from the three.
+    will_do = paths["will_do"]
+    _wait_until(lambda: any(p == will_do for p, _ in played), "the deferred ack")
+    assert choices and sorted(choices[0]) == sorted(paths[i] for i in ack_ids)
+    fired_at = next(t for p, t in played if p == will_do)
+    assert fired_at - t_end >= cfg.ack_grace_ms / 1000.0, "ack fired before T_end + grace"
+    acks_played = [p for p, _ in played if p in {paths[i] for i in ack_ids}]
+    assert acks_played == [will_do], "exactly one ack is played for the turn"
