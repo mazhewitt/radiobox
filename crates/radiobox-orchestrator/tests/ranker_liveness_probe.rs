@@ -474,3 +474,53 @@ async fn degraded_ranker_leaves_every_other_health_block_unchanged() {
         "a degraded ranker must leave every other /health block as it was"
     );
 }
+
+/// A quiet window: nobody asked for on-demand content, so the ranker served
+/// zero LLM-branch outcomes and the Loki fallback-rate rule (which needs ≥ 3)
+/// stays silent. The ranker is nevertheless dead (its endpoint refuses), and
+/// the background liveness probe alone must surface that on `/health` — the
+/// rule's silence says nothing about ranker health.
+#[tokio::test]
+async fn quiet_window_dead_ranker_reports_degraded_from_the_liveness_probe() {
+    let state = ServerState::new(test_config()).expect("server state");
+
+    // Before any probe tick: no traffic and no probe means no claim of health.
+    let (_, json) = get_health(router(state.clone())).await;
+    assert_ne!(
+        json["ranker"]["status"],
+        Value::String("ok".into()),
+        "zero ranker traffic must never read as a healthy ranker"
+    );
+
+    // Dead ranker: port 1 is always refused. Only the probe touches it — no
+    // ranking request is ever made in this window.
+    let handle = tokio::spawn(radiobox_orchestrator::ranker_probe::run_ranker_probe(
+        probe_cfg("http://127.0.0.1:1"),
+        state.ranker_probe.clone(),
+        state.tool_call_probe.clone(),
+        std::time::Duration::from_millis(10),
+        std::time::Duration::from_secs(3600),
+    ));
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    while state.ranker_probe.snapshot().await.is_none() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the liveness probe never recorded an outcome"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    handle.abort();
+
+    let (status, json) = get_health(router(state)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json["ranker"]["status"],
+        Value::String("degraded".into()),
+        "with no ranker traffic to count, the liveness probe must still report \
+         the dead ranker as degraded on /health: {json}"
+    );
+    assert!(
+        json["ranker"]["last_probe_at"].is_string(),
+        "degraded report comes from a probe that actually ran"
+    );
+}
