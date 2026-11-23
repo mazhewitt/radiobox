@@ -375,6 +375,94 @@ class PiperSpeakNullAudioTests(unittest.TestCase):
         self.assertNotIn(self.NULL_NOTE, out, out)
 
 
+class PiperReadOnlyAndAlsaVerifyTests(unittest.TestCase):
+    """tts-packaging: a bare verify runs the Piper state checks (role tasks,
+    never gated on verify_invasive, failing the play when they fail) and
+    reports the Z7 /speak smoke as a skipped PASS without calling /speak; an
+    invasive run on an ALSA guest POSTs /speak and prints the latency."""
+
+    PIPER_STATE_TASKS = (
+        "Check Piper service is active",
+        "Check Piper /health endpoint",
+        "Assert Piper /health shape",
+        "Piper Quadlet passes /dev/snd only for the alsa backend",
+        "Check Piper env binds the service to piper_listen_addr (loopback)",
+        "Piper env audio-out matches the detected backend",
+        "Check the running Piper container has /dev/snd (alsa backend)",
+    )
+
+    def role_task(self, name: str) -> str:
+        text = VERIFICATION_ROLE.read_text()
+        start = text.index(f"- name: {name}\n")
+        end = text.find("\n- name:", start + 1)
+        return text[start:] if end < 0 else text[start:end]
+
+    def run_z7(self, invasive: bool, speak_reply: str) -> tuple[str, str]:
+        import tempfile
+        calls = Path(tempfile.mkdtemp()) / "calls.log"
+        calls.write_text("")
+        text = VERIFY_SH.read_text()
+        stubs = Stubs()
+        stubs.add("probe_pass", 'echo "PASS: $1"')
+        stubs.add("probe_fail", 'echo "FAIL: $1"; failures=$((failures+1))')
+        stubs.add("pipewire_stall_skip", "return 1")
+        stubs.add(
+            "run_remote_root",
+            'echo "run_remote_root: $1" >> "$CALLS"; case "$1" in '
+            "*RADIOBOX_TTS_AUDIO_OUT*) echo alsa ;; "
+            f"*/speak*) {speak_reply} ;; *) return 1 ;; esac",
+        )
+        for name in ("run_remote", "ssh", "curl"):
+            stubs.add(name, f'echo "{name}: $*" >> "$CALLS"; return 1')
+        script = (
+            "set -euo pipefail; failures=0; PIPER_PORT=8091; "
+            "PIPER_LOG_HINT=loghint\n"
+            + extract_function(text, "read_remote_env_value")
+            + extract_function(text, "piper_speak_smoke")
+            + extract_function(text, "run_piper_speak_probe")
+            + "run_piper_speak_probe; echo failures=$failures\n"
+        )
+        env = {"CALLS": str(calls)}
+        if invasive:
+            env["RADIOBOX_VERIFY_INVASIVE"] = "1"
+        res = run_bash(script, stubs=stubs, env=env)
+        return res.stdout + res.stderr, calls.read_text()
+
+    def test_bare_verify_runs_piper_state_checks_and_skips_speak(self):
+        # THEN the Piper state checks run (unconditionally) and must pass
+        # (a failing check fails the play: none is failed_when: false).
+        for name in self.PIPER_STATE_TASKS:
+            with self.subTest(task=name):
+                task = self.role_task(name)
+                self.assertNotIn("verify_invasive", task, task)
+                self.assertNotIn("failed_when: false", task, task)
+                self.assertNotIn("ignore_errors", task, task)
+        # AND the /speak smoke reports the skipped PASS, calling nothing.
+        out, calls = self.run_z7(
+            invasive=False,
+            speak_reply="printf '%s\\n%s\\n' '{\"success\":true}' 0.4",
+        )
+        self.assertIn(
+            f"PASS: Probe Z7: skipped — {SKIP_MESSAGE}; /speak plays audio aloud\n",
+            out, out,
+        )
+        self.assertEqual(calls, "", calls)
+        self.assertIn("failures=0", out, out)
+
+    def test_alsa_guest_invasive_verify_speaks_and_prints_latency(self):
+        out, calls = self.run_z7(
+            invasive=True,
+            speak_reply="printf '%s\\n%s\\n' "
+                        "'{\"success\":true,\"duration_ms\":137}' 0.4",
+        )
+        self.assertIn("-X POST http://127.0.0.1:8091/speak", calls, calls)
+        self.assertIn(
+            "PASS: Probe Z7: Piper /speak smoke completed (137ms service duration)\n",
+            out, out,
+        )
+        self.assertIn("failures=0", out, out)
+
+
 class TestAllGateTests(unittest.TestCase):
     def test_vm_gate_runs_verify_playbook_invasively(self):
         # `make test-vm` / `test-all` is the only automated proof of recovery
