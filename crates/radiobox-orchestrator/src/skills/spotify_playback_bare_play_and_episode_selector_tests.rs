@@ -506,3 +506,127 @@ async fn episode_list_lookup_failure_or_empty_page_plays_the_show_context() {
         api.verify().await;
     }
 }
+
+// --- device lookup ----------------------------------------------------------
+
+/// Every Spotify Web API request the double saw, as "METHOD path?device_id=..".
+async fn api_calls(api: &MockServer) -> Vec<String> {
+    api.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            let device = r
+                .url
+                .query_pairs()
+                .find(|(k, _)| k == "device_id")
+                .map(|(_, v)| format!("?device_id={v}"))
+                .unwrap_or_default();
+            format!("{} {}{}", r.method, r.url.path(), device)
+        })
+        .collect()
+}
+
+/// Two plays in a row: each one looks the device up by name first, picks the
+/// `Radiobox` entry out of a list that also holds another device, and plays on
+/// the id that lookup returned. The second lookup returns a NEW id, so a cached
+/// id from the first play would show up on the second play call.
+#[tokio::test]
+async fn every_play_looks_the_radiobox_device_up_first_and_never_reuses_its_id() {
+    let dir = TempDir::new().unwrap();
+    let (accounts, api, speech) = (MockServer::start().await, MockServer::start().await, Speech::start().await);
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [{"uri": "spotify:track:RUTH", "name": "Running Up That Hill"}]}
+        })))
+        .mount(&api)
+        .await;
+    for (id, times) in [("kitchen-id-1", Some(1)), ("kitchen-id-2", None)] {
+        let mock = Mock::given(method("GET"))
+            .and(path("/v1/me/player/devices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": [
+                {"id": "phone-id", "name": "Maz's iPhone", "is_active": true, "type": "Smartphone"},
+                {"id": id, "name": "Radiobox", "is_active": false, "type": "Speaker"}
+            ]})));
+        match times {
+            Some(n) => mock.up_to_n_times(n).mount(&api).await,
+            None => mock.mount(&api).await,
+        }
+    }
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    mount_remembered_play(&api, 2).await;
+
+    let ctx = ctx_with(&speech, &dir, &accounts, &api, None).await;
+    let command = spotify_command(Some("running up that hill"), None, None, "play running up that hill on spotify");
+    for _ in 0..2 {
+        dispatch_play_spotify(&ctx, &command, IntentVia::Llm).await.expect("play succeeds");
+    }
+
+    let calls: Vec<String> = api_calls(&api)
+        .await
+        .into_iter()
+        .filter(|c| c.contains("/v1/me/player"))
+        .collect();
+    assert_eq!(
+        calls,
+        vec![
+            "GET /v1/me/player/devices",
+            "PUT /v1/me/player",
+            "PUT /v1/me/player/play?device_id=kitchen-id-1",
+            "GET /v1/me/player/devices",
+            "PUT /v1/me/player",
+            "PUT /v1/me/player/play?device_id=kitchen-id-2",
+        ]
+    );
+    let transfers: Vec<serde_json::Value> = api
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.method.as_str() == "PUT" && r.url.path() == "/v1/me/player")
+        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["device_ids"].clone())
+        .collect();
+    assert_eq!(transfers, vec![json!(["kitchen-id-1"]), json!(["kitchen-id-2"])]);
+}
+
+/// A user-initiated play finds no `Radiobox` device, the reclaim fires but the
+/// device never re-registers: the exact offline sentence is spoken and neither
+/// the transfer nor the play request is ever issued.
+#[tokio::test]
+async fn device_missing_and_reclaim_failing_speaks_offline_and_issues_no_transfer_or_play() {
+    let dir = TempDir::new().unwrap();
+    let (accounts, api, speech) = (MockServer::start().await, MockServer::start().await, Speech::start().await);
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [{"uri": "spotify:track:RUTH", "name": "Running Up That Hill"}]}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices(false)))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+
+    let ctx = ctx_with(&speech, &dir, &accounts, &api, None).await;
+    let command = spotify_command(Some("running up that hill"), None, None, "play running up that hill on spotify");
+    let failure = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect_err("no device after reclaim is a terminal failure");
+
+    assert!(dir.path().join("reclaim/reclaim.request").exists(), "a reclaim was attempted");
+    assert_eq!(speech.spoken().await, vec![OFFLINE.to_string()]);
+    assert_eq!(failure.message, "spotify_device_not_found");
+    let puts: Vec<String> = api_calls(&api).await.into_iter().filter(|c| c.starts_with("PUT")).collect();
+    assert!(puts.is_empty(), "no transfer or play may be issued, saw {puts:?}");
+}
