@@ -9,7 +9,23 @@
 
 use radiobox_voice::types::VoiceConfig;
 use radiobox_voice::{eval, results};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// The eval run's corpus guard: an absent corpus directory or manifest, or a
+/// manifest with no entries, fails the run (a panic, so `cargo test` exits
+/// non-zero) with a message naming the expected manifest path. It never
+/// yields an empty corpus that would report "0 tests passed".
+fn load_corpus(path: &Path) -> Vec<eval::Entry> {
+    if !path.exists() {
+        panic!(
+            "manifest not found at {} — populate sounds/manifest.toml first (see sounds/README.md)",
+            path.display()
+        );
+    }
+    eval::load_manifest(path)
+        .unwrap_or_else(|e| panic!("manifest does not load: {e:#}"))
+        .entries
+}
 
 fn manifest_path() -> PathBuf {
     // Walk up from CARGO_MANIFEST_DIR (crates/radiobox-voice) to the workspace root.
@@ -27,13 +43,7 @@ fn manifest_path() -> PathBuf {
 async fn corpus_passes() {
     let cfg = VoiceConfig::default();
     let path = manifest_path();
-    if !path.exists() {
-        panic!(
-            "manifest not found at {} — populate sounds/manifest.toml first (see sounds/README.md)",
-            path.display()
-        );
-    }
-    let entries = eval::load_manifest(&path).expect("manifest loads").entries;
+    let entries = load_corpus(&path);
     let runs = results::eval_runs(std::env::var("RADIOBOX_EVAL_RUNS").ok().as_deref());
     let stamp = results::live_stamp(
         &cfg.ollama_base_url,
@@ -92,6 +102,68 @@ fn manifest_loads_when_present() {
         return;
     }
     eval::load_manifest(&path).expect("manifest loads");
+}
+
+/// Runs the eval run's corpus guard on `path` and returns its panic message,
+/// or `None` when the guard let the run carry on.
+fn corpus_guard_failure(path: &Path) -> Option<String> {
+    let path = path.to_path_buf();
+    let outcome = std::panic::catch_unwind(move || load_corpus(&path));
+    match outcome {
+        Ok(_) => None,
+        Err(payload) => Some(
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default(),
+        ),
+    }
+}
+
+fn scratch_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "radiobox-eval-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn eval_run_fails_naming_manifest_path_when_corpus_missing_or_empty() {
+    // Corpus directory absent.
+    let root = scratch_dir("missing");
+    let missing = root.join("no-such-corpus").join("manifest.toml");
+    // Corpus directory present, manifest absent.
+    let no_manifest_dir = scratch_dir("nomanifest");
+    let absent_manifest = no_manifest_dir.join("manifest.toml");
+    // Manifest present but with no entries.
+    let empty_dir = scratch_dir("empty");
+    let empty_manifest = empty_dir.join("manifest.toml");
+    std::fs::write(&empty_manifest, "# no entries yet\n").unwrap();
+
+    for path in [&missing, &absent_manifest, &empty_manifest] {
+        let msg = corpus_guard_failure(path).unwrap_or_else(|| {
+            panic!(
+                "eval run must fail (non-zero exit) on {}, not carry on to a \"0 tests passed\" report",
+                path.display()
+            )
+        });
+        assert!(
+            msg.contains(&path.display().to_string()),
+            "failure must point at the expected manifest path {}; got: {msg}",
+            path.display()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&no_manifest_dir);
+    let _ = std::fs::remove_dir_all(&empty_dir);
 }
 
 // ── Ambiguous-query ranking corpus (task 6.3) ─────────────────────────────────
