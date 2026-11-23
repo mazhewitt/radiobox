@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import {
   deterministicLiveDashUrl,
   liveFeedOfUrl,
@@ -7,6 +7,7 @@ import {
   resolveOnDemand,
 } from '../../src/tiers/tier2MediaSelector.js'
 import { ResolverError } from '../../src/types.js'
+import { resolveStationId } from '../../src/catalog.js'
 
 const MEDIA_SELECTOR_FIXTURE = {
   media: [
@@ -293,5 +294,40 @@ describe('liveFeedOfUrl', () => {
   it('reports uk for an unrelated URL (default, never a WW leak)', () => {
     expect(liveFeedOfUrl('https://podcast.example.com/episode.mp3')).toBe('uk')
     expect(liveFeedOfUrl('http://127.0.0.1:3000/live-shim/bbc_radio_fourfm.m3u8')).toBe('uk')
+  })
+})
+
+describe('live radio without the SSH SOCKS tunnel', () => {
+  const PROXY_VARS = ['SOCKS_PROXY', 'ALL_PROXY', 'all_proxy', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    for (const name of PROXY_VARS) vi.stubEnv(name, undefined as unknown as string)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('maps radio4 to bbc_radio_fourfm and derives the live UK HLS URL with no SOCKS proxy configured', async () => {
+    for (const name of PROXY_VARS) expect(process.env[name]).toBeUndefined()
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ result: 'selectionunavailable' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stationId = resolveStationId('radio4')
+    expect(stationId).toBe('bbc_radio_fourfm')
+
+    const resolved = await resolveLiveRadio(stationId!, 'BBC Radio 4')
+    expect(resolved.tier).toBe('tier2')
+    expect(resolved.stream_url).toBe(
+      'https://a.files.bbci.co.uk/ms6/live/3441A116-B12E-4D2F-ACA8-C1984642FA4B/audio/simulcast/hls/uk/pc_hd_abr_v2/aks/bbc_radio_fourfm.m3u8',
+    )
+    // No request was routed through a proxy: the only call is a plain fetch to MediaSelector.
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(String(url)).toMatch(/^https:\/\/open\.live\.bbc\.co\.uk\/mediaselector\//)
+      expect(JSON.stringify(init ?? {})).not.toMatch(/socks|proxy|dispatcher|agent/i)
+    }
   })
 })
