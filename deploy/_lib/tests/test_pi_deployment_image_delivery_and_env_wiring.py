@@ -1,0 +1,228 @@
+"""Run from repo root: python3 -m unittest deploy._lib.tests.test_pi_deployment_image_delivery_and_env_wiring
+
+Static wiring proofs for pi-deployment scenarios that are otherwise only
+observed during a live deploy: the uncached deploy epoch behind the dirty
+suffix, the end-of-deploy summary block, the tarball-prune handler chain, the
+pipewire_enabled=false teardown and the per-host shopping-list JID render.
+
+Dependency-free text assertions (the gate's bare python3 has neither PyYAML
+nor jinja2), matching the other deploy tests. No playbook is run.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ROLES = REPO_ROOT / "deploy/ansible/roles"
+INVENTORY = REPO_ROOT / "deploy/ansible/inventory"
+IMAGE_TASKS = ROLES / "image_delivery/tasks/main.yml"
+IMAGE_HANDLERS = ROLES / "image_delivery/handlers/main.yml"
+QUADLET_TASKS = ROLES / "quadlet_install/tasks/main.yml"
+ORCH_ENV = ROLES / "env_rendering/templates/orchestrator.env.j2"
+ENV_TASKS = ROLES / "env_rendering/tasks/main.yml"
+GROUP_ALL = INVENTORY / "group_vars/all.yml"
+PI_HOST_VARS = INVENTORY / "host_vars/radiobox-pi.yml"
+VM_HOST_VARS = INVENTORY / "host_vars/radiobox-vm.yml"
+
+SERVICES = [
+    "chromium",
+    "resolver",
+    "orchestrator",
+    "piper",
+    "wakeword",
+    "pipewire",
+    "airplay",
+    "whatsapp",
+]
+
+
+def task_blocks(text: str) -> dict[str, str]:
+    """Map each top-level `- name:` task to its block text."""
+    blocks: dict[str, str] = {}
+    parts = re.split(r"^- name: ", text, flags=re.M)
+    for part in parts[1:]:
+        name, _, body = part.partition("\n")
+        blocks[name.strip()] = body
+    return blocks
+
+
+def strip_comments(text: str) -> str:
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+class DeployEpochTests(unittest.TestCase):
+    def test_dirty_suffix_epoch_comes_from_a_fresh_pipe_lookup_not_cached_facts(self):
+        text = IMAGE_TASKS.read_text()
+        code = strip_comments(text)
+        # The cached fact must never feed the tag.
+        self.assertNotIn("ansible_date_time", code)
+        epoch_task = task_blocks(text)[
+            "Compute deploy epoch (uncached; used for per-service dirty suffix)"
+        ]
+        self.assertIn("_radiobox_deploy_epoch: \"{{ lookup('pipe', 'date +%s') }}\"", epoch_task)
+        # Every per-service dirty suffix is built from that epoch.
+        for service in SERVICES:
+            if service == "whatsapp":
+                line = re.search(r"^\s*whatsapp_dirty_suffix:.*$", code, re.M)
+            else:
+                line = re.search(rf"^\s*{service}_source_rev:.*$", code, re.M)
+            self.assertIsNotNone(line, service)
+            self.assertIn("'-dirty-' ~ _radiobox_deploy_epoch", line.group(0), service)
+
+    def test_each_image_tag_embeds_its_rev_and_keys_its_build_and_save_creates_guards(self):
+        group_all = GROUP_ALL.read_text()
+        creates = re.findall(r"(?m)^\s*creates: (.*)$", strip_comments(IMAGE_TASKS.read_text()))
+        accounted = 0
+        for service in SERVICES:
+            # The tag carries the epoch-bearing rev, so a new epoch is a new tag.
+            tag = re.search(rf'(?m)^{service}_image_tag: "(.*)"$', group_all)
+            self.assertIsNotNone(tag, service)
+            rev = "whatsapp_dirty_suffix" if service == "whatsapp" else f"{service}_source_rev"
+            self.assertIn(f"{{{{ {rev}", tag.group(1), service)
+            # Both the build and the save guard key on that tag, so a new tag
+            # misses the prior tarball and the new source is built and shipped.
+            name = "bbc-chromium" if service == "chromium" else service
+            guards = [c for c in creates if f"/radiobox-{name}-" in c]
+            self.assertEqual(len(guards), 2, service)
+            for guard in guards:
+                self.assertIn(f"radiobox-{name}-{{{{ {service}_image_tag }}}}.tar", guard, service)
+            accounted += len(guards)
+        self.assertEqual(accounted, len(creates))
+
+
+class DeploySummaryTests(unittest.TestCase):
+    def test_summary_is_one_block_with_a_tag_and_action_line_per_service(self):
+        block = task_blocks(IMAGE_TASKS.read_text())["Image delivery summary"]
+        self.assertIn("ansible.builtin.debug:", block)
+        self.assertIn("run_once: true", block)
+        lines = [l.strip() for l in block.splitlines() if re.match(r"^\s+[a-z]+\s+tag=", l)]
+        self.assertEqual([l.split()[0] for l in lines], [
+            "chromium", "resolver", "orchestrator", "piper",
+            "wakeword", "pipewire", "airplay", "whatsapp",
+        ])
+        for line in lines:
+            service = line.split()[0]
+            self.assertRegex(
+                line,
+                rf"^{service}\s+tag=\{{\{{ {service}_image_tag \}}\}}\s+action=\{{\{{.*\}}\}}$",
+            )
+            action = line.split("action=", 1)[1]
+            self.assertIn("'built' if", action)
+            self.assertIn("else 'reused'", action)
+            self.assertIn(f"_copy_{service}.changed", action)
+
+
+class TarballPruneHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.text = IMAGE_HANDLERS.read_text()
+        self.blocks = task_blocks(self.text)
+
+    def test_cache_keep_bound_is_two(self):
+        self.assertRegex(GROUP_ALL.read_text(), r"(?m)^radiobox_image_cache_keep: 2$")
+
+    def test_each_load_handler_notifies_its_tarball_prune(self):
+        for service in SERVICES:
+            load = self.blocks[f"load {service} image"]
+            self.assertIn(f'- "prune {service} tarballs"', load, service)
+
+    def test_each_service_prune_keeps_newest_n_logs_and_deletes_the_rest(self):
+        pattern = "radiobox-bbc-chromium-*.tar"
+        for service in SERVICES:
+            listen = f'listen: "prune {service} tarballs"'
+            enum = self.blocks[f"{service} tarballs — enumerate"]
+            decide = self.blocks[f"{service} tarballs — decide"]
+            log = self.blocks[f"{service} tarballs — log kept/removed"]
+            delete = self.blocks[f"{service} tarballs — delete old"]
+            for block in (enum, decide, log, delete):
+                self.assertIn(listen, block, service)
+            glob = pattern if service == "chromium" else f"radiobox-{service}-*.tar"
+            self.assertIn(f'patterns: "{glob}"', enum)
+            self.assertIn("paths: /var/cache/radiobox/images", enum)
+            self.assertIn(
+                f"_{service}_keep: \"{{{{ (_{service}_tarballs.files | sort(attribute='mtime', reverse=true))[:radiobox_image_cache_keep | int]",
+                decide,
+            )
+            self.assertIn(
+                f"_{service}_remove: \"{{{{ (_{service}_tarballs.files | sort(attribute='mtime', reverse=true))[radiobox_image_cache_keep | int:]",
+                decide,
+            )
+            self.assertIn(f'msg: "{service} — kept: {{{{ _{service}_keep', log)
+            self.assertIn(f"removed: {{{{ _{service}_remove", log)
+            self.assertIn("state: absent", delete)
+            self.assertIn(f'loop: "{{{{ _{service}_remove }}}}"', delete)
+
+
+class PipewireDisabledTeardownTests(unittest.TestCase):
+    def test_disabled_host_stops_resets_and_removes_pipewire_units(self):
+        blocks = task_blocks(QUADLET_TASKS.read_text())
+        gate = "when: not (pipewire_enabled | default(false) | bool)"
+        stop = blocks["Stop PipeWire + AirPlay services when disabled"]
+        reset = blocks["Clear stale PipeWire + AirPlay failed state when disabled"]
+        remove = blocks["Remove PipeWire + AirPlay Quadlet units when disabled"]
+        for block in (stop, reset, remove):
+            self.assertIn(gate, block)
+        self.assertIn('"systemctl stop {{ item }}.service"', stop)
+        self.assertIn("systemctl reset-failed {{ item }}.service", reset)
+        for block in (stop, reset):
+            self.assertIn("- radiobox-pipewire\n", block)
+            self.assertIn("- radiobox-airplay\n", block)
+        self.assertIn('path: "{{ quadlet_dest_dir }}/{{ item }}"', remove)
+        self.assertIn("state: absent", remove)
+        self.assertIn("- radiobox-pipewire.container", remove)
+        self.assertIn("- radiobox-airplay.container", remove)
+        self.assertIn("- reload systemd", remove)
+
+    def test_pipewire_defaults_off(self):
+        self.assertRegex(GROUP_ALL.read_text(), r"(?m)^pipewire_enabled: false$")
+
+
+def host_var(path: Path, name: str) -> str:
+    match = re.search(rf'(?m)^{name}: "([^"]+)"$', path.read_text())
+    assert match, f"{name} not in {path}"
+    return match.group(1)
+
+
+class ShoppingListJidRenderTests(unittest.TestCase):
+    VAR = "radiobox_shopping_list_group_jid"
+    LINE_RE = re.compile(
+        r"(?m)^RADIOBOX_SHOPPING_LIST_GROUP_JID=\{\{ radiobox_shopping_list_group_jid \| default\(''\) \}\}$"
+    )
+
+    def render(self, host_vars: Path) -> str:
+        """Render the orchestrator env's JID line the way Jinja would."""
+        template = ORCH_ENV.read_text()
+        self.assertEqual(len(self.LINE_RE.findall(template)), 1)
+        value = host_var(host_vars, self.VAR)
+        return self.LINE_RE.sub(f"RADIOBOX_SHOPPING_LIST_GROUP_JID={value}", template)
+
+    def test_each_host_renders_its_own_jid_and_not_the_other(self):
+        template = ORCH_ENV.read_text()
+        # No hostname branch can swap the value between hosts.
+        self.assertNotIn("inventory_hostname", template)
+        pi_jid = host_var(PI_HOST_VARS, self.VAR)
+        vm_jid = host_var(VM_HOST_VARS, self.VAR)
+        self.assertNotEqual(pi_jid, vm_jid)
+        pi_env = self.render(PI_HOST_VARS)
+        vm_env = self.render(VM_HOST_VARS)
+        self.assertIn(f"\nRADIOBOX_SHOPPING_LIST_GROUP_JID={pi_jid}\n", pi_env)
+        self.assertIn(f"\nRADIOBOX_SHOPPING_LIST_GROUP_JID={vm_jid}\n", vm_env)
+        self.assertNotIn(vm_jid, pi_env)
+        self.assertNotIn(pi_jid, vm_env)
+
+    def test_orchestrator_env_template_renders_to_etc_radiobox_orchestrator_env(self):
+        self.assertRegex(GROUP_ALL.read_text(), r'(?m)^radiobox_env_dir: "/etc/radiobox"$')
+        render = task_blocks(ENV_TASKS.read_text())["Render orchestrator env file"]
+        self.assertIn("ansible.builtin.template:", render)
+        self.assertIn("src: orchestrator.env.j2\n", render)
+        self.assertIn('dest: "{{ radiobox_env_dir }}/orchestrator.env"\n', render)
+        self.assertNotIn("when:", render)
+
+
+if __name__ == "__main__":
+    unittest.main()
