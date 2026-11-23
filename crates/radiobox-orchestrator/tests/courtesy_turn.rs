@@ -394,3 +394,168 @@ fn courtesy_inside_follow_up_window_closes_it_silently() {
         std::env::remove_var("OLLAMA_BASE_URL");
     }
 }
+
+/// What a follow-up-window reply left behind: the `/listen` body, what Piper
+/// was asked to say, whether the window is still open, the playback intent
+/// after the turn, and whether the listen window that ducked playback ended.
+struct WindowReply {
+    json: Value,
+    spoken: Vec<String>,
+    window_open: bool,
+    intent: radiobox_orchestrator::conversation::PlaybackIntent,
+    listen_held: bool,
+}
+
+/// A follow-up window opens, then `transcript` arrives as the window's reply.
+/// With `ducked`, playback is playing and a wake ducks it first, so the window
+/// is held under that listen token; without it there is no listen token, so
+/// only the reply handler itself can close the window (the end-of-listen
+/// backstop has nothing to end). The LLM is unreachable, so anything that ran
+/// a turn would fail loudly.
+fn reply_in_window(transcript: &'static str, request_id: &str, ducked: bool) -> WindowReply {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (asr_url, piper, piper_calls) = rt.block_on(async {
+        let asr_url = spawn_asr_stub(transcript).await;
+        let (piper, calls) = spawn_piper_capturing_text().await;
+        (asr_url, piper, calls)
+    });
+
+    let mut cfg = test_config();
+    cfg.asr_url = asr_url;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+
+    let state = ServerState::new(cfg).expect("server state");
+    let token = rt.block_on(async {
+        let token = if ducked {
+            state
+                .conversation
+                .note_provider_playing(radiobox_orchestrator::spotify::Provider::Bbc)
+                .await;
+            let token = state.conversation.start(&state).await;
+            assert!(
+                matches!(
+                    state.conversation.intent().await,
+                    radiobox_orchestrator::conversation::PlaybackIntent::ListenDucked { .. }
+                ),
+                "precondition: playback is ducked under the listen window"
+            );
+            Some(token)
+        } else {
+            None
+        };
+        state
+            .conversation
+            .open_follow_up(
+                closed_clarification(),
+                Instant::now() + Duration::from_secs(30),
+                0,
+            )
+            .await;
+        assert!(
+            state.conversation.is_awaiting_follow_up().await,
+            "precondition: the follow-up window is open"
+        );
+        token
+    });
+
+    let app = router(state.clone());
+    let response = rt.block_on(async {
+        app.oneshot(multipart_listen_request(
+            request_id,
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response")
+    });
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = rt.block_on(async { to_bytes(response.into_body(), usize::MAX).await.unwrap() });
+    let json: Value = serde_json::from_slice(&body).expect("listen body JSON");
+
+    let (window_open, intent, listen_held) = rt.block_on(async {
+        (
+            state.conversation.is_awaiting_follow_up().await,
+            state.conversation.intent().await,
+            token.is_some() && state.conversation.current().await == token,
+        )
+    });
+    let spoken = piper_calls.lock().unwrap().clone();
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+    WindowReply {
+        json,
+        spoken,
+        window_open,
+        intent,
+        listen_held,
+    }
+}
+
+/// "thank you" in an open window over ducked playback: the window closes,
+/// no turn runs, Piper is never called, and the duck is lifted (the listen
+/// window ends and playback intent returns to `Playing`). Here the listen
+/// token's end also closes the window, so the reply handler's own close is
+/// proven by `courtesy_inside_follow_up_window_closes_it_silently`, which has
+/// no listen token.
+#[test]
+fn thank_you_in_a_ducked_window_closes_it_silently_and_restores_playback() {
+    let _guard = env_guard();
+    let reply = reply_in_window("Thank you.", "rb-courtesy-5", true);
+
+    assert_eq!(
+        reply.json["result"],
+        serde_json::json!({ "follow_up": "courtesy" }),
+        "courtesy closes the window and runs nothing: {}",
+        reply.json
+    );
+    assert!(reply.json.get("tool").map_or(true, Value::is_null), "no tool ran: {}", reply.json);
+    assert!(!reply.window_open, "the follow-up window must be closed");
+    assert!(
+        reply.spoken.is_empty(),
+        "a courtesy sign-off speaks nothing — Piper got {:?}",
+        reply.spoken
+    );
+    assert!(!reply.listen_held, "the listen window holding the duck must end");
+    assert_eq!(
+        reply.intent,
+        radiobox_orchestrator::conversation::PlaybackIntent::Playing,
+        "ducked playback must be restored"
+    );
+}
+
+/// "no thank you" in an open window is a DISMISSAL, not a courtesy
+/// sign-off: the window closes with the brief "Okay." ack. No listen token
+/// holds the window, so the reply handler alone must close it.
+#[test]
+fn no_thank_you_in_a_window_is_a_dismissal_with_the_brief_ack() {
+    let _guard = env_guard();
+    let reply = reply_in_window("No thank you.", "rb-courtesy-6", false);
+
+    assert_eq!(
+        reply.json["result"],
+        serde_json::json!({ "follow_up": "dismissed" }),
+        "a negated courtesy reply is handled as a dismissal: {}",
+        reply.json
+    );
+    assert!(!reply.window_open, "the follow-up window must be closed");
+    assert_eq!(
+        reply.spoken,
+        vec!["Okay.".to_string()],
+        "a dismissal gets the brief ack, unlike a courtesy sign-off"
+    );
+}
