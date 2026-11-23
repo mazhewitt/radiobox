@@ -4,10 +4,16 @@ import os from 'node:os'
 import path from 'node:path'
 
 const mockConnectOverCDP = vi.fn()
+const mockLaunch = vi.fn()
+const mockLaunchPersistentContext = vi.fn()
+const mockLaunchServer = vi.fn()
 
 vi.mock('playwright', () => ({
   chromium: {
     connectOverCDP: mockConnectOverCDP,
+    launch: mockLaunch,
+    launchPersistentContext: mockLaunchPersistentContext,
+    launchServer: mockLaunchServer,
   },
 }))
 
@@ -287,5 +293,136 @@ describe('browser lifecycle over CDP', () => {
     warnSpy.mockRestore()
     infoSpy.mockRestore()
     errorSpy.mockRestore()
+  })
+})
+
+describe('browser-control startup and recovery over CDP', () => {
+  const makeBrowser = (version: string, aacSupport = 'probably', pageMarker: object = {}) => {
+    let disconnectedHandler: (() => void) | undefined
+    const browser = {
+      version: vi.fn(() => version),
+      newContext: vi.fn()
+        .mockResolvedValueOnce({
+          newPage: vi.fn(async () => ({ evaluate: vi.fn(async () => aacSupport) })),
+          close: vi.fn(async () => {}),
+        })
+        .mockResolvedValueOnce({ newPage: vi.fn(async () => pageMarker) }),
+      on: vi.fn((event: string, callback: () => void) => {
+        if (event === 'disconnected') {
+          disconnectedHandler = callback
+        }
+      }),
+      close: vi.fn(async () => {}),
+    }
+    return { browser, disconnect: () => disconnectedHandler?.() }
+  }
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    process.env.CDP_RETRY_DELAYS_MS = '1,1'
+    delete process.env.CDP_URL
+    delete process.env.CDP_PORT
+    delete process.env.BROWSER_BINARY_PATH
+    delete process.env.STORAGE_STATE_PATH
+  })
+
+  it('connects to a pre-existing Chromium at 127.0.0.1:9222 without launching one', async () => {
+    const servicePage = {}
+    const { browser } = makeBrowser('Chromium 130.0.6723.116', 'probably', servicePage)
+    mockConnectOverCDP.mockResolvedValueOnce(browser)
+
+    const { launchBrowser, getPage, getBrowserStatus } = await import('../../src/browser.js')
+    await launchBrowser()
+
+    expect(mockConnectOverCDP).toHaveBeenCalledTimes(1)
+    expect(mockConnectOverCDP).toHaveBeenCalledWith('http://127.0.0.1:9222')
+    expect(await getPage()).toBe(servicePage)
+    expect(getBrowserStatus().state).toBe('ready')
+    expect(mockLaunch).not.toHaveBeenCalled()
+    expect(mockLaunchPersistentContext).not.toHaveBeenCalled()
+    expect(mockLaunchServer).not.toHaveBeenCalled()
+  })
+
+  it('warns with the canPlayType result when AAC support regresses and keeps operating', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+    const servicePage = {}
+    const { browser } = makeBrowser('Chromium 130.0.6723.116', 'maybe', servicePage)
+    mockConnectOverCDP.mockResolvedValueOnce(browser)
+
+    const { launchBrowser, getPage, getBrowserStatus } = await import('../../src/browser.js')
+    await launchBrowser()
+
+    const warnings = warnSpy.mock.calls.map((call) => String(call[0]))
+    const aacWarning = warnings.find((line) => line.includes('mp4a.40.2'))
+    expect(aacWarning).toBeDefined()
+    expect(aacWarning).toContain('returned "maybe"')
+    expect(aacWarning).toContain('expected "probably"')
+    expect(exitSpy).not.toHaveBeenCalled()
+    expect(getBrowserStatus().state).toBe('ready')
+    expect(await getPage()).toBe(servicePage)
+
+    warnSpy.mockRestore()
+    exitSpy.mockRestore()
+  })
+
+  it('restores the session from a saved storage state file at startup', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'radiobox-storage-state-'))
+    const statePath = path.join(tempRoot, 'bbc-storage-state.json')
+    fs.writeFileSync(statePath, JSON.stringify({ cookies: [], origins: [] }))
+    process.env.STORAGE_STATE_PATH = statePath
+
+    try {
+      const { browser } = makeBrowser('Chromium 130.0.6723.116')
+      mockConnectOverCDP.mockResolvedValueOnce(browser)
+
+      const { launchBrowser } = await import('../../src/browser.js')
+      const { initAuthState, getAuthState } = await import('../../src/auth.js')
+      await launchBrowser()
+      initAuthState()
+
+      expect(browser.newContext).toHaveBeenCalledTimes(2)
+      expect(browser.newContext.mock.calls[1][0]).toMatchObject({ storageState: statePath })
+      expect(getAuthState()).toBe('authenticated')
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('recovers in-process after a CDP disconnect and serves later calls from the new Chromium', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
+
+    const first = makeBrowser('Chromium 130.0.6723.116', 'probably', { id: 'first' })
+    const recoveredPage = { id: 'recovered' }
+    const second = makeBrowser('Chromium 131.0.0.0', 'probably', recoveredPage)
+    mockConnectOverCDP
+      .mockResolvedValueOnce(first.browser)
+      .mockRejectedValueOnce(new Error('connect refused'))
+      .mockRejectedValueOnce(new Error('connect refused'))
+      .mockRejectedValueOnce(new Error('connect refused'))
+      .mockResolvedValueOnce(second.browser)
+
+    const { launchBrowser, getPage, getBrowserStatus } = await import('../../src/browser.js')
+    await launchBrowser()
+
+    first.disconnect()
+    expect(getBrowserStatus().state).toBe('relaunching')
+    await expect(getPage()).rejects.toThrow(/relaunch in progress/)
+
+    await vi.runAllTimersAsync()
+
+    expect(exitSpy).not.toHaveBeenCalled()
+    expect(getBrowserStatus().state).toBe('ready')
+    expect(await getPage()).toBe(recoveredPage)
+
+    warnSpy.mockRestore()
+    errorSpy.mockRestore()
+    infoSpy.mockRestore()
+    exitSpy.mockRestore()
   })
 })
