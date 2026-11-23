@@ -51,6 +51,72 @@ fn test_config(dir: &TempDir) -> Config {
 /// Build the context with a wiremock-backed `SpotifyClient` swapped into the
 /// state (same pattern as `spotify_bare_play_tests.rs`).
 async fn ctx_with(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> OrchestratorContext {
+    ctx_with_config(dir, accounts, api, test_config(dir)).await
+}
+
+/// As `ctx_with`, with Piper pointed at `tts` so the spoken error text is
+/// observable as the `text` of the `POST /speak` body.
+async fn ctx_with_tts(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    tts: &MockServer,
+) -> OrchestratorContext {
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "success": true, "duration_ms": 10, "audio_out": "default",
+            "voice": "test", "chars": 1,
+        })))
+        .mount(tts)
+        .await;
+    let config = Config {
+        tts_url: tts.uri(),
+        tts_enabled: true,
+        tts_timeout_secs: 5,
+        satellite_url: tts.uri(),
+        ..test_config(dir)
+    };
+    ctx_with_config(dir, accounts, api, config).await
+}
+
+/// Every text Piper was asked to speak, in order.
+async fn spoken_texts(tts: &MockServer) -> Vec<String> {
+    tts.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/speak")
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect()
+}
+
+/// Every `/v1/search` request's `q` parameter, in order.
+async fn search_queries(api: &MockServer) -> Vec<String> {
+    api.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/v1/search")
+        .map(|r| {
+            r.url
+                .query_pairs()
+                .find(|(k, _)| k == "q")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+async fn ctx_with_config(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    config: Config,
+) -> OrchestratorContext {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -80,7 +146,7 @@ async fn ctx_with(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> Orc
             .with_endpoints(accounts.uri(), api.uri()),
     );
 
-    let base = ServerState::new(test_config(dir)).expect("state");
+    let base = ServerState::new(config).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = spotify_client;
     OrchestratorContext::new(Arc::new(inner))
@@ -215,6 +281,26 @@ async fn structured_hit_issues_exactly_one_search_call() {
         .await
         .expect("structured hit must play without a second search call");
     assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(
+        search_queries(&api).await,
+        vec!["track:\"running up that hill\" artist:placebo".to_string()],
+        "exactly one structured search, no free-text retry"
+    );
+    // The picked track is the one sent to the play call.
+    let play_bodies: Vec<serde_json::Value> = api
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.method.as_str() == "PUT" && r.url.path() == "/v1/me/player/play")
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(play_bodies.len(), 1);
+    assert!(
+        play_bodies[0].to_string().contains("spotify:track:RUTH"),
+        "play body must carry the picked track: {}",
+        play_bodies[0]
+    );
 }
 
 /// Both the structured AND the free-text rung come back empty — the
@@ -241,7 +327,8 @@ async fn both_rungs_empty_keeps_existing_no_results_error() {
         .mount(&api)
         .await;
 
-    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let tts = MockServer::start().await;
+    let ctx = ctx_with_tts(&dir, &accounts, &api, &tts).await;
     let command = ResolvedCommand {
         playable: ResolvedPlayable::PlaySpotify {
             track: Some("nonexistent xyzzy".to_string()),
@@ -261,6 +348,18 @@ async fn both_rungs_empty_keeps_existing_no_results_error() {
         .await
         .expect_err("both rungs empty must still be the NoResults spoken error");
     assert_eq!(failure.message, "spotify_no_results");
+    assert_eq!(
+        search_queries(&api).await,
+        vec![
+            "track:\"nonexistent xyzzy\"".to_string(),
+            "nonexistent xyzzy".to_string()
+        ],
+        "structured then free-text, and no third search"
+    );
+    assert_eq!(
+        spoken_texts(&tts).await,
+        vec!["I couldn't find anything for nonexistent xyzzy on Spotify.".to_string()]
+    );
 }
 
 /// Regression vs F10: a bare "play spotify" (empty structured query, no
@@ -344,7 +443,8 @@ async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
         .mount(&api)
         .await;
 
-    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let tts = MockServer::start().await;
+    let ctx = ctx_with_tts(&dir, &accounts, &api, &tts).await;
     let command = ResolvedCommand {
         playable: ResolvedPlayable::PlaySpotify {
             track: None,
@@ -367,6 +467,11 @@ async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
         .await
         .expect_err("show-dominant miss with a stray field must stay a NoResults error");
     assert_eq!(failure.message, "spotify_no_results");
+    assert_eq!(search_queries(&api).await, vec!["Hard Fork".to_string()]);
+    assert_eq!(
+        spoken_texts(&tts).await,
+        vec!["I couldn't find anything for Hard Fork on Spotify.".to_string()]
+    );
 }
 
 /// SHOULD-FIX 1 (critic review): the freetext ladder also covers `album`
