@@ -201,6 +201,13 @@ run_local() {
     uv run --no-project --with pytest pytest deploy/satellite/tests -q
   )
   (
+    # The AirPlay sidecar (living-room zone): session lifecycle, eISCP amp
+    # control, FIFO reader, packaging manifest. These pytest files were in no
+    # gate leg until 2026-11-23.
+    cd "$REPO_ROOT/airplay"
+    uv run pytest tests/ -q
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
@@ -234,6 +241,7 @@ run_local() {
     cd "$REPO_ROOT"
     bash scripts/check_no_session_artifacts.sh
     bash scripts/tests/test_check_no_session_artifacts.sh
+    bash scripts/tests/test_session_artifacts_guard_clean_tree_fast.sh
   )
   (
     # NAS span exporter: its one Loki curl must be time-bounded. Without it a
@@ -272,6 +280,10 @@ run_local() {
     # Corpus-replay leg gating: Studio-only, =1 force, =0 skip, loud SKIP
     # elsewhere (.scratch/corpus-replay-per-quant-ci-gating unit 1).
     bash scripts/tests/test_corpus_replay_gate.sh
+    # The harness itself: local stage before any VM contact, clear VM
+    # precondition failures, e2e failures fail the run, live resolver opt-in,
+    # podcast fixture skip (test-harness spec).
+    bash scripts/tests/test_test_harness_stage_order_and_vm_stage.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,

@@ -13,6 +13,7 @@ use axum::http::{Request, StatusCode};
 use serde_json::json;
 use tempfile::TempDir;
 use tower::util::ServiceExt;
+use tracing::instrument::WithSubscriber;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -528,6 +529,31 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
     }
 }
 
+impl Capture {
+    /// A WARN-level subscriber writing into this capture.
+    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + 'static {
+        tracing_subscriber::fmt()
+            .with_writer(self.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .finish()
+    }
+
+    /// Exactly one WARN carrying a `spotify.autoresume` marker was captured,
+    /// and its marker is `marker`. (A benign-403 transfer logs its own,
+    /// unmarked WARN from the client; that one is not a give-up.)
+    fn assert_one_give_up_warn(&self, marker: &str) {
+        let logs = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        let warns: Vec<&str> = logs
+            .lines()
+            .filter(|l| l.contains("WARN") && l.contains("spotify.autoresume="))
+            .collect();
+        assert_eq!(warns.len(), 1, "exactly one give-up WARN: {logs}");
+        let tag = format!("spotify.autoresume=\"{marker}\"");
+        assert!(warns[0].contains(&tag), "{}", warns[0]);
+    }
+}
+
 /// Serialises the tests that reach the give-up WARN. A tracing callsite
 /// registered on another test thread while this module's capture subscriber
 /// is being installed can cache `Interest::never` and drop the WARN the
@@ -642,14 +668,19 @@ async fn listen_window_opened_during_device_wait_defers_the_transfer() {
     assert_transfer_play_true(&rig.transfers().await);
 }
 
+// spec: spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up
 #[tokio::test]
 async fn bbc_started_during_device_wait_survives_the_give_up() {
     let _serial = GIVE_UP_WARN.lock().await;
     let rig = rig(Devices::Never).await;
     rig.event("playing").await;
 
+    let buf = Capture::default();
+    let subscriber = buf.subscriber();
     let state = rig.state.clone();
-    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    let task = tokio::spawn(
+        async move { run_autoresume(&state, Instant::now()).await }.with_subscriber(subscriber),
+    );
     rig.await_device_probes(1).await;
     // "play Radio 4" during the device wait.
     rig.state.playback.switch_provider(Provider::Bbc).await;
@@ -667,16 +698,22 @@ async fn bbc_started_during_device_wait_survives_the_give_up() {
         "the give-up must not overwrite the user's newer choice"
     );
     assert_eq!(rig.state.playback.current_provider().await, Provider::Bbc);
+    buf.assert_one_give_up_warn("device_timeout");
 }
 
+// spec: spotify-connect-drift-recovery/a-user-action-during-the-device-wait-survives-the-give-up
 #[tokio::test]
 async fn listen_window_opened_during_device_wait_survives_the_give_up() {
     let _serial = GIVE_UP_WARN.lock().await;
     let rig = rig(Devices::Never).await;
     rig.event("playing").await;
 
+    let buf = Capture::default();
+    let subscriber = buf.subscriber();
     let state = rig.state.clone();
-    let task = tokio::spawn(async move { run_autoresume(&state, Instant::now()).await });
+    let task = tokio::spawn(
+        async move { run_autoresume(&state, Instant::now()).await }.with_subscriber(subscriber),
+    );
     rig.await_device_probes(1).await;
     rig.post("/listening/start", json!({})).await;
 
@@ -692,6 +729,7 @@ async fn listen_window_opened_during_device_wait_survives_the_give_up() {
         rig.state.playback.current_provider().await,
         Provider::Spotify
     );
+    buf.assert_one_give_up_warn("device_timeout");
 }
 
 // spec: spotify-connect-drift-recovery/a-failed-voice-stop-still-blocks-the-resume
@@ -785,6 +823,7 @@ async fn unconfirmed_transfer_retries_once_then_confirms() {
 
 /// transfer 2xx, silence, retry, silence → `not_playing` and playback state is
 /// cleared to stopped (compare-and-set, like a device timeout).
+// spec: spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up
 #[tokio::test]
 async fn unconfirmed_transfer_retries_once_then_stays_not_playing() {
     // Serialised via GIVE_UP_WARN: this reaches the same give-up `warn!`
@@ -794,10 +833,12 @@ async fn unconfirmed_transfer_retries_once_then_stays_not_playing() {
     rig.event("playing").await;
     // No `playing` event ever arrives — the 2026-11-04 silent `paused` restore.
 
-    assert_eq!(
-        run_autoresume(&rig.state, Instant::now()).await,
-        AutoresumeOutcome::NotPlaying
-    );
+    let buf = Capture::default();
+    let outcome = {
+        let _guard = tracing::subscriber::set_default(buf.subscriber());
+        run_autoresume(&rig.state, Instant::now()).await
+    };
+    assert_eq!(outcome, AutoresumeOutcome::NotPlaying);
     assert_transfer_play_true(&rig.transfers().await);
     assert_eq!(
         rig.retries().await.len(),
@@ -808,6 +849,7 @@ async fn unconfirmed_transfer_retries_once_then_stays_not_playing() {
         matches!(rig.state.conversation.intent().await, PlaybackIntent::Idle),
         "playback state cleared to stopped"
     );
+    buf.assert_one_give_up_warn("not_playing");
 }
 
 /// H1: a benign 403 "Restriction violated" on the transfer is treated as
@@ -819,6 +861,7 @@ async fn unconfirmed_transfer_retries_once_then_stays_not_playing() {
 /// The `not_playing` marker is the same callsite as `device_never_relists`,
 /// which already asserts the give-up WARN; here we assert the outcome + the
 /// retry, which is the H1-specific behaviour.
+// spec: spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up
 #[tokio::test]
 async fn benign_403_transfer_without_playing_retries() {
     let _serial = GIVE_UP_WARN.lock().await;
@@ -837,10 +880,12 @@ async fn benign_403_transfer_without_playing_retries() {
         .await;
     // No `playing` event ever arrives → the retry is issued and it gives up.
 
-    assert_eq!(
-        run_autoresume(&rig.state, Instant::now()).await,
-        AutoresumeOutcome::NotPlaying
-    );
+    let buf = Capture::default();
+    let outcome = {
+        let _guard = tracing::subscriber::set_default(buf.subscriber());
+        run_autoresume(&rig.state, Instant::now()).await
+    };
+    assert_eq!(outcome, AutoresumeOutcome::NotPlaying);
     assert_eq!(
         rig.transfers().await.len(),
         1,
@@ -851,6 +896,55 @@ async fn benign_403_transfer_without_playing_retries() {
         1,
         "a retry is issued when no playing confirms the 403-benign transfer"
     );
+    assert!(
+        matches!(rig.state.conversation.intent().await, PlaybackIntent::Idle),
+        "playback state cleared to stopped"
+    );
+    buf.assert_one_give_up_warn("not_playing");
+}
+
+/// The `not_playing` give-up compare-and-sets like `device_timeout`: a BBC
+/// play that lands after the resume retry, while the confirm wait is still
+/// running, is left in place, and the give-up still logs one WARN.
+// spec: spotify-connect-drift-recovery/an-accepted-transfer-that-never-plays-gives-up
+#[tokio::test]
+async fn bbc_started_after_the_retry_survives_the_not_playing_give_up() {
+    let _serial = GIVE_UP_WARN.lock().await;
+    // A confirm wait long enough that the BBC switch below lands inside it.
+    let rig = rig_with_confirm_ms(Devices::ListedAfter(0), 1_500).await;
+    rig.event("playing").await;
+    // No `playing` event ever arrives.
+
+    let buf = Capture::default();
+    let subscriber = buf.subscriber();
+    let state = rig.state.clone();
+    let task = tokio::spawn(
+        async move { run_autoresume(&state, Instant::now()).await }.with_subscriber(subscriber),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rig.retries().await.is_empty() {
+        assert!(Instant::now() < deadline, "no resume retry within 5 s");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // "play Radio 4" during the retry's confirm wait.
+    rig.state.playback.switch_provider(Provider::Bbc).await;
+    rig.state
+        .conversation
+        .note_provider_playing(Provider::Bbc)
+        .await;
+    assert!(!task.is_finished(), "the BBC play landed before the give-up");
+
+    assert_eq!(task.await.unwrap(), AutoresumeOutcome::NotPlaying);
+    assert_eq!(rig.retries().await.len(), 1);
+    assert!(
+        matches!(
+            rig.state.conversation.intent().await,
+            PlaybackIntent::Playing
+        ),
+        "the give-up must not overwrite the user's newer choice"
+    );
+    assert_eq!(rig.state.playback.current_provider().await, Provider::Bbc);
+    buf.assert_one_give_up_warn("not_playing");
 }
 
 /// A `playing` that lands while the transfer's HTTP response is still in

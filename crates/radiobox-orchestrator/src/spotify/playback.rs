@@ -1180,3 +1180,7 @@ mod tests {
         assert!(matches!(err, SpotifyError::NoActiveSession));
     }
 }
+
+#[cfg(test)]
+#[path = "playback_routing_order_tests.rs"]
+mod routing_order_tests;

@@ -46,6 +46,8 @@ def _start_server(base_config, port):
     return t
 
 
+# spec: spoken-response/piper-fallback-issues-cancel-ack-before-speaking
+# spec: spoken-response/error-prose-path-also-issues-cancel-ack
 # spec: wake-word-loop/cancel-ack-while-armed-cancels-the-timer
 # spec: wake-word-loop/piper-fallback-cancel-ack-suppresses-the-deferred-ack-on-dynamic-prose-turns
 def test_cancel_ack_with_armed_timer_returns_202_and_logs(base_config, caplog, monkeypatch, tmp_path):

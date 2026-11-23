@@ -22,6 +22,7 @@ not available to the system python that runs this suite).
 
 from __future__ import annotations
 
+import plistlib
 import re
 import unittest
 from pathlib import Path
@@ -80,6 +81,66 @@ class TurnAuditPlistPathTests(unittest.TestCase):
             ),
             "mac_studios.yml must declare radiobox_turn_audit_ffmpeg_bin under /opt/homebrew/bin",
         )
+
+
+def _render(template: str, values: dict) -> str:
+    """Substitute `{{ name }}` / `{{ name | dirname }}` (the only forms the
+    plist uses) without jinja2; an unknown name fails the test loudly."""
+
+    def sub(m):
+        name, filt = m.group(1), m.group(2)
+        value = str(values[name])
+        return str(Path(value).parent) if filt == "dirname" else value
+
+    return re.sub(r"\{\{\s*(\w+)\s*(?:\|\s*(\w+)\s*)?\}\}", sub, template)
+
+
+class TurnAuditPlistShapeTests(unittest.TestCase):
+    # spec: turn-audit/launchdaemon-plist-shape
+    def test_rendered_plist_has_schedule_user_cache_and_log_paths(self):
+        group_vars = GROUP_VARS.read_text()
+        log_dir = re.search(r'^radiobox_turn_audit_log_dir: "(.*)"$', group_vars, re.M).group(1)
+        cache_line = re.search(
+            r'^radiobox_turn_audit_transcripts_cache: "(.*)"$', group_vars, re.M
+        ).group(1)
+        # The cache lives under the persistent clip cache root, not /tmp.
+        self.assertTrue(cache_line.startswith("{{ radiobox_turn_audit_clip_cache_root }}/"))
+        clip_root = re.search(
+            r'^radiobox_turn_audit_clip_cache_root: "(.*)"$', group_vars, re.M
+        ).group(1)
+        self.assertTrue(clip_root.startswith("/usr/local/var/"))
+        transcripts_cache = cache_line.replace("{{ radiobox_turn_audit_clip_cache_root }}", clip_root)
+
+        values = {
+            "radiobox_turn_audit_launchd_label": "co.radiobox.turn-audit",
+            "radiobox_turn_audit_ffmpeg_bin": "/opt/homebrew/bin/ffmpeg",
+            "radiobox_turn_audit_install_dir": "/opt/turn-audit",
+            "radiobox_turn_audit_uv_bin": "/opt/homebrew/bin/uv",
+            "radiobox_turn_audit_clip_cache_root": clip_root,
+            "radiobox_turn_audit_report_root": "/usr/local/var/radiobox/turn-audit/reports",
+            "radiobox_turn_audit_transcripts_cache": transcripts_cache,
+            "radiobox_turn_audit_nas_host": "nas",
+            "radiobox_turn_audit_loki_url": "http://loki:3100",
+            "radiobox_turn_audit_user": "operator-x",
+            "radiobox_turn_audit_hour": 4,
+            "radiobox_turn_audit_minute": 17,
+            "radiobox_turn_audit_log_dir": log_dir,
+        }
+        rendered = _render(PLIST.read_text(), values)
+        # The header comment contains "--", which expat rejects; the keys
+        # under test are all outside it.
+        rendered = re.sub(r"<!--.*?-->", "", rendered, flags=re.S)
+        plist = plistlib.loads(rendered.encode())
+
+        self.assertIs(plist["RunAtLoad"], False)
+        self.assertEqual(plist["StartCalendarInterval"], {"Hour": 4, "Minute": 17})
+        self.assertEqual(plist["UserName"], "operator-x")
+        command = plist["ProgramArguments"][-1]
+        self.assertIn(f"--transcripts-cache {transcripts_cache} ", command)
+        for key in ("StandardOutPath", "StandardErrorPath"):
+            self.assertTrue(
+                plist[key].startswith("/usr/local/var/log/"), f"{key}={plist[key]}"
+            )
 
 
 if __name__ == "__main__":

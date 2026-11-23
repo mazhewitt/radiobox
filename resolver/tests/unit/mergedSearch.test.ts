@@ -82,6 +82,7 @@ describe('mergedAudioSearch', () => {
   })
 
   // 9.1 ─── Short-circuit: Tier 1 returns single high-confidence candidate
+  // spec: podcasts/play-in-our-time-routes-to-this-capability
   it('9.1 short-circuits on a single high-confidence Tier 1 hit', async () => {
     setCatalogCache(new Map([['b006qykl', makeEntry('b006qykl', 'In Our Time')]]))
     // Real scoreTitle('in our time', 'In Our Time') === 1.0 → above HIGH_CONFIDENCE (0.9)

@@ -330,6 +330,7 @@ async fn play_audio_schema_carries_optional_episode_with_verbatim_rule() {
 ///
 /// Inverse direction: every name `post_tool` routes is advertised, so wiring a
 /// handler without adding it to the advertised list fails here.
+// spec: speech-understanding/adding-a-tool-surfaces-in-both-places-automatically
 // spec: mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas
 // spec: speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface
 #[tokio::test]

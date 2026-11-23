@@ -57,6 +57,26 @@ pub(super) async fn init_lights_runtime_inner(
     hue_groups_cache_path: &Path,
     shelly_credentials: Option<ShellyCredentials>,
 ) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
+    init_lights_runtime_at(
+        lights_config_path,
+        hue_app_key_path,
+        hue_groups_cache_path,
+        shelly_credentials,
+        None,
+    )
+    .await
+}
+
+/// [`init_lights_runtime_inner`] with an optional bridge base URL for
+/// boot-time group discovery (test seam: a plain-HTTP mock bridge stands
+/// in for `https://<bridge_ip>`). `None` is the production path.
+pub(super) async fn init_lights_runtime_at(
+    lights_config_path: &Path,
+    hue_app_key_path: &Path,
+    hue_groups_cache_path: &Path,
+    shelly_credentials: Option<ShellyCredentials>,
+    hue_base_url: Option<&str>,
+) -> anyhow::Result<Option<Arc<LightsRuntime>>> {
     let cfg = LightsConfig::load_or_empty(lights_config_path)?;
     if cfg.is_empty() {
         return Ok(None);
@@ -90,14 +110,28 @@ pub(super) async fn init_lights_runtime_inner(
                 // `?` here only propagates a FATAL discovery error (4xx auth,
                 // ambiguous room/zone name, malformed response) — those abort
                 // boot. A transient outage degrades instead.
-                match hue::build_groups_map(
-                    &hue_http,
-                    app_key.bridge_ip,
-                    &app_key.app_key,
-                    hue_groups_cache_path,
-                )
-                .await?
-                {
+                let discovery = match hue_base_url {
+                    Some(base_url) => {
+                        hue::build_groups_map_at(
+                            &hue_http,
+                            base_url,
+                            &app_key.bridge_ip.to_string(),
+                            &app_key.app_key,
+                            hue_groups_cache_path,
+                        )
+                        .await
+                    }
+                    None => {
+                        hue::build_groups_map(
+                            &hue_http,
+                            app_key.bridge_ip,
+                            &app_key.app_key,
+                            hue_groups_cache_path,
+                        )
+                        .await
+                    }
+                };
+                match discovery? {
                     hue::DiscoveryOutcome::Resolved(cache) => {
                         *shared.write().expect("hue groups lock") = cache;
                     }

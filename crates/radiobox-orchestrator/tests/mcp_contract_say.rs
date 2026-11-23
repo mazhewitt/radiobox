@@ -12,6 +12,7 @@ use mcp_contract_common::{
     spawn_orchestrator_with_options, spawn_tts_stub, spawn_voice_resolver_stub, EnvGuard,
 };
 
+// spec: speech-understanding/spoken-confirmation-is-orchestrator-behavior-not-speech-understanding-behavior
 #[tokio::test]
 async fn say_play_speaks_concurrently_with_resolver_and_attaches_tts_diagnostic() {
     let _guard = lock_env();

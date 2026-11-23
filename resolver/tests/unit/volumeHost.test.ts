@@ -566,3 +566,82 @@ describe('setHostVolume — concurrent +10 commands compose (regression)', () =>
     }
   })
 })
+
+// ── HTTP surface wired to the real amixer path (spec-trace unit C069) ─────────
+// The route tests above stub the hostVolume setters, so they cannot see which
+// amixer command runs or whether a rejected body reaches a setter. Here the
+// setter mocks delegate to the real implementation (with node:child_process
+// still mocked), so each request is observed end to end: route → setter →
+// amixer shell-out. The zone is the default (kitchen).
+
+describe('POST /volume/host — route through the real amixer setters', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(setHostVolume).mockImplementation(realSetHostVolume)
+    vi.mocked(setHostVolumeAbsolute).mockImplementation(realSetHostVolumeAbsolute)
+  })
+
+  async function postVolumeHost(body: unknown) {
+    const server = await makeServer()
+    try {
+      const res = await fetch(`${server.baseUrl}/volume/host`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      return { status: res.status, body: await res.json() }
+    } finally {
+      await server.close()
+    }
+  }
+
+  function expectVolumeUnchanged() {
+    expect(vi.mocked(setHostVolume)).not.toHaveBeenCalled()
+    expect(vi.mocked(setHostVolumeAbsolute)).not.toHaveBeenCalled()
+    expect(vi.mocked(exec)).not.toHaveBeenCalled()
+  }
+
+  // spec: playback/post-volume-host-with-absolute-percent-0-sets-host-master-to-0
+  it('absolute_percent=0 invokes amixer sset Master 0% and returns {volume_percent: 0, clamped: false} with 200', async () => {
+    vi.mocked(exec).mockImplementation((_cmd: any, cb: any) => {
+      cb(null, `  Mono: Playback 0 [0%] [on]\n`, '')
+      return {} as any
+    })
+
+    const res = await postVolumeHost({ absolute_percent: 0 })
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ volume_percent: 0, clamped: false })
+    const cmds = vi.mocked(exec).mock.calls.map((c) => String(c[0]))
+    expect(cmds).toHaveLength(1)
+    expect(cmds[0]).toMatch(/^amixer .*sset Master 0% /)
+  })
+
+  // spec: playback/post-volume-host-with-absolute-percent-150-is-rejected-with-400
+  it('absolute_percent=150 is rejected with 400 and no setter or amixer call is made', async () => {
+    const res = await postVolumeHost({ absolute_percent: 150 })
+
+    expect(res.status).toBe(400)
+    expectVolumeUnchanged()
+  })
+
+  // spec: playback/post-volume-host-with-both-delta-percent-and-absolute-percent-is-rejected
+  it('both delta_percent and absolute_percent: 400 validation envelope, volume unchanged', async () => {
+    const res = await postVolumeHost({ delta_percent: 10, absolute_percent: 70 })
+
+    expect(res.status).toBe(400)
+    expect(res.body.error.kind).toBe('validation')
+    expect(typeof res.body.error.message).toBe('string')
+    expectVolumeUnchanged()
+  })
+
+  // spec: playback/post-volume-host-with-neither-delta-percent-nor-absolute-percent-is-rejected
+  it('neither delta_percent nor absolute_percent: 400 validation envelope, volume unchanged', async () => {
+    const res = await postVolumeHost({})
+
+    expect(res.status).toBe(400)
+    expect(res.body.error.kind).toBe('validation')
+    expect(typeof res.body.error.message).toBe('string')
+    expectVolumeUnchanged()
+  })
+})

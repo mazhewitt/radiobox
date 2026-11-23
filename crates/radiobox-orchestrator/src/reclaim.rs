@@ -296,6 +296,7 @@ mod tests {
         std::fs::write(&config.stamp_path, "1\n").unwrap();
     }
 
+    // spec: spotify-speaker-reclaim/orchestrator-signals-reclaim-without-host-privilege
     #[tokio::test]
     async fn signal_writes_sentinel_then_cooldown_suppresses_rewrite() {
         let dir = TempDir::new().unwrap();

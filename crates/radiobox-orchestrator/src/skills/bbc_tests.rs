@@ -2811,6 +2811,7 @@ mod episode_stepping {
     /// for the OTHER non-selector: `AbsoluteOrdinal(1)`. A heard newest must
     /// still produce the unheard OFFER, exactly as a turn with no `episode`
     /// argument does — never a stepping plan that replays the newest by pid.
+    // spec: episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path
     #[tokio::test]
     async fn latest_is_exactly_a_no_selector_turn() {
         let dir = tempfile::TempDir::new().expect("tempdir");
@@ -6334,6 +6335,445 @@ mod episode_navigation_gaps {
             matches!(&plan, Some(EpisodePlan::Play { episode_pid, .. }) if episode_pid == "m004"),
             "the best Radio 4 entry must decide, got {plan:?}"
         );
+        drop(resolver);
+    }
+}
+
+// ---- episode-navigation: stepping, "latest" and the no-cursor miss, end to end ----
+mod episode_navigation_stepping_end_to_end {
+    use super::contract_stubs::{
+        candidate_entry, candidates, episode_entry, listing, play_chosen, state_idle,
+        state_playing, with,
+    };
+    use super::{dispatch_test_ctx, ranked_dispatch_test_ctx};
+    use crate::episode_selector::{Direction, EpisodeSelector};
+    use crate::on_demand::{execute, PlayOutcome};
+    use crate::resolve::contracts::{contract, ContractExt};
+    use crate::skills::bbc::BbcSkill;
+    use crate::skills::episode_play::EPISODE_NOT_FOUND;
+    use crate::skills::Channel;
+    use radiobox_voice::skill::{Claim, Skill, SkillFailureKind, Utterance};
+    use serde_json::{json, Value};
+    use wiremock::matchers::{body_json, body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    async fn mock_candidates(resolver: &MockServer) {
+        Mock::given(method("POST"))
+            .and(path("/resolve/candidates"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(candidates("tier1")))
+            .mount(resolver)
+            .await;
+    }
+
+    fn ep(pid: &str, title: &str, last_played_at: Option<&str>) -> Value {
+        with(
+            episode_entry(pid, title),
+            "last_played_at",
+            json!(last_played_at),
+        )
+    }
+
+    async fn mock_listings(resolver: &MockServer, episodes: Vec<Value>) {
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(episodes)))
+            .mount(resolver)
+            .await;
+    }
+
+    async fn mock_state(resolver: &MockServer, body: Value) {
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(resolver)
+            .await;
+    }
+
+    /// Exactly one play, of `pid`, by pid; the body is the candidate verbatim
+    /// plus that pid.
+    async fn expect_play_by_pid(resolver: &MockServer, pid: &str) {
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_json(
+                candidate_entry("tier1").adding_field("episode_pid", json!(pid)),
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some(pid))),
+            )
+            .expect(1)
+            .mount(resolver)
+            .await;
+    }
+
+    async fn expect_seeks(resolver: &MockServer, position_s: Option<u64>) {
+        let mock = Mock::given(method("POST")).and(path("/seek"));
+        match position_s {
+            Some(s) => {
+                mock.and(body_json(json!({ "position_s": s })))
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_json(
+                            contract("seek/on-demand").with_field("position_s", json!(s)),
+                        ),
+                    )
+                    .expect(1)
+                    .mount(resolver)
+                    .await
+            }
+            None => {
+                mock.respond_with(ResponseTemplate::new(200).set_body_json(contract("seek/on-demand")))
+                    .expect(0)
+                    .mount(resolver)
+                    .await
+            }
+        }
+    }
+
+    fn played(outcome: PlayOutcome) -> Value {
+        match outcome {
+            PlayOutcome::Played(v) => v,
+            other => panic!("expected Played, got {other:?}"),
+        }
+    }
+
+    /// Cursor `m004`; "next" plays the newer neighbour `m005` by its pid and
+    /// names it.
+    // spec: episode-navigation/next-plays-the-newer-neighbour-of-the-cursor
+    #[tokio::test]
+    async fn next_plays_the_newer_neighbour_by_pid_and_names_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver).await;
+        mock_state(&resolver, state_playing("m004")).await;
+        mock_listings(
+            &resolver,
+            vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", Some("2026-09-12T18:00:00Z")),
+                ep("m003", "Older", None),
+            ],
+        )
+        .await;
+        expect_play_by_pid(&resolver, "m005").await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                Some(EpisodeSelector::RelativeOrdinal(Direction::Next)),
+            )
+            .await
+            .expect("play"),
+        );
+        assert_eq!(result["episode_pid"], "m005");
+        assert_eq!(
+            result["spoken_confirmation"], "Playing more or less, Newest",
+            "the stepped-to episode is named: {result}"
+        );
+        drop(resolver);
+    }
+
+    /// Cursor `m005`; the older neighbour `m004` is HEARD and half-heard.
+    /// "previous" still plays it, from its own resume point, and the turn
+    /// plays rather than asking the unheard-episode question.
+    // spec: episode-navigation/stepping-does-not-skip-heard-episodes
+    #[tokio::test]
+    async fn stepping_onto_a_heard_episode_plays_it_and_asks_nothing() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver).await;
+        mock_state(&resolver, state_playing("m005")).await;
+        let heard = with(
+            with(ep("m004", "Heard one", None), "heard", json!(true)),
+            "resume_from_s",
+            json!(840.0),
+        );
+        mock_listings(
+            &resolver,
+            vec![
+                ep("m005", "Newest", Some("2026-09-12T18:00:00Z")),
+                heard,
+                ep("m003", "Unheard older", None),
+            ],
+        )
+        .await;
+        expect_play_by_pid(&resolver, "m004").await;
+        expect_seeks(&resolver, Some(840)).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        // `can_ask = true`: a question would be allowed, so an absent one is
+        // the behaviour, not a channel limit.
+        let outcome = execute(
+            &ctx.state,
+            "play_audio",
+            "more or less",
+            None,
+            true,
+            Some(EpisodeSelector::RelativeOrdinal(Direction::Prev)),
+        )
+        .await
+        .expect("outcome");
+        let result = match outcome {
+            PlayOutcome::Played(v) => v,
+            other => panic!("a step plays, it never asks: got {other:?}"),
+        };
+        assert_eq!(result["episode_pid"], "m004");
+        assert_eq!(result["resume_from_s"], 840);
+        assert_eq!(
+            result["spoken_confirmation"],
+            "Playing more or less, Heard one, from 14 minutes in"
+        );
+        drop(resolver);
+    }
+
+    /// "latest" with an unheard newest: the newest plays from the start, no
+    /// seek, no position suffix, exactly as "play More or Less".
+    // spec: episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path
+    #[tokio::test]
+    async fn latest_with_an_unheard_newest_plays_it_from_the_start() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver).await;
+        mock_listings(
+            &resolver,
+            vec![ep("m005", "Newest", None), ep("m004", "Older", None)],
+        )
+        .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_partial_json(json!({ "episode_pid": "m005" })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m005"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        expect_seeks(&resolver, None).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                Some(EpisodeSelector::AbsoluteOrdinal(1)),
+            )
+            .await
+            .expect("play"),
+        );
+        assert_eq!(result["episode_pid"], "m005");
+        assert!(
+            result.get("spoken_confirmation").is_none(),
+            "an unheard latest keeps today's confirmation: {result}"
+        );
+        drop(resolver);
+    }
+
+    /// "latest" with a part-heard newest resumes it and says so.
+    // spec: episode-navigation/latest-plays-the-newest-episode-through-the-heard-aware-path
+    #[tokio::test]
+    async fn latest_with_a_part_heard_newest_resumes_and_says_so() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        mock_candidates(&resolver).await;
+        mock_listings(
+            &resolver,
+            vec![
+                with(ep("m005", "Newest", None), "resume_from_s", json!(840.0)),
+                ep("m004", "Older", None),
+            ],
+        )
+        .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_partial_json(json!({ "episode_pid": "m005" })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", Some("m005"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+        expect_seeks(&resolver, Some(840)).await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        let result = played(
+            execute(
+                &ctx.state,
+                "play_audio",
+                "more or less",
+                None,
+                true,
+                Some(EpisodeSelector::AbsoluteOrdinal(1)),
+            )
+            .await
+            .expect("play"),
+        );
+        assert_eq!(result["episode_pid"], "m005");
+        assert_eq!(result["resume_from_s"], 840);
+        assert_eq!(
+            result["spoken_confirmation"],
+            "Playing more or less, Newest, from 14 minutes in"
+        );
+        drop(resolver);
+    }
+
+    /// No episode has ever played (every `last_played_at` null) and nothing is
+    /// playing: "play the previous More or Less" speaks the not-found line and
+    /// plays nothing. Driven through `BbcSkill::dispatch` with a real TTS stub.
+    // spec: episode-navigation/no-cursor-for-a-relative-ordinal-is-a-spoken-miss
+    #[tokio::test]
+    async fn previous_with_no_cursor_speaks_the_miss_and_plays_nothing() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        let tts = MockServer::start().await;
+        mock_candidates(&resolver).await;
+        mock_state(&resolver, state_idle()).await;
+        mock_listings(
+            &resolver,
+            vec![
+                ep("m005", "Newest", None),
+                ep("m004", "Middle", None),
+                ep("m003", "Older", None),
+            ],
+        )
+        .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("More or Less", None)),
+            )
+            .expect(0)
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/speak"))
+            .and(body_partial_json(json!({ "text": EPISODE_NOT_FOUND })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "audio_out": "speaker", "duration_ms": 1, "chars": 30,
+            })))
+            .expect(1)
+            .mount(&tts)
+            .await;
+
+        let base = ranked_dispatch_test_ctx(&dir, resolver.uri());
+        let mut cfg = (*base.state.config).clone();
+        cfg.tts_enabled = true;
+        cfg.tts_url = tts.uri();
+        let ctx = crate::skills::OrchestratorContext::with_channel(
+            crate::server::ServerState::new(cfg).expect("state"),
+            Channel::Voice,
+        );
+        let failure = BbcSkill::new()
+            .dispatch(
+                &ctx,
+                &Utterance::text("play the previous more or less".to_string()),
+                Claim::empty().with_resolved(radiobox_voice::ResolvedCommand {
+                    playable: radiobox_voice::ResolvedPlayable::Audio {
+                        name: "more or less".to_string(),
+                        episode: Some("previous".to_string()),
+                    },
+                    heard_text: "play the previous more or less".to_string(),
+                }),
+            )
+            .await
+            .expect_err("no cursor must not play");
+        assert!(
+            matches!(failure.kind, SkillFailureKind::UnknownEntity),
+            "expected unknown_entity, got {failure:?}"
+        );
+        assert_eq!(EPISODE_NOT_FOUND, "I couldn't find that episode.");
+        // `.expect(1)` on the spoken text and `.expect(0)` on the play are
+        // verified on drop.
+        drop(tts);
+        drop(resolver);
+    }
+}
+
+// ---- episode-navigation: "the previous one" after the episode has finished ----
+mod episode_navigation_previous_one_after_finish {
+    use super::contract_stubs::{episode_entry, listing, play_chosen, state_stopped, with};
+    use super::dispatch_test_ctx;
+    use crate::server::{BbcContentKind, LastBbc};
+    use crate::skills::bbc::BbcSkill;
+    use crate::spotify::Provider;
+    use radiobox_voice::skill::{Skill, Utterance};
+    use serde_json::json;
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    /// More or Less `m004` finished ten minutes ago (`/state` is stopped,
+    /// nothing else has played since: only `m004` carries a `last_played_at`).
+    /// "play the previous one" steps from the finished episode, so the
+    /// episode BEFORE it, `m003`, plays by its pid.
+    // spec: episode-navigation/the-previous-one-after-the-episode-has-finished
+    #[tokio::test]
+    async fn the_previous_one_after_the_episode_finished_plays_the_one_before_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_stopped()))
+            .mount(&resolver)
+            .await;
+        let ten_minutes_ago = (chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                with(episode_entry("m005", "Newest"), "last_played_at", json!(null)),
+                with(episode_entry("m004", "Finished one"), "last_played_at", json!(ten_minutes_ago)),
+                with(episode_entry("m003", "Older"), "last_played_at", json!(null)),
+            ])))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .and(body_partial_json(json!({ "episode_pid": "m003" })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(play_chosen("Older", Some("m003"))),
+            )
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = dispatch_test_ctx(&dir, resolver.uri());
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::OnDemand,
+                station_or_title: "Finished one".to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: Some("m004".to_string()),
+                programme_title: Some("More or Less".to_string()),
+            })
+            .await;
+
+        let utt = Utterance::text("play the previous one".to_string());
+        let claim = BbcSkill::new()
+            .claim(&ctx, &utt)
+            .await
+            .expect("the bare phrase is claimed after a finished BBC episode");
+        let outcome = BbcSkill::new()
+            .dispatch(&ctx, &utt, claim)
+            .await
+            .expect("the episode before the finished one plays");
+
+        assert_eq!(outcome.result["episode_pid"], "m003", "{}", outcome.result);
+        assert_eq!(
+            outcome.result["spoken_confirmation"], "Playing More or Less, Older",
+            "{}",
+            outcome.result
+        );
+        // `.expect(1)` on the m003 play is verified on drop.
         drop(resolver);
     }
 }

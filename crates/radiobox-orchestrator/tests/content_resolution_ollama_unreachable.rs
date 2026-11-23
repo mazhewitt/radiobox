@@ -124,6 +124,7 @@ fn rank_line<'a>(logs: &'a str, rank_path: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no on-demand ranked line with {rank_path} in: {logs}"))
 }
 
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
 // spec: content-resolution/ollama-unreachable-does-not-fall-back-to-a-deterministic-first-pick
 #[tokio::test]
 async fn ollama_unreachable_with_a_plausible_candidate_plays_nothing_and_logs_fallback_no_opinion_with_the_reason(
@@ -143,6 +144,7 @@ async fn ollama_unreachable_with_a_plausible_candidate_plays_nothing_and_logs_fa
     assert!(!logs.contains("fallback_deterministic"), "{logs}");
 }
 
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
 // spec: content-resolution/ollama-unreachable-with-nothing-plausible-is-refused
 #[tokio::test]
 async fn ollama_unreachable_with_nothing_plausible_refuses_as_unknown_entity_and_logs_fallback_low_confidence_with_the_reason(

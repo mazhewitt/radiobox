@@ -19,7 +19,9 @@ librespot) for removal. Protection of *in-use* images is delegated to
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -302,6 +304,109 @@ class LoadFailureIsolationTests(unittest.TestCase):
                     f"{playbook.name}: effective {restart!r} "
                     f"({handlers[effective][0]}) fires before the load-failure stop",
                 )
+
+
+def _run_pruner(images: list[dict], in_use: set[str], keep: int) -> tuple[str, list[list[str]]]:
+    """Run the full pruner (not --select) against a fake `podman` on PATH.
+
+    The fake models the podman contract the pruner relies on: `rmi` without a
+    force flag refuses an image that backs a container. Returns the pruner's
+    stdout and the argv of every `rmi` call.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "images.json").write_text(json.dumps(images))
+        (d / "in_use").write_text("".join(f"{i}\n" for i in sorted(in_use)))
+        fake = d / "podman"
+        fake.write_text(
+            "#!/bin/bash\n"
+            f'D="{d}"\n'
+            'case "$1" in\n'
+            '  images) cat "$D/images.json" ;;\n'
+            '  rmi)\n'
+            '    echo "$*" >> "$D/rmi.log"\n'
+            '    for a in "$@"; do case "$a" in -f|--force) exit 0 ;; esac; done\n'
+            '    grep -qx "$2" "$D/in_use" && exit 2\n'
+            '    exit 0 ;;\n'
+            '  *) exit 0 ;;\n'
+            'esac\n'
+        )
+        fake.chmod(0o755)
+        result = subprocess.run(
+            ["bash", str(PRUNE_SCRIPT)],
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{d}:/usr/bin:/bin:/usr/local/bin",
+                "RADIOBOX_IMAGE_KEEP": str(keep),
+            },
+            timeout=30,
+        )
+        assert result.returncode == 0, f"pruner failed: {result.stderr!r}"
+        log = d / "rmi.log"
+        calls = [l.split() for l in log.read_text().splitlines()] if log.exists() else []
+        return result.stdout, calls
+
+
+def _task_block(text: str, name: str) -> str:
+    """Body of the top-level task `- name: <name>` up to the next top-level item."""
+    start = text.index(f"\n- name: {name}\n")
+    rest = text[start + 1:]
+    m = re.search(r"\n(?=\S)", rest)
+    return rest[: m.start()] if m else rest
+
+
+class PruneRunTests(unittest.TestCase):
+    # spec: pi-deployment/a-running-service-s-image-is-never-reclaimed
+    def test_a_running_image_and_third_party_images_survive_the_prune(self):
+        images = [
+            img("o3", ["localhost/radiobox-orchestrator:c"], 300),
+            img("o2", ["localhost/radiobox-orchestrator:b"], 200),
+            img("running-old", ["localhost/radiobox-orchestrator:a"], 10),
+            img("gluetun", ["docker.io/qmcgaw/gluetun:latest"], 3),
+            # Older third-party pulls, more of them than the keep budget.
+            img("gluetun-old", ["docker.io/qmcgaw/gluetun:v3.39"], 2),
+            img("gluetun-older", ["docker.io/qmcgaw/gluetun:v3.38"], 1),
+            img("librespot", ["docker.io/giof71/librespot:bookworm"], 3),
+            img("librespot-old", ["docker.io/giof71/librespot:bookworm-1"], 2),
+            img("librespot-older", ["docker.io/giof71/librespot:bookworm-0"], 1),
+        ]
+        out, calls = _run_pruner(images, in_use={"running-old", "gluetun"}, keep=2)
+        # The old running image is proposed, but never with a force flag, so
+        # podman's in-use refusal stands and the run carries on.
+        self.assertEqual(calls, [["rmi", "running-old"]])
+        for call in calls:
+            self.assertNotIn("-f", call)
+            self.assertNotIn("--force", call)
+        self.assertIn("removed 0 superseded image(s), 1 refused (in use)", out)
+        attempted = {c[1] for c in calls}
+        for third_party in ("gluetun", "librespot"):
+            self.assertFalse(
+                {i for i in attempted if i.startswith(third_party)},
+                f"no {third_party} image may be removed",
+            )
+
+
+class PrunerRefreshTests(unittest.TestCase):
+    # spec: pi-deployment/the-pruner-itself-is-refreshed-by-a-deploy-that-changes-it
+    def test_a_script_only_deploy_installs_the_pruner_the_handler_runs(self):
+        tasks = (
+            REPO_ROOT / "deploy/ansible/roles/image_delivery/tasks/main.yml"
+        ).read_text()
+        task = _task_block(tasks, "Install the loaded-image pruner")
+        # An ordinary copy task: runs on every deploy, re-copies on any content
+        # change, and nothing ties it to an image having loaded.
+        self.assertIn("ansible.builtin.copy:", task)
+        self.assertIn("src: radiobox-prune-images.sh", task)
+        self.assertIn("dest: /usr/local/bin/radiobox-prune-images.sh", task)
+        for guard in ("when:", "tags:", "listen:", "notify:"):
+            self.assertNotIn(guard, task)
+        # The next prune executes the installed copy.
+        run = _handler_blocks(IMAGE_DELIVERY_HANDLERS.read_text())[
+            "podman images — prune superseded radiobox builds"
+        ]
+        self.assertIn("cmd: /usr/local/bin/radiobox-prune-images.sh", run)
+
 
 if __name__ == "__main__":
     unittest.main()

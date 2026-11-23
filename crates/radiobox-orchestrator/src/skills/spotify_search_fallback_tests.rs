@@ -51,6 +51,72 @@ fn test_config(dir: &TempDir) -> Config {
 /// Build the context with a wiremock-backed `SpotifyClient` swapped into the
 /// state (same pattern as `spotify_bare_play_tests.rs`).
 async fn ctx_with(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> OrchestratorContext {
+    ctx_with_config(dir, accounts, api, test_config(dir)).await
+}
+
+/// As `ctx_with`, with Piper pointed at `tts` so the spoken error text is
+/// observable as the `text` of the `POST /speak` body.
+async fn ctx_with_tts(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    tts: &MockServer,
+) -> OrchestratorContext {
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "success": true, "duration_ms": 10, "audio_out": "default",
+            "voice": "test", "chars": 1,
+        })))
+        .mount(tts)
+        .await;
+    let config = Config {
+        tts_url: tts.uri(),
+        tts_enabled: true,
+        tts_timeout_secs: 5,
+        satellite_url: tts.uri(),
+        ..test_config(dir)
+    };
+    ctx_with_config(dir, accounts, api, config).await
+}
+
+/// Every text Piper was asked to speak, in order.
+async fn spoken_texts(tts: &MockServer) -> Vec<String> {
+    tts.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/speak")
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect()
+}
+
+/// Every `/v1/search` request's `q` parameter, in order.
+async fn search_queries(api: &MockServer) -> Vec<String> {
+    api.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/v1/search")
+        .map(|r| {
+            r.url
+                .query_pairs()
+                .find(|(k, _)| k == "q")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+async fn ctx_with_config(
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    config: Config,
+) -> OrchestratorContext {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -80,7 +146,7 @@ async fn ctx_with(dir: &TempDir, accounts: &MockServer, api: &MockServer) -> Orc
             .with_endpoints(accounts.uri(), api.uri()),
     );
 
-    let base = ServerState::new(test_config(dir)).expect("state");
+    let base = ServerState::new(config).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
     inner.spotify_client = spotify_client;
     OrchestratorContext::new(Arc::new(inner))
@@ -177,6 +243,7 @@ async fn f6_replay_structured_miss_freetext_hit_plays() {
 /// A structured search that hits on the first attempt must NOT issue a
 /// second `/v1/search` call — the wiremock `.expect(1)` on the sole mounted
 /// `/v1/search` matcher fails the test if a second request is sent.
+// spec: spotify-playback/a-structured-search-hit-does-not-trigger-the-free-text-retry
 #[tokio::test]
 async fn structured_hit_issues_exactly_one_search_call() {
     let dir = TempDir::new().unwrap();
@@ -215,11 +282,32 @@ async fn structured_hit_issues_exactly_one_search_call() {
         .await
         .expect("structured hit must play without a second search call");
     assert_eq!(outcome.result["state"], "playing");
+    assert_eq!(
+        search_queries(&api).await,
+        vec!["track:\"running up that hill\" artist:placebo".to_string()],
+        "exactly one structured search, no free-text retry"
+    );
+    // The picked track is the one sent to the play call.
+    let play_bodies: Vec<serde_json::Value> = api
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.method.as_str() == "PUT" && r.url.path() == "/v1/me/player/play")
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(play_bodies.len(), 1);
+    assert!(
+        play_bodies[0].to_string().contains("spotify:track:RUTH"),
+        "play body must carry the picked track: {}",
+        play_bodies[0]
+    );
 }
 
 /// Both the structured AND the free-text rung come back empty — the
 /// existing "I couldn't find anything for ..." NoResults error is
 /// unchanged (no third rung, no silent success).
+// spec: spotify-playback/both-the-structured-and-free-text-searches-miss
 #[tokio::test]
 async fn both_rungs_empty_keeps_existing_no_results_error() {
     let dir = TempDir::new().unwrap();
@@ -241,7 +329,8 @@ async fn both_rungs_empty_keeps_existing_no_results_error() {
         .mount(&api)
         .await;
 
-    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let tts = MockServer::start().await;
+    let ctx = ctx_with_tts(&dir, &accounts, &api, &tts).await;
     let command = ResolvedCommand {
         playable: ResolvedPlayable::PlaySpotify {
             track: Some("nonexistent xyzzy".to_string()),
@@ -261,6 +350,18 @@ async fn both_rungs_empty_keeps_existing_no_results_error() {
         .await
         .expect_err("both rungs empty must still be the NoResults spoken error");
     assert_eq!(failure.message, "spotify_no_results");
+    assert_eq!(
+        search_queries(&api).await,
+        vec![
+            "track:\"nonexistent xyzzy\"".to_string(),
+            "nonexistent xyzzy".to_string()
+        ],
+        "structured then free-text, and no third search"
+    );
+    assert_eq!(
+        spoken_texts(&tts).await,
+        vec!["I couldn't find anything for nonexistent xyzzy on Spotify.".to_string()]
+    );
 }
 
 /// Regression vs F10: a bare "play spotify" (empty structured query, no
@@ -321,6 +422,7 @@ async fn bare_play_does_not_invoke_the_search_ladder() {
 /// state change. A single generic `/v1/search` mock with `.expect(1)`
 /// fails the test if a second search is ever issued, regardless of its
 /// query string.
+// spec: spotify-playback/a-show-dominant-search-with-a-stray-secondary-field-never-issues-a-garbled-free-text-retry
 #[tokio::test]
 async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
     let dir = TempDir::new().unwrap();
@@ -344,7 +446,8 @@ async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
         .mount(&api)
         .await;
 
-    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let tts = MockServer::start().await;
+    let ctx = ctx_with_tts(&dir, &accounts, &api, &tts).await;
     let command = ResolvedCommand {
         playable: ResolvedPlayable::PlaySpotify {
             track: None,
@@ -367,6 +470,11 @@ async fn show_dominant_stray_field_structured_miss_sends_no_second_search() {
         .await
         .expect_err("show-dominant miss with a stray field must stay a NoResults error");
     assert_eq!(failure.message, "spotify_no_results");
+    assert_eq!(search_queries(&api).await, vec!["Hard Fork".to_string()]);
+    assert_eq!(
+        spoken_texts(&tts).await,
+        vec!["I couldn't find anything for Hard Fork on Spotify.".to_string()]
+    );
 }
 
 /// SHOULD-FIX 1 (critic review): the freetext ladder also covers `album`
@@ -554,4 +662,86 @@ async fn exact_artist_pick_stays_silent() {
         "the music itself is the ack for an exact pick: {:?}",
         outcome.confirmation
     );
+}
+
+/// Dispatch "play love cat on spotify" (artist-only) against a full
+/// artist/album/playlist search response.
+async fn dispatch_love_cat_against(
+    artists: serde_json::Value,
+    albums: serde_json::Value,
+    playlists: serde_json::Value,
+) -> radiobox_voice::skill::SkillOutcome {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .and(query_param("type", "artist,album,playlist"))
+        .and(query_param("q", "love cat"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "artists": {"items": artists},
+            "albums": {"items": albums},
+            "playlists": {"items": playlists}
+        })))
+        .expect(1)
+        .mount(&api)
+        .await;
+    mount_device_and_play(&api).await;
+
+    let ctx = ctx_with(&dir, &accounts, &api).await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: None,
+            album: None,
+            artist: Some("love cat".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play love cat on spotify".to_string(),
+    };
+    dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect("artist-only play resolves")
+}
+
+/// No exact and no Double Metaphone artist ("Lovecats", "Lovecat Tribute"
+/// are near, not sound-alike): each fallback step, Spotify-owned playlist
+/// → top album → first playlist, is taken in order, and none is announced.
+// spec: spotify-playback/no-exact-or-sound-alike-artist-keeps-the-fallback
+#[tokio::test]
+async fn no_exact_or_soundalike_artist_walks_the_fallback_silently() {
+    let near_misses = json!([
+        {"uri": "spotify:artist:LOVECATS", "name": "Lovecats", "popularity": 20},
+        {"uri": "spotify:artist:TRIBUTE", "name": "Lovecat Tribute", "popularity": 50}
+    ]);
+    let album = json!([{"uri": "spotify:album:LITERAL", "name": "Love Cat Songs"}]);
+    let user_playlist = json!({"uri": "spotify:playlist:USER", "name": "love cat vibes",
+                               "owner": {"id": "some_user"}});
+    let spotify_playlist = json!({"uri": "spotify:playlist:EDITORIAL", "name": "Love Cat Mix",
+                                  "owner": {"id": "spotify"}});
+
+    let cases = [
+        // Spotify-owned playlist beats the album and an earlier user playlist.
+        (album.clone(), json!([user_playlist, spotify_playlist]), "spotify:playlist:EDITORIAL", "playlist"),
+        // No Spotify-owned playlist: the top album.
+        (album.clone(), json!([user_playlist]), "spotify:album:LITERAL", "album"),
+        // No album either: the first playlist.
+        (json!([]), json!([user_playlist]), "spotify:playlist:USER", "playlist"),
+    ];
+    for (albums, playlists, want_uri, want_type) in cases {
+        let outcome = dispatch_love_cat_against(near_misses.clone(), albums, playlists).await;
+        assert_eq!(outcome.result["state"], "playing");
+        assert_eq!(outcome.result["context_uri"], want_uri);
+        assert_eq!(outcome.result["context_type"], want_type);
+        assert!(
+            outcome.confirmation.is_none(),
+            "a fallback pick is not announced ({want_uri}): {:?}",
+            outcome.confirmation
+        );
+    }
 }

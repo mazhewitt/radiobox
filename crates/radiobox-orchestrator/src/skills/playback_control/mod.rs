@@ -32,9 +32,13 @@ use crate::spotify::Provider;
 
 mod back_to_live;
 #[cfg(test)]
+mod bare_next_refused_on_bbc_episode_tests;
+#[cfg(test)]
 mod bare_resume_tests;
 #[cfg(test)]
 mod bare_stop_tests;
+#[cfg(test)]
+mod skill_routing_wakeword_stop_normalisation_tests;
 mod pause_resume_stop;
 #[cfg(test)]
 mod playback_utterance_tests;
@@ -52,10 +56,16 @@ mod seek_relative_dispatch_tests;
 mod seek_resume;
 #[cfg(test)]
 mod seek_resume_tests;
+#[cfg(test)]
+mod skill_routing_regex_claims_tests;
 mod skip;
+#[cfg(test)]
+mod skill_routing_jword_normalise_tests;
 #[cfg(test)]
 mod tests_common;
 mod volume;
+#[cfg(test)]
+mod volume_set_voice_tests;
 
 /// A playback regex entry. Static entries provide a fixed `PlaybackAction`;
 /// dynamic entries (like `SeekRelative`) compute the action from regex

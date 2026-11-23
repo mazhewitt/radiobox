@@ -136,3 +136,33 @@ async fn spotify_5xx_preserves_skip_failed_prefix() {
         other => panic!("expected PlaybackFailed, got {other:?}"),
     }
 }
+
+/// MCP `previous` with Spotify current: hits `POST /v1/me/player/previous`
+/// on the named device, the envelope carries the Spotify outcome, and the
+/// envelope holds nothing to speak (no confirmation on success).
+// spec: playback/previous-while-current-provider-is-spotify-hits-spotify-web-api
+#[tokio::test]
+async fn spotify_previous_hits_web_api_and_returns_silent_envelope() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/v1/me/player/previous"))
+        .and(query_param("device_id", "dev-id"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    let state = spotify_state(&dir, &accounts, &api).await;
+    let value = dispatch_skip_mcp(&state, PlaybackControlRequestAction::Previous, "previous")
+        .await
+        .expect("Spotify success");
+    assert_eq!(value["action"], "previous");
+    assert_eq!(value["provider"], "spotify");
+    assert!(value.get("status").is_none());
+    let keys: Vec<&String> = value.as_object().expect("object envelope").keys().collect();
+    assert_eq!(keys.len(), 2, "envelope must carry no confirmation text, got {value}");
+    api.verify().await;
+}

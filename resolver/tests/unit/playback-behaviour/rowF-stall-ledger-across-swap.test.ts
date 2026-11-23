@@ -239,6 +239,7 @@ afterEach(async () => {
 // ── 6.1: the resolver's own swaps keep the ledger ────────────────────────────
 
 describe('a swap the resolver makes itself keeps the stall episode', () => {
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   // spec: live-radio/the-automatic-swap-back-to-live-keeps-the-stall-episode
   it('the automatic shim → live swap: the master stall is attempt 3 after the 10 s step, and the give-up is 10 min after the first stall', async () => {
     const { firstStallAt, nearEdge } = await episodeOnShimEndingNearEdge()
@@ -271,6 +272,7 @@ describe('a swap the resolver makes itself keeps the stall episode', () => {
 // ── 6.2: a user seek starts a fresh ledger ───────────────────────────────────
 
 describe('a user seek starts a fresh stall episode', () => {
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   // spec: live-radio/a-user-seek-starts-a-fresh-stall-episode
   it('/seek live_edge from a stalling shim: the master stall respawns at once with consecutive 1 and a fresh 10-minute ceiling', async () => {
     await playMaster()

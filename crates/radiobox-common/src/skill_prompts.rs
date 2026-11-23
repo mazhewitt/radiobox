@@ -1171,6 +1171,7 @@ mod s3_structural_tests {
         );
     }
 
+    // spec: maths-and-conversions/aggregator-union-includes-calculate-and-convert-tools
     // spec: speech-understanding/maths-tools-are-present-in-the-default-aggregate-tool-list
     #[test]
     fn default_intent_tools_includes_maths() {

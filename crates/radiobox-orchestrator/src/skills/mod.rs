@@ -134,11 +134,21 @@ mod router_tests;
 #[cfg(test)]
 mod skill_routing_provider_clue_claims_tests;
 #[cfg(test)]
+mod skill_routing_bare_next_playback_control_refusal_tests;
+#[cfg(test)]
+mod skill_routing_bare_stop_not_timer_tool_tests;
+#[cfg(test)]
 mod spotify_bare_play_tests;
 #[cfg(test)]
 mod skill_routing_manifest_derived_views_tests;
 #[cfg(test)]
+mod spotify_degraded_stop_trigger_independence_tests;
+#[cfg(test)]
 mod spotify_drift_tests;
+#[cfg(test)]
+mod spotify_playback_aggregator_latest_episode_tests;
+#[cfg(test)]
+mod spotify_playback_bare_play_and_episode_selector_tests;
 #[cfg(test)]
 mod spotify_search_fallback_tests;
 

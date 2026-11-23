@@ -574,3 +574,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "spotify_auth_tests/sudo_install_failure.rs"]
+mod sudo_install_failure_tests;

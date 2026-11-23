@@ -313,6 +313,7 @@ describe('stall → watchdog respawn', () => {
     expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1 })
   })
 
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   // spec: latency-observability/backoff-respawns-each-emit-a-span
   // spec: live-radio/a-second-stall-shortly-after-a-respawn-is-retried-after-a-backoff-not-surfaced-as-an-error
   it('while the stall persists, respawns are spaced at least 5, 10, 20, 30, 30 s apart, consecutive counting up', async () => {
@@ -337,6 +338,7 @@ describe('stall → watchdog respawn', () => {
     expect(getState().state).toBe('playing')
   })
 
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   it('playback advancing ends the episode: the next stall respawns at once with consecutive 1', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -399,6 +401,7 @@ describe('stall → watchdog respawn', () => {
     expect(fakeMpv.children).toHaveLength(3)
   })
 
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   // spec: live-radio/a-pause-suspends-retrying-without-resetting-the-episode
   it('a pause suspends retrying without resetting the episode', async () => {
     useFakeClock()
@@ -605,6 +608,7 @@ describe('with no stall episode, terminal outcomes behave as before', () => {
 // ── User intent ends the episode and cancels a booking ──────────────────────
 
 describe('stop and a fresh /play end the episode', () => {
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   it('/stop cancels a booked respawn: nothing restarts playback', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
@@ -646,6 +650,7 @@ describe('stop and a fresh /play end the episode', () => {
     expect(getState().state).toBe('idle')
   })
 
+  // spec: latency-observability/respawn-span-captures-watchdog-recovery
   it('a fresh /play of the same station cancels a booked respawn and resets the ledger', async () => {
     useFakeClock()
     fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
