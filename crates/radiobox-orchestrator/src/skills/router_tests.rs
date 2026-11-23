@@ -1710,3 +1710,232 @@ async fn claimed_routes_are_unaffected_by_the_help_fragment() {
         "the aggregator (and so the help tool) must never be consulted"
     );
 }
+
+// ── skill-routing claim-order spies ─────────────────────────────────────
+//
+// `CallSpy` wraps a real skill and counts every claim / dispatch /
+// try_dispatch the router makes on it, so a test can prove a later skill
+// was never asked once an earlier one claimed.
+
+struct CallSpy {
+    inner: super::BoxedSkill,
+    calls: Arc<AtomicUsize>,
+}
+
+impl CallSpy {
+    fn wrap(inner: super::BoxedSkill) -> (Self, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        (
+            Self {
+                inner,
+                calls: calls.clone(),
+            },
+            calls,
+        )
+    }
+}
+
+#[async_trait]
+impl Skill<OrchestratorContext> for CallSpy {
+    fn id(&self) -> &'static str {
+        self.inner.id()
+    }
+
+    fn manifest(&self) -> &'static SkillManifest {
+        self.inner.manifest()
+    }
+
+    async fn try_dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<Result<SkillOutcome, SkillFailure>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.try_dispatch(ctx, utt).await
+    }
+
+    async fn claim(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<radiobox_voice::skill::Claim> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.claim(ctx, utt).await
+    }
+
+    async fn dispatch(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+        claim: radiobox_voice::skill::Claim,
+    ) -> Result<SkillOutcome, SkillFailure> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.dispatch(ctx, utt, claim).await
+    }
+}
+
+#[tokio::test]
+async fn bbc_keyword_claim_means_spotify_claim_is_never_asked() {
+    let ctx = test_ctx();
+    let (spotify, spotify_calls) = CallSpy::wrap(Box::new(SpotifySkill::new(
+        ctx.state.spotify_client.clone(),
+        ctx.state.playback.clone(),
+    )));
+    let skills: Vec<super::BoxedSkill> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(BbcSkill::new()),
+        Box::new(spotify),
+    ];
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    let result = router
+        .route(&ctx, Utterance::text("play that BBC track about climate"))
+        .await;
+
+    assert_eq!(result.skill_id, "bbc");
+    assert_eq!(result.route_path, super::RoutePath::Claimed);
+    assert_eq!(
+        spotify_calls.load(Ordering::SeqCst),
+        0,
+        "SpotifySkill must never be asked once BBC has claimed"
+    );
+    assert_eq!(fallthrough_probe.dispatches(), 0);
+}
+
+#[tokio::test]
+async fn back_to_live_on_radio_4_never_invokes_the_bbc_skill() {
+    use crate::server::{BbcContentKind, LastBbc};
+    use radiobox_voice::{PlaybackAction, ResolvedPlayable};
+
+    let ctx = test_ctx();
+    ctx.state
+        .playback
+        .switch_provider(crate::spotify::Provider::Bbc)
+        .await;
+    ctx.state
+        .playback
+        .remember_bbc(LastBbc {
+            kind: BbcContentKind::Live,
+            station_or_title: "bbc_radio_fourfm".to_string(),
+            programme_id: None,
+            episode_pid: None,
+            programme_title: None,
+        })
+        .await;
+
+    let claim = PlaybackControlSkill::new()
+        .claim(&ctx, &Utterance::text("back to live"))
+        .await
+        .expect("PlaybackControlSkill must claim 'back to live'");
+    let resolved = claim
+        .stored_resolved
+        .map(|r| r.playable)
+        .or_else(|| {
+            claim
+                .stored_result
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|o| o.result.get("action").cloned())
+                .filter(|a| a == "back_to_live")
+                .map(|_| ResolvedPlayable::Playback(PlaybackAction::BackToLive))
+        });
+    assert!(
+        matches!(
+            resolved,
+            Some(ResolvedPlayable::Playback(PlaybackAction::BackToLive))
+        ),
+        "the claim must carry PlaybackAction::BackToLive, got {resolved:?}"
+    );
+
+    let (bbc, bbc_calls) = CallSpy::wrap(Box::new(BbcSkill::new()));
+    let skills: Vec<super::BoxedSkill> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(bbc),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.playback.clone(),
+        )),
+    ];
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    let result = router.route(&ctx, Utterance::text("back to live")).await;
+
+    assert_eq!(result.skill_id, "playback-control");
+    assert_eq!(result.route_path, super::RoutePath::Claimed);
+    assert_eq!(
+        bbc_calls.load(Ordering::SeqCst),
+        0,
+        "BbcSkill must not be invoked for 'back to live'"
+    );
+    assert_eq!(fallthrough_probe.dispatches(), 0);
+}
+
+#[tokio::test]
+async fn lights_utterance_without_a_zone_is_not_claimed_and_falls_through() {
+    use crate::skills::control_lights::runtime::LightsRuntime;
+    use crate::skills::control_lights::{
+        ControlLightsSkill, DeviceError, LightCommand, LightZone, ZoneOutcome,
+    };
+
+    struct KitchenZone {
+        sets: Arc<AtomicUsize>,
+    }
+    #[async_trait]
+    impl LightZone for KitchenZone {
+        fn name(&self) -> &str {
+            "kitchen"
+        }
+        async fn set(&self, _cmd: LightCommand) -> ZoneOutcome {
+            self.sets.fetch_add(1, Ordering::SeqCst);
+            ZoneOutcome::Ok {
+                partial_failures: Vec::<DeviceError>::new(),
+            }
+        }
+    }
+    let sets = Arc::new(AtomicUsize::new(0));
+    let runtime = Arc::new(
+        LightsRuntime::build(vec![(
+            vec!["kitchen".to_string(), "the kitchen".to_string()],
+            Arc::new(KitchenZone { sets: sets.clone() }) as Arc<dyn LightZone>,
+        )])
+        .expect("runtime with one zone"),
+    );
+
+    let ctx = test_ctx();
+    let utt = Utterance::text("turn off the lights");
+    assert!(
+        ControlLightsSkill::new(runtime.clone())
+            .claim(&ctx, &utt)
+            .await
+            .is_none(),
+        "ControlLightsSkill must not claim a lights command with no zone"
+    );
+
+    let skills: Vec<super::BoxedSkill> = vec![
+        Box::new(NowPlayingSkill::new()),
+        Box::new(PlaybackControlSkill::new()),
+        Box::new(ControlLightsSkill::new(runtime)),
+        Box::new(BbcSkill::new()),
+        Box::new(SpotifySkill::new(
+            ctx.state.spotify_client.clone(),
+            ctx.state.playback.clone(),
+        )),
+        Box::new(StopEverythingSkill::new()),
+        Box::new(TimerSkill::new()),
+        Box::new(ShoppingListSkill::new()),
+        Box::new(WeatherSkill::new()),
+    ];
+    let (fallthrough, fallthrough_probe) = StubSkill::fallthrough("llm-fallthrough");
+    let router = SkillRouter::new(skills, Box::new(fallthrough));
+
+    let result = router.route(&ctx, utt).await;
+
+    assert_eq!(result.skill_id, "llm-fallthrough");
+    assert_eq!(result.route_path, super::RoutePath::AggregatorFallthrough);
+    assert_eq!(fallthrough_probe.dispatches(), 1);
+    assert_eq!(sets.load(Ordering::SeqCst), 0, "no light may be actuated");
+}
