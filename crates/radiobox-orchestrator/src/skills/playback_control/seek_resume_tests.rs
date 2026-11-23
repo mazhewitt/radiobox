@@ -960,3 +960,115 @@ async fn a_spotify_seek_during_the_listen_window_ends_playing() {
     assert_spotify_resumed(&api, &resolver, "PUT /v1/me/player/seek").await;
     assert_eq!(state.conversation.intent().await, PlaybackIntent::Playing);
 }
+
+// ── seek_relative: request body, envelope and spoken phrase ─────────────────
+//
+// Each test pins the exact `/seek` body the orchestrator sends (the mock only
+// answers a matching body, `.expect(1)` checked on drop), the envelope status
+// and the corrective phrase handed back as the envelope's confirmation.
+
+/// `POST /seek` answered with `reply` only when the body contains `sent`.
+async fn mount_seek_matching(resolver: &MockServer, sent: Value, reply: Value) {
+    Mock::given(method("POST"))
+        .and(path("/seek"))
+        .and(body_partial_json(sent))
+        .respond_with(ResponseTemplate::new(200).set_body_json(reply))
+        .expect(1)
+        .mount(resolver)
+        .await;
+}
+
+fn spoken(out: &radiobox_voice::skill::SkillOutcome) -> String {
+    out.confirmation
+        .as_ref()
+        .expect("a spoken confirmation")
+        .text
+        .clone()
+}
+
+// spec: playback/seek-relative-1800-while-playing-bbc-live-in-rewound-mode-past-the-buffer
+#[tokio::test]
+async fn seek_relative_rewind_past_the_live_buffer_refuses_and_says_so() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek_matching(
+        &resolver,
+        json!({ "position_s": 1800, "mode": "relative_back_from_live" }),
+        contract("seek/rewind-out-of-buffer").with_field(
+            "error",
+            json!({ "kind": "seek_out_of_buffer", "buffered_s": 600 }),
+        ),
+    )
+    .await;
+
+    let out = dispatch_playback(&ctx, &seek_cmd(-1800), IntentVia::Regex)
+        .await
+        .expect("an ok:true refusal envelope");
+    assert_eq!(out.result["action"], "seek_relative");
+    assert_eq!(out.result["status"], "rewind_out_of_buffer");
+    assert_eq!(spoken(&out), "can't rewind that far on live radio");
+    drop(resolver);
+}
+
+// spec: playback/seek-relative-60-while-playing-a-bbc-podcast-near-the-end-clamps-and-speaks-end-phrasing
+#[tokio::test]
+async fn seek_relative_forward_near_the_episode_end_clamps_and_names_the_episode() {
+    let (resolver, ctx) = bbc(contract("state/playing-on-demand")
+        .with_field("duration", json!(1800))
+        .with_field("mediaTime", json!(1750)))
+    .await;
+    mount_seek_matching(
+        &resolver,
+        json!({ "delta_s": 60, "mode": "relative_on_demand" }),
+        contract("seek/on-demand")
+            .with_field("position_s", json!(1798))
+            .with_field("clamped", json!("end")),
+    )
+    .await;
+
+    let out = dispatch_playback(&ctx, &seek_cmd(60), IntentVia::Regex)
+        .await
+        .expect("seek succeeds");
+    assert_eq!(out.result["action"], "seek_relative");
+    assert_eq!(out.result["status"], "clamped_end");
+    assert_eq!(out.result["position_s"], 1798);
+    assert_eq!(spoken(&out), "at the end of More or Less");
+    drop(resolver);
+}
+
+// spec: playback/seek-relative-60-while-playing-bbc-live-at-live-edge-is-a-polite-refusal
+#[tokio::test]
+async fn seek_relative_forward_at_the_live_edge_politely_refuses() {
+    let (resolver, ctx) = bbc(contract("state/playing-live")).await;
+    mount_seek_matching(
+        &resolver,
+        json!({ "delta_s": 60, "mode": "relative_within_buffer" }),
+        contract("seek/within-buffer").with_field("status", json!("at_live_edge")),
+    )
+    .await;
+
+    let out = dispatch_playback(&ctx, &seek_cmd(60), IntentVia::Regex)
+        .await
+        .expect("an ok:true refusal envelope");
+    assert_eq!(out.result["action"], "seek_relative");
+    assert_eq!(out.result["status"], "at_live_edge");
+    assert_eq!(spoken(&out), "already at the end");
+    drop(resolver);
+}
+
+// spec: playback/seek-relative-with-nothing-playing-returns-nothing-playing-refusal
+#[tokio::test]
+async fn seek_relative_with_nothing_playing_refuses_without_seeking() {
+    let (resolver, ctx) = bbc(contract("state/idle")).await;
+    assert_ne!(ctx.state.playback.current_provider().await, Provider::Spotify);
+
+    let out = dispatch_playback(&ctx, &seek_cmd(-30), IntentVia::Regex)
+        .await
+        .expect("an ok:true refusal envelope");
+    assert_eq!(out.result["action"], "seek_relative");
+    assert_eq!(out.result["status"], "nothing_playing");
+    assert_eq!(spoken(&out), "nothing's playing to seek");
+    assert!(
+        requests(&resolver).await.iter().all(|r| r != "POST /seek"),
+        "nothing playing sends no seek"
+    );
+}

@@ -639,6 +639,7 @@ def _no_speech_after(deadline_ns_box):
     return outcome
 
 
+# spec: continued-conversation/a-recoverable-failure-opens-one-no-wake-window
 # spec: wake-word-loop/an-expecting-follow-up-response-re-arms-a-no-wake-capture
 def test_expecting_follow_up_response_opens_no_wake_capture_dispatched_on_the_wire(
     monkeypatch, tmp_path

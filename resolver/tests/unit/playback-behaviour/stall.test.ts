@@ -195,6 +195,7 @@ describe('spawn-to-playing timeout (15 s)', () => {
     expect(fakeMpv.children).toHaveLength(1)
   })
 
+  // spec: live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails
   it("a replaced spawn's timer does not touch its successor; the successor's own timer still fires (stall-recovery 03)", async () => {
     useFakeClock()
     const spawnedAt: number[] = []
@@ -312,6 +313,7 @@ describe('stall → watchdog respawn', () => {
     expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1 })
   })
 
+  // spec: latency-observability/backoff-respawns-each-emit-a-span
   // spec: live-radio/a-second-stall-shortly-after-a-respawn-is-retried-after-a-backoff-not-surfaced-as-an-error
   it('while the stall persists, respawns are spaced at least 5, 10, 20, 30, 30 s apart, consecutive counting up', async () => {
     useFakeClock()

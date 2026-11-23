@@ -25,6 +25,8 @@ use serde_json::Value;
 
 use super::OrchestratorContext;
 
+#[cfg(test)]
+mod claim_canonical_off_tests;
 pub mod colour;
 pub mod config;
 pub mod dispatch;
@@ -33,6 +35,8 @@ mod dispatch_speech_tests;
 #[cfg(test)]
 mod dispatch_tests;
 pub mod hue;
+#[cfg(test)]
+mod hue_room_zone_ambiguity_tests;
 pub mod init;
 #[cfg(test)]
 mod init_tests;
@@ -42,6 +46,8 @@ pub mod scoped;
 pub mod shelly;
 #[cfg(test)]
 mod tests_common;
+#[cfg(test)]
+mod utterance_dispatch_confirmation_tests;
 pub mod zone;
 
 use dispatch::dispatch_zone;

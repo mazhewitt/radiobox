@@ -4835,6 +4835,7 @@ mod topic_window {
 
     /// (1) The end-to-end ask: an ambiguous topic opens a three-candidate
     /// window and plays nothing.
+    // spec: episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles
     // spec: episode-navigation/unheard-outranks-heard-at-equal-score
     #[tokio::test]
     async fn an_ambiguous_topic_opens_a_three_candidate_window_and_plays_nothing() {
@@ -4941,6 +4942,7 @@ mod topic_window {
     }
 
     /// (3) "The second one" re-enters and plays THAT pid, naming the episode.
+    // spec: episode-navigation/an-ambiguous-topic-asks-with-up-to-three-titles
     #[tokio::test]
     async fn the_second_one_plays_the_second_candidates_pid_and_names_it() {
         let dir = tempfile::TempDir::new().expect("tempdir");

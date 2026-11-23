@@ -89,8 +89,9 @@ class TestHealthCheckServiceSpecificRules:
         assert "check_gluetun" in content, "Should have gluetun check"
         assert "GLUETUN_UNIT" in content, "Should define gluetun unit"
         assert "GLUETUN_CONTAINER_NAME" in content, "Should define gluetun container name"
+        # The URL's value comes from the verify manifest since ab62b951; the
+        # probe against it is proven in test_health_check_runtime_contract.py.
         assert "GLUETUN_HEALTH_URL" in content, "Should define Gluetun health URL"
-        assert "http://127.0.0.1:9999" in content, "Should probe Gluetun health server"
         assert "tunnel_up" in content, "Should check VPN tunnel status"
         assert "[ip getter] Public IP address is" not in content, "Should not depend on rotated logs"
 

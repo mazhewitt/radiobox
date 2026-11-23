@@ -284,6 +284,7 @@ describe('Resolver.resolveContent — live_radio', () => {
     expect(deps.getVpnReadiness).not.toHaveBeenCalled()
   })
 
+  // spec: live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails
   it('forceFeed ww (the play-failure fallback) resolves WW, degraded, naming the fallback, without consulting readiness', async () => {
     const { resolveLiveRadio: t2LiveRadio } = await import('../../src/tiers/tier2MediaSelector.js')
     vi.mocked(t2LiveRadio).mockResolvedValueOnce({

@@ -262,6 +262,7 @@ describe('a seek out of error starts a fresh stall episode', () => {
     expect(sinceFirstStall).toBeLessThan(TEN_MINUTES_MS + 2_000)
   })
 
+  // spec: live-radio/a-rewind-after-a-give-up-starts-fresh-even-when-it-fails
   it('a rewind from the master after the give-up whose shim never reports a duration still answers ok (positioned spawn), and the shim it started gets a fresh ledger', async () => {
     // Every shim manifest reports no duration: the target rides on the spawn,
     // so the rewind still answers ok with the requested rewind.
@@ -303,5 +304,31 @@ describe('a seek out of error starts a fresh stall episode', () => {
     // playback_respawn_failed, as for a fresh /play that fails.
     expect(getState()).toMatchObject({ state: 'error', error: { message: 'mpv replacement failed: Target page, context or browser has been closed' } })
     expect(giveUps()).toHaveLength(1)
+  })
+
+  // spec: live-radio/a-rewind-after-a-give-up-starts-fresh-even-when-it-fails
+  it('a rewind after the give-up whose shim fails to spawn stays a failed replacement: still no second give-up once the expired episode would have ended', async () => {
+    wiring = await wirePlayer({ audioOut: 'alsa', zoneStatePath: join(zoneDir, 'zone.json'), browser: true })
+    await playMaster({ ...LIVE, cookieRequired: true })
+    await untilGiveUp(1)
+    const children = fakeMpv.children.length
+
+    cdp.jar.down = true
+    const res = await seek({ mode: 'relative_back_from_live', position_s: 60 })
+    expect(res.json()).toMatchObject({ ok: false })
+    await flushIo()
+    const failed = 'mpv replacement failed: Target page, context or browser has been closed'
+    expect(getState()).toMatchObject({ state: 'error', error: { message: failed } })
+
+    // A further ten minutes and more: no watchdog respawn, no second give-up,
+    // and /state still reports the failed replacement.
+    const respawnsBefore = respawns().length
+    const until = Date.now() + TEN_MINUTES_MS + 60_000
+    await advanceUntil(() => Date.now() >= until || giveUps().length > 1, { stepMs: 1_000, maxMs: TEN_MINUTES_MS + 120_000 })
+    await flushIo()
+    expect(giveUps()).toHaveLength(1)
+    expect(respawns()).toHaveLength(respawnsBefore)
+    expect(fakeMpv.children).toHaveLength(children)
+    expect(getState()).toMatchObject({ state: 'error', error: { message: failed } })
   })
 })

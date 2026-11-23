@@ -50,6 +50,7 @@ afterEach(async () => {
 })
 
 describe('pause of a Tier 1 podcast keeps its playback position', () => {
+  // spec: audio-duck-on-wake/unpause-after-non-playback-control-commands
   // spec: audio-duck-on-wake/pause-preserves-podcast-playback-position
   it('mpv pauses at the current position and the unpause resumes the same mpv from it', async () => {
     useFakeClock()

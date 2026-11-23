@@ -780,6 +780,7 @@ describe('POST /play — WW fallback after an override-UK play fails', () => {
     })
   }
 
+  // spec: live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails
   it('replays on WW once when the override-UK play fails first-playing', async () => {
     failFirstPlay()
     const resolver = makeResolver({
@@ -810,6 +811,7 @@ describe('POST /play — WW fallback after an override-UK play fails', () => {
     await server.close()
   })
 
+  // spec: live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails
   it('does not fall back when a fresh-GB UK play fails (stays loud)', async () => {
     failFirstPlay()
     const resolver = makeResolver({ resolveContent: async () => liveResolved('uk', 'probe_gb') })
@@ -830,6 +832,7 @@ describe('POST /play — WW fallback after an override-UK play fails', () => {
     await server.close()
   })
 
+  // spec: live-radio/a-uk-play-chosen-on-the-timeout-rule-falls-back-to-ww-when-it-fails
   it('returns the WW spawn state without a further retry or first-playing wait', async () => {
     vi.mocked(mockGetState).mockImplementation(() => ({ state: 'error' as const, title: 'Radio 4', startedAt: 'x' }) as any)
     const spawned = async (ref: any) => ({ state: 'loading', title: ref.title, source: ref.source, startedAt: 'ww-start' }) as any

@@ -24,7 +24,13 @@ LANGS = {".rs": ("rust", "//"), ".ts": ("js", "//"), ".js": ("js", "//"),
 ATTRIBUTE_PREFIX = {"rust": "#[", "python": "@"}
 
 _JS_HEAD = re.compile(r"^(\s*)(?:it|test)((?:\.\w+)*)(?=[<(])")
-_JS_STR = r"(['\"`])(.*?)\1"
+# A quoted JS string; a backslash escapes the next character (it('a\'b')).
+_JS_STR = r"(['\"`])((?:\\.|(?!\1).)*)\1"
+
+
+def _title(m, indent):
+    """(indent, title) with JS backslash escapes of quotes undone."""
+    return (indent, re.sub(r"\\(['\"`\\])", r"\1", m.group(2))) if m else None
 
 
 def _js_test(lines, i):
@@ -41,14 +47,11 @@ def _js_test(lines, i):
     if ".each" in m.group(2):
         # the title is the first argument of the call AFTER the table
         if not wrapped:
-            t = re.search(r"\)\(\s*" + _JS_STR, rest)
-            return (m.group(1), t.group(2)) if t else None
+            return _title(re.search(r"\)\(\s*" + _JS_STR, rest), m.group(1))
     elif not wrapped or rest != "(":
-        t = re.match(r"\(\s*" + _JS_STR, rest)
-        return (m.group(1), t.group(2)) if t else None
+        return _title(re.match(r"\(\s*" + _JS_STR, rest), m.group(1))
     nxt = next((x for x in lines[i + 1:] if x.strip()), "")
-    t = re.match(r"^\s*" + _JS_STR, nxt)
-    return (m.group(1), t.group(2)) if t else None
+    return _title(re.match(r"^\s*" + _JS_STR, nxt), m.group(1))
 
 
 def _decl_re(lang, name):

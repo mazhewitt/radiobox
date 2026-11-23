@@ -330,6 +330,7 @@ async fn play_audio_schema_carries_optional_episode_with_verbatim_rule() {
 ///
 /// Inverse direction: every name `post_tool` routes is advertised, so wiring a
 /// handler without adding it to the advertised list fails here.
+// spec: mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas
 // spec: speech-understanding/a-test-asserts-schema-parity-between-voice-bridge-and-mcp-surface
 #[tokio::test]
 async fn every_advertised_tool_has_a_handler() {
@@ -398,4 +399,146 @@ async fn every_advertised_tool_has_a_handler() {
         "GET /mcp/tools must advertise exactly the tools post_tool (plus the \
          GET-only now_playing) can run"
     );
+}
+
+async fn served_tool_schemas() -> Vec<Value> {
+    let app = router(ServerState::new(test_config()).expect("server state"));
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/mcp/tools")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    serde_json::from_slice(&body).expect("tool schema JSON")
+}
+
+fn served_tool<'a>(tools: &'a [Value], name: &str) -> &'a Value {
+    tools
+        .iter()
+        .find(|t| t["function"]["name"] == name)
+        .unwrap_or_else(|| panic!("{name} tool is present"))
+}
+
+// spec: mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas
+#[tokio::test]
+async fn get_tool_schemas_returns_seven_openai_compat_definitions() {
+    let tools = served_tool_schemas().await;
+    assert_eq!(tools.len(), 7, "GET /mcp/tools must list seven tools: {tools:?}");
+
+    let mut names = Vec::new();
+    for tool in &tools {
+        let object = tool.as_object().expect("tool definition is an object");
+        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, vec!["function", "type"], "tool shape: {tool}");
+        assert_eq!(tool["type"], "function");
+        let function = tool["function"].as_object().expect("function object");
+        names.push(function["name"].as_str().expect("name is a string"));
+        assert!(
+            function["description"].as_str().is_some_and(|d| !d.is_empty()),
+            "description must be a non-empty string: {tool}"
+        );
+        assert!(
+            function["parameters"].is_object(),
+            "parameters must be an object: {tool}"
+        );
+    }
+
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    let mut expected = vec![
+        "play_live_radio",
+        "play_audio",
+        "list_episodes",
+        "playback_control",
+        "now_playing",
+        "add_to_shopping_list",
+        "play_spotify",
+    ];
+    expected.sort_unstable();
+    assert_eq!(sorted, expected);
+
+    let mut handled: Vec<&str> = radiobox_orchestrator::http::handled_tool_names().to_vec();
+    handled.sort_unstable();
+    assert_eq!(sorted, handled, "served set must equal the handled set");
+}
+
+// spec: mcp-tool-surface/play-audio-schema-declares-name-heard-text-and-an-optional-episode
+#[tokio::test]
+async fn play_audio_episode_description_passes_topic_phrase_through() {
+    let tools = served_tool_schemas().await;
+    let play_audio = served_tool(&tools, "play_audio");
+    let params = &play_audio["function"]["parameters"];
+    let props = params["properties"].as_object().expect("properties object");
+    for field in ["name", "heard_text", "episode"] {
+        assert_eq!(props[field]["type"], "string", "{field} must be a string");
+    }
+    let required = params["required"].as_array().expect("required array");
+    assert!(required.iter().any(|v| v == "name"));
+    assert!(required.iter().any(|v| v == "heard_text"));
+    assert!(!required.iter().any(|v| v == "episode"));
+
+    let description = props["episode"]["description"]
+        .as_str()
+        .expect("episode description");
+    for anchor in [
+        "VERBATIM",
+        "'the'",
+        "'episode'",
+        "'one'",
+        "topic phrase",
+        "'about card shuffles'",
+        "episode='about card shuffles'",
+        "copy a topic phrase verbatim",
+        "UNSET for a plain programme request",
+    ] {
+        assert!(
+            description.contains(anchor),
+            "episode description must carry `{anchor}`; got: {description}"
+        );
+    }
+}
+
+// spec: mcp-tool-surface/list-episodes-schema-declares-name-and-heard-text
+#[tokio::test]
+async fn list_episodes_schema_declares_only_name_and_heard_text() {
+    let tools = served_tool_schemas().await;
+    let list_episodes = served_tool(&tools, "list_episodes");
+    let params = &list_episodes["function"]["parameters"];
+    let props = params["properties"].as_object().expect("properties object");
+    let mut keys: Vec<&str> = props.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["heard_text", "name"], "nothing else is declared");
+    assert_eq!(props["name"]["type"], "string");
+    assert_eq!(props["heard_text"]["type"], "string");
+    let mut required: Vec<&str> = params["required"]
+        .as_array()
+        .expect("required array")
+        .iter()
+        .map(|v| v.as_str().expect("required name"))
+        .collect();
+    required.sort_unstable();
+    assert_eq!(required, vec!["heard_text", "name"]);
+
+    let description = list_episodes["function"]["description"]
+        .as_str()
+        .expect("list_episodes description");
+    for anchor in [
+        "BBC programme",
+        "what other X episodes are there",
+        "haven't I heard",
+        "Never plays anything",
+    ] {
+        assert!(
+            description.contains(anchor),
+            "list_episodes description must carry `{anchor}`; got: {description}"
+        );
+    }
 }

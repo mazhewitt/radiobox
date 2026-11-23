@@ -1426,6 +1426,7 @@ async fn run_ranked_turn(
     post_mcp_play_audio(&orchestrator.base_url, query).await
 }
 
+// spec: log-aggregation/a-confirmation-on-a-healthy-ranker-does-not-disturb-the-ratio
 // spec: content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set
 // spec: content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing
 // spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes

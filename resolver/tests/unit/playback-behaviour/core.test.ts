@@ -290,6 +290,7 @@ describe('/play → loading → playing, and the /state fields', () => {
 // ── pause / unpause ──────────────────────────────────────────────────────────
 
 describe('pause/unpause IPC', () => {
+  // spec: audio-duck-on-wake/wake-detection-pauses-active-playback-before-capture
   it.each(['alsa', 'pipewire'])('%s: /pause pauses then releases the device; /unpause restores it then unpauses', async (out) => {
     initAudioOut(out)
     const child = await playing()
@@ -433,6 +434,7 @@ describe('duck is gated on the active zone (duckZone.test.ts)', () => {
     expect(child.sent('set_property')).toContainEqual(['set_property', 'volume', 10])
   })
 
+  // spec: audio-duck-on-wake/chime-fires-while-content-plays-in-the-living-room
   it('is a no-op in the living room (zone_living_room), sends no IPC, and the paired restore is a no-op', async () => {
     expect((await post('/output/zone', { zone: 'living_room' })).body).toEqual({ ok: true, zone: 'living_room' })
     const child = await playing()

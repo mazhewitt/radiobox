@@ -232,6 +232,17 @@ class TsAndShellPlacement(ApplyBase):
         self.assertEqual(code, 0, err)
         self.assertIn("  // spec: cap/one\n  it(\n    'a long name'", self.read("web/w.test.ts"))
 
+    def test_title_with_an_escaped_quote(self):
+        # it('the episode\'s first attempt', ...): the vitest title is the
+        # unescaped text, which is what a links file names.
+        self.file("web/q.test.ts", "describe('d', () => {\n"
+                                   "  it('the episode\\'s first attempt', () => {});\n});\n")
+        code, _, err = self.apply(self.links(linked("cap/one", entry(
+            "web/q.test.ts", "the episode's first attempt"))))
+        self.assertEqual(code, 0, err)
+        self.assertIn("  // spec: cap/one\n  it('the episode\\'s first attempt'",
+                      self.read("web/q.test.ts"))
+
     def test_each_with_type_argument_and_wrapped_title(self):
         # The form the vitest suites use: it.each<T>([...])(\n  'title %s',
         self.file("web/e.test.ts", "describe('d', () => {\n"

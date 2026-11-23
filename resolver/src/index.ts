@@ -1,7 +1,6 @@
 import 'dotenv/config'
-import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
-import { runWithTurnId } from './span.js'
+import { registerTurnIdHook } from './turnIdHook.js'
 import { launchBrowser, getPage, getBrowserStatus } from './browser.js'
 import { loginWithEnvCredentials, initAuthState } from './auth.js'
 import { registerHealthRoute } from './health.js'
@@ -33,12 +32,7 @@ const DEBUG_ROUTES = process.env.RADIOBOX_RESOLVER_DEBUG_ROUTES === '1'
 
 const app = Fastify({ logger: true })
 
-app.addHook('onRequest', (req, _reply, done) => {
-  const headerTurnId = req.headers['x-radiobox-turn'] as string | undefined
-  const turnId = headerTurnId ?? randomUUID()
-  const origin: 'inherited' | 'self' = headerTurnId ? 'inherited' : 'self'
-  runWithTurnId(turnId, origin, req.log, done)
-})
+registerTurnIdHook(app)
 
 // ── /navigate, /snapshot, /action, /search, /evaluate, /resolve/on-demand ────
 

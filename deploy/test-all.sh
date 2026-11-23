@@ -180,6 +180,27 @@ run_local() {
     python3 -m unittest scripts.tests.test_web_query_eval
   )
   (
+    # The Hue re-key runbook (docs/runbooks/hue-rekey.md) documents the
+    # re-pair, SOPS-update and redeploy recovery steps as concrete commands.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_pi_deployment_hue_rekey_runbook
+  )
+  (
+    # NAS span archive: the exporter tick is run for real (curl stubbed), the
+    # archive is queried with plain SQL and the alert rules are evaluated over
+    # it. Needs duckdb + pyyaml, which the repo python lacks, hence uv.
+    cd "$REPO_ROOT"
+    uv run --no-project --with duckdb --with pyyaml --with pytest \
+      pytest scripts/tests/test_log_aggregation_archive_health_and_bands.py -q
+  )
+  (
+    # deploy/satellite/health-check.sh: classification, aggregation and the
+    # whole-script runtime contract (remote shell stubbed). These pytest files
+    # were in no gate leg until 2026-11-23.
+    cd "$REPO_ROOT"
+    uv run --no-project --with pytest pytest deploy/satellite/tests -q
+  )
+  (
     # Hardware-free proof of the xvf_flash.sh Safe-Mode flash gate
     # (openspec xvf3800-48khz-audio-profile, task 5.5).
     cd "$REPO_ROOT"
