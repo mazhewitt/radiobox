@@ -1,0 +1,30 @@
+{
+ "capability": "playback",
+ "chunk": "lanes-run3",
+ "rows": [
+  {
+   "scenario_id": "playback/post-seek-with-relative-within-buffer-negative-past-the-rewind-window",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "On the shim (`seekable: true`) relative_back_from_live takes `time-pos` as the headroom and refuses before it ever reads seekable-ranges (resolver/src/seek.ts:180-185); the seekable-ranges branch (:201-217) runs only when `seekable` is not true. The sibling shim-path scenario already says headroom is time-pos.",
+   "proposed_spec_text": "#### Scenario: POST /seek with relative_within_buffer negative past the rewind window\n\n- **WHEN** mpv is on the BBC shim URL about 600s into it (`seekable: true`, `time-pos` ≈ 600)\n- **AND** a client POSTs `{ \"delta_s\": -1800, \"mode\": \"relative_within_buffer\" }` to `/seek`\n- **THEN** the resolver takes `time-pos` as the backward headroom and observes it is below 1800s (on the shim it does not consult `demuxer-cache-state.seekable-ranges`, which there is only mpv's RAM cache)\n- **AND** the response is `{ \"ok\": false, \"error\": { \"kind\": \"seek_out_of_buffer\", \"buffered_s\": <observed> } }`\n- **AND** mpv playback continues uninterrupted",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  },
+  {
+   "scenario_id": "playback/auto-swap-failure-is-retried-once-before-surfacing-as-a-stall",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The retry spawns the master once (resolver/src/mpvEvents.ts:179-185). `playback_stalled_repeatedly` is set only when the retried start throws (liveShimReopen.ts:250-256); a master mpv that is spawned and then exits on the failed load goes through handleMpvExit (spawnPlayback.ts:235-242) as an unexpected exit. Either way the state is `error`; nothing downstream reads the reason.",
+   "proposed_spec_text": "#### Scenario: Auto-swap failure is retried once before surfacing as a stall\n\n- **WHEN** the resolver attempts an auto-swap\n- **AND** the master-URL playback start fails (network error, BBC 5xx, gluetun drop)\n- **AND** the original shim snapshot subsequently reaches EOF (`eof-reached: true`)\n- **THEN** the resolver retries the swap one more time\n- **AND** if the retry also fails, playback ends in the `error` state: as the existing `playback_stalled_repeatedly` error when the retried start itself fails, or as the ordinary unexpected-exit error when the retried mpv is spawned and then exits on the failed load\n- **AND** the `/state` endpoint reports the error so the orchestrator can surface it",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  },
+  {
+   "scenario_id": "playback/out-of-range-level-via-voice-surfaces-the-spoken-refusal",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The volume_set regex (skills/playback_control/mod.rs:128) cannot match a level above ten, as the scenario's own note said, so no utterance is parsed to VolumeSet(15) by regex. The refusal is reached by direct dispatch (volume.rs:106-113).",
+   "proposed_spec_text": "#### Scenario: Out-of-range level via voice surfaces the spoken refusal\n\n- **WHEN** the voice path dispatches `PlaybackAction::VolumeSet(15)` (or any level > 10)\n- **THEN** the dispatch returns a `SkillOutcome` with `confirmation` set to a `Confirmation::text` carrying \"volume goes from zero to ten\"\n- **AND** `result.status == \"level_out_of_range\"` (same JSON shape as the MCP scenario above)\n- **AND** the orchestrator does NOT call the resolver\n\n(Note: no utterance reaches this branch through the regex. `(?P<lvl>10|[0-9]|zero|one|two|three|four|five|six|seven|eight|nine|ten)` does not match higher values, so \"set volume 15\" / \"volume eleven\" are not claimed and fall through to the LLM aggregator. The voice-path `level > 10` branch is therefore defence-in-depth, exercised by direct dispatch tests rather than end-to-end utterance tests.)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  }
+ ]
+}

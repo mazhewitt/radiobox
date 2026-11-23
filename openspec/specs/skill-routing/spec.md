@@ -528,7 +528,7 @@ The `ControlLightsSkill` SHALL be present in the picker prompt's option set AND 
 
 #### Scenario: Skill is in the aggregator tool set
 - **WHEN** the aggregator tool list is constructed for a request that bypasses regex claims
-- **THEN** the tool list contains `control_lights` with parameters `{zone: string, state: "on"|"off"}`
+- **THEN** the tool list contains `control_lights_zone_set` with parameters `zone` (string, required), `state` (`"on"` | `"off"`), `description` (string: a colour, white tone or scene, given instead of `state`) and `heard_text` (string, required)
 
 ### Requirement: ControlLightsSkill claim takes precedence over BBC and Spotify keyword claims
 

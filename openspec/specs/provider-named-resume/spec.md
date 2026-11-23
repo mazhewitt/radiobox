@@ -37,7 +37,7 @@ The bare verb `resume` SHALL be unchanged and continue to route by `current_prov
 
 ### Requirement: Per-provider playback memory
 
-The orchestrator SHALL maintain two in-memory, non-persisted fields in shared application state: `last_bbc` and `last_spotify`. Each SHALL be `None` at boot and set on the success path of the corresponding provider's play dispatch. `last_bbc` SHALL hold the content kind (`Live` or `OnDemand`), the station id (live) or the programme title and episode pid (on-demand). It SHALL NOT hold a playback position: the resolver's per-episode memory (see the `episode-navigation` capability) is the only record of where an on-demand episode was left. `last_spotify` SHALL hold the context URI, kind, name, and a position (`position_ms`). A `None` value means that provider has not played this session and is the sole basis for the "nothing playing" decision. The fields SHALL NOT be persisted across container restarts.
+The orchestrator SHALL maintain two in-memory, non-persisted fields in shared application state: `last_bbc` and `last_spotify`. Each SHALL be `None` at boot and set on the success path of the corresponding provider's play dispatch. `last_bbc` SHALL hold the content kind (`Live` or `OnDemand`), the station id (live) or the programme title and episode pid (on-demand). It SHALL NOT hold a playback position: the resolver's per-episode memory (see the `episode-navigation` capability) is the only record of where an on-demand episode was left. `last_spotify` SHALL hold the context URI, kind, name, and an optional position (`position_ms`), which a successful play leaves unset. A `None` value means that provider has not played this session and is the sole basis for the "nothing playing" decision. The fields SHALL NOT be persisted across container restarts.
 
 #### Scenario: Successful BBC play records last_bbc
 
@@ -48,7 +48,8 @@ The orchestrator SHALL maintain two in-memory, non-persisted fields in shared ap
 #### Scenario: Successful Spotify play records last_spotify
 
 - **WHEN** a `play_spotify` dispatch succeeds
-- **THEN** `last_spotify` is set with the context URI, kind, name, and position
+- **THEN** `last_spotify` is set with the context URI, kind and name
+- **AND** its `position_ms` is left unset: a warm Connect resume keeps its own position, and a cold replay with no stored position restarts the context
 
 #### Scenario: No prior play leaves memory empty
 
@@ -64,7 +65,7 @@ For a `ResumeProvider(P)` action the orchestrator SHALL resolve the target as fo
 **BBC on-demand** and **Spotify**:
 
 1. If provider `P`'s underlying session is still warm — for BBC on-demand the resolver `/state` is `paused` or `playing`; for Spotify a `resume()` call does not return `NoActiveSession` — resume it in place WITHOUT re-resolving, preserving the existing position. (On-demand streams are seekable, so resuming the exact position is reliable.)
-2. Otherwise, if `last_P` is set, re-resolve from `last_P`. For BBC on-demand this SHALL replay the exact episode by `episode_pid` (resolver `/play/chosen`) — never a title re-resolve that could land on a newer episode — and SHALL then seek to the resolver's `resume_from_s` for that episode when it has one. For Spotify, re-play via `play_context` and seek to the stored `position_ms`.
+2. Otherwise, if `last_P` is set, re-resolve from `last_P`. For BBC on-demand this SHALL replay the exact episode by `episode_pid` (resolver `/play/chosen`) — never a title re-resolve that could land on a newer episode — and SHALL then seek to the resolver's `resume_from_s` for that episode when it has one. For Spotify, re-play via `play_context` and seek to the stored `position_ms` when one is stored; with none, the context restarts.
 3. Otherwise (`last_P` is `None`), the action SHALL fail with a provider-specific spoken error and SHALL NOT start playback.
 
 On any successful resume the orchestrator SHALL set `current_provider = P` and mark the provider as playing so the wake/listen duck does not implicitly resume the other provider. The outgoing provider needs no explicit pause on the voice path (the wake/listen duck already paused it); on the MCP / `/say` text path — which has no listen-window duck — the orchestrator SHALL defensively pause the other provider before resuming `P` (only once the named provider is confirmed resumable, so a "nothing playing" resume does not stop the other provider).

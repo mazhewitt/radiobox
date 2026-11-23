@@ -138,7 +138,7 @@ Resolved commands SHALL be executed by the existing orchestrator machinery in `r
 - **WHEN** the user runs `radiobox say "play Radio 4"` on the laptop
 - **THEN** the laptop CLI POSTs `{ "text": "play Radio 4" }` to `/say` on the orchestrator
 - **AND** the orchestrator runs the same voice → tool-call → resolver playback chain
-- **AND** the laptop CLI prints `heard_text`, the resolved tool, and the playback result identically to the audio path
+- **AND** the laptop CLI prints `heard_text` and the playback result identically to the audio path (neither path prints the tool name)
 
 #### Scenario: Spoken confirmation is orchestrator behavior, not speech-understanding behavior
 
@@ -343,7 +343,7 @@ The directionality is strictly: `WAV → ASR → text → router → (regex | sc
 - **AND** a skill's regex matches the transcript to a `Command::PlayLiveRadio(bbc_radio_fourfm)`
 - **THEN** the orchestrator dispatches `play_live_radio` for `bbc_radio_fourfm` directly
 - **AND** does NOT call Ollama gemma for this turn
-- **AND** the response envelope's `tool` field equals `"play_live_radio"` and `result.station` equals `"bbc_radio_fourfm"`
+- **AND** the response envelope's `tool` field equals `"play_live_radio"` and `result.station_id` equals `"bbc_radio_fourfm"`
 
 #### Scenario: ASR transcript does not match the regex, gemma is invoked with text only
 
@@ -720,7 +720,7 @@ The orchestrator SHALL construct the system prompt and tool list sent to the *ag
 
 Slice "skill-claim-router-weather-spike" added a second path: a skill that is selected via the skill-picker (or that claims directly) MAY make its own LLM call with a system prompt and tool list scoped to that skill alone. When a skill takes that path, the aggregator's assembled prompt and tool list are NOT sent to the model for that turn. The skill-picker LLM call itself sees neither the aggregator prompt nor any tool schemas; it sees only skill identifiers and one-line descriptions (see the `skill-routing` capability).
 
-Slice "scoped-dispatch-bbc-timer-shopping" extends scoped dispatch from one skill (weather) to four (weather, bbc, timer, shopping_list). The scoped-prompt-construction discipline introduced by weather SHALL apply uniformly across all picker-advertised skills: a scoped prompt is the skill's own `system_prompt_fragment` plus the universal preamble (`heard_text` contract + wake-phrase rule). Cross-skill rules (bare-verb disambiguation, "timer keyword required for *_timer tools", refuse-on-out-of-scope) SHALL NOT appear in scoped prompts — they live in the aggregator's `SHARED_FOOTER` and are read only on the aggregator-fallthrough path. See the `skill-routing` capability's "Scoped skill prompts omit cross-skill disambiguation rules" requirement for the testable contract.
+Slice "scoped-dispatch-bbc-timer-shopping" extends scoped dispatch from one skill (weather) to four (weather, bbc, timer, shopping_list). The scoped-prompt-construction discipline introduced by weather SHALL apply uniformly across all picker-advertised skills: a scoped prompt is the skill's own guidance (what its `system_prompt_fragment` says about that skill, less any cross-skill sentence) plus the universal preamble (`heard_text` contract + wake-phrase rule). Cross-skill rules (bare-verb disambiguation, "timer keyword required for *_timer tools", refuse-on-out-of-scope) SHALL NOT appear in scoped prompts — they live in the aggregator's `SHARED_FOOTER` and are read only on the aggregator-fallthrough path. See the `skill-routing` capability's "Scoped skill prompts omit cross-skill disambiguation rules" requirement for the testable contract.
 
 The aggregator's prompt and tool union SHALL include the prompt fragments and tool subsets of every picker-advertised skill, regardless of whether those skills also ship scoped dispatch. This is the audio-only / picker-failure safety net (see `skill-routing` capability's "Aggregator tool union includes every picker-advertised skill's tools" requirement).
 
@@ -729,7 +729,7 @@ The shared header (preamble + `heard_text` contract + wake-phrase rule) MAY rema
 #### Scenario: Aggregator assembly remains per-skill registered
 
 - **WHEN** the orchestrator boots and the aggregator skill is constructed from the registered skill list
-- **THEN** the aggregator's system prompt is the concatenation of registered skills' prompt fragments (in registration order)
+- **THEN** the aggregator's system prompt is the concatenation of registered skills' prompt fragments, in ascending `aggregator_order` (see the `skill-routing` capability), not in registration order
 - **AND** the aggregator's tool list is the union of registered skills' tool subsets
 
 #### Scenario: A scoped skill call does not invoke the aggregator assembly
@@ -757,7 +757,7 @@ The shared header (preamble + `heard_text` contract + wake-phrase rule) MAY rema
 #### Scenario: Every picker-advertised skill has both a scoped prompt and an aggregator registration
 
 - **WHEN** the orchestrator boots and the picker-advertised set is `[weather, bbc, timer, shopping_list]`
-- **THEN** each of those skills owns a non-empty `<SKILL>_SCOPED_SYSTEM_PROMPT` constant containing only that skill's per-skill fragment plus the universal preamble
+- **THEN** each of those skills owns a non-empty `<SKILL>_SCOPED_SYSTEM_PROMPT` constant containing that skill's own guidance plus the universal preamble, and no cross-skill rule (it need not repeat `system_prompt_fragment()` word for word: the fragment may carry cross-skill sentences that the scoped prompt leaves out)
 - **AND** each of those skills' `system_prompt_fragment()` is included in the aggregator's assembled system prompt
 - **AND** each of those skills' `tool_subset()` is included in the aggregator's assembled tool union
 

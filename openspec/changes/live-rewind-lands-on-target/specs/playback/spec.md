@@ -187,9 +187,9 @@ The resolver SHALL expose `POST /seek` accepting a JSON body of five shapes:
 
 #### Scenario: POST /seek with relative_within_buffer negative past the rewind window
 
-- **WHEN** mpv is on the BBC shim URL with a seekable range of approximately 600s
+- **WHEN** mpv is on the BBC shim URL about 600s into it (`seekable: true`, `time-pos` ≈ 600)
 - **AND** a client POSTs `{ "delta_s": -1800, "mode": "relative_within_buffer" }` to `/seek`
-- **THEN** the resolver reads `demuxer-cache-state.seekable-ranges`, observes the earliest seekable distance is below 1800s
+- **THEN** the resolver takes `time-pos` as the backward headroom and observes it is below 1800s (on the shim it does not consult `demuxer-cache-state.seekable-ranges`, which there is only mpv's RAM cache)
 - **AND** the response is `{ "ok": false, "error": { "kind": "seek_out_of_buffer", "buffered_s": <observed> } }`
 - **AND** mpv playback continues uninterrupted
 
@@ -258,7 +258,7 @@ The auto-swap procedure SHALL kill mpv and restart it on BBC's master live URL (
 - **AND** the master-URL playback start fails (network error, BBC 5xx, gluetun drop)
 - **AND** the original shim snapshot subsequently reaches EOF (`eof-reached: true`)
 - **THEN** the resolver retries the swap one more time
-- **AND** if the retry also fails, the existing `playback_stalled_repeatedly` error surfaces per the existing watchdog requirement
+- **AND** if the retry also fails, playback ends in the `error` state: as the existing `playback_stalled_repeatedly` error when the retried start itself fails, or as the ordinary unexpected-exit error when the retried mpv is spawned and then exits on the failed load
 - **AND** the `/state` endpoint reports the error so the orchestrator can surface it
 
 ## ADDED Requirements

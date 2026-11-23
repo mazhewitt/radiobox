@@ -1,0 +1,14 @@
+{
+ "capability": "provider-named-resume",
+ "chunk": "lanes-run3",
+ "rows": [
+  {
+   "scenario_id": "provider-named-resume/successful-spotify-play-records-last-spotify",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "skills/spotify/play.rs:138-144 is the only production write and records position_ms: None, per design D1 of provider-named-resume (a warm Connect resume keeps position; without a stored position_ms a cold replay restarts the context, 'acceptable fallback').",
+   "proposed_spec_text": "#### Scenario: Successful Spotify play records last_spotify\n\n- **WHEN** a `play_spotify` dispatch succeeds\n- **THEN** `last_spotify` is set with the context URI, kind and name\n- **AND** its `position_ms` is left unset: a warm Connect resume keeps its own position, and a cold replay with no stored position restarts the context",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  }
+ ]
+}

@@ -44,6 +44,9 @@ what counts as minor and as unsure: `01-out-trade-adjudication.md`.
   `set-volume-5-while-playing-spotify-lands-at-host-master-50`,
   `set-volume-0-lands-at-host-master-0-effective-mute`,
   `voice-utterance-set-volume-7-routes-via-regex-fast-path`.
+  Lanes run 3 (2026-11-23) added a ninth, in `spotify-playback`:
+  `spotify-mobile-app-slider-drift-is-accepted` (an MCP `volume_up` steps 8,
+  the spec says 10).
   The adjudicator called four of these spec-wrong; the refuter showed the
   dongle premise had gone, so none was corrected.
 - `playback/now-playing-reads-resolver-state-when-current-provider-is-bbc`.
@@ -208,3 +211,24 @@ Found when an honest test for the scenario was red on unchanged code.
   orchestrator does not look for it. Either the spec's shape is wrong, or the
   dropped `reason` is a slip; adding it to `/state` is a resolver contract
   change. Lean: fix the spec's shape unless something needs the typed reason.
+
+
+## Lanes run 3 (2026-11-23)
+
+Found when an honest test for the scenario was red on unchanged code.
+
+- `resolver-packaging/operator-can-override-the-audio-out-knob`.
+  The spec says flipping `RADIOBOX_AUDIO_OUT` between `alsa` and `null` makes
+  mpv use the requested output on the next `POST /play`, and the requirement
+  says the value is passed to mpv as `--ao=<value>`. `alsa` does that
+  (`resolver/src/mpvArgs.ts:113`). For `null` the resolver spawns no mpv at
+  all (`resolver/src/spawnPlayback.ts:314-330`: "vz/CI guests validate the
+  voice pipeline without an audio device or sink") and reports `playing`
+  itself. `POST /play` then answers 200 with state `error`, because the
+  first-playing gate waits for a playback-time advance that never comes
+  (`resolver/src/firstPlaying.ts:74-78`). So `null` mode is not usable as
+  either side describes it. No host is configured with `null` today: the dev
+  VM and the Pi are both `pipewire`. Lean: decide when a guest without audio
+  is next needed; the cheap fix then is to let the first-playing gate pass in
+  null mode and correct the spec to "no player process".
+

@@ -1,0 +1,14 @@
+{
+ "capability": "skill-routing",
+ "chunk": "lanes-run3",
+ "rows": [
+  {
+   "scenario_id": "skill-routing/skill-is-in-the-aggregator-tool-set",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "ControlLightsSkill::tool_subset contributes `control_lights_zone_set` (radiobox-common/src/skill_prompts.rs:855-900): zone and heard_text required, state (on/off) or description optional.",
+   "proposed_spec_text": "#### Scenario: Skill is in the aggregator tool set\n- **WHEN** the aggregator tool list is constructed for a request that bypasses regex claims\n- **THEN** the tool list contains `control_lights_zone_set` with parameters `zone` (string, required), `state` (`\"on\"` | `\"off\"`), `description` (string: a colour, white tone or scene, given instead of `state`) and `heard_text` (string, required)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  }
+ ]
+}

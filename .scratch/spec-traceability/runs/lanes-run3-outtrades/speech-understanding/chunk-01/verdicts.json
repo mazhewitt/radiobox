@@ -1,0 +1,38 @@
+{
+ "capability": "speech-understanding",
+ "chunk": "lanes-run3",
+ "rows": [
+  {
+   "scenario_id": "speech-understanding/aggregator-assembly-remains-per-skill-registered",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "SkillRegistry::aggregator_skills_in_order (skills/registry.rs:68-76) concatenates in manifest aggregator_order, which differs from boot registration order (bbc is 0 but registered fourth). skill-routing/spec.md already defines aggregator_order as the position in the union.",
+   "proposed_spec_text": "#### Scenario: Aggregator assembly remains per-skill registered\n\n- **WHEN** the orchestrator boots and the aggregator skill is constructed from the registered skill list\n- **THEN** the aggregator's system prompt is the concatenation of registered skills' prompt fragments, in ascending `aggregator_order` (see the `skill-routing` capability), not in registration order\n- **AND** the aggregator's tool list is the union of registered skills' tool subsets",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/every-picker-advertised-skill-has-both-a-scoped-prompt-and-an-aggregator-registration",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "TIMER_SCOPED_SYSTEM_PROMPT (skills/timer.rs:34-62) is separately authored and leaves out the cross-skill sentence of TIMER_PROMPT_FRAGMENT (radiobox-common/src/skill_prompts.rs:275), as the requirement prose demands (no cross-skill rules in scoped prompts). So a scoped prompt does not contain the fragment verbatim.",
+   "proposed_spec_text": "#### Scenario: Every picker-advertised skill has both a scoped prompt and an aggregator registration\n\n- **WHEN** the orchestrator boots and the picker-advertised set is `[weather, bbc, timer, shopping_list]`\n- **THEN** each of those skills owns a non-empty `<SKILL>_SCOPED_SYSTEM_PROMPT` constant containing that skill's own guidance plus the universal preamble, and no cross-skill rule (it need not repeat `system_prompt_fragment()` word for word: the fragment may carry cross-skill sentences that the scoped prompt leaves out)\n- **AND** each of those skills' `system_prompt_fragment()` is included in the aggregator's assembled system prompt\n- **AND** each of those skills' `tool_subset()` is included in the aggregator's assembled tool union",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/asr-transcript-matches-a-closed-set-pattern-gemma-is-skipped",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The live-radio result envelope carries `station_id` (skills/bbc.rs:938); there is no `station` key.",
+   "proposed_spec_text": "#### Scenario: ASR transcript matches a closed-set pattern, gemma is skipped\n\n- **WHEN** the satellite POSTs `/listen` with a WAV saying \"play radio four\"\n- **AND** the ASR server returns transcript `\"play radio four\"`\n- **AND** a skill's regex matches the transcript to a `Command::PlayLiveRadio(bbc_radio_fourfm)`\n- **THEN** the orchestrator dispatches `play_live_radio` for `bbc_radio_fourfm` directly\n- **AND** does NOT call Ollama gemma for this turn\n- **AND** the response envelope's `tool` field equals `\"play_live_radio\"` and `result.station_id` equals `\"bbc_radio_fourfm\"`",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  },
+  {
+   "scenario_id": "speech-understanding/text-utterance-drives-the-same-pipeline-over-say",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "print_voice_result (crates/radiobox-orchestrator/src/main.rs:451-469) prints `Heard: <heard_text>` and the play or playback result; it uses the tool only to pick the result format and never prints its name. Same for the audio path.",
+   "proposed_spec_text": "#### Scenario: Text utterance drives the same pipeline over /say\n\n- **WHEN** the user runs `radiobox say \"play Radio 4\"` on the laptop\n- **THEN** the laptop CLI POSTs `{ \"text\": \"play Radio 4\" }` to `/say` on the orchestrator\n- **AND** the orchestrator runs the same voice → tool-call → resolver playback chain\n- **AND** the laptop CLI prints `heard_text` and the playback result identically to the audio path (neither path prints the tool name)",
+   "by": "claude (main session), 2026-11-23, from the lanes run 3 set-aside evidence"
+  }
+ ]
+}
