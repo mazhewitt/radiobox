@@ -54,6 +54,8 @@ mod seek_resume;
 mod seek_resume_tests;
 mod skip;
 #[cfg(test)]
+mod skill_routing_jword_normalise_tests;
+#[cfg(test)]
 mod tests_common;
 mod volume;
 
