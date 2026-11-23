@@ -23,6 +23,12 @@ path = "src/bin/hue_list_zones.rs"
 name = "mock-spotify"
 path = "src/bin/mock_spotify.rs"
 
+# `test = true` so plain `cargo test` runs the trainer's loader tests
+# (examples/support/train_picker_tests.rs); Cargo skips example tests by default.
+[[example]]
+name = "train_picker"
+test = true
+
 [features]
 # Exposes `resolve::contracts` (repo-root `contracts/resolver/**` fixtures) to
 # `tests/*.rs`. The crate enables it on itself as a dev-dependency below.
