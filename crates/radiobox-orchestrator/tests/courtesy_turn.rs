@@ -559,3 +559,138 @@ fn no_thank_you_in_a_window_is_a_dismissal_with_the_brief_ack() {
         "a dismissal gets the brief ack, unlike a courtesy sign-off"
     );
 }
+
+fn stages(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v["stage"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// A bare courtesy phrase is a successful, terminal turn: its `orch.recv`
+/// span is `ok=true` with `outcome=courtesy`, and nothing is spoken so no
+/// `orch.tts.error` span is emitted.
+#[test]
+fn courtesy_turn_recv_span_is_ok_with_outcome_courtesy_and_no_tts_error() {
+    let _guard = env_guard();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    std::env::set_var("OLLAMA_BASE_URL", "http://127.0.0.1:1");
+
+    let (asr_url, piper) = rt.block_on(async {
+        let asr_url = spawn_asr_stub("Thank you.").await;
+        let (piper, _calls) = spawn_piper_capturing_text().await;
+        (asr_url, piper)
+    });
+
+    let mut cfg = test_config();
+    cfg.asr_url = asr_url;
+    cfg.tts_enabled = true;
+    cfg.tts_url = piper.base_url.clone();
+    cfg.no_route_wake_confidence = 0.80;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let response = rt.block_on(async {
+        app.oneshot(multipart_listen_request(
+            "rb-courtesy-7",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.95"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response")
+    });
+    assert_eq!(response.status(), StatusCode::OK);
+    let lines = test_capture_take();
+
+    let span = recv_span(&lines);
+    assert_eq!(span["ok"], Value::Bool(true), "courtesy recv span must be ok: {span}");
+    assert_eq!(
+        span["attrs"]["outcome"],
+        Value::String("courtesy".to_string()),
+        "orch.recv must carry outcome=courtesy: {span}"
+    );
+    let stages = stages(&lines);
+    assert!(
+        !stages.iter().any(|s| s == "orch.tts.error"),
+        "a courtesy turn must emit no orch.tts.error span; got {stages:?}"
+    );
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
+/// An ordinary turn routed to a skill (maths `calculate`) that completes
+/// successfully: `orch.recv` is `ok=true` and carries no `outcome` attr.
+#[test]
+fn ordinary_successful_skill_turn_recv_span_carries_no_outcome() {
+    let _guard = env_guard();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    let (asr_url, ollama) = rt.block_on(async {
+        let ollama = spawn_ollama_returning_tool(
+            "calculate",
+            serde_json::json!({
+                "expression": "(20/100)*80",
+                "heard_text": "what is twenty percent of eighty"
+            }),
+        )
+        .await;
+        (spawn_asr_stub("What is twenty percent of eighty?").await, ollama)
+    });
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let mut cfg = test_config();
+    cfg.asr_url = asr_url;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let response = rt.block_on(async {
+        app.oneshot(multipart_listen_request(
+            "rb-courtesy-8",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.95"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response")
+    });
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = rt.block_on(async { to_bytes(response.into_body(), usize::MAX).await.unwrap() });
+    let json: Value = serde_json::from_slice(&body).expect("listen body JSON");
+    assert_eq!(json["ok"], Value::Bool(true), "the skill turn must succeed: {json}");
+    assert_eq!(
+        json["tool"],
+        Value::String("calculate".to_string()),
+        "the turn must be routed to the maths skill: {json}"
+    );
+
+    let span = recv_span(&test_capture_take());
+    assert_eq!(span["ok"], Value::Bool(true), "recv span must be ok: {span}");
+    assert!(
+        span["attrs"].get("outcome").is_none(),
+        "an ordinary successful turn carries no outcome attr: {span}"
+    );
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
