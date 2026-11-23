@@ -333,3 +333,31 @@ async fn wakeword_medium_en_fuzzy_prefixes_route_the_clean_command() {
     );
     assert_playback_claim(&resume);
 }
+
+/// "play radio 4" from a wakeword (the wake phrase clipped from the WAV):
+/// neither the fuzzy table nor the regex matches, a `wake.strip_miss`
+/// diagnostic is logged at DEBUG, the router receives the unmodified
+/// transcript, and the turn resolves exactly as the stripped
+/// "hey jarvis play radio 4" turn does.
+#[tokio::test]
+async fn wakeword_strip_miss_routes_the_unstripped_transcript_like_a_strip() {
+    let miss = wakeword_turn("play radio 4", true).await;
+
+    let line = transcript_ready_line("play radio 4");
+    assert!(
+        line.contains("stripped_transcript=play radio 4 stripped=false stripped_fuzzy=false fuzzy_removed=-"),
+        "neither fuzzy nor regex may match: {line}"
+    );
+    let misses: Vec<String> = log_lines_with("wake.strip_miss")
+        .into_iter()
+        .filter(|l| l.contains("transcript_preview=play radio 4"))
+        .collect();
+    assert_eq!(misses.len(), 1, "one strip-miss diagnostic: {misses:?}");
+    assert!(misses[0].contains("DEBUG"), "strip miss logged at DEBUG: {}", misses[0]);
+
+    let hit = wakeword_turn("hey, jarvis play radio 4", true).await;
+    assert!(miss.llm.is_empty(), "no LLM call expected: {:?}", miss.llm);
+    assert_eq!(miss.body["tool"], json!("play_live_radio"), "body: {}", miss.body);
+    assert_eq!(miss.body["tool"], hit.body["tool"]);
+    assert_eq!(miss.body["result"], hit.body["result"], "miss: {} hit: {}", miss.body, hit.body);
+}
