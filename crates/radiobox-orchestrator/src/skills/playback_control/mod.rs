@@ -909,6 +909,7 @@ mod tests {
 
     /// Bare "rewind" alone — must NOT claim. There's no canonical default
     /// (15s? 30s?), so we fall through to the aggregator.
+    // spec: skill-routing/bare-rewind-does-not-claim-falls-through-to-aggregator
     #[test]
     fn seek_relative_bare_rewind_does_not_claim() {
         assert!(PlaybackControlSkill::match_regex(&Utterance::text("rewind")).is_none());

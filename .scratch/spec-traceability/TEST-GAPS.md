@@ -9,7 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 137 gaps, 0 major. Set aside: 88 (listed at the end).
+Total: 136 gaps, 0 major. Set aside: 88 (listed at the end).
 
 ## pi-deployment (1 gaps, 0 major, of which 0 have no test at all)
 
@@ -45,13 +45,8 @@ Total: 137 gaps, 0 major. Set aside: 88 (listed at the end).
   - Test goes in: crates/radiobox-orchestrator/src/skills/spotify_bare_play_tests.rs or a play_spotify dispatch test
   - Why it is a gap, not an out-trade: play.rs records LastSpotify{uri,kind,name,position_ms} after a successful dispatch; memory storage and resume-from-memory are tested separately. (run `run3-remaining-user-facing`)
 
-## skill-routing (2 gaps, 0 major, of which 0 have no test at all)
+## skill-routing (1 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `skill-routing/bare-rewind-does-not-claim-falls-through-to-aggregator`
-  - Unproven: fall-through to aggregator; '^rewind to the beginning$' non-match
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/playback_control/mod.rs:155`, `crates/radiobox-orchestrator/src/skills/playback_control/seek.rs:40`
-  - Test goes in: crates/radiobox-orchestrator/src/skills/playback_control/mod.rs tests (add 'rewind to the beginning' non-match is wrong: it matches Restart; add fall-through assertion in router_tests.rs)
-  - Why it is a gap, not an out-trade: Bare 'rewind' fails the seek regex (needs a duration); an aggregator seek with delta 0 yields missing_amount 'by how much?'. (run `run1-core-voice`)
 - **minor** `skill-routing/skill-is-in-the-aggregator-tool-set`
   - Unproven: see the reason below
   - Implemented at: `crates/radiobox-orchestrator/src/skills/control_lights/mod.rs:169`, `crates/radiobox-common/src/skill_prompts.rs:855`

@@ -12,6 +12,7 @@ pub mod eval;
 pub mod ollama;
 pub mod ranker;
 pub mod resolve;
+mod seek_action;
 pub mod results;
 pub mod skill;
 pub mod tools;

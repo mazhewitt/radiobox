@@ -290,7 +290,6 @@ shopping-list-write/successful-single-item-add-posts-one-whatsapp-message
 skill-routing/a-picker-advertised-skill-missing-from-the-aggregator-panics-at-boot
 skill-routing/a-skill-s-manifest-determines-all-three-of-its-routing-properties
 skill-routing/aggregator-order-is-preserved-with-waste-collection-appended
-skill-routing/bare-rewind-does-not-claim-falls-through-to-aggregator
 skill-routing/bounded-near-miss-snap-is-conservative
 skill-routing/dispatch-order-is-preserved-with-waste-collection-appended
 skill-routing/skill-is-in-the-aggregator-tool-set

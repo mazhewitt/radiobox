@@ -75,7 +75,8 @@ pub fn tool_call_to_command(call: &ToolCall) -> Result<ParsedCommand> {
         },
         "playback_control" => {
             let raw = str_arg(&call.name, args, "action")?;
-            let action = parse_action(raw).ok_or_else(|| VoiceError::BadArgument {
+            let action = crate::seek_action::seek_relative_action(raw, args).or_else(|| parse_action(raw));
+            let action = action.ok_or_else(|| VoiceError::BadArgument {
                 tool: call.name.clone(),
                 arg: "action".to_string(),
                 got: raw.to_string(),

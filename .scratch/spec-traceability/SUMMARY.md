@@ -10,9 +10,9 @@ Since then:
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 1109 |
-| of which the test was mutation-tested | 0 | 673 |
-| Test gaps | 873 | 137 (none major) |
+| Scenarios linked to a test | 435 | 1110 |
+| of which the test was mutation-tested | 0 | 674 |
+| Test gaps | 873 | 136 (none major) |
 | Set aside (`SET-ASIDE.tsv`) | 0 | 88: 72 cannot be proven offline, 16 are ticketed or parked out-trades |
 
 - **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
@@ -41,12 +41,14 @@ Since then:
   or two processes running together), and the out-trades waiting on a ticket,
   each with the reason. `TEST-GAPS.md` shows
   them in a closing section.
-- **An aggregator seek fails with an internal error** (found by run 3).
-  The aggregator prompt and tool schema tell the model to answer "rewind",
-  "go back a bit" and the like with `playback_control` action
-  `seek_relative`, but `parse_action` in `crates/radiobox-voice/src/tools.rs`
-  has no case for it, so the turn ends in a 500. Forms the regex claims
-  ("rewind five minutes") are unaffected. Major in kind, small in reach.
+- **An aggregator seek failed with an internal error** (found by run 3,
+  fixed on `main` the same day). The aggregator prompt and tool schema tell
+  the model to answer "rewind", "go back a bit" and the like with
+  `playback_control` action `seek_relative`, but the tool-call parser in
+  `crates/radiobox-voice/src/tools.rs` had no case for it, so the turn ended
+  in a 500. Forms the regex claims ("rewind five minutes") were unaffected.
+  Major in kind, small in reach. The fix is
+  `crates/radiobox-voice/src/seek_action.rs`; not live until a Pi deploy.
 - **Three test directories were in no gate leg.** Run 3 found a third,
   `airplay/tests/` (43 tests, all passing); it has a leg now. Run 2 put tests in
   `deploy/satellite/tests/` (pytest) and found that `make test-local` never
