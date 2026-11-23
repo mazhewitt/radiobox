@@ -234,6 +234,7 @@ run_local() {
     cd "$REPO_ROOT"
     bash scripts/check_no_session_artifacts.sh
     bash scripts/tests/test_check_no_session_artifacts.sh
+    bash scripts/tests/test_session_artifacts_guard_clean_tree_fast.sh
   )
   (
     # NAS span exporter: its one Loki curl must be time-bounded. Without it a
