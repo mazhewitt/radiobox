@@ -364,6 +364,41 @@ describe('a user seek starts a fresh stall episode', () => {
     expect(getState().state).toBe('playing')
   })
 
+  it('a user seek long after the booked respawn was held measures the 10-minute ceiling from the seek, not the first stall', async () => {
+    await playMaster()
+    await untilRespawns(1)
+    const firstStallAt = startMs(respawns()[0])
+    fakeMpv.latest().exit(2)
+    await flushIo()
+    expect(getState().state).toBe('loading')
+    const children = fakeMpv.children.length
+
+    // The /pause holds the booked respawn for 5 minutes of the episode's clock.
+    expect((await drive(pausePlayback())).state).toBe('paused')
+    await advance(300_000, { stepMs: 1_000 })
+    expect(fakeMpv.children).toHaveLength(children)
+    const res = await seek({ position_s: 30 })
+    expect(res.json()).toMatchObject({ ok: true })
+    const seekedAt = Date.now()
+    expect(seekedAt - firstStallAt).toBeGreaterThanOrEqual(300_000)
+
+    const unpausedAt = Date.now()
+    await drive(unpausePlayback())
+    await untilRespawns(2)
+    expect(respawns()[1].attrs).toMatchObject({ reason: 'exited', consecutive: 1 })
+    expect(startMs(respawns()[1]) - unpausedAt).toBeLessThan(500)
+    expect(fakeMpv.children).toHaveLength(children + 1)
+    expect(getState().state).toBe('playing')
+
+    // The frozen stream stalls on: the give-up comes 10 minutes after the
+    // seek, counting only the attempts made since it.
+    const gaveUpAt = await untilGiveUp()
+    expect(gaveUpAt - seekedAt).toBeGreaterThanOrEqual(TEN_MINUTES_MS)
+    expect(gaveUpAt - seekedAt).toBeLessThan(TEN_MINUTES_MS + 60_000)
+    const attemptsSinceSeek = respawns().length - 1
+    expect(giveUps()[0].attrs).toMatchObject({ attempts: attemptsSinceSeek, consecutive: attemptsSinceSeek + 1 })
+  })
+
   it('a user seek still waiting for the queue when the booked respawn fires leaves that respawn to recover playback', async () => {
     await playMaster()
     await untilRespawns(1)
