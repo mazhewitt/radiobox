@@ -103,7 +103,7 @@ def evaluate_rule(path: Path, uid: str, rows: list[Row]) -> bool:
             continue
         expr = re.sub(r"\s+", " ", d["expr"])
         count = re.fullmatch(
-            r"sum\(count_over_time\((\{[^}]*\})((?: \|[=~] `[^`]*`)*) ?\[(\d+)([hms])\]\)\)",
+            r"sum\(count_over_time\((\{[^}]*\})((?: \|[=~] (?:`[^`]*`|\"[^\"]*\"))*) ?\[(\d+)([hms])\]\)\)",
             expr,
         )
         unwrap = re.fullmatch(
@@ -119,7 +119,11 @@ def evaluate_rule(path: Path, uid: str, rows: list[Row]) -> bool:
             if _matches(selector, labels) and NOW - window < t <= NOW
         ]
         if count:
-            filters = re.findall(r"\|([=~]) `([^`]*)`", m.group(2))
+            # Backtick (raw) or double-quoted literal; no escapes are used.
+            filters = [
+                (op, raw or quoted)
+                for op, raw, quoted in re.findall(r'\|([=~]) (?:`([^`]*)`|"([^"]*)")', m.group(2))
+            ]
             hits = [
                 l for l in in_window
                 if all((lit in l) if op == "=" else re.search(lit, l) is not None
@@ -251,6 +255,86 @@ class RankingAlertSurvivesRedeploy(unittest.TestCase):
             and t.get("datasource", {}).get("uid") == "radiobox-loki"
         ]
         self.assertTrue(breakdown, "no rank_path breakdown panel on radiobox-loki")
+
+
+def readiness(connected: bool, country: str | None, ago_s: float, reason: str | None = None) -> Row:
+    # resolver/src/vpn.ts startVpnReadinessLog(): pino writes compact JSON.
+    line = json.dumps(
+        {
+            "level": 30,
+            "time": 1,
+            "msg": "vpn readiness",
+            "connected": connected,
+            "detected_country": country,
+            "reason": reason,
+        },
+        separators=(",", ":"),
+    )
+    return (NOW - ago_s, {"job": "systemd-journal", "unit": RESOLVER_UNIT}, line)
+
+
+def wakeword(ago_s: float, line: str = "wake_clips.uploaded clip=20261123T100000Z.wav") -> Row:
+    # satellite/src/wake_clips.py: LOG.info("wake_clips.uploaded clip=%s", ...)
+    return (NOW - ago_s, {"job": "systemd-journal", "unit": "radiobox-wakeword.service"}, line)
+
+
+class VpnExitProactiveEvaluation(unittest.TestCase):
+    PROACTIVE = "vpn-exit-not-uk-15m"
+
+    def test_blocked_exit_overnight_with_no_listeners_fires_with_not_uk_usable_summary(self) -> None:
+        # Readiness lines only (no turn spans at all): every reading in the
+        # 15 m window says not connected.
+        overnight = [readiness(False, "GB", ago) for ago in (60, 120, 180, 240, 600)]
+        self.assertTrue(evaluate_rule(VPN_RULE, self.PROACTIVE, overnight))
+        tunnel_down = [readiness(False, None, 60, reason="check_failed")]
+        self.assertTrue(evaluate_rule(VPN_RULE, self.PROACTIVE, tunnel_down))
+        # A turn occurring alongside makes no difference.
+        healthy_turn = _span("resolver.tier2", {"outcome": "win", "feed": "uk", "degraded": False})
+        self.assertTrue(evaluate_rule(VPN_RULE, self.PROACTIVE, overnight + resolver([healthy_turn])))
+        summary = re.search(r"(?ms)summary: >-\n(.*?)\n\s*runbook:", _block(VPN_RULE, self.PROACTIVE))
+        self.assertIn("The exit is not UK-usable", " ".join(summary.group(1).split()))
+
+    def test_exit_recovering_returns_the_rule_to_normal_at_next_evaluation(self) -> None:
+        blocked = [readiness(False, "GB", ago) for ago in (120, 180, 240, 600)]
+        self.assertTrue(evaluate_rule(VPN_RULE, self.PROACTIVE, blocked))
+        recovered = blocked + [readiness(True, "GB", 60)]
+        self.assertFalse(evaluate_rule(VPN_RULE, self.PROACTIVE, recovered))
+
+
+class RenamedFallbackLabelEvaluation(unittest.TestCase):
+    def test_three_no_opinion_outcomes_fire_and_nothing_matches_only_the_retired_label(self) -> None:
+        self.assertIn('"fallback_no_opinion"', FAIL_NO_OPINION)
+        self.assertTrue(evaluate(RANK_FALLBACK_RULE, orch([FAIL_NO_OPINION] * 3)))
+        # No provisioned query (alert leg or dashboard target) or fire-drill
+        # fixture still names the retired label; each matches the new one.
+        exprs = [
+            d["expr"] for path in sorted(ALERTING_DIR.glob("*.yml"))
+            for b in _rule_blocks(path) for d in _legs(b).values() if "expr" in d
+        ]
+        dash_dir = LOKI_GRAFANA / "grafana/dashboards"
+        for path in sorted(dash_dir.glob("*.json")):
+            for panel in json.loads(path.read_text())["panels"]:
+                exprs += [t["expr"] for t in panel.get("targets", []) if "expr" in t]
+        readme = (LOKI_GRAFANA / "README.md").read_text()
+        drills = [l for l in readme.splitlines() if '"streams"' in l]
+        self.assertTrue(drills, "no fire-drill fixture found in the README")
+        for text in exprs + drills:
+            self.assertNotIn("fallback_deterministic", text)
+        rank_exprs = [e for e in exprs + drills if "fallback_" in e]
+        self.assertTrue(rank_exprs)
+        for text in rank_exprs:
+            self.assertIn("fallback_no_opinion", text)
+
+
+class WakeClipsFreshnessEvaluation(unittest.TestCase):
+    RULE = "wake-clips-uploads-absent-48h"
+
+    def test_no_clip_upload_for_48h_fires_the_wake_clips_rule(self) -> None:
+        self.assertTrue(evaluate_rule(ARCHIVE_RULE, self.RULE, []))
+        stale = [wakeword(48 * HOUR + 60), wakeword(60, "wake_clips.upload_failed clip=x.wav")]
+        self.assertTrue(evaluate_rule(ARCHIVE_RULE, self.RULE, stale))
+        # Control: one upload inside the 48 h keeps it normal.
+        self.assertFalse(evaluate_rule(ARCHIVE_RULE, self.RULE, stale + [wakeword(47 * HOUR)]))
 
 
 if __name__ == "__main__":
