@@ -714,3 +714,7 @@ mod tests {
         fs::set_permissions(dir.path(), perms).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "token_rotation_persist_tests.rs"]
+mod rotation_persist_tests;
