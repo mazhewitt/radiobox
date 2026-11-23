@@ -1801,6 +1801,64 @@ async fn an_open_prompt_command_for_another_skill_goes_to_that_skill() {
     assert!(!state.conversation.is_awaiting_follow_up().await);
 }
 
+/// A real command ("what's the weather") spoken into a yes/no offer, which
+/// the decider labels `unrelated`, still goes through the class-2 routing
+/// guardrail (the picker routes it to weather) and runs as a new turn of
+/// the same conversation; the window closes.
+#[tokio::test]
+async fn a_weather_command_the_decider_calls_unrelated_runs_from_a_yes_no_offer() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_contract_play_resolver(true).await;
+    let ollama = spawn_open_prompt_ollama().await;
+    let asr_url = spawn_asr_stub("what's the weather").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_WEATHER_NOW_HHMM", "12:00");
+
+    let mut cfg = answering_config(resolver.base_url.clone(), asr_url);
+    cfg.skill_picker_enabled = true;
+    cfg.subsystems.open_meteo_base_url = "http://127.0.0.1:1".to_string();
+    let state = ServerState::new(cfg).expect("server state");
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            episode_offer_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-weather-offer",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    let body = result_json(response).await;
+
+    assert_ne!(body["result"]["follow_up"], json!("discarded"), "body: {body}");
+    assert_eq!(
+        body["tool"],
+        json!("weather_query"),
+        "the picker routed it to weather: {body}"
+    );
+    assert!(probe.names().is_empty(), "the offer is not taken: {body}");
+    assert_eq!(state.conversation.session_id().await, session_before);
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "runs as a new turn: {body}"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
 /// Rule 2: an answer that then fails speaks, and the window closes. The
 /// resolver's 404 is voiced by bbc itself (its unknown-entity wording), so
 /// the turn speaks exactly once rather than twice.
@@ -2068,6 +2126,138 @@ async fn a_bare_station_reply_to_which_station_plays_it_in_the_same_conversation
     assert!(!state.conversation.is_awaiting_follow_up().await);
 }
 
+/// What the class-3 Ollama stub saw: how often the follow-up decider was
+/// asked, and every utterance the bbc scoped extraction was given.
+#[derive(Clone, Default)]
+struct ClassThreeSeen {
+    decider_calls: Arc<AtomicUsize>,
+    scoped_utterances: Arc<Mutex<Vec<String>>>,
+}
+
+/// Ollama stub for a bare answer to "which station?": the follow-up decider
+/// picks the offered `radio4` candidate, and the bbc scoped extraction plays
+/// whatever station text it was re-entered with (echoed, so the test can see
+/// that the CANDIDATE label, not the raw reply, reached the skill).
+async fn spawn_which_station_answer_ollama() -> (TestServer, ClassThreeSeen) {
+    let seen = ClassThreeSeen::default();
+    let tracked = seen.clone();
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { (StatusCode::OK, Json(json!({ "models": [] }))) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(payload): Json<Value>| {
+                let seen = tracked.clone();
+                async move {
+                    if payload.to_string().contains(DECIDER_PROMPT_MARKER) {
+                        seen.decider_calls.fetch_add(1, Ordering::SeqCst);
+                        return Json(json!({
+                            "message": { "role": "assistant", "content": "answer:radio4" },
+                            "done": true,
+                            "done_reason": "stop"
+                        }));
+                    }
+                    let utterance = payload["messages"]
+                        .as_array()
+                        .and_then(|msgs| msgs.iter().rev().find(|m| m["role"] == "user"))
+                        .and_then(|m| m["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    seen.scoped_utterances
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(utterance.clone());
+                    Json(json!({
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [{
+                                "function": {
+                                    "name": "play_live_radio",
+                                    "arguments": { "station": utterance, "heard_text": utterance }
+                                }
+                            }]
+                        },
+                        "done": true,
+                        "done_reason": "stop"
+                    }))
+                }
+            }),
+        );
+    (spawn_server(router).await, seen)
+}
+
+/// A bare "Radio 4" spoken into an open "which station?" window is resolved
+/// against the pending clarification (class 3: the decider picks the offered
+/// `radio4` candidate) and re-enters bbc with that candidate's label as a new
+/// turn of the SAME conversation (epoch bumped), and Radio 4 plays.
+#[tokio::test]
+async fn a_bare_radio_4_answer_to_which_station_resolves_against_the_pending_question_and_plays() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_live_play_resolver().await;
+    let (ollama, seen) = spawn_which_station_answer_ollama().await;
+    let asr_url = spawn_asr_stub("Radio 4.").await;
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+
+    let cfg = answering_config(resolver.base_url.clone(), asr_url);
+    let state = ServerState::new(cfg).expect("server state");
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            which_station_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-fu-which-station-answer",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+    assert_eq!(body["tool"], json!("play_live_radio"), "body: {body}");
+    assert_eq!(
+        seen.decider_calls.load(Ordering::SeqCst),
+        1,
+        "the reply is judged against the pending question: {body}"
+    );
+    assert_eq!(
+        *seen.scoped_utterances.lock().unwrap_or_else(|e| e.into_inner()),
+        vec!["Radio 4".to_string()],
+        "bbc is re-entered with the chosen candidate, not the raw reply: {body}"
+    );
+    assert_eq!(
+        probe.names(),
+        vec!["bbc_radio_fourfm".to_string()],
+        "Radio 4 plays, exactly once: {body}"
+    );
+    assert_eq!(
+        state.conversation.session_id().await,
+        session_before,
+        "the reply runs in the SAME conversation"
+    );
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the reply runs as a new turn (bumped epoch)"
+    );
+    assert!(!state.conversation.is_awaiting_follow_up().await);
+}
+
 /// Every scoped `/api/chat` user text the Spotify open-prompt Ollama saw.
 type SeenChats = Arc<Mutex<Vec<String>>>;
 
@@ -2191,6 +2381,7 @@ async fn an_open_prompt_spotify_command_is_run_not_discarded_for_naming_no_bbc_s
             0,
         )
         .await;
+    let epoch_before = state.conversation.epoch().await;
 
     let response = router(state.clone())
         .oneshot(multipart_listen_request(
@@ -2226,6 +2417,14 @@ async fn an_open_prompt_spotify_command_is_run_not_discarded_for_naming_no_bbc_s
         NowPlaying::Playing { .. } => {}
         NowPlaying::Idle => panic!("the Spotify command must have played: {body}"),
     }
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the command runs as a new turn: {body}"
+    );
+    assert!(
+        state.conversation.pending().await.is_none(),
+        "the outstanding clarification is superseded: {body}"
+    );
     assert!(!state.conversation.is_awaiting_follow_up().await);
 }
 
