@@ -134,6 +134,8 @@ mod router_tests;
 #[cfg(test)]
 mod skill_routing_provider_clue_claims_tests;
 #[cfg(test)]
+mod skill_routing_bare_next_playback_control_refusal_tests;
+#[cfg(test)]
 mod spotify_bare_play_tests;
 #[cfg(test)]
 mod skill_routing_manifest_derived_views_tests;
