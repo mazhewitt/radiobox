@@ -288,6 +288,59 @@ describe('row D: the resolver killing mpv to replace it is not a failed attempt'
     expect(fakeMpv.children).toHaveLength(2)
     expect(getState()).toMatchObject({ state: 'playing', title: 'Radio 4' })
   })
+
+  it('outside a stall episode, a zone switch and a watchdog respawn each go to loading then playing on the replacement, never error', async () => {
+    useFakeClock()
+    await wirePipewire()
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    const first = await playPlaying(LIVE)
+
+    // From here every replacement mpv starts but has not begun playing yet.
+    fakeMpv.defaults({ autoPlay: false, properties: { 'playback-time': 100 } })
+    const sample = (seen: Array<{ state: string; error?: string }>) => {
+      const s = getState()
+      seen.push({ state: s.state, ...(s.error ? { error: s.error.message } : {}) })
+    }
+
+    // 1. The user switches the content zone.
+    const seenSwitch: Array<{ state: string; error?: string }> = []
+    let settled = false
+    const pending = postZone('living_room').then((r) => { settled = true; return r })
+    while (!settled) {
+      sample(seenSwitch)
+      await advance(10, { stepMs: 10 })
+    }
+    expect((await pending).json()).toEqual({ ok: true, zone: 'living_room' })
+    await flushIo()
+    sample(seenSwitch)
+    expect(first.signals).toEqual(['SIGTERM'])
+    expect(fakeMpv.children).toHaveLength(2)
+    const second = fakeMpv.latest()
+    expect(seenSwitch.filter((s) => s.state === 'error')).toEqual([])
+    expect(getState()).toMatchObject({ state: 'loading', title: 'Radio 4' })
+    second.play()
+    await advanceUntil(() => getState().state === 'playing', { stepMs: 10, maxMs: 5_000 })
+    expect(getState()).toMatchObject({ state: 'playing', title: 'Radio 4' })
+    expect(getState().error).toBeUndefined()
+
+    // 2. The watchdog respawns the replacement when it stalls (no episode was open).
+    const seenRespawn: Array<{ state: string; error?: string }> = []
+    for (let i = 0; i < 3; i++) {
+      second.tickPlaybackTime(1)
+      await advance(1_000, { stepMs: 100 })
+    }
+    await advanceUntil(() => { sample(seenRespawn); return fakeMpv.children.length >= 3 }, { stepMs: 10, maxMs: 10_000 })
+    await flushIo()
+    sample(seenRespawn)
+    expect(second.signals).toEqual(['SIGTERM'])
+    expect(respawns()[0].attrs).toMatchObject({ consecutive: 1 })
+    expect(seenRespawn.filter((s) => s.state === 'error')).toEqual([])
+    expect(getState()).toMatchObject({ state: 'loading', title: 'Radio 4' })
+    fakeMpv.latest().play()
+    await advanceUntil(() => getState().state === 'playing', { stepMs: 10, maxMs: 5_000 })
+    expect(getState()).toMatchObject({ state: 'playing', title: 'Radio 4' })
+    expect(getState().error).toBeUndefined()
+  })
 })
 
 describe('row D: a replacement that fails after the kill, before its new mpv spawns, does not leave /state playing', () => {
