@@ -331,6 +331,33 @@ describe('row E: a zone reroute and a watchdog respawn replace mpv once between 
     expect(device(fakeMpv.latest())).toBe('pipewire/living_room')
   })
 
+  it('a stall respawn confirmed during a zone switch after an earlier respawn, then the rerouted stream stays frozen: the next span is one higher than the last span', async () => {
+    useFakeClock()
+    await wirePipewire()
+    airplayStartMs = 8_000
+    fakeMpv.defaults({ autoPlay: true, properties: { 'playback-time': 100 } })
+    // One respawn already emitted in this stall episode.
+    const second = await stallUntilRespawn(await playPlaying(LIVE), 1)
+    expect(respawns()[0].attrs).toMatchObject({ reason: 'stall', consecutive: 1 })
+
+    // The respawned stream never advances (the episode stays open); the zone
+    // switch holds the queue while the watchdog decides the episode's next
+    // respawn, which never runs.
+    expect((await drive(postZone('living_room'), { stepMs: 100 })).json()).toEqual({ ok: true, zone: 'living_room' })
+    await flushIo()
+    const rerouted = fakeMpv.latest()
+    expect(device(rerouted)).toBe('pipewire/living_room')
+    expect(second.signals).toEqual(['SIGTERM'])
+    expect(fakeMpv.children).toHaveLength(3)
+    expect(respawns()).toHaveLength(1)
+
+    // The rerouted stream stalls: its respawn follows the last span emitted.
+    await advanceUntil(() => respawns().length === 2, { stepMs: 100, maxMs: 30_000 })
+    await flushIo()
+    expect(respawns()[1].attrs).toMatchObject({ reason: 'stall', consecutive: 2 })
+    expect(rerouted.signals).toEqual(['SIGTERM'])
+  })
+
   // spec: live-radio/a-rerouted-stream-that-dies-during-the-zone-switch-is-still-recovered
   it('a stall confirmed during a zone switch, then the rerouted mpv dies while the switch finishes: the queued respawn still recovers playback', async () => {
     useFakeClock()
