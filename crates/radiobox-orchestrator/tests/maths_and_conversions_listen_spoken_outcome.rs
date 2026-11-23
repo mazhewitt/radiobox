@@ -291,3 +291,152 @@ async fn how_many_grams_in_a_cup_of_butter_is_227_via_regex() {
     assert_eq!(turn.record["outcome"], json!("success"), "{}", turn.record);
     assert_eq!(turn.spoken, vec!["1 cup of butter is 227 grams.".to_string()]);
 }
+
+#[tokio::test]
+async fn twenty_percent_of_eighty_is_parsed_via_regex_with_no_scoped_ollama_call() {
+    let _guard = env_guard();
+    let turn = listen_turn("twenty percent of eighty", None).await;
+
+    assert_eq!(turn.calls.lock().unwrap().scoped, 0, "parser path, no scoped call");
+    let intent = &turn.record["intent"];
+    assert_eq!(intent["skill"], json!("maths"), "{}", turn.record);
+    assert_eq!(intent["via"], json!("regex"), "{}", turn.record);
+    assert_eq!(intent["command"], json!("calculate"), "{}", turn.record);
+    assert_eq!(intent["args"]["expression"], json!("(20/100)*80"), "{}", turn.record);
+    assert_eq!(intent["args"]["heard_text"], json!("twenty percent of eighty"), "{}", turn.record);
+    assert_eq!(turn.result["state"], json!("ok"), "{}", turn.result);
+    assert_eq!(turn.spoken, vec!["twenty percent of eighty is 16.".to_string()]);
+}
+
+#[tokio::test]
+async fn scale_recipe_from_4_to_6_servings_speaks_bare_scale_factor_via_regex() {
+    let _guard = env_guard();
+    let utterance = "scale this recipe from 4 to 6 servings";
+    let turn = listen_turn(utterance, None).await;
+
+    assert_eq!(turn.calls.lock().unwrap().scoped, 0, "parser path, no scoped call");
+    let intent = &turn.record["intent"];
+    assert_eq!(intent["via"], json!("regex"), "{}", turn.record);
+    assert_eq!(intent["command"], json!("calculate"), "{}", turn.record);
+    assert_eq!(intent["args"]["expression"], json!("6/4"), "{}", turn.record);
+    assert_eq!(intent["args"]["heard_text"], json!(utterance), "{}", turn.record);
+    assert_eq!(turn.result["result"], json!(1.5), "{}", turn.result);
+    let keys: Vec<&String> = turn.result.as_object().expect("envelope object").keys().collect();
+    assert!(
+        keys.iter().all(|k| !k.contains("ingredient")),
+        "envelope must carry no ingredient list: {}",
+        turn.result
+    );
+    assert_eq!(turn.spoken, vec!["multiply everything by 1.5.".to_string()]);
+}
+
+#[tokio::test]
+async fn semantic_oven_as_to_unit_is_unsupported_with_polite_template() {
+    let _guard = env_guard();
+    let turn = listen_turn(
+        "what oven setting is one eighty please",
+        Some(json!({
+            "name": "convert",
+            "arguments": {
+                "value": 180,
+                "from_unit": "celsius",
+                "to_unit": "moderate_oven",
+                "heard_text": "what oven setting is one eighty"
+            }
+        })),
+    )
+    .await;
+
+    assert_eq!(turn.record["intent"]["command"], json!("convert"), "{}", turn.record);
+    assert_eq!(turn.record["intent"]["args"]["to_unit"], json!("moderate_oven"));
+    assert_eq!(turn.result["state"], json!("unsupported_unit"), "{}", turn.result);
+    assert_eq!(turn.spoken, vec!["I can't convert celsius to moderate_oven.".to_string()]);
+    // Rationale: a semantic oven is accepted as a from_unit only.
+    assert!(radiobox_orchestrator::skills::maths::convert(1.0, "moderate_oven", "celsius", None).is_ok());
+}
+
+#[tokio::test]
+async fn unknown_ingredient_polenta_speaks_no_density_template() {
+    let _guard = env_guard();
+    let turn = listen_turn(
+        "what does a cupful of that yellow cornmeal weigh",
+        Some(json!({
+            "name": "convert",
+            "arguments": {
+                "value": 1,
+                "from_unit": "cup",
+                "to_unit": "g",
+                "ingredient": "polenta",
+                "heard_text": "how many grams in a cup of polenta"
+            }
+        })),
+    )
+    .await;
+
+    assert_eq!(turn.record["intent"]["args"]["ingredient"], json!("polenta"), "{}", turn.record);
+    assert_eq!(turn.result["state"], json!("unsupported_ingredient"), "{}", turn.result);
+    assert_eq!(turn.spoken, vec!["I don't have a density for polenta.".to_string()]);
+}
+
+/// Ollama stub that records the `tools` array of every scoped maths call
+/// and answers it with empty content.
+async fn spawn_tools_capturing_ollama() -> (TestServer, Arc<Mutex<Vec<Value>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let tracked = seen.clone();
+    let router = Router::new()
+        .route("/api/tags", get(|| async { Json(json!({ "models": [] })) }))
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let tracked = tracked.clone();
+                async move {
+                    match body.get("tools") {
+                        None => Json(json!({
+                            "message": { "role": "assistant", "content": "maths" },
+                            "done": true,
+                            "done_reason": "stop"
+                        })),
+                        Some(tools) => {
+                            tracked.lock().unwrap().push(tools.clone());
+                            Json(json!({
+                                "message": { "role": "assistant", "content": "" },
+                                "done": true,
+                                "done_reason": "stop"
+                            }))
+                        }
+                    }
+                }
+            }),
+        );
+    (spawn_server(router).await, seen)
+}
+
+#[tokio::test]
+async fn scoped_maths_fallback_request_carries_only_calculate_and_convert_tools() {
+    let _guard = env_guard();
+    let (ollama, seen) = spawn_tools_capturing_ollama().await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let ctx = OrchestratorContext::new(ServerState::new(test_config()).expect("state"));
+    let skill = MathsSkill::new();
+    let utt = Utterance::text("what is two thousand four hundred and seventeen divided by three");
+    let claim = radiobox_voice::skill::Claim {
+        diagnostic: None,
+        stored_result: None,
+        stored_resolved: None,
+    };
+    let _ = skill.dispatch(&ctx, &utt, claim).await;
+
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "exactly one scoped call: {seen:?}");
+    let names: Vec<&str> = seen[0]
+        .as_array()
+        .expect("tools array")
+        .iter()
+        .map(|t| t["function"]["name"].as_str().expect("tool name"))
+        .collect();
+    assert_eq!(names, vec!["calculate", "convert"]);
+    let serialised = seen[0].to_string();
+    for other in ["play_live_radio", "weather_query", "start_timer"] {
+        assert!(!serialised.contains(other), "{other} leaked into {serialised}");
+    }
+}
