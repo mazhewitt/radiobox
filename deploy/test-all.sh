@@ -186,6 +186,11 @@ run_local() {
     python3 -m unittest scripts.tests.test_pi_deployment_hue_rekey_runbook
   )
   (
+    # The vm-service-packaging stub spec sends readers to resolver-packaging.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_vm_service_packaging_superseded_redirect
+  )
+  (
     # NAS span archive: the exporter tick is run for real (curl stubbed), the
     # archive is queried with plain SQL and the alert rules are evaluated over
     # it. Needs duckdb + pyyaml, which the repo python lacks, hence uv.
