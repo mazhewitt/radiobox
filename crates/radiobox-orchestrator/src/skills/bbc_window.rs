@@ -182,3 +182,7 @@ pub(super) async fn dispatch_episode_answer(
     )
     .await
 }
+
+#[cfg(test)]
+#[path = "bbc_window_dismissal_tests.rs"]
+mod bbc_window_dismissal_tests;
