@@ -271,3 +271,59 @@ describe('mpv kill and the IPC socket file', () => {
     expect(existsSync(fakeMpv.socketPath)).toBe(false)
   })
 })
+
+describe('switching live station: radio4 to radio6music', () => {
+  const RADIO4: ContentRef = {
+    url: 'https://live.example.invalid/bbc_radio_fourfm/master.m3u8',
+    title: 'BBC Radio 4',
+    source: 'tier2',
+    tier: 'tier2',
+    cookieRequired: false,
+  }
+  const RADIO6: ContentRef = {
+    url: 'https://live.example.invalid/bbc_6music/master.m3u8',
+    title: 'BBC Radio 6 Music',
+    source: 'tier2',
+    tier: 'tier2',
+    cookieRequired: false,
+  }
+
+  it('SIGTERMs the radio4 mpv, SIGKILLs it after the 2 s grace, spawns radio6music through loading to playing', async () => {
+    useFakeClock()
+    // The radio4 mpv ignores SIGTERM, so the grace runs out and SIGKILL follows.
+    fakeMpv.defaults({ ignoreSigterm: true })
+    await drive(startPlayback(RADIO4))
+    const radio4 = fakeMpv.latest()
+    await radio4.waitForCommand((c) => c.command?.[0] === 'observe_property' && c.command?.[2] === 'media-title')
+    radio4.play()
+    await flushIo()
+    expect(getState()).toMatchObject({ state: 'playing', title: 'BBC Radio 4' })
+    fakeMpv.defaults({ ignoreSigterm: false })
+
+    const play = track(startPlayback(RADIO6))
+    await waitUntil(() => radio4.signals.length === 1)
+    expect(radio4.signals).toEqual(['SIGTERM'])
+    expect(fakeMpv.children.length).toBe(1)
+    await advance(1_999)
+    expect(radio4.signals).toEqual(['SIGTERM'])
+    expect(fakeMpv.children.length).toBe(1)
+
+    await advance(1)
+    expect(radio4.signals).toEqual(['SIGTERM', 'SIGKILL'])
+    // The device-release settle before the next spawn.
+    await advance(300)
+    await waitUntil(() => fakeMpv.children.length === 2)
+    const radio6 = fakeMpv.latest()
+    expect(radio6).not.toBe(radio4)
+    expect(radio6.url).toBe(RADIO6.url)
+
+    await expect(drive(play.promise)).resolves.toMatchObject({ state: 'loading' })
+    await radio6.waitForCommand((c) => c.command?.[0] === 'observe_property' && c.command?.[2] === 'media-title')
+    await flushIo()
+    expect(getState()).toMatchObject({ state: 'loading', title: 'BBC Radio 6 Music' })
+
+    radio6.play()
+    await flushIo()
+    expect(getState()).toMatchObject({ state: 'playing', title: 'BBC Radio 6 Music' })
+  })
+})
