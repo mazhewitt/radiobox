@@ -272,6 +272,10 @@ run_local() {
     # Corpus-replay leg gating: Studio-only, =1 force, =0 skip, loud SKIP
     # elsewhere (.scratch/corpus-replay-per-quant-ci-gating unit 1).
     bash scripts/tests/test_corpus_replay_gate.sh
+    # The harness itself: local stage before any VM contact, clear VM
+    # precondition failures, e2e failures fail the run, live resolver opt-in,
+    # podcast fixture skip (test-harness spec).
+    bash scripts/tests/test_test_harness_stage_order_and_vm_stage.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
