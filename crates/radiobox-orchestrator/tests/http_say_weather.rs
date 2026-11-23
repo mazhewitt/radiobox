@@ -13,11 +13,15 @@
 
 mod http_common;
 
+use std::sync::{Arc, Mutex};
+
 use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use http_common::*;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const PROSE: &str = "In Küsnacht today, mostly sunny with a high of 18 degrees and a low of 9.";
 
@@ -83,22 +87,128 @@ async fn weather_today_happy_path_speaks_gemma_prose() {
     assert_eq!(c.prose, 1, "exactly one prose-composition call");
 }
 
+/// Weather Ollama stub that looks at what it is asked. Every
+/// tools-bearing `/api/chat` body is recorded; it replies with a
+/// `weather_query` tool call only when `weather_query` is among the
+/// advertised tools AND a message carries `utterance`. Otherwise it
+/// answers with plain content (no tool call). Prose-composition calls
+/// (no `tools`) get `prose_reply`.
+async fn spawn_weather_ollama_stub_checking(
+    utterance: &'static str,
+    horizon: &'static str,
+    prose_reply: &'static str,
+) -> (TestServer, Arc<Mutex<Vec<Value>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = seen.clone();
+    let router = Router::new()
+        .route(
+            "/api/tags",
+            get(|| async { Json(json!({ "models": [] })) }),
+        )
+        .route(
+            "/api/chat",
+            post(move |Json(body): Json<Value>| {
+                let seen = seen_clone.clone();
+                async move {
+                    let Some(tools) = body.get("tools") else {
+                        return Json(json!({
+                            "message": { "role": "assistant", "content": prose_reply },
+                            "done": true,
+                            "done_reason": "stop"
+                        }));
+                    };
+                    let advertises_weather = advertised_tool_names(tools)
+                        .iter()
+                        .any(|n| n == "weather_query");
+                    let carries_utterance = message_texts(&body)
+                        .iter()
+                        .any(|t| t.contains(utterance));
+                    seen.lock().expect("seen lock").push(body.clone());
+                    if advertises_weather && carries_utterance {
+                        Json(json!({
+                            "message": {
+                                "role": "assistant",
+                                "tool_calls": [{
+                                    "function": {
+                                        "name": "weather_query",
+                                        "arguments": {
+                                            "horizon": horizon,
+                                            "heard_text": utterance
+                                        }
+                                    }
+                                }]
+                            },
+                            "done": true,
+                            "done_reason": "stop"
+                        }))
+                    } else {
+                        Json(json!({
+                            "message": { "role": "assistant", "content": "" },
+                            "done": true,
+                            "done_reason": "stop"
+                        }))
+                    }
+                }
+            }),
+        );
+    (spawn_server(router).await, seen)
+}
+
+fn advertised_tool_names(tools: &Value) -> Vec<String> {
+    tools
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| t["function"]["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn message_texts(body: &Value) -> Vec<String> {
+    body["messages"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m["content"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[tokio::test]
 async fn weather_tomorrow_routes_with_tomorrow_horizon() {
+    const UTTERANCE: &str = "what's the weather tomorrow";
+    const TOMORROW_PROSE: &str = "In Küsnacht tomorrow, expect rain.";
     let open_meteo = spawn_open_meteo_stub().await;
-    let (ollama, _calls) =
-        spawn_weather_ollama_stub("tomorrow", "In Küsnacht tomorrow, expect rain.").await;
+    let (ollama, seen) =
+        spawn_weather_ollama_stub_checking(UTTERANCE, "tomorrow", TOMORROW_PROSE).await;
 
-    let (status, body) = run_say(
-        &ollama.base_url,
-        &open_meteo.base_url,
-        "what's the weather tomorrow",
-    )
-    .await;
+    let (status, body) = run_say(&ollama.base_url, &open_meteo.base_url, UTTERANCE).await;
 
-    assert_eq!(status, StatusCode::OK);
+    // Not the unresolvable-utterance error: a successful envelope.
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["ok"], Value::Bool(true), "body: {body}");
+    assert!(body.get("error").map_or(true, Value::is_null), "body: {body}");
+    // The weather skill claimed it: the turn offered the model
+    // `weather_query` alongside the utterance, and dispatched it.
+    let seen = seen.lock().expect("seen lock");
+    assert_eq!(seen.len(), 1, "exactly one tool-selection call: {seen:?}");
+    assert!(
+        advertised_tool_names(&seen[0]["tools"]).iter().any(|n| n == "weather_query"),
+        "weather_query not advertised: {}",
+        seen[0]["tools"]
+    );
+    assert!(
+        message_texts(&seen[0]).iter().any(|t| t.contains(UTTERANCE)),
+        "utterance not sent: {}",
+        seen[0]["messages"]
+    );
     assert_eq!(body["tool"], Value::String("weather_query".into()));
+    assert_eq!(body["result"]["state"], Value::String("ok".into()));
     assert_eq!(body["result"]["horizon"], Value::String("tomorrow".into()));
+    // A spoken forecast rides in the envelope.
+    assert_eq!(body["result"]["spoken"], Value::String(TOMORROW_PROSE.into()));
 }
 
 #[tokio::test]
