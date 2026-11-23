@@ -163,6 +163,12 @@ async fn spawn_capturing_ollama() -> (TestServer, Arc<Mutex<Vec<Value>>>) {
 /// Runs one `source=wakeword` `/listen` turn whose ASR transcript is
 /// `transcript`; returns the response body and the recorded LLM bodies.
 async fn wakeword_turn(transcript: &'static str) -> (Value, Vec<Value>) {
+    source_turn(transcript, "wakeword").await
+}
+
+/// Runs one `/listen` turn from `source` whose ASR transcript is
+/// `transcript`; returns the response body and the recorded LLM bodies.
+async fn source_turn(transcript: &'static str, source: &str) -> (Value, Vec<Value>) {
     logs();
     let _guard = env_guard();
     let (ollama, llm_bodies) = spawn_capturing_ollama().await;
@@ -177,7 +183,7 @@ async fn wakeword_turn(transcript: &'static str) -> (Value, Vec<Value>) {
         .oneshot(multipart_listen_request(
             "rb-wake-strip",
             "RIFFfakeWAVE",
-            Some("wakeword"),
+            Some(source),
             None,
             None,
             None,
@@ -298,4 +304,74 @@ async fn low_confidence_no_route_stays_silent_and_releases_the_duck() {
         ["unpause"],
         "the listen-window duck must be released"
     );
+}
+
+/// The user-message contents of every recorded LLM request.
+fn llm_user_texts(bodies: &[Value]) -> Vec<String> {
+    bodies
+        .iter()
+        .flat_map(|b| b["messages"].as_array().cloned().unwrap_or_default())
+        .filter(|m| m["role"] == json!("user"))
+        .map(|m| m["content"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// "play jarvis cocker" (a real artist request) is neither a fuzzy table
+/// entry nor a regex match: no strip of either kind, and the LLM gets the
+/// transcript unmodified. "play jarvis cocker on spotify" and the medium.en
+/// rendering "play jarvis resume." (the accepted gap) stay unstripped too;
+/// the spotify variant is claimed by the Spotify skill, so no LLM call.
+#[tokio::test]
+async fn play_jarvis_name_command_is_not_stripped_and_reaches_the_llm_unmodified() {
+    let raw = "play jarvis cocker";
+    let (_, llm) = wakeword_turn(raw).await;
+    assert_eq!(llm_user_texts(&llm), [raw], "the LLM must see it unmodified");
+
+    wakeword_turn("play jarvis cocker on spotify").await;
+    wakeword_turn("play jarvis resume.").await;
+    for raw in ["play jarvis cocker", "play jarvis cocker on spotify", "play jarvis resume."] {
+        let line = transcript_ready_line(raw);
+        assert!(
+            line.contains(&format!(
+                "stripped_transcript={raw} stripped=false stripped_fuzzy=false fuzzy_removed=-"
+            )),
+            "neither the fuzzy table nor the regex may strip: {line}"
+        );
+    }
+}
+
+/// "ay jarvis what's the time" (the "hey" mis-transcribed) strips to
+/// "what's the time", which is what the LLM sees.
+#[tokio::test]
+async fn ay_jarvis_mis_transcription_is_stripped_before_the_llm() {
+    let raw = "ay jarvis what's the time";
+    let (_, llm) = wakeword_turn(raw).await;
+
+    let line = transcript_ready_line(raw);
+    assert!(
+        line.contains("stripped_transcript=what's the time stripped=true stripped_fuzzy=false"),
+        "the regex pass must strip \"ay jarvis\": {line}"
+    );
+    assert_eq!(llm_user_texts(&llm), ["what's the time"]);
+}
+
+/// `source=cli` with "hey jarvis play radio 4" in the WAV: no strip of any
+/// kind, and the LLM sees the transcript unmodified.
+#[tokio::test]
+async fn cli_source_transcript_is_not_stripped_and_reaches_the_llm_unmodified() {
+    let raw = "hey jarvis play radio 4";
+    let (body, llm) = source_turn(raw, "cli").await;
+
+    let lines: Vec<String> = log_lines_with(&format!("raw_transcript={raw} stripped_transcript="))
+        .into_iter()
+        .filter(|l| l.contains("source=cli"))
+        .collect();
+    assert_eq!(lines.len(), 1, "one cli diagnostic: {lines:?}");
+    assert!(
+        lines[0].contains("stripped_transcript=hey jarvis play radio 4 stripped=false stripped_fuzzy=false fuzzy_removed=-"),
+        "a cli transcript must not be stripped: {}",
+        lines[0]
+    );
+    assert_eq!(llm_user_texts(&llm), [raw], "the LLM must see it unmodified");
+    assert_ne!(body["tool"], json!("play_live_radio"), "body: {body}");
 }
