@@ -132,6 +132,8 @@ mod assembly_snapshot_tests;
 #[cfg(test)]
 mod router_tests;
 #[cfg(test)]
+mod skill_routing_provider_clue_claims_tests;
+#[cfg(test)]
 mod spotify_bare_play_tests;
 #[cfg(test)]
 mod spotify_drift_tests;
