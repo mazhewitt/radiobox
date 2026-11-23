@@ -256,6 +256,69 @@ fn courtesy_addressed_to_the_wake_name_beats_the_wake_only_reprompt() {
     }
 }
 
+/// "thank you, play Radio 4": courtesy matching is exact, so a courtesy
+/// prefix on a real command is not a courtesy turn — it routes through the
+/// normal skill pipeline (BBC live radio).
+#[test]
+fn courtesy_prefix_on_a_real_command_routes_normally() {
+    let _guard = env_guard();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let previous_ollama = std::env::var("OLLAMA_BASE_URL").ok();
+    // The routing LLM answers play_live_radio. A courtesy claim would end the
+    // turn before it is ever asked; the normal pipeline reaches it.
+    let (asr_url, ollama) = rt.block_on(async {
+        let ollama = spawn_ollama_returning_tool(
+            "play_live_radio",
+            serde_json::json!({ "station": "radio4", "heard_text": "thank you, play Radio 4" }),
+        )
+        .await;
+        (spawn_asr_stub("thank you, play Radio 4").await, ollama)
+    });
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let mut cfg = test_config();
+    cfg.asr_url = asr_url;
+
+    let app = router(ServerState::new(cfg).expect("server state"));
+    test_capture_start();
+    let response = rt.block_on(async {
+        app.oneshot(multipart_listen_request(
+            "rb-courtesy-4",
+            "RIFFfakeWAVE",
+            Some("wakeword"),
+            Some("4000"),
+            Some("0.95"),
+            Some("hey_jarvis"),
+        ))
+        .await
+        .expect("listen response")
+    });
+
+    let body = rt.block_on(async { to_bytes(response.into_body(), usize::MAX).await.unwrap() });
+    let json: Value = serde_json::from_slice(&body).expect("listen body JSON");
+    assert_eq!(
+        json["tool"],
+        Value::String("play_live_radio".to_string()),
+        "a courtesy prefix must not swallow the command: {json}"
+    );
+
+    let span = recv_span(&test_capture_take());
+    assert_ne!(
+        span["attrs"]["outcome"],
+        Value::String("courtesy".to_string()),
+        "not a courtesy turn: {span}"
+    );
+
+    if let Some(prev) = previous_ollama {
+        std::env::set_var("OLLAMA_BASE_URL", prev);
+    } else {
+        std::env::remove_var("OLLAMA_BASE_URL");
+    }
+}
+
 /// Inside an OPEN follow-up window, a bare courtesy phrase closes the
 /// window silently — no "Okay." ack, no new turn.
 #[test]
