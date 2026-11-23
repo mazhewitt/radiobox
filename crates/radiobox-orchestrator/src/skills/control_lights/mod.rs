@@ -33,6 +33,8 @@ mod dispatch_speech_tests;
 #[cfg(test)]
 mod dispatch_tests;
 pub mod hue;
+#[cfg(test)]
+mod hue_room_zone_ambiguity_tests;
 pub mod init;
 #[cfg(test)]
 mod init_tests;

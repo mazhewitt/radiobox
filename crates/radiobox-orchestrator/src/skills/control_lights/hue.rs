@@ -144,20 +144,30 @@ pub async fn discover_groups(
     bridge_ip: IpAddr,
     app_key: &str,
 ) -> Result<HueGroupsCache> {
+    discover_groups_at(http, &format!("https://{bridge_ip}"), app_key).await
+}
+
+/// [`discover_groups`] against an explicit base URL (test seam: lets a
+/// plain-HTTP mock bridge stand in for `https://<ip>`).
+pub(crate) async fn discover_groups_at(
+    http: &Client,
+    base_url: &str,
+    app_key: &str,
+) -> Result<HueGroupsCache> {
     let mut cache = HueGroupsCache::default();
-    fetch_into_cache(http, bridge_ip, app_key, "room", &mut cache).await?;
-    fetch_into_cache(http, bridge_ip, app_key, "zone", &mut cache).await?;
+    fetch_into_cache(http, base_url, app_key, "room", &mut cache).await?;
+    fetch_into_cache(http, base_url, app_key, "zone", &mut cache).await?;
     Ok(cache)
 }
 
 async fn fetch_into_cache(
     http: &Client,
-    bridge_ip: IpAddr,
+    base_url: &str,
     app_key: &str,
     kind: &str,
     cache: &mut HueGroupsCache,
 ) -> Result<()> {
-    let url = format!("https://{bridge_ip}/clip/v2/resource/{kind}");
+    let url = format!("{base_url}/clip/v2/resource/{kind}");
     let body: Value = http
         .get(&url)
         .header("hue-application-key", app_key)
@@ -296,7 +306,20 @@ pub async fn build_groups_map(
     app_key: &str,
     cache_path: &Path,
 ) -> Result<DiscoveryOutcome> {
-    match discover_groups(http, bridge_ip, app_key).await {
+    let base_url = format!("https://{bridge_ip}");
+    build_groups_map_at(http, &base_url, &bridge_ip.to_string(), app_key, cache_path).await
+}
+
+/// [`build_groups_map`] against an explicit base URL (test seam);
+/// `bridge_ip` is only used in log and degraded-reason text.
+pub(crate) async fn build_groups_map_at(
+    http: &Client,
+    base_url: &str,
+    bridge_ip: &str,
+    app_key: &str,
+    cache_path: &Path,
+) -> Result<DiscoveryOutcome> {
+    match discover_groups_at(http, base_url, app_key).await {
         Ok(cache) => {
             if let Err(err) = cache.save(cache_path) {
                 warn!(
