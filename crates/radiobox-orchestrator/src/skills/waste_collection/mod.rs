@@ -24,6 +24,8 @@ use super::OrchestratorContext;
 mod date_phrase;
 pub(crate) mod dispatch;
 #[cfg(test)]
+mod family_phrase_answer_tests;
+#[cfg(test)]
 mod family_phrase_tests;
 mod format;
 mod intent;
