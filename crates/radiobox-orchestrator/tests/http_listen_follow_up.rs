@@ -2386,3 +2386,161 @@ async fn a_wake_phrase_only_capture_boops_skips_llm_and_ack_holds_window_and_log
         "wake.stripped_empty must be logged at INFO: {text}"
     );
 }
+
+/// `content-resolution` — an answer re-enters the originating skill on a NEW
+/// epoch of the same conversation and plays the named candidate (the second
+/// option, so it cannot be confused with the box's own pick). The out-of-set
+/// half of the scenario is `an_out_of_set_answer_id_is_discarded_and_plays_nothing`.
+#[tokio::test]
+async fn an_answer_re_enters_the_skill_on_a_new_epoch_and_plays_the_named_candidate() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:b006qk11").await;
+    let asr_url = spawn_asr_stub("less ordinary").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() + Duration::from_secs(30),
+            0,
+        )
+        .await;
+
+    let response = router(state.clone())
+        .oneshot(multipart_listen_request(
+            "rb-answer-new-epoch",
+            "RIFFfakeWAVE",
+            Some("follow_up"),
+            None,
+            None,
+            None,
+        ))
+        .await
+        .expect("listen response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = result_json(response).await;
+    assert_eq!(body["ok"], json!(true), "body: {body}");
+
+    assert!(
+        state.conversation.epoch().await > epoch_before,
+        "the answer must run as a NEW turn (epoch++) of the conversation: {body}"
+    );
+    assert_eq!(
+        state.conversation.session_id().await,
+        session_before,
+        "the answer runs in the same conversation, not a new session"
+    );
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        1,
+        "the originating skill must be re-entered (one scoped call)"
+    );
+    assert_eq!(
+        probe.played_pids(),
+        vec!["b006qk11".to_string()],
+        "the answer must play exactly the candidate the user named: {body}"
+    );
+}
+
+/// `content-resolution` — silence plays nothing. In production a PickFrom
+/// window that hears no reply never dispatches a `/listen`: on its deadline the
+/// satellite POSTs `/listening/cancel` with the listen token that opened the
+/// window (`satellite/src/windows.py`, `follow_up.timeout`). That cancel is the
+/// whole of the turn's ending, so the test drives exactly it.
+///
+/// Nothing plays: no `/play/chosen`, no legacy `/play`, no `/resolve/candidates`
+/// re-search, and the skill is never re-entered. The turn ends as an unfulfilled
+/// request: the cancel is accepted, the listen window is released, the window
+/// is closed with its clarification discarded unanswered, and no new turn
+/// (epoch) ran to play a best guess in its place.
+#[tokio::test]
+async fn a_pick_from_window_closed_on_its_deadline_plays_nothing_and_ends_unfulfilled() {
+    let _guard = env_guard();
+    let (resolver, probe) = spawn_answer_resolver_stub().await;
+    let (ollama, scoped_calls) = spawn_answer_ollama_stub("answer:p02nrss1").await;
+    let asr_url = spawn_asr_stub("unused").await;
+
+    let mut env = EnvVars::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "on");
+
+    let state = ServerState::new(answering_config(resolver.base_url.clone(), asr_url))
+        .expect("server state");
+    let token = state.conversation.start(&state).await;
+    state.conversation.begin_turn().await;
+    let session_before = state.conversation.session_id().await;
+    let epoch_before = state.conversation.epoch().await;
+    // The window's deadline has already passed: no reply resolved within it.
+    state
+        .conversation
+        .open_follow_up(
+            pick_from_clarification(),
+            Instant::now() - Duration::from_millis(1),
+            0,
+        )
+        .await;
+    assert!(state.conversation.pending().await.is_some());
+
+    let cancel = axum::http::Request::builder()
+        .method("POST")
+        .uri("/listening/cancel")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(format!(r#"{{"token":{token}}}"#)))
+        .expect("cancel request");
+    let response = router(state.clone())
+        .oneshot(cancel)
+        .await
+        .expect("listening/cancel");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    assert!(
+        probe.played_pids().is_empty(),
+        "silence played a candidate via /play/chosen: {:?}",
+        probe.played_pids()
+    );
+    assert_eq!(
+        probe.legacy_plays.load(Ordering::SeqCst),
+        0,
+        "silence called the legacy /play endpoint"
+    );
+    assert!(
+        probe.queries().is_empty(),
+        "silence re-searched a candidate (a best guess in the making): {:?}",
+        probe.queries()
+    );
+    assert_eq!(
+        scoped_calls.load(Ordering::SeqCst),
+        0,
+        "silence must not re-enter the skill"
+    );
+
+    assert_eq!(
+        state.conversation.current().await,
+        None,
+        "the deadline ends the listen window"
+    );
+    assert!(
+        !state.conversation.is_awaiting_follow_up().await,
+        "the clarification window must be closed by its deadline"
+    );
+    assert!(
+        state.conversation.pending().await.is_none(),
+        "the unanswered clarification must be discarded, not left to resolve later"
+    );
+    assert_eq!(
+        state.conversation.epoch().await,
+        epoch_before,
+        "no new turn may run in place of the missing reply (a played best guess)"
+    );
+    assert_eq!(state.conversation.session_id().await, session_before);
+}
