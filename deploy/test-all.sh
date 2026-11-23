@@ -284,6 +284,10 @@ run_local() {
     # precondition failures, e2e failures fail the run, live resolver opt-in,
     # podcast fixture skip (test-harness spec).
     bash scripts/tests/test_test_harness_stage_order_and_vm_stage.sh
+    # VM never lifecycle-managed, podcast fixture gates the VM stage,
+    # the clean-deployment make target chains deploy then this suite
+    # (test-harness spec).
+    bash scripts/tests/test_test_harness_vm_lifecycle_podcast_and_from_scratch.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
