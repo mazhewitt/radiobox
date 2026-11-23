@@ -142,6 +142,8 @@ mod spotify_degraded_stop_trigger_independence_tests;
 #[cfg(test)]
 mod spotify_drift_tests;
 #[cfg(test)]
+mod spotify_playback_aggregator_latest_episode_tests;
+#[cfg(test)]
 mod spotify_search_fallback_tests;
 
 /// Where to fan out the result of an inbound text command back to the
