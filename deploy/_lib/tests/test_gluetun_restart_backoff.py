@@ -159,5 +159,54 @@ class GluetunRestartBackoffTests(unittest.TestCase):
         )
 
 
+class GluetunWarmupHealthWindowTests(unittest.TestCase):
+    """A warming gluetun is not killed mid-bring-up.
+
+    Podman does not count healthcheck failures inside HealthStartPeriod, so the
+    start period is what shields OpenVPN's init + route setup; the only kill
+    path is HealthOnFailure=kill after HealthRetries counted failures.
+    """
+
+    # OpenVPN handshake + route setup on the Pi takes tens of seconds over
+    # lossy WiFi; the window must comfortably cover it.
+    MIN_BRING_UP_SECS = 60
+
+    def setUp(self) -> None:
+        sections = parse_sections(GLUETUN_UNIT.read_text())
+        self.container = sections.get("Container", [])
+        self.service = sections.get("Service", [])
+
+    def test_warming_gluetun_is_not_marked_unhealthy_or_killed_mid_bring_up(self):
+        start_period = directive(self.container, "HealthStartPeriod")
+        self.assertIsNotNone(
+            start_period,
+            "HealthStartPeriod must be set in [Container] so bring-up failures "
+            "are not counted against the healthcheck",
+        )
+        start_secs = to_seconds(start_period)
+        self.assertGreaterEqual(
+            start_secs,
+            self.MIN_BRING_UP_SECS,
+            "HealthStartPeriod must cover OpenVPN init and route setup",
+        )
+        interval = to_seconds(directive(self.container, "HealthInterval"))
+        retries = int(directive(self.container, "HealthRetries"))
+        self.assertGreaterEqual(retries, 1)
+        # The only kill path is the health kill, which needs `retries`
+        # counted failures, and none can be counted inside the start period.
+        self.assertEqual(directive(self.container, "HealthOnFailure"), "kill")
+        earliest_kill = start_secs + retries * interval
+        self.assertGreater(earliest_kill, start_secs)
+        # No other mechanism may kill/recreate the container sooner.
+        for key in ("RuntimeMaxSec", "WatchdogSec", "TimeoutStartSec"):
+            value = directive(self.service, key)
+            if value is not None and value not in ("infinity", "0"):
+                self.assertGreater(
+                    to_seconds(value),
+                    start_secs,
+                    f"{key} would kill gluetun before HealthStartPeriod elapses",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
