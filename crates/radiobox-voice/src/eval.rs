@@ -150,6 +150,14 @@ impl Report {
     }
 
     pub fn print(&self) {
+        print!("{}", self.render());
+    }
+
+    /// The operator report `print` writes: pass rates, failures and
+    /// transcript divergences.
+    pub fn render(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
         let total = self.total();
         let passed = self.passed();
         let pct = if total == 0 {
@@ -157,17 +165,17 @@ impl Report {
         } else {
             100.0 * passed as f64 / total as f64
         };
-        println!("=== Voice eval report ===");
-        println!("Total: {total}, Passed: {passed} ({pct:.1}%)");
-        println!();
-        println!("Per tool:");
+        writeln!(out, "=== Voice eval report ===").unwrap();
+        writeln!(out, "Total: {total}, Passed: {passed} ({pct:.1}%)").unwrap();
+        writeln!(out).unwrap();
+        writeln!(out, "Per tool:").unwrap();
         for (tool, pass, total) in self.per_tool() {
             let pct = if total == 0 {
                 0.0
             } else {
                 100.0 * pass as f64 / total as f64
             };
-            println!("  {tool:<20} {pass}/{total} ({pct:.1}%)");
+            writeln!(out, "  {tool:<20} {pass}/{total} ({pct:.1}%)").unwrap();
         }
         let failures: Vec<_> = self
             .results
@@ -175,10 +183,11 @@ impl Report {
             .filter(|r| r.outcome != Outcome::Pass)
             .collect();
         if !failures.is_empty() {
-            println!();
-            println!("Failures:");
+            writeln!(out).unwrap();
+            writeln!(out, "Failures:").unwrap();
             for r in &failures {
-                println!(
+                writeln!(
+                    out,
                     "  {} — {:?}\n    expected tool: {}, got: {:?}\n    expected entity: {:?}, got: {:?}\n    heard: {:?}",
                     r.file.display(),
                     r.outcome,
@@ -187,7 +196,8 @@ impl Report {
                     r.expected_entity,
                     r.actual_entity,
                     r.heard_text
-                );
+                )
+                .unwrap();
             }
         }
         let divergences: Vec<_> = self
@@ -196,18 +206,21 @@ impl Report {
             .filter(|r| r.transcript_divergence.is_some())
             .collect();
         if !divergences.is_empty() {
-            println!();
-            println!("Transcript divergences (not counted as failures):");
+            writeln!(out).unwrap();
+            writeln!(out, "Transcript divergences (not counted as failures):").unwrap();
             for r in &divergences {
                 let d = r.transcript_divergence.as_ref().unwrap();
-                println!(
+                writeln!(
+                    out,
                     "  {} — ground truth {:?} vs heard {:?}",
                     r.file.display(),
                     d.ground_truth,
                     d.heard
-                );
+                )
+                .unwrap();
             }
         }
+        out
     }
 }
 
