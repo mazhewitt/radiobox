@@ -23,6 +23,51 @@ use axum::{http::StatusCode, Json, Router};
 use http_common::*;
 use serde_json::{json, Value};
 
+/// An in-process ASR gRPC server recording the `turn_id` of every
+/// transcription it serves. The warm-up sends an empty `turn_id`.
+#[derive(Clone, Default)]
+struct AsrRecorder {
+    turn_ids: Arc<Mutex<Vec<String>>>,
+}
+
+#[tonic::async_trait]
+impl radiobox_asr_client::proto::asr_server::Asr for AsrRecorder {
+    async fn transcribe(
+        &self,
+        request: tonic::Request<radiobox_asr_client::proto::TranscribeRequest>,
+    ) -> Result<tonic::Response<radiobox_asr_client::TranscribeResponse>, tonic::Status> {
+        self.turn_ids
+            .lock()
+            .unwrap()
+            .push(request.into_inner().turn_id);
+        Ok(tonic::Response::new(radiobox_asr_client::TranscribeResponse {
+            transcript: String::new(),
+            dur_ms: 1,
+            model_id: "stub".to_string(),
+        }))
+    }
+}
+
+impl AsrRecorder {
+    async fn start() -> (Self, String) {
+        let stub = Self::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ASR stub");
+        let addr = listener.local_addr().expect("ASR stub addr");
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        let service = radiobox_asr_client::proto::asr_server::AsrServer::new(stub.clone());
+        tokio::spawn(async move {
+            tonic::transport::Server::builder()
+                .add_service(service)
+                .serve_with_incoming(incoming)
+                .await
+                .unwrap()
+        });
+        (stub, format!("http://{addr}"))
+    }
+}
+
 /// Claim a free port, then release it so `run_server` can bind it.
 /// `run_server` binds internally and never reports its address, so there is
 /// no way to hand it an ephemeral `:0` and learn the port afterwards.
@@ -52,6 +97,9 @@ fn is_aggregator_warm(body: &Value) -> bool {
 async fn run_server_wires_the_boot_warmup_so_ollama_is_prefilled_at_startup() {
     let bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let recorder = bodies.clone();
+    // The gemma warm is held open until the test releases it, so the
+    // listener check below runs while warming is provably incomplete.
+    let (release_tx, release_rx) = tokio::sync::watch::channel(false);
 
     let app = Router::new()
         .route(
@@ -62,8 +110,10 @@ async fn run_server_wires_the_boot_warmup_so_ollama_is_prefilled_at_startup() {
             "/api/chat",
             post(move |Json(body): Json<Value>| {
                 let recorder = recorder.clone();
+                let mut release = release_rx.clone();
                 async move {
                     recorder.lock().unwrap().push(body);
+                    let _ = release.wait_for(|released| *released).await;
                     Json(json!({
                         "message": {"role": "assistant", "content": ""},
                         "done": true
@@ -81,6 +131,8 @@ async fn run_server_wires_the_boot_warmup_so_ollama_is_prefilled_at_startup() {
     cfg.subsystems.ranker_probe_initial_delay = Duration::from_secs(600);
     cfg.subsystems.ranker_probe_interval = Duration::from_secs(600);
     cfg.http_listen = format!("127.0.0.1:{port}");
+    let (asr, asr_url) = AsrRecorder::start().await;
+    cfg.asr_url = asr_url;
 
     let server = tokio::spawn(radiobox_orchestrator::server::run_server(cfg));
 
@@ -126,6 +178,42 @@ async fn run_server_wires_the_boot_warmup_so_ollama_is_prefilled_at_startup() {
         warm["keep_alive"].is_string(),
         "boot warm must forward keep_alive so the model stays resident: {warm:?}"
     );
+
+    // The gemma warm is still held open, yet the HTTP listener must answer:
+    // opening it is not blocked on warm completion.
+    let http = reqwest::Client::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let answered = http
+            .get(format!("http://127.0.0.1:{port}/no-such-route"))
+            .timeout(Duration::from_secs(1))
+            .send()
+            .await
+            .is_ok();
+        if answered {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "HTTP listener did not open while the startup warm was still in flight"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !*release_tx.borrow(),
+        "the gemma warm must still be pending when the listener answers"
+    );
+
+    // Let the gemma warm complete; the same startup tick then warms ASR.
+    release_tx.send(true).expect("release the gemma warm");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !asr.turn_ids.lock().unwrap().iter().any(|id| id.is_empty()) {
+        assert!(
+            Instant::now() < deadline,
+            "the ASR server never received the startup warm-up transcription"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 
     server.abort();
 }
