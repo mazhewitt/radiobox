@@ -374,13 +374,16 @@ async fn spawn_stoppable_satellite(log: Arc<CallLog>) -> (String, tokio::task::J
     let router = Router::new()
         .route(
             "/chime/start",
-            post(move |Json(_): Json<Value>| {
+            post(move |Json(body): Json<Value>| {
                 let (log, n) = (start_log.clone(), start_n.clone());
                 async move {
                     let stopped = n.notified();
                     tokio::pin!(stopped);
                     stopped.as_mut().enable();
-                    log.push("satellite/chime/start:timer-fire.wav");
+                    log.push(&format!(
+                        "satellite/chime/start:{}",
+                        body["wav_file"].as_str().unwrap_or("?")
+                    ));
                     let _ = tokio::time::timeout(Duration::from_secs(5), stopped).await;
                     log.push("satellite/chime/start:done");
                     Json(json!({ "completed": false, "interrupted": true, "played_ms": 1 }))
@@ -774,6 +777,101 @@ async fn announcer_panic_does_not_wedge_the_pipeline() {
     );
     assert_duck_restore_balanced(&events);
 
+    sat_task.abort();
+    res_task.abort();
+}
+
+/// Stub resolver standing in for live radio playing: records EVERY request
+/// (method + path) so a pause, resume, stop or replay call would show up in
+/// the log. There is no `contracts/resolver/volume*` case and the
+/// coordinator discards the duck/restore body, so it answers a bare JSON
+/// `null` rather than hand-typing a resolver response shape.
+async fn spawn_playing_radio_resolver(log: Arc<CallLog>) -> (String, tokio::task::JoinHandle<()>) {
+    let router = Router::new().fallback(move |req: axum::extract::Request| {
+        let log = log.clone();
+        async move {
+            let path = req.uri().path().to_string();
+            let line = if path == "/volume/duck" {
+                let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                    .await
+                    .unwrap_or_default();
+                let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+                format!("resolver{path}:delta_db={}", body["delta_db"].as_u64().unwrap_or(0))
+            } else {
+                format!("resolver{path}:{}", req.method())
+            };
+            log.push(&line);
+            Json(Value::Null)
+        }
+    });
+    spawn_test_server(router).await
+}
+
+/// The only resolver calls a ring may make: duck 20 dB, then restore.
+/// Anything else (pause/resume/stop/play) would interrupt the radio.
+fn assert_radio_only_ducked_and_restored(events: &[String]) {
+    let resolver: Vec<&str> = events
+        .iter()
+        .map(String::as_str)
+        .filter(|e| e.starts_with("resolver"))
+        .collect();
+    assert_eq!(
+        resolver,
+        ["resolver/volume/duck:delta_db=20", "resolver/volume/restore:POST"],
+        "radio must only be ducked ~20 dB and restored, never paused/resumed: {events:?}"
+    );
+    let duck = events.iter().position(|e| e.starts_with("resolver/volume/duck")).unwrap();
+    let chime = events
+        .iter()
+        .position(|e| e == "satellite/chime/start:timer-fire.wav")
+        .expect("satellite must play the chime wav");
+    let chime_end = events
+        .iter()
+        .position(|e| e == "satellite/chime/start:done")
+        .expect("chime must end");
+    let restore = events.iter().position(|e| e == "resolver/volume/restore:POST").unwrap();
+    assert!(duck < chime, "duck precedes the chime: {events:?}");
+    assert!(chime_end < restore, "restore follows the chime ending: {events:?}");
+}
+
+/// voice-timers: a timer fires while live radio plays and the chime runs
+/// to completion — radio ducked 20 dB, the satellite asked to play
+/// timer-fire.wav (which it routes to the chime sink, pinned on the satellite
+/// side), volume restored, no pause/resume.
+#[tokio::test]
+async fn fire_over_playing_radio_ducks_and_restores_without_pausing_when_chime_completes() {
+    let log = Arc::new(CallLog::default());
+    let (sat_url, sat_task) = spawn_stub_satellite(log.clone(), 50).await;
+    let (res_url, res_task) = spawn_playing_radio_resolver(log.clone()).await;
+    let coord = make_coord(sat_url, res_url);
+
+    coord.fire();
+    wait_for_starts(&log, 1).await;
+    wait_until_idle(&coord, Duration::from_secs(5)).await;
+
+    assert_radio_only_ducked_and_restored(&log.snapshot());
+    sat_task.abort();
+    res_task.abort();
+}
+
+/// Same, but the ring is acknowledged ("stop") mid-chime: the satellite
+/// chime is stopped and the radio volume restored, still with no
+/// pause/resume.
+#[tokio::test]
+async fn fire_over_playing_radio_restores_without_pausing_when_chime_acknowledged() {
+    let log = Arc::new(CallLog::default());
+    let (sat_url, sat_task) = spawn_stoppable_satellite(log.clone()).await;
+    let (res_url, res_task) = spawn_playing_radio_resolver(log.clone()).await;
+    let coord = make_coord(sat_url, res_url);
+
+    coord.fire();
+    wait_for_starts(&log, 1).await;
+    coord.silence().await;
+    wait_until_idle(&coord, Duration::from_secs(5)).await;
+
+    let events = log.snapshot();
+    assert_eq!(count(&events, "satellite/chime/stop"), 1, "{events:?}");
+    assert_radio_only_ducked_and_restored(&events);
     sat_task.abort();
     res_task.abort();
 }
