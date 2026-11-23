@@ -52,6 +52,8 @@ mod seek_relative_dispatch_tests;
 mod seek_resume;
 #[cfg(test)]
 mod seek_resume_tests;
+#[cfg(test)]
+mod skill_routing_regex_claims_tests;
 mod skip;
 #[cfg(test)]
 mod tests_common;
