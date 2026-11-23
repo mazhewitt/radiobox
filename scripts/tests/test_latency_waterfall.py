@@ -293,5 +293,51 @@ class TestPathSummary(unittest.TestCase):
             os.unlink(fname)
 
 
+class TestWaterfallAndSummaryRows(unittest.TestCase):
+    """Per-turn waterfall rows and per-stage percentile rows, value by value."""
+
+    def _capture(self, fn, *args):
+        import contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fn(*args)
+        return out.getvalue()
+
+    def test_waterfall_labels_turn_and_every_stage_with_wake_to_first_audio(self):
+        from latency_waterfall import _iter_spans  # type: ignore
+        spans = group_by_turn(list(_iter_spans(iter(FIXTURE_LINES))))[TURN_A]
+        text = self._capture(render_waterfall, TURN_A, spans)
+
+        lines = text.splitlines()
+        self.assertIn(f"turn_id: {TURN_A}", lines)
+        row_stages = [ln.split()[0] for ln in lines if ln.startswith("  ") and len(ln.split()) >= 4
+                      and ln.split()[2] in ("ok", "ERR")]
+        self.assertEqual(sorted(row_stages), sorted(s["stage"] for s in spans))
+        # wake.capture starts at 0; mpv.first_playing ends at 1420 + 300 ms.
+        self.assertIn("wake → first audio byte    : 1720 ms", text)
+
+    def test_summary_has_one_row_per_stage_with_count_p50_p95_success_in_ms(self):
+        def span(turn, stage, dur_ms, ok=True):
+            return {"schema": "radiobox.span/v1", "turn_id": turn, "stage": stage,
+                    "t_start_unix_ns": _NOW_NS, "dur_ms": dur_ms, "ok": ok}
+
+        all_spans = [
+            span("t1", "orch.recv", 100), span("t1", "voice.intent", 1000),
+            span("t2", "orch.recv", 200), span("t2", "voice.intent", 3000, ok=False),
+            span("t3", "orch.recv", 300),
+            span("t4", "orch.recv", 400, ok=False),
+        ]
+        text = self._capture(render_summary, all_spans)
+
+        header = next(ln for ln in text.splitlines() if ln.startswith("stage"))
+        self.assertEqual(header.split(), ["stage", "count", "p50", "ms", "p95", "ms", "success"])
+        rows = {ln.split()[0]: ln.split()[1:] for ln in text.splitlines()
+                if ln.startswith("  ") and ln.split()}
+        self.assertEqual(set(rows), {"orch.recv", "voice.intent"})
+        # Nearest-rank: n=4 -> p50 rank 2, p95 rank 4; n=2 -> p50 rank 1, p95 rank 2.
+        self.assertEqual(rows["orch.recv"], ["4", "200", "400", "75%"])
+        self.assertEqual(rows["voice.intent"], ["2", "1000", "3000", "50%"])
+
+
 if __name__ == "__main__":
     unittest.main()
